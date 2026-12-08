@@ -43,12 +43,17 @@ They are entered per year rather than built into the code.
 RFC 2119 keywords; the capitals are load-bearing.
 
 This repository is public. **Flight history, prices and MileagePlus account details MUST NOT be
-committed.** Personal data lives in `data/`, which `.gitignore` excludes. Only code, docs and
-clearly fictional sample data MAY be committed.
+committed.** In the hosted app they live in the platform's data store. Local copies, such as exports
+or imports, go in `data/`, which `.gitignore` excludes. Only code, docs and clearly fictional sample
+data MAY be committed.
+
+**The hosted app MUST require sign-in for every page and API route**, because it serves personal
+data from a public URL.
 
 ## Status
 
-No code yet. The stack has not been chosen.
+No code yet. It will be a web app hosted on either Cloudflare Workers or AWS serverless; the
+platform has not been chosen.
 
 ## License
 

@@ -21,7 +21,16 @@ desktop.ini
 .idea/
 *.swp
 
-# Build output and dependencies (stack not chosen yet)
+# Platform tooling: Cloudflare (wrangler) and AWS (SAM, CDK, Serverless Framework)
+.wrangler/
+.dev.vars
+.dev.vars.*
+.aws-sam/
+cdk.out/
+.serverless/
+samconfig.local.toml
+
+# Build output and dependencies
 node_modules/
 dist/
 build/
