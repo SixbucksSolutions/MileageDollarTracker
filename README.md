@@ -50,10 +50,33 @@ data MAY be committed.
 **The hosted app MUST require sign-in for every page and API route**, because it serves personal
 data from a public URL.
 
+## Stack
+
+Decided 2026-12-08:
+
+| Part | Choice |
+|---|---|
+| Frontend | Svelte with TypeScript (SvelteKit) |
+| Backend | TypeScript, as SvelteKit server routes |
+| Hosting | Cloudflare Workers, one Worker serving both |
+| Database | Cloudflare D1 |
+| Sign-in | Cloudflare Access, in front of every route |
+
+**Why Cloudflare over AWS serverless:** the app has one user and a few dozen visits a year, so load
+doesn't matter. The deciding factors are how easy it is to write and how cheap it is to host, and
+Cloudflare wins on both:
+
+- **One language and one deploy.** SvelteKit server routes keep the frontend and backend in
+  TypeScript in a single Worker. The AWS option meant a Rust Lambda behind API Gateway, a separately
+  hosted frontend and a second toolchain.
+- **Sign-in without writing any.** Cloudflare Access puts a login in front of the Worker. The AWS
+  equivalent is Cognito plus wiring in the app.
+- **Cost.** The account already has a Workers Paid plan. This app's usage fits within that plan's
+  included Workers and D1 allowances and Access's free tier, so it adds no hosting cost.
+
 ## Status
 
-No code yet. It will be a web app hosted on either Cloudflare Workers or AWS serverless; the
-platform has not been chosen.
+No code yet.
 
 ## License
 
