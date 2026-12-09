@@ -11,9 +11,12 @@ const ROOT = resolve(import.meta.dirname, '../..');
 function staticImports(file: string): string[] {
 	const text = readFileSync(file, 'utf8');
 	const found: string[] = [];
-	const pattern = /^\s*(?:import|export)\s+(type\s+)?([^;]*?)\s+from\s+'([^']+)'/gms;
-	for (const [, typeOnly, , spec] of text.matchAll(pattern)) {
+	// A side-effect import has no `from`, so it is matched on its own.
+	const pattern =
+		/^\s*(?:import|export)\s+(?:(type\s+)?[^;'"]*?\s+from\s+|)(?:'([^']+)'|"([^"]+)")/gms;
+	for (const [, typeOnly, single, double] of text.matchAll(pattern)) {
 		if (typeOnly) continue;
+		const spec = single ?? double;
 		const path = spec.startsWith('#lib/')
 			? resolve(ROOT, 'src/lib', spec.slice('#lib/'.length))
 			: spec.startsWith('.')

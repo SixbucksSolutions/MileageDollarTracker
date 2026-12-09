@@ -182,6 +182,27 @@ describe('searchAirports', () => {
 		}
 	});
 
+	it('keeps the code group in order of size, then municipality initials, then code', () => {
+		const size = new Map(AIRPORT_ROWS.map((row) => [row[0], row[6]]));
+		const initials = (code: string) =>
+			(airportByCode(code)?.municipality ?? '')
+				.toLowerCase()
+				.split(/[^\p{L}\p{N}]+/u)
+				.map((word) => word.charAt(0))
+				.join('');
+		for (const query of ['sf', 'la', 'sa']) {
+			const codes = searchAirports(query, AIRPORTS.length)
+				.map((a) => a.code)
+				.filter((code) => group(code, query) === 0);
+			const key = (code: string) => [size.get(code) ?? 0, initials(code).startsWith(query) ? 0 : 1];
+			const expected = [...codes].sort(
+				(x, y) => key(x)[0] - key(y)[0] || key(x)[1] - key(y)[1] || (x < y ? -1 : x > y ? 1 : 0)
+			);
+			expect(codes.length, query).toBeGreaterThan(1);
+			expect(codes, query).toEqual(expected);
+		}
+	});
+
 	it('offers the large airports of Chicago, SFO first for sf and LAX first for la', () => {
 		expect(searchAirports('chi').map((a) => a.code)).toEqual(
 			expect.arrayContaining(['MDW', 'ORD'])

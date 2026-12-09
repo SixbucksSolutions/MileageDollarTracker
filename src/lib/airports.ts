@@ -96,8 +96,9 @@ function foldedTable(): Folded[] {
  *
  * An airport appears once, in the first group it fits, and each group lists large airports, then
  * medium ones, then the rest, each in code order, so that `chi` offers Chicago's airports before a
- * small field elsewhere. The query
- * MAY be several words, such as `new y`, which then has to start a word and carry on from there.
+ * small field elsewhere. The code group also breaks ties on the municipality's initials, so that
+ * `sf` offers San Francisco's airport first. The query MAY be several words, such as `new y`,
+ * which then has to start a word and carry on from there.
  * A blank query, one with no letter or digit (such as `-` or `/`), or a limit under 1 gives
  * nothing; a limit is cut to a whole number. The airports in the result are the table's own, frozen.
  */
@@ -112,7 +113,6 @@ export function searchAirports(query: string, limit: number = DEFAULT_SEARCH_LIM
 		else if (startsAWord(entry.municipality, needle)) groups[1].push(entry);
 		else if (startsAWord(entry.name, needle)) groups[2].push(entry);
 	}
-	// The sort is stable, so each size stays in code order.
 	// A match on the code is ordered by size, then by whether the query is the initials of the
 	// municipality, so that `sf` offers San Francisco's airport before the other `SF` codes. The
 	// sort is stable, so the rest stays in code order.
