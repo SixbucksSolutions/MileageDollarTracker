@@ -12,7 +12,8 @@
 #      ACCESS_ALLOWED_EMAIL.
 #   6. Creates or updates a self-hosted Access application for that hostname, with the policy
 #      attached and Google as the only login.
-#   7. Writes the database id and the Access AUD tag to the job summary. Neither is a secret.
+#   7. Writes the database id and the Access AUD tag to the job summary and the log. Neither is a
+#      secret.
 #
 # Inputs, all of which MUST be set before the first run:
 #   secrets.CLOUDFLARE_API_TOKEN   Secret. Needs the permissions listed below.
@@ -319,3 +320,7 @@ jobs:
             echo "None of these values is a secret. The Worker's configuration needs the database id, and the Worker needs the AUD tag to check the Access token."
           } >> "$GITHUB_STEP_SUMMARY"
           echo "Wrote the database id and the AUD tag to the job summary."
+          # The API does not serve a job summary, so the same two values go to the log too, where
+          # an agent can read them with "gh run view --log". Neither is a secret.
+          echo "D1 database id: ${d1_id} (${d1_action})"
+          echo "Access AUD tag: ${aud} (${app_action})"
