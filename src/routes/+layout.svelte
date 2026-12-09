@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import { page } from '$app/state';
 	import favicon from '#lib/assets/favicon.svg';
 	import type { LayoutProps } from './$types';
 
@@ -11,7 +12,9 @@
 </svelte:head>
 
 <nav aria-label="Main">
-	<a href={resolve('/')}>Home</a>
+	<a href={resolve('/')} aria-current={page.url.pathname === '/' ? 'page' : undefined}>Home</a>
 </nav>
 
-{@render children()}
+<main>
+	{@render children()}
+</main>

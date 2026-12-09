@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import { APP_NAME } from '#lib/app-name.ts';
-	import { cabinLabel, formatFlownMiles, formatPrice } from '#lib/flight-display.ts';
+	import { cabinLabel, formatCount, formatFlownMiles, formatPrice } from '#lib/flight-display.ts';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -16,7 +16,7 @@
 <p><a href={resolve('/flights/new')}>Add a flight</a></p>
 
 {#if data.flights.length === 0}
-	<p>No flights yet. Add the first one.</p>
+	<p>No flights yet. <a href={resolve('/flights/new')}>Add the first one</a>.</p>
 {:else}
 	<table>
 		<caption>Every flight, newest departure first</caption>
@@ -48,7 +48,7 @@
 					<td>{cabinLabel(flight.cabin)}</td>
 					<td>{flight.fareClass}</td>
 					<td>{formatPrice(flight.priceCents, flight.currency)}</td>
-					<td>{flight.pqp}</td>
+					<td>{formatCount(flight.pqp)}</td>
 					<td>{flight.pqf ? 'Yes' : 'No'}</td>
 					<td>{formatFlownMiles(flight.flownMiles)}</td>
 				</tr>

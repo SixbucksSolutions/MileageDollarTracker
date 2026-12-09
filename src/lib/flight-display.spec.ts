@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cabinLabel, formatFlownMiles, formatPrice } from './flight-display.ts';
+import { cabinLabel, formatCount, formatFlownMiles, formatPrice } from './flight-display.ts';
 
 describe('formatPrice', () => {
 	it('shows US dollars with a dollar sign and no code', () => {
@@ -10,10 +10,27 @@ describe('formatPrice', () => {
 
 	it('shows another currency as the amount and its code', () => {
 		expect(formatPrice(12345, 'EUR')).toBe('123.45 EUR');
+		expect(formatPrice(123450, 'EUR')).toBe('1,234.50 EUR');
+	});
+
+	it('groups the whole-dollar part with commas', () => {
+		expect(formatPrice(99999, 'USD')).toBe('$999.99');
+		expect(formatPrice(100000, 'USD')).toBe('$1,000.00');
+		expect(formatPrice(123456705, 'USD')).toBe('$1,234,567.05');
 	});
 
 	it('does not lose precision on a large amount', () => {
-		expect(formatPrice(Number.MAX_SAFE_INTEGER, 'USD')).toBe('$90071992547409.91');
+		expect(formatPrice(Number.MAX_SAFE_INTEGER, 'USD')).toBe('$90,071,992,547,409.91');
+	});
+});
+
+describe('formatCount', () => {
+	it('leaves small values alone and groups larger ones', () => {
+		expect(formatCount(0)).toBe('0');
+		expect(formatCount(999)).toBe('999');
+		expect(formatCount(1000)).toBe('1,000');
+		expect(formatCount(1234)).toBe('1,234');
+		expect(formatCount(Number.MAX_SAFE_INTEGER)).toBe('9,007,199,254,740,991');
 	});
 });
 

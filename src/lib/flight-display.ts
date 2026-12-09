@@ -15,16 +15,29 @@ export function cabinLabel(cabin: Cabin): string {
 	return CABINS.find((c) => c.value === cabin)?.label ?? cabin;
 }
 
+// Puts a comma between each group of three digits in a string of digits, with string operations
+// only, so that a value near `Number.MAX_SAFE_INTEGER` stays exact.
+function groupDigits(digits: string): string {
+	return digits.replace(/\B(?=(\d{3})+$)/g, ',');
+}
+
+/** A whole number with thousands commas, such as `1,234`. */
+export function formatCount(count: number): string {
+	return groupDigits(String(count));
+}
+
 /**
- * A price as money: `$123.45` for US dollars, and the amount followed by the currency code for any
- * other currency, such as `123.45 EUR`.
+ * A price as money, with thousands commas in the whole-dollar part: `$1,234.50` for US dollars, and
+ * the amount followed by the currency code for any other currency, such as `1,234.50 EUR`. The
+ * ungrouped `formatCents` stays the text of the edit form.
  */
 export function formatPrice(priceCents: number, currency: string): string {
-	const amount = formatCents(priceCents);
+	const [dollars, cents] = formatCents(priceCents).split('.');
+	const amount = `${groupDigits(dollars)}.${cents}`;
 	return currency === DEFAULT_CURRENCY ? `$${amount}` : `${amount} ${currency}`;
 }
 
 /** Flown miles with thousands commas, or a dash when they are not known. */
 export function formatFlownMiles(flownMiles: number | null): string {
-	return flownMiles === null ? '—' : String(flownMiles).replace(/\B(?=(\d{3})+$)/g, ',');
+	return flownMiles === null ? '—' : formatCount(flownMiles);
 }
