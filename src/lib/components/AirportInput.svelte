@@ -1,0 +1,286 @@
+<script lang="ts">
+	// A labelled airport field that suggests airports as the person types. It holds only the
+	// three-letter code, in `value`, and is not used by any page yet: the flight form takes it up in
+	// card #46.
+	//
+	// RFC 2119 keywords; the capitals are load-bearing.
+	//
+	// The field is a plain text input kept to the letters A to Z by `allowCharacters` and to three of
+	// them, so what is typed is a code, or the start of one. The list shows `searchAirports`' matches
+	// for those letters: airports whose code starts with them, then those whose city or name has a
+	// word that does, so `SF` offers San Francisco and `CHI` offers Chicago. The field MUST NOT take
+	// longer text, because it would then hold more than the code. Typing a code by hand MUST always
+	// work, and the component MUST NOT change what was typed unless a suggestion is chosen.
+	//
+	// This is the ARIA combobox pattern with a list popup: `role="combobox"` on the input, naming the
+	// `role="listbox"` it controls, and `aria-activedescendant` naming the highlighted `role="option"`
+	// while focus stays in the input. Keys and focus follow `airport-combobox.ts`.
+	//
+	// A suggestion is chosen by a click, which a tap also makes. A pointer pressed on the list MUST
+	// NOT move focus out of the field, or the field's blur would close the list before the click:
+	// `pointerdown` and `mousedown` are cancelled on the list, and `pressing` keeps the list open
+	// until the pointer is released, for a browser that moves focus anyway. The suggestions have
+	// `cursor: pointer` because WebKit on iOS does not send a click to an element that looks
+	// unclickable when a listener sits on an ancestor.
+	//
+	// This component MUST NOT be imported from a layout: it pulls in the airport table, about 19 KB
+	// gzipped, and only the routes that use it should carry it.
+	import { tick } from 'svelte';
+	import { allowCharacters } from '#lib/actions/allow-characters.ts';
+	import { searchAirports } from '#lib/airports.ts';
+	import {
+		afterBlur,
+		afterInput,
+		CLOSED,
+		describeAirport,
+		isExpanded,
+		onKey
+	} from '#lib/airport-combobox.ts';
+	import type { ComboState } from '#lib/airport-combobox.ts';
+	import { characterPattern } from '#lib/field-characters.ts';
+
+	interface Props {
+		/** The input's `id`, which the label names. It MUST be unique on the page. */
+		id: string;
+		/** The name the form submits the code under. */
+		name: string;
+		/** The label's text. */
+		label: string;
+		/** The three-letter code, or what has been typed of one. Bind it with `bind:value`. */
+		value?: string;
+		required?: boolean;
+		/** The message to show beside the field. The field is marked invalid while it is not empty. */
+		error?: string;
+		/** A short hint to show beside the field. */
+		hint?: string;
+		placeholder?: string;
+	}
+
+	let {
+		id,
+		name,
+		label,
+		value = $bindable(''),
+		required = false,
+		error = '',
+		hint = '',
+		placeholder = 'AAA'
+	}: Props = $props();
+
+	const listId = $derived(`${id}-listbox`);
+	const optionId = (index: number) => `${id}-option-${index}`;
+
+	let input: HTMLInputElement | undefined = $state();
+	let combo: ComboState = $state(CLOSED);
+	// True while a pointer is down on the list.
+	let pressing = false;
+
+	const matches = $derived(combo.open ? searchAirports(value) : []);
+	const expanded = $derived(isExpanded(combo, matches.length));
+	const status = $derived(
+		expanded
+			? `${matches.length} ${matches.length === 1 ? 'airport matches' : 'airports match'}.`
+			: ''
+	);
+
+	const describedBy = $derived(
+		[hint ? `${id}-hint` : '', error ? `${id}-error` : ''].filter(Boolean).join(' ') || undefined
+	);
+
+	function choose(index: number): void {
+		const airport = matches[index];
+		if (airport === undefined) return;
+		value = airport.code;
+		combo = CLOSED;
+		pressing = false;
+		// Focus stays in, or returns to, the field, with the caret after the code.
+		input?.focus();
+		void tick().then(() => input?.setSelectionRange(value.length, value.length));
+	}
+
+	function onkeydown(event: KeyboardEvent): void {
+		if (event.isComposing) return;
+		const outcome = onKey(combo, event.key, matches.length);
+		if (outcome.handled) event.preventDefault();
+		// A choice is made before the state changes, because closing the list empties `matches`.
+		if (outcome.choose !== null) choose(outcome.choose);
+		else combo = outcome.state;
+	}
+
+	function oninput(): void {
+		combo = afterInput();
+	}
+
+	function onblur(): void {
+		combo = afterBlur(combo, pressing);
+	}
+
+	function keepFocus(event: Event): void {
+		event.preventDefault();
+	}
+
+	function press(event: Event): void {
+		pressing = true;
+		keepFocus(event);
+	}
+
+	// The pointer was released or lost without a click on a suggestion, such as a scroll that began
+	// on the list. The list closes if the field no longer has focus.
+	function release(): void {
+		pressing = false;
+		if (input !== undefined && document.activeElement !== input) combo = CLOSED;
+	}
+</script>
+
+<div class="field">
+	<label for={id}>{label}</label>
+	<div class="combobox">
+		<input
+			{id}
+			{name}
+			bind:this={input}
+			bind:value
+			type="text"
+			class="code"
+			role="combobox"
+			aria-autocomplete="list"
+			aria-expanded={expanded}
+			aria-controls={listId}
+			aria-activedescendant={expanded && combo.highlight >= 0
+				? optionId(combo.highlight)
+				: undefined}
+			aria-invalid={error ? 'true' : undefined}
+			aria-describedby={describedBy}
+			{required}
+			maxlength="3"
+			pattern={characterPattern('letters', 3)}
+			title="Three letters, such as AAA."
+			use:allowCharacters={'letters'}
+			autocomplete="off"
+			autocapitalize="characters"
+			autocorrect="off"
+			spellcheck="false"
+			enterkeyhint="done"
+			{placeholder}
+			{oninput}
+			{onkeydown}
+			{onblur}
+		/>
+		<ul id={listId} role="listbox" aria-label="{label} suggestions" hidden={!expanded}>
+			{#each matches as airport, index (airport.code)}
+				<!--
+					Focus stays in the input, so a suggestion is not focusable and takes no key: the input's
+					keys choose it, and this click is for a pointer or a tap.
+				-->
+				<!-- svelte-ignore a11y_click_events_have_key_events -->
+				<li
+					id={optionId(index)}
+					role="option"
+					aria-selected={index === combo.highlight}
+					class:highlight={index === combo.highlight}
+					onpointerdown={press}
+					onmousedown={keepFocus}
+					onpointerup={release}
+					onpointercancel={release}
+					onclick={() => choose(index)}
+				>
+					{describeAirport(airport)}
+				</li>
+			{/each}
+		</ul>
+	</div>
+	<div id="{id}-status" class="visually-hidden" role="status">{status}</div>
+	{#if hint}
+		<small id="{id}-hint" class="hint">{hint}</small>
+	{/if}
+	{#if error}
+		<small id="{id}-error" class="error">{error}</small>
+	{/if}
+</div>
+
+<style>
+	.field {
+		margin-block-end: 1rem;
+	}
+
+	label {
+		display: block;
+		font-weight: 600;
+	}
+
+	small {
+		display: block;
+	}
+
+	.error {
+		color: #b00020;
+	}
+
+	[aria-invalid='true'] {
+		border-color: #b00020;
+	}
+
+	.combobox {
+		position: relative;
+	}
+
+	/* A font size of 16 pixels or more keeps iOS from zooming the page when the field is focused. */
+	input {
+		font-size: 1rem;
+	}
+
+	/* The field holds capitals, as the server upper-cases a code. This changes how the text is
+	   drawn, not the value it holds. */
+	.code {
+		text-transform: uppercase;
+	}
+
+	ul {
+		position: absolute;
+		inset-inline: 0;
+		z-index: 1;
+		margin: 0;
+		padding: 0;
+		list-style: none;
+		background: #ffffff;
+		color: #000000;
+		border: 1px solid #767676;
+		max-width: 100%;
+	}
+
+	ul[hidden] {
+		display: none;
+	}
+
+	/* Each suggestion is at least 44 pixels tall, a size a fingertip hits. */
+	li {
+		min-height: 2.75rem;
+		box-sizing: border-box;
+		padding: 0.5rem 0.75rem;
+		display: flex;
+		align-items: center;
+		cursor: pointer;
+		touch-action: manipulation;
+		-webkit-tap-highlight-color: transparent;
+	}
+
+	li.highlight {
+		background: #1a56db;
+		color: #ffffff;
+	}
+
+	li:hover:not(.highlight) {
+		background: #e5e7eb;
+	}
+
+	.visually-hidden {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		margin: -1px;
+		padding: 0;
+		overflow: hidden;
+		clip-path: inset(50%);
+		white-space: nowrap;
+	}
+</style>

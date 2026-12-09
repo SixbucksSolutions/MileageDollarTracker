@@ -140,6 +140,8 @@ AUD tag, and every push to `main` migrates the remote database and deploys the W
 The airport table (card #41) is committed as `src/lib/airports-data.ts`: 698 airports in the US and its territories with an IATA
 code and scheduled service, from OurAirports' public-domain data, and `src/lib/airports.ts` looks a
 code up and searches the table. Nothing uses it yet; the form and the rules will (#44 to #46).
+The airport input (card #45), `src/lib/components/AirportInput.svelte`, suggests airports from that table as a
+code is typed, but no page uses it yet; the flight form will (#46).
 
 v0.01, Skeleton and sign-in, was demonstrated on 2026-12-09: Terry signed in with Google and
 the deployed page showed schema version 1.
