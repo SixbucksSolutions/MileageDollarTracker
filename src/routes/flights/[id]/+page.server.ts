@@ -44,6 +44,8 @@ export const actions: Actions = {
 
 	delete: async ({ params, request }) => {
 		const id = parseId(params.id);
+		// A flight that is gone MUST be answered with 404 before the confirmation is checked.
+		if ((await getFlight(env.DB, id)) === null) error(404, 'Flight not found.');
 		const form = await request.formData();
 		// The checkbox is `required` in the page, and the server MUST check it as well.
 		if (form.get('confirm') !== 'yes') {

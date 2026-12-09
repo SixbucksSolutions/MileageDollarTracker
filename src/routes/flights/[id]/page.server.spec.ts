@@ -230,6 +230,10 @@ describe('delete action', () => {
 		expect(await getFlight(db, other)).not.toBeNull();
 	});
 
+	it('answers 404, not 400, to an unconfirmed delete of an id that is not saved', async () => {
+		await expectNotFound(() => runDelete(eventFor('999', {})));
+	});
+
 	it('answers 404 to an id that is not saved, and to a second delete', async () => {
 		const id = await createFlight(db, sample);
 		await expectRedirectToFlights(() => runDelete(eventFor(String(id), { confirm: 'yes' })));

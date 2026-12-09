@@ -6,6 +6,9 @@
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
+
+	const id = $props.id();
+	const deleteErrorId = `${id}-delete-error`;
 </script>
 
 <svelte:head>
@@ -13,8 +16,9 @@
 </svelte:head>
 
 <!--
-	The list page belongs to another story, so `resolve()` cannot type its route yet. The app has no
-	base path, which makes a plain link correct. Switch to `resolve('/flights')` once the page exists.
+	The plain href is used because `/flights` does not exist on this branch, so `resolve()` cannot
+	type its route yet. The app has no base path, which makes a plain link correct. `resolve()`
+	becomes possible once the list page exists.
 -->
 <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
 <p><a href="/flights">Back to flights</a></p>
@@ -37,13 +41,30 @@
 
 <form method="POST" action="?/delete">
 	{#if form?.deleteError}
-		<p class="error" role="alert">{form.deleteError}</p>
+		<p id={deleteErrorId} class="error" role="alert">{form.deleteError}</p>
 	{/if}
 	<p>
 		<label>
-			<input type="checkbox" name="confirm" value="yes" required />
+			<input
+				type="checkbox"
+				name="confirm"
+				value="yes"
+				required
+				aria-invalid={form?.deleteError ? 'true' : undefined}
+				aria-describedby={form?.deleteError ? deleteErrorId : undefined}
+			/>
 			Yes, delete this flight. This cannot be undone.
 		</label>
 	</p>
 	<button type="submit">Delete flight</button>
 </form>
+
+<style>
+	.error {
+		color: #b00020;
+	}
+
+	[aria-invalid='true'] {
+		outline: 2px solid #b00020;
+	}
+</style>
