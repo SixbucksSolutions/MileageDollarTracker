@@ -71,6 +71,7 @@ Decided 2026-12-08:
 | Sign-in | Cloudflare Access with Google login, in front of every route |
 | Tooling | SvelteKit 3 with `@sveltejs/adapter-cloudflare`, and Cloudflare's `cf` CLI rather than `wrangler`, which Cloudflare's docs now describe as replaced (added 2026-12-09) |
 | Deploys | GitHub Actions only, with the Cloudflare token kept as a repository secret |
+| Browser | JavaScript is required, through v1.0 (Terry, 2026-12-09: "let's require JS for v1.0. as I'm the only user it's very safe. Simplifies a lot"). Pages need not work without it, and show a notice when it is off. The server still checks every request in full, because a request does not have to come from the app's own pages |
 
 **Why Cloudflare over AWS serverless:** the app has one user and a few dozen visits a year, so load
 doesn't matter. The deciding factors are how easy it is to write and how cheap it is to host, and
@@ -120,7 +121,7 @@ the deployed page showed schema version 1.
 
 v0.02, Flights, was demonstrated on 2026-12-09: Terry added a flight, reloaded, edited it and deleted it on the deployed app. His changes from the demo, the flight number, the airline fixed at `UA` and an Actions column, are the epic's last story. Migration `0002` adds the `flights` table at schema
 version 2, and the app lists flights at `/flights`, adds them at `/flights/new`, and edits and
-deletes them at `/flights/<id>`, every write through a form action that works without JavaScript.
+deletes them at `/flights/<id>`, every write through a form action.
 
 ## Development
 
