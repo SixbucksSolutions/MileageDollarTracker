@@ -5,6 +5,12 @@
 // Every query MUST use bound parameters, and a value MUST NOT be interpolated into SQL. Money is
 // integer cents, and nothing here converts it to a float.
 //
+// A flight's id is a UUIDv4, kept in the `uuid` column and written by `createFlight` from
+// `crypto.randomUUID()`. The integer `id` column stays until v0.03's table rebuild, so no code here
+// reads, writes or returns it, and nothing outside this file ever sees it: a query keys on `uuid`,
+// and an update never changes it. The one use of the integer key is the migration's trigger
+// `flights_fill_uuid`, which fills a row that arrived without a uuid.
+//
 // The airline and the currency are constants of the deployment, not inputs. Both carrier columns and
 // the currency column stay in the table, and every write puts `AIRLINE` in both carrier columns and
 // `CURRENCY` in the currency column, whatever the caller supplies.
@@ -41,14 +47,14 @@ export type FlightInput = {
 };
 
 /**
- * A stored flight: its input fields, the id the database assigned, the airline as stored, which is
+ * A stored flight: its input fields, its id, which is its UUIDv4 in lower case, the airline as stored, which is
  * read from `operating_carrier`, and the currency as stored. A row saved before the currency became
  * a constant can hold a code other than `CURRENCY`.
  */
-export type Flight = FlightInput & { id: number; airline: string; currency: string };
+export type Flight = FlightInput & { id: string; airline: string; currency: string };
 
 type FlightRow = {
-	id: number;
+	uuid: string;
 	departure_date: string;
 	origin: string;
 	destination: string;
@@ -64,12 +70,12 @@ type FlightRow = {
 };
 
 const columns =
-	'id, departure_date, origin, destination, operating_carrier, flight_number, cabin, ' +
+	'uuid, departure_date, origin, destination, operating_carrier, flight_number, cabin, ' +
 	'fare_class, price_cents, currency, pqp, pqf, flown_miles';
 
 function toFlight(row: FlightRow): Flight {
 	return {
-		id: row.id,
+		id: row.uuid,
 		departureDate: row.departure_date,
 		origin: row.origin,
 		destination: row.destination,
@@ -111,6 +117,8 @@ function toParams(input: FlightInput): (string | number | null)[] {
 	];
 }
 
+// The columns an update replaces. An insert adds `uuid` in front of them, and an update never
+// touches it.
 const writeColumns = [
 	'departure_date',
 	'origin',
@@ -128,13 +136,18 @@ const writeColumns = [
 ];
 
 /**
- * Lists every flight, newest departure date first and, within a date, newest id first.
+ * Lists every flight, newest departure date first and, within a date, newest added first.
+ *
+ * Flights on one date are ordered by `created_at` descending, which keeps the order the integer
+ * key gave, and last by uuid. `created_at` has a resolution of one second, so flights added in
+ * the same second are ordered by uuid, which is arbitrary but is the same on every call. The
+ * order never depends on the integer key, which goes away in v0.03.
  *
  * Throws when the database fails, so a caller sees the failure instead of an empty list.
  */
 export async function listFlights(db: D1Database): Promise<Flight[]> {
 	const { results } = await db
-		.prepare(`SELECT ${columns} FROM flights ORDER BY departure_date DESC, id DESC`)
+		.prepare(`SELECT ${columns} FROM flights ORDER BY departure_date DESC, created_at DESC, uuid`)
 		.bind()
 		.all<FlightRow>();
 	return results.map(toFlight);
@@ -145,28 +158,30 @@ export async function listFlights(db: D1Database): Promise<Flight[]> {
  *
  * Returns null when no flight has that id, and throws when the database fails.
  */
-export async function getFlight(db: D1Database, id: number): Promise<Flight | null> {
+export async function getFlight(db: D1Database, id: string): Promise<Flight | null> {
 	const row = await db
-		.prepare(`SELECT ${columns} FROM flights WHERE id = ?`)
+		.prepare(`SELECT ${columns} FROM flights WHERE uuid = ?`)
 		.bind(id)
 		.first<FlightRow>();
 	return row ? toFlight(row) : null;
 }
 
 /**
- * Stores a new flight and returns its id.
+ * Stores a new flight under a fresh `crypto.randomUUID()` and returns that id.
  *
  * Throws when the database refuses the row, for example when a CHECK constraint fails. A caller
  * MUST validate the input first and SHOULD treat a throw as an unexpected failure, so the
  * constraints stay a last line of defence and not the form's error messages.
  */
-export async function createFlight(db: D1Database, input: FlightInput): Promise<number> {
-	const placeholders = writeColumns.map(() => '?').join(', ');
-	const result = await db
-		.prepare(`INSERT INTO flights (${writeColumns.join(', ')}) VALUES (${placeholders})`)
-		.bind(...toParams(input))
+export async function createFlight(db: D1Database, input: FlightInput): Promise<string> {
+	const id = crypto.randomUUID();
+	const insertColumns = ['uuid', ...writeColumns];
+	const placeholders = insertColumns.map(() => '?').join(', ');
+	await db
+		.prepare(`INSERT INTO flights (${insertColumns.join(', ')}) VALUES (${placeholders})`)
+		.bind(id, ...toParams(input))
 		.run();
-	return result.meta.last_row_id;
+	return id;
 }
 
 /**
@@ -177,12 +192,12 @@ export async function createFlight(db: D1Database, input: FlightInput): Promise<
  */
 export async function updateFlight(
 	db: D1Database,
-	id: number,
+	id: string,
 	input: FlightInput
 ): Promise<boolean> {
 	const assignments = writeColumns.map((column) => `${column} = ?`).join(', ');
 	const result = await db
-		.prepare(`UPDATE flights SET ${assignments}, updated_at = datetime('now') WHERE id = ?`)
+		.prepare(`UPDATE flights SET ${assignments}, updated_at = datetime('now') WHERE uuid = ?`)
 		.bind(...toParams(input), id)
 		.run();
 	return result.meta.changes > 0;
@@ -193,7 +208,7 @@ export async function updateFlight(
  *
  * Returns false when no flight has that id, and throws when the database fails.
  */
-export async function deleteFlight(db: D1Database, id: number): Promise<boolean> {
-	const result = await db.prepare('DELETE FROM flights WHERE id = ?').bind(id).run();
+export async function deleteFlight(db: D1Database, id: string): Promise<boolean> {
+	const result = await db.prepare('DELETE FROM flights WHERE uuid = ?').bind(id).run();
 	return result.meta.changes > 0;
 }

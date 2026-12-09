@@ -5,7 +5,7 @@ import type { Flight } from '#lib/server/flights.ts';
 
 // Every value is fictional: made-up routes on dates far in the past or the future.
 const flight: Flight = {
-	id: 7,
+	id: '3f2b8c1e-9d4a-4e7b-8a6c-0b1d2e3f4a5b',
 	airline: 'UA',
 	departureDate: '2199-11-30',
 	origin: 'ZZA',
@@ -78,21 +78,26 @@ describe('the flight list', () => {
 	it('gives each row an Edit link to its own flight, named for the flight, with a hidden glyph', () => {
 		const body = html([
 			flight,
-			{ ...flight, id: 8, departureDate: '1901-03-04', flightNumber: null },
-			{ ...flight, id: 9, flightNumber: 4322 }
+			{
+				...flight,
+				id: '7c0d1e2f-3a4b-4c5d-9e6f-1a2b3c4d5e6f',
+				departureDate: '1901-03-04',
+				flightNumber: null
+			},
+			{ ...flight, id: 'a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d', flightNumber: 4322 }
 		]);
 		const links = [...body.matchAll(/<a\b[^>]*class="action"[^>]*>/g)]
 			.map((match) => match[0])
 			.filter((link) => link.includes('title="Edit"'));
 		expect(links).toHaveLength(3);
-		expect(links[0]).toContain('href="/flights/7"');
+		expect(links[0]).toContain('href="/flights/3f2b8c1e-9d4a-4e7b-8a6c-0b1d2e3f4a5b"');
 		expect(links[0]).toContain('title="Edit"');
 		expect(links[0]).toContain('aria-label="Edit flight 1234 on 2199-11-30 from ZZA to ZZB"');
 		// A flight with no number keeps the wording without one.
-		expect(links[1]).toContain('href="/flights/8"');
+		expect(links[1]).toContain('href="/flights/7c0d1e2f-3a4b-4c5d-9e6f-1a2b3c4d5e6f"');
 		expect(links[1]).toContain('aria-label="Edit the flight on 1901-03-04 from ZZA to ZZB"');
 		// Two flights on the same date and route have different names, by their numbers.
-		expect(links[2]).toContain('href="/flights/9"');
+		expect(links[2]).toContain('href="/flights/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d"');
 		expect(links[2]).toContain('aria-label="Edit flight 4322 on 2199-11-30 from ZZA to ZZB"');
 		const actionsCell = firstRow(body).at(-1) ?? '';
 		expect(actionsCell).toMatch(/<svg[^>]*aria-hidden="true"[^>]*focusable="false"/);
@@ -102,8 +107,13 @@ describe('the flight list', () => {
 	it('gives each row a Delete button after the Edit link, named for the flight, with no href', () => {
 		const body = html([
 			flight,
-			{ ...flight, id: 8, departureDate: '1901-03-04', flightNumber: null },
-			{ ...flight, id: 9, flightNumber: 4322 }
+			{
+				...flight,
+				id: '7c0d1e2f-3a4b-4c5d-9e6f-1a2b3c4d5e6f',
+				departureDate: '1901-03-04',
+				flightNumber: null
+			},
+			{ ...flight, id: 'a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d', flightNumber: 4322 }
 		]);
 		const buttons = [...body.matchAll(/<button\b[^>]*class="action"[^>]*>/g)].map((m) => m[0]);
 		expect(buttons).toHaveLength(3);
@@ -125,7 +135,7 @@ describe('the flight list', () => {
 	});
 
 	it('links to no delete page', () => {
-		const body = html([flight, { ...flight, id: 8 }]);
+		const body = html([flight, { ...flight, id: '7c0d1e2f-3a4b-4c5d-9e6f-1a2b3c4d5e6f' }]);
 		expect(body).not.toMatch(/href="[^"]*\/delete/);
 		expect(body).not.toContain('<form');
 	});

@@ -2,16 +2,21 @@
 //
 // RFC 2119 keywords; the capitals are load-bearing.
 //
-// Every route under `/flights/[id]` MUST read its `id` with `parseId`, so that a missing or
+// Every route under `/flights/[id]` MUST read its `id` with `parseFlightId`, so that a missing or
 // malformed id is answered the same way on every page.
 import { error } from '@sveltejs/kit';
 
+// A lower-case canonical UUIDv4: version nibble 4, variant nibble 8, 9, a or b. The pattern has
+// no flags, so upper case does not match, and without the `m` flag `$` matches only at the very
+// end, so a trailing newline does not match either.
+const flightId = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
 /**
- * Reads the route's `id` as a positive integer, or answers 404. Only digits are accepted, with no
- * sign, no leading zero, no decimal point and no exponent, and the value MUST be a safe integer.
+ * Reads the route's `id` as a flight's UUIDv4, or answers 404. Only a lower-case canonical UUIDv4
+ * is accepted, so an old integer id such as `5` is answered with 404, and so is a UUID in upper
+ * case, in braces, without hyphens or with any other version or variant.
  */
-export function parseId(raw: string | undefined): number {
-	const id = raw !== undefined && /^[1-9]\d*$/.test(raw) ? Number(raw) : NaN;
-	if (!Number.isSafeInteger(id)) error(404, 'Flight not found.');
-	return id;
+export function parseFlightId(raw: string | undefined): string {
+	if (raw === undefined || !flightId.test(raw)) error(404, 'Flight not found.');
+	return raw;
 }

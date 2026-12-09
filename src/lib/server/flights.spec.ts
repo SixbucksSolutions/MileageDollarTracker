@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
 	createFlight,
 	deleteFlight,
@@ -10,6 +10,8 @@ import {
 import { startTestDb, type TestDb } from './test-support/miniflare-d1.ts';
 
 // Every value is fictional: made-up routes on dates far in the past or the future.
+const uuidV4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
 const sample: FlightInput = {
 	departureDate: '2199-11-30',
 	origin: 'ZZA',
@@ -42,11 +44,11 @@ afterAll(async () => {
 });
 
 describe('the migrations', () => {
-	it('record 3 as the newest schema version', async () => {
+	it('record 4 as the newest schema version', async () => {
 		const row = await db
 			.prepare('SELECT version FROM schema_version ORDER BY version DESC LIMIT 1')
 			.first<{ version: number }>();
-		expect(row?.version).toBe(3);
+		expect(row?.version).toBe(4);
 	});
 });
 
@@ -109,7 +111,7 @@ describe('createFlight and getFlight', () => {
 		await updateFlight(db, updatedId, sneaky);
 		for (const id of [createdId, updatedId]) {
 			const row = await db
-				.prepare('SELECT operating_carrier, marketing_carrier FROM flights WHERE id = ?')
+				.prepare('SELECT operating_carrier, marketing_carrier FROM flights WHERE uuid = ?')
 				.bind(id)
 				.first();
 			expect(row).toEqual({ operating_carrier: 'UA', marketing_carrier: 'UA' });
@@ -123,7 +125,7 @@ describe('createFlight and getFlight', () => {
 		const updatedId = await createFlight(db, sample);
 		await updateFlight(db, updatedId, sneaky);
 		for (const id of [createdId, updatedId]) {
-			const row = await db.prepare('SELECT currency FROM flights WHERE id = ?').bind(id).first();
+			const row = await db.prepare('SELECT currency FROM flights WHERE uuid = ?').bind(id).first();
 			expect(row).toEqual({ currency: 'USD' });
 			expect((await getFlight(db, id))?.currency).toBe('USD');
 		}
@@ -131,14 +133,14 @@ describe('createFlight and getFlight', () => {
 
 	it('reads the currency of a row saved before the currency was a constant', async () => {
 		const id = await createFlight(db, sample);
-		await db.prepare("UPDATE flights SET currency = 'EUR' WHERE id = ?").bind(id).run();
+		await db.prepare("UPDATE flights SET currency = 'EUR' WHERE uuid = ?").bind(id).run();
 		expect((await getFlight(db, id))?.currency).toBe('EUR');
 		expect((await listFlights(db))[0].currency).toBe('EUR');
 	});
 
 	it('reads the airline from the operating_carrier column', async () => {
 		const id = await createFlight(db, sample);
-		await db.prepare("UPDATE flights SET operating_carrier = 'ZQ' WHERE id = ?").bind(id).run();
+		await db.prepare("UPDATE flights SET operating_carrier = 'ZQ' WHERE uuid = ?").bind(id).run();
 		expect((await getFlight(db, id))?.airline).toBe('ZQ');
 		expect((await listFlights(db))[0].airline).toBe('ZQ');
 	});
@@ -147,21 +149,41 @@ describe('createFlight and getFlight', () => {
 		const id = await createFlight(db, { ...sample, pqf: false });
 		const row = await db
 			.prepare(
-				'SELECT pqf, typeof(pqf) AS pqf_type, typeof(price_cents) AS price_type FROM flights WHERE id = ?'
+				'SELECT pqf, typeof(pqf) AS pqf_type, typeof(price_cents) AS price_type FROM flights WHERE uuid = ?'
 			)
 			.bind(id)
 			.first();
 		expect(row).toMatchObject({ pqf: 0, pqf_type: 'integer', price_type: 'integer' });
 	});
 
-	it('assigns increasing ids', async () => {
-		const first = await createFlight(db, sample);
-		const second = await createFlight(db, sample);
-		expect(second).toBeGreaterThan(first);
+	it('returns a fresh lower-case UUIDv4 for every flight, and stores it in the uuid column', async () => {
+		const ids = new Set<string>();
+		for (let i = 0; i < 20; i++) {
+			const id = await createFlight(db, sample);
+			expect(id).toMatch(uuidV4);
+			ids.add(id);
+			const row = await db.prepare('SELECT uuid FROM flights WHERE uuid = ?').bind(id).first();
+			expect(row).toEqual({ uuid: id });
+		}
+		expect(ids.size).toBe(20);
 	});
 
-	it('returns null for a missing id', async () => {
-		expect(await getFlight(db, 999)).toBeNull();
+	it('writes the uuid from crypto.randomUUID', async () => {
+		const spy = vi
+			.spyOn(crypto, 'randomUUID')
+			.mockReturnValue('3f2b8c1e-9d4a-4e7b-8a6c-0b1d2e3f4a5b');
+		try {
+			expect(await createFlight(db, sample)).toBe('3f2b8c1e-9d4a-4e7b-8a6c-0b1d2e3f4a5b');
+		} finally {
+			spy.mockRestore();
+		}
+	});
+
+	it('returns null for a missing id, and for the integer key of a saved flight', async () => {
+		await createFlight(db, sample);
+		expect(await getFlight(db, '3f2b8c1e-9d4a-4e7b-8a6c-0b1d2e3f4a5b')).toBeNull();
+		const row = await db.prepare('SELECT id FROM flights').first<{ id: number }>();
+		expect(await getFlight(db, String(row?.id))).toBeNull();
 	});
 });
 
@@ -179,7 +201,7 @@ describe('bound parameters', () => {
 		pqf: true,
 		flownMiles: 8686868
 	};
-	const markerId = 5151515;
+	const markerId = '5151515a-bbbb-4ccc-8ddd-eeeeeeeeeeee';
 	const distinctive = [
 		marker.departureDate,
 		marker.origin,
@@ -235,18 +257,58 @@ describe('listFlights', () => {
 		expect(await listFlights(db)).toEqual([]);
 	});
 
-	it('orders by newest departure date, then newest id', async () => {
+	/** Sets a flight's created_at, which has a resolution of one second. */
+	async function createdAt(id: string, value: string) {
+		await db.prepare('UPDATE flights SET created_at = ? WHERE uuid = ?').bind(value, id).run();
+	}
+
+	it('orders by newest departure date, then newest added first', async () => {
 		const oldest = await createFlight(db, { ...sample, departureDate: '1901-03-04' });
-		const sameDayFirst = await createFlight(db, { ...sample, departureDate: '2199-11-30' });
 		const newest = await createFlight(db, { ...sample, departureDate: '2200-01-02' });
-		const sameDaySecond = await createFlight(db, { ...sample, departureDate: '2199-11-30' });
+		// Two flights on one date, so only created_at tells them apart. The one added first has the
+		// route that would sort second, so a route order would also show up as a failure.
+		const addedFirst = await createFlight(db, { ...sample, origin: 'ZZC' });
+		const addedSecond = await createFlight(db, { ...sample, origin: 'ZZA' });
+		await createdAt(addedFirst, '2199-01-01 00:00:01');
+		await createdAt(addedSecond, '2199-01-01 00:00:02');
 		const flights = await listFlights(db);
-		expect(flights.map((flight) => flight.id)).toEqual([
-			newest,
-			sameDaySecond,
-			sameDayFirst,
-			oldest
-		]);
+		expect(flights.map((flight) => flight.id)).toEqual([newest, addedSecond, addedFirst, oldest]);
+	});
+
+	it('lists the flight with the later created_at first, whichever was saved first', async () => {
+		const savedFirst = await createFlight(db, sample);
+		const savedSecond = await createFlight(db, sample);
+		await createdAt(savedFirst, '2199-01-01 00:00:09');
+		await createdAt(savedSecond, '2199-01-01 00:00:01');
+		const flights = await listFlights(db);
+		expect(flights.map((flight) => flight.id)).toEqual([savedFirst, savedSecond]);
+	});
+
+	it('orders flights added in the same second by uuid, the same on every call', async () => {
+		const ids = [await createFlight(db, sample), await createFlight(db, sample)];
+		for (const id of ids) await createdAt(id, '2199-01-01 00:00:05');
+		const expected = [...ids].sort();
+		expect((await listFlights(db)).map((flight) => flight.id)).toEqual(expected);
+		expect((await listFlights(db)).map((flight) => flight.id)).toEqual(expected);
+	});
+
+	it('does not depend on the integer key: reversing every key leaves the order alone', async () => {
+		const first = await createFlight(db, sample);
+		const second = await createFlight(db, sample);
+		await createdAt(first, '2199-01-01 00:00:01');
+		await createdAt(second, '2199-01-01 00:00:02');
+		const before = (await listFlights(db)).map((flight) => flight.id);
+		expect(before).toEqual([second, first]);
+		await db.prepare('UPDATE flights SET id = 1000 - id').run();
+		expect((await listFlights(db)).map((flight) => flight.id)).toEqual(before);
+	});
+
+	it('returns no integer key from any read', async () => {
+		await createFlight(db, sample);
+		for (const flight of await listFlights(db)) {
+			expect(typeof flight.id).toBe('string');
+			expect(Object.keys(flight)).not.toContain('uuid');
+		}
 	});
 });
 
@@ -273,13 +335,13 @@ describe('updateFlight', () => {
 		const id = await createFlight(db, sample);
 		await db
 			.prepare(
-				"UPDATE flights SET created_at = '1901-01-01 00:00:00', updated_at = '1901-01-01 00:00:00' WHERE id = ?"
+				"UPDATE flights SET created_at = '1901-01-01 00:00:00', updated_at = '1901-01-01 00:00:00' WHERE uuid = ?"
 			)
 			.bind(id)
 			.run();
 		await updateFlight(db, id, { ...sample, pqp: 1 });
 		const row = await db
-			.prepare('SELECT created_at, updated_at FROM flights WHERE id = ?')
+			.prepare('SELECT created_at, updated_at FROM flights WHERE uuid = ?')
 			.bind(id)
 			.first<{ created_at: string; updated_at: string }>();
 		expect(row?.created_at).toBe('1901-01-01 00:00:00');
@@ -294,8 +356,19 @@ describe('updateFlight', () => {
 		expect((await getFlight(db, other))?.pqp).toBe(sample.pqp);
 	});
 
-	it('returns false for a missing id', async () => {
-		expect(await updateFlight(db, 999, sample)).toBe(false);
+	it('returns false for a missing id, and for the integer key of a saved flight', async () => {
+		expect(await updateFlight(db, '3f2b8c1e-9d4a-4e7b-8a6c-0b1d2e3f4a5b', sample)).toBe(false);
+		await createFlight(db, sample);
+		const row = await db.prepare('SELECT id FROM flights').first<{ id: number }>();
+		expect(await updateFlight(db, String(row?.id), { ...sample, pqp: 1 })).toBe(false);
+	});
+
+	it('never changes the flight’s uuid', async () => {
+		const id = await createFlight(db, sample);
+		await updateFlight(db, id, { ...sample, pqp: 1 });
+		await updateFlight(db, id, { ...sample, origin: 'ZZC' });
+		const rows = await db.prepare('SELECT uuid FROM flights').all<{ uuid: string }>();
+		expect(rows.results).toEqual([{ uuid: id }]);
 	});
 
 	it('throws when the new values break a constraint, and keeps the old row', async () => {
@@ -315,7 +388,7 @@ describe('deleteFlight', () => {
 	});
 
 	it('returns false for a missing id, and for one already deleted', async () => {
-		expect(await deleteFlight(db, 999)).toBe(false);
+		expect(await deleteFlight(db, '3f2b8c1e-9d4a-4e7b-8a6c-0b1d2e3f4a5b')).toBe(false);
 		const id = await createFlight(db, sample);
 		await deleteFlight(db, id);
 		expect(await deleteFlight(db, id)).toBe(false);
@@ -369,7 +442,11 @@ describe('the flights table constraints', () => {
 		flown_miles)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
 
-	/** Inserts a row with D1's own prepare, bind and run, so no code under test can tidy it up. */
+	/**
+	 * Inserts a row with D1's own prepare, bind and run, so no code under test can tidy it up. The
+	 * insert names no uuid, as the code deployed before migration 0004 does, so the trigger
+	 * flights_fill_uuid also updates the row and `meta.changes` is 2, not 1.
+	 */
 	async function insertRow(overrides: RawRow) {
 		const row = {
 			...sample,
@@ -400,7 +477,7 @@ describe('the flights table constraints', () => {
 	}
 
 	it('accepts the sample row, so each refusal below is caused by its own change', async () => {
-		expect((await insertRow({})).meta.changes).toBe(1);
+		expect((await insertRow({})).meta.changes).toBeGreaterThanOrEqual(1);
 	});
 
 	it.each(rejected)('refuses %s', async (_name, overrides) => {
@@ -414,11 +491,11 @@ describe('the flights table constraints', () => {
 			flownMiles: null,
 			priceCents: 0
 		});
-		expect(result.meta.changes).toBe(1);
+		expect(result.meta.changes).toBeGreaterThanOrEqual(1);
 	});
 
 	it.each([1, 9999, null])('accepts the flight number %s', async (flightNumber) => {
-		expect((await insertRow({ flightNumber })).meta.changes).toBe(1);
+		expect((await insertRow({ flightNumber })).meta.changes).toBeGreaterThanOrEqual(1);
 	});
 
 	it('stores the text "12" as the integer 12, because the column has integer affinity', async () => {

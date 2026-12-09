@@ -14,7 +14,7 @@
 	let { flight, cancel, detailsId }: { flight: Flight; cancel: Snippet; detailsId?: string } =
 		$props();
 
-	const action = $derived(`${resolve('/flights/[id]', { id: String(flight.id) })}?/delete`);
+	const action = $derived(`${resolve('/flights/[id]', { id: flight.id })}?/delete`);
 </script>
 
 <dl id={detailsId}>

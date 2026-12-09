@@ -76,7 +76,7 @@ describe('the add-flight page', () => {
 		expect(thrown).toMatchObject({ status: 303, location: '/flights' });
 
 		const saved = (await listFlights(testDb!.db)).map(({ id, ...fields }) => {
-			expect(Number.isInteger(id)).toBe(true);
+			expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
 			return fields;
 		});
 		expect(saved).toEqual([

@@ -2,6 +2,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { setWorkerEnv } from '#lib/server/test-support/platform.ts';
 import { createFlight, type Flight, type FlightInput } from '#lib/server/flights.ts';
 import { startTestDb, type TestDb } from '#lib/server/test-support/miniflare-d1.ts';
+import { render } from 'svelte/server';
+import Page from './+page.svelte';
 
 // Every value is fictional: made-up routes on dates far in the past or the future.
 const older: FlightInput = {
@@ -74,5 +76,33 @@ describe('the flight list page', () => {
 			{ id: newerId, airline: 'UA', currency: 'USD', ...newer },
 			{ id: olderId, airline: 'UA', currency: 'USD', ...older }
 		]);
+	});
+
+	it('shows no integer key in the data or the page, only UUIDs in the addresses', async () => {
+		const olderId = await createFlight(testDb!.db, older);
+		const newerId = await createFlight(testDb!.db, newer);
+		const keys = await testDb!.db.prepare('SELECT id FROM flights').all<{ id: number }>();
+		expect(keys.results).toHaveLength(2);
+
+		const data = await callLoad();
+		expect(data.flights.map((flight) => flight.id)).toEqual([newerId, olderId]);
+		for (const flight of data.flights) {
+			expect(typeof flight.id).toBe('string');
+			expect(Object.keys(flight).sort()).toEqual(
+				['id', 'airline', 'currency', ...Object.keys(older)].sort()
+			);
+		}
+
+		const props = { data, params: {}, form: null };
+		const body = render(Page, { props }).body;
+		// Every flight address is `/flights/new` or `/flights/<uuid>`, and none is an integer.
+		const addresses = [...body.matchAll(/\/flights\/([^"?#\s]*)/g)].map((match) => match[1]);
+		expect(addresses.filter((segment) => segment !== 'new').sort()).toEqual(
+			[newerId, olderId].sort()
+		);
+		for (const { id } of keys.results) {
+			expect(body).not.toMatch(new RegExp(`/flights/${id}(?![0-9a-f-])`));
+		}
+		expect(body).not.toMatch(/\/flights\/\d+(?![0-9a-f-])/);
 	});
 });
