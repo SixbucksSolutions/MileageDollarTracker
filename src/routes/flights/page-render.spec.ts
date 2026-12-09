@@ -191,14 +191,16 @@ describe('the flight list on a narrow window', () => {
 
 	it('does not override the no-wrap rule for any other th or td selector', () => {
 		expect(style.replace(rule('th,td'), '')).not.toMatch(/white-space:\s*(?!nowrap)/);
+		expect(style).not.toMatch(/text-wrap-mode:\s*wrap|text-wrap:\s*wrap/);
 	});
 
-	it('scrolls the table sideways in its own container, never the page', () => {
+	it('puts the table in a sideways-scrolling container', () => {
 		const body = html([flight]);
 		expect(body).toMatch(
-			/<div class="scroller" role="region" aria-label="Flights" tabindex="0"><table>/
+			/<div class="scroller" role="region" aria-labelledby="flights-caption" tabindex="0"><table>/
 		);
 		expect(body).toMatch(/<\/table><\/div>/);
+		expect(body).toContain('<caption id="flights-caption">');
 		expect(rule('.scroller')).toMatch(/overflow-x:\s*auto\s*;/);
 		expect(rule('.scroller')).toMatch(/max-width:\s*100%\s*;/);
 	});

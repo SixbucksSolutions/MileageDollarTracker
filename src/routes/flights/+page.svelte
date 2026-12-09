@@ -38,9 +38,9 @@
 {:else}
 	<!-- A scrolling region takes focus, so that a keyboard can scroll it. -->
 	<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-	<div class="scroller" role="region" aria-label="Flights" tabindex="0">
+	<div class="scroller" role="region" aria-labelledby="flights-caption" tabindex="0">
 		<table>
-			<caption>Every flight, newest departure first</caption>
+			<caption id="flights-caption">Every flight, newest departure first</caption>
 			<thead>
 				<tr>
 					<th scope="col">Date</th>
