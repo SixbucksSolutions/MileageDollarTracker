@@ -11,6 +11,10 @@ import {
 
 const HEADER = 'Transaction Date,Activity Type,Description,PQF,PQP,PQM,PQS,PQD,Miles';
 
+/** The reason for a row whose Activity Type is a flight and whose Description is not. */
+const NOT_A_FLIGHT =
+	'The activity is a flight, but its Description is not a carrier, a number and a route.';
+
 /** One row of the documented format, with a date, a type, a description, PQF and PQP. */
 function row(date: string, type: string, description: string, pqf = '', pqp = ''): string {
 	return `${date},${type},${description},${pqf},${pqp},,,,`;
@@ -256,30 +260,29 @@ describe('a flight', () => {
 				HEADER,
 				row('2099-01-01', 'Flight', 'Z9 9999 AAA - BBB', '1', '5'),
 				row('2099-01-01', 'Flight', '9Z 9999 AAA - BBB', '1', '5'),
-				row('2099-01-01', 'Partner', '99 9999 AAA - BBB', '1', '5'),
-				row('2099-01-01', 'Partner', 'ZZZ 9999 AAA - BBB', '1', '5')
+				row('2099-01-01', 'Airline', '99 9999 AAA - BBB', '1', '5'),
+				row('2099-01-01', 'Airline', 'ZZZ 9999 AAA - BBB', '1', '5')
 			].join('\n')
 		);
-		expect(rows.map((r) => (r.kind === 'flight' ? r.carrier : r.kind))).toEqual([
-			'Z9',
-			'9Z',
-			'pqp-activity',
-			'pqp-activity'
-		]);
+		expect(
+			rows.map((r) => (r.kind === 'flight' ? r.carrier : r.kind === 'bad' ? r.reason : r.kind))
+		).toEqual(['Z9', '9Z', NOT_A_FLIGHT, NOT_A_FLIGHT]);
 	});
 
 	it('is not a flight when the number, the airports or the separator are wrong', () => {
 		const rows = rowsOf(
 			[
 				HEADER,
-				row('2099-01-01', 'Partner', 'ZZ 99999 AAA - BBB'),
-				row('2099-01-01', 'Partner', 'ZZ 9999 AA - BBB'),
-				row('2099-01-01', 'Partner', 'ZZ 9999 AAAA - BBB'),
-				row('2099-01-01', 'Partner', 'ZZ 9999 AAA to BBB'),
-				row('2099-01-01', 'Partner', 'ZZ AAA - BBB')
+				row('2099-01-01', 'Airline', 'ZZ 99999 AAA - BBB'),
+				row('2099-01-01', 'Airline', 'ZZ 9999 AA - BBB'),
+				row('2099-01-01', 'Airline', 'ZZ 9999 AAAA - BBB'),
+				row('2099-01-01', 'Airline', 'ZZ 9999 AAA to BBB'),
+				row('2099-01-01', 'Airline', 'ZZ AAA - BBB')
 			].join('\n')
 		);
-		expect(rows.map((r) => r.kind)).toEqual(['other', 'other', 'other', 'other', 'other']);
+		expect(rows.map((r) => (r.kind === 'bad' ? r.reason : r.kind))).toEqual(
+			Array(5).fill(NOT_A_FLIGHT)
+		);
 	});
 
 	it('is a bad row when the flight number is 0', () => {

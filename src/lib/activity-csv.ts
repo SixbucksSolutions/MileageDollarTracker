@@ -68,9 +68,10 @@ export const REQUIRED_COLUMNS = [
 
 /**
  * An Activity Type that United uses for a flight: `Airline` as the whole value, which every flight
- * row of the real file has, or the word `flight` or `flights` anywhere in it. Case is ignored. A row
- * that has one and whose Description is not shaped like a flight is refused rather than called
- * other activity. The file's other values are `Non-Air` and `Award`.
+ * row of the real file has, or the word `flight` or `flights` anywhere in it. Case is ignored. A
+ * row is a flight only when its Activity Type matches this. A row that has one and whose
+ * Description is not shaped like a flight is refused rather than called other activity. The file's
+ * other values are `Non-Air` and `Award`.
  */
 export const FLIGHT_ACTIVITY_TYPE = /^airline$|\bflights?\b/i;
 
