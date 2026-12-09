@@ -123,6 +123,7 @@ Planned by Terry for after v1.0, and not part of any epic until he says so:
 | Confidence projection | A simulation of the rest of the year drawn from Terry's travel history, weighting recent years more, with flown flights, booked flights and expected bonuses counted as known, giving the chance of reaching each target, such as Silver and Gold, and a likely year-end range. The range narrows to nothing on December 31, roughly with the square root of the days left, and narrows in a step when a flight is booked (Terry, 2026-12-09, keeping it after v1.0 when offered v0.06) |
 | Flight ratios | PQP per dollar, dollars per flown mile and PQP per flight, for each flight and on average. Moved out of v0.04 (Terry, 2026-12-09: "We need MVP basic data in 1.0, cute stats and all is after it Works") |
 | What-ifs | One more trip at the average rate, or a cabin upgrade, and how each would change the projection. Moved out of v0.07 on the same day |
+| Recovery estimate | What it would take to get back on target from today: the PQP rate needed for the rest of the year, set against Terry's own history, such as "You need 84% of your highest PQP-a-year rate, from today, to reach Silver", so that he knows whether to book much more travel or a premium cabin (Terry, 2026-12-09) |
 | Pace graph | A graph of the year's progress against that ideal line. On a phone it replaces the table for readability; a computer shows the table, the rate and the graph (Terry, 2026-12-09) |
 
 ## Status
