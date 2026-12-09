@@ -21,9 +21,10 @@
 #   vars.ACCESS_TEAM_DOMAIN        Repository variable. Not a secret. The Zero Trust team domain,
 #                                  such as "example.cloudflareaccess.com".
 #
-# The token MUST be an account-scoped API token with these permissions, and no others:
+# The token MUST be an account-scoped API token with at least these permissions. It is the same
+# token the deploy workflows use, so it also holds Workers Scripts Edit and Account Settings Read:
 #   Account > D1 > Edit
-#   Account > Workers Scripts > Read
+#   Account > Workers Scripts > Read, or Edit, which includes it
 #   Account > Access: Apps and Policies > Edit
 #   Account > Access: Organizations, Identity Providers, and Groups > Read
 #
