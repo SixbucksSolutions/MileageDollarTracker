@@ -45,7 +45,8 @@ holds secrets `CLOUDFLARE_API_TOKEN` and `ACCESS_ALLOWED_EMAIL` and variables
   carried exact steps and `gh` commands on the card.
 - **One dev lead per turn**, started by the architect at Opus/high in its own worktree, running each
   story through its own subagent in its own worktree (the Agent tool's worktree isolation), with an
-  Opus/high review subagent per PR before the PR reached the architect.
+  Opus/high review subagent per PR before the PR reached the architect. From v0.02 on, Terry made it
+  one dev lead per epic, as AGENTS.md now says.
 - **The architect reviewed every PR, squash-merged it with `--delete-branch` and archived the dev
   lead** when its turn was done. Peak concurrent subagents per turn: T01 2, T02 4, T03 1, T04 0.
 - **The reviews earned their cost.** They caught a dev bypass that would have shipped in any build
