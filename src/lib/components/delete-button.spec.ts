@@ -63,6 +63,13 @@ describe('the contrast formula', () => {
 });
 
 describe('the Delete button colours', () => {
+	it('has no rule besides rest, hover and focus, so no other state escapes the 7:1 check', () => {
+		const selectors = [...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{/g)].map((m) =>
+			m[1].trim()
+		);
+		expect(selectors).toEqual(['.delete', '.delete:hover', '.delete:focus-visible']);
+	});
+
 	const base = rule('.delete');
 	const hover = rule('.delete:hover');
 	const focus = rule('.delete:focus-visible');

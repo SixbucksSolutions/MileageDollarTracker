@@ -20,6 +20,7 @@ export const AIRLINE = 'UA';
  * Changing it is a code change by design (Terry, 2026-12-09: "USD is assumed, gray it out and make
  * it disabled like UA"). The app MUST NOT read a currency from a request, and the server MUST write
  * this value to the `currency` column of every flight it saves. Rows saved earlier keep the code
- * they have, and the list shows a price in another currency with its code.
+ * they have until they are edited; saving one writes `CURRENCY`, and the amount is not converted.
+ * The list shows a price in another currency with its code.
  */
 export const CURRENCY = 'USD';

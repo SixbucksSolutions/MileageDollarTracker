@@ -14,7 +14,7 @@ const validFields: Record<string, string> = {
 	cabin: 'premium_economy',
 	fareClass: 'q',
 	priceCents: '$1,234.50',
-	// The form has no currency field, so the server MUST ignore one that a request carries.
+	// The form has no currency field, so the server ignores one that a request carries.
 	currency: 'EUR',
 	pqp: '678',
 	pqf: 'on',

@@ -43,7 +43,7 @@ export type FlightInput = {
 /**
  * A stored flight: its input fields, the id the database assigned, the airline as stored, which is
  * read from `operating_carrier`, and the currency as stored. A row saved before the currency became
- * a constant MAY hold a code other than `CURRENCY`.
+ * a constant can hold a code other than `CURRENCY`.
  */
 export type Flight = FlightInput & { id: number; airline: string; currency: string };
 

@@ -30,7 +30,7 @@ const validEdit: Record<string, string> = {
 	cabin: 'business',
 	fareClass: 'J',
 	priceCents: '2,000.50',
-	// The form has no currency field, so the server MUST ignore one that a request carries.
+	// The form has no currency field, so the server ignores one that a request carries.
 	currency: 'EUR',
 	pqp: '1500',
 	pqf: 'on',
