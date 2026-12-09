@@ -116,5 +116,5 @@ When Terry says to lay it out, these are the questions the first turn SHOULD set
   `2026-12-09` contract, so the layout MUST say whether it keeps the date.
 - **The import's path:** where the file is parsed, how the preview shows bad rows, non-flight PQP
   rows and duplicates, and whether it writes through the existing `POST` or a new dated endpoint.
-- **Test data MUST be fictional**, such as `ZZ 9999 AAA - BBB` rows on dates far in the past or
+- **Test data MUST be fictional**, such as `ZZ 9999 ZZZ - QQQ` rows on dates far in the past or
   future.

@@ -83,7 +83,7 @@ holds secrets `CLOUDFLARE_API_TOKEN` and `ACCESS_ALLOWED_EMAIL` and variables
   some flights but not all (2026-12-09), so price paid has to become optional: today
   `price_cents` is `NOT NULL` and the form requires it. A flight row's `Description` is
   `<marketing carrier> <flight number> <origin> - <destination>`, such as the fictional
-  `ZZ 9999 AAA - BBB`, so an import gets the marketing carrier, flight number and route but no
+  `ZZ 9999 ZZZ - QQQ`, so an import gets the marketing carrier, flight number and route but no
   operating carrier, cabin or fare class. Terry decided on 2026-12-09, on the architect's
   recommendation, that v0.03's first story MUST make those three and the price optional. Later
   that day, during the v0.02 demo, he had v0.02 add the flight number and fix the airline at `UA`
