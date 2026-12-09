@@ -7,17 +7,17 @@ export default defineConfig({
 		workersDev: true,
 		previewUrls: false,
 		env: {
-			// The all-zero id is a placeholder for local development. Story E0.01-T02-S08 replaces it with the
-			// real id, and this is the only place to change: scripts/db-migrate-local.js reads it from here.
+			// The remote D1 database that provision.yml created. This is the only place its id is set:
+			// scripts/db-migrate.js reads it from here. It is not a secret.
 			DB: bindings.d1({
 				name: 'mileage-dollar-tracker',
-				id: '00000000-0000-4000-8000-000000000000'
+				id: 'c13174e3-c13d-4e6a-9242-618a40421dbb'
 			}),
 			// The Cloudflare Access team domain whose keys sign the Cf-Access-Jwt-Assertion token.
 			ACCESS_TEAM_DOMAIN: bindings.text('snowy-queen-54cf.cloudflareaccess.com'),
-			// The Access application's AUD tag. Story E0.01-T02-S08 fills it in from the tag recorded
-			// on board card 20. While it is empty, the Worker refuses every request.
-			ACCESS_AUD: bindings.text('')
+			// The Access application's AUD tag, from provision.yml. It is not a secret. The Worker
+			// accepts only tokens issued for this application, and refuses every request if it is empty.
+			ACCESS_AUD: bindings.text('2c9147151c61070eb75ab9f30f4320a04545830b33fd67b8c98c06ecb2cde36c')
 		}
 	}
 });

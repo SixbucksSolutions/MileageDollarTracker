@@ -1,0 +1,134 @@
+# Deploys the Worker on every push to main, and on manual dispatch from main.
+#
+# RFC 2119 keywords; the capitals are load-bearing.
+#
+# Steps:
+#   1. The "checks" job calls ci.yml, so a deploy runs exactly the checks that CI runs: check,
+#      lint, test, build, the dev bypass check and the smoke test that requires 403.
+#   2. The "deploy" job, only after the checks pass:
+#      a. Looks up the account's workers.dev subdomain, which also proves the token and account
+#         id work before anything changes.
+#      b. Applies the migrations in migrations/ to the remote D1 database, whose id is set only in
+#         cloudflare.config.ts (npm run db:migrate:remote).
+#      c. Builds with "cf build", which runs "vite build" and writes .cloudflare/output/v1.
+#      d. Checks that the dev bypass is not in that build.
+#      e. Deploys that build with "cf deploy --prebuilt --no-provision". --no-provision makes a
+#         binding without an id fail instead of creating a new resource.
+#      f. Requires the workers.dev URL to answer a request with no Access login by redirecting to
+#         the Access team domain, or by refusing it, and never with the app's page
+#         (scripts/check-deploy-access.js). The run fails otherwise.
+#
+# The cf commands and flags were checked on 2026-12-09 against cf 1.0.0's --help and
+# https://developers.cloudflare.com/cf/ci/, /cf/projects/ and /d1/reference/migrations/.
+# cf reads CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID, and in CI (CI=true) a prompt takes
+# its default answer or fails.
+#
+# Inputs:
+#   secrets.CLOUDFLARE_API_TOKEN   Secret. Needs Workers > Admin, D1 > Write and Account Settings
+#                                  > Read, which the project's one token holds (see provision.yml).
+#   vars.CLOUDFLARE_ACCOUNT_ID     Repository variable. Not a secret.
+#
+# Rules this workflow MUST keep, from AGENTS.md:
+#   - It MUST run only on a push to main or a manual dispatch. It MUST NOT run on pull_request or
+#     pull_request_target, because the repository is public and takes pull requests from forks.
+#   - The token MUST reach only the steps that call Cloudflare, never "npm ci", whose
+#     dependencies' install scripts could read it.
+#   - Only one deploy MUST run at a time, and a deploy MUST NOT be cancelled partway through.
+
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # The cf CLI reads this variable name; 0 turns its telemetry off.
+  CF_SEND_TELEMETRY: '0'
+
+# One deploy at a time, queued in order, and never cancelled midway. This group MUST differ from
+# the one ci.yml computes when called from here ("Deploy-<run id>"), or the two would deadlock.
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  checks:
+    name: Checks
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/ci.yml
+
+  deploy:
+    name: Deploy
+    needs: checks
+    # This only stops a run dispatched from another branch by mistake. A dispatch from another
+    # branch runs that branch's copy of this file, which can remove the check, so it is not a
+    # boundary against anyone who can push a branch.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - run: npm ci
+
+      - name: Look up the workers.dev subdomain
+        id: subdomain
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          [ -n "${CLOUDFLARE_API_TOKEN:-}" ] || { echo "The CLOUDFLARE_API_TOKEN secret is not set."; exit 1; }
+          [[ ${CLOUDFLARE_ACCOUNT_ID:-} =~ ^[0-9a-f]{32}$ ]] || { echo "CLOUDFLARE_ACCOUNT_ID is not a 32-character hex account id."; exit 1; }
+          auth_header=$(mktemp)
+          response=$(mktemp)
+          trap 'rm -f "$auth_header" "$response"' EXIT
+          # The token goes to curl in a header file, so it is never in a command line.
+          printf 'Authorization: Bearer %s\n' "$CLOUDFLARE_API_TOKEN" > "$auth_header"
+          status=$(curl --silent --show-error --max-time 60 --output "$response" --write-out '%{http_code}' \
+            --header "@${auth_header}" --header 'Accept: application/json' \
+            "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/workers/subdomain")
+          if [[ ! $status =~ ^2 ]] || [ "$(jq -r '.success // false' "$response" 2> /dev/null)" != "true" ]; then
+            echo "Looking up the workers.dev subdomain failed with HTTP ${status}."
+            jq -r '(.errors // [])[] | "Cloudflare error \(.code): \(.message)"' "$response" 2> /dev/null || true
+            exit 1
+          fi
+          subdomain=$(jq -r '.result.subdomain // empty' "$response")
+          [[ $subdomain =~ ^[a-z0-9][a-z0-9-]*$ ]] || { echo "The workers.dev subdomain in the API response is empty or malformed."; exit 1; }
+          echo "subdomain=${subdomain}" >> "$GITHUB_OUTPUT"
+          echo "The account's workers.dev subdomain is ${subdomain}."
+
+      - name: Apply migrations to the remote D1 database
+        run: npm run db:migrate:remote
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+
+      - name: Build
+        run: npx cf build
+
+      - name: Check the dev bypass is not in the build
+        run: node scripts/check-no-dev-bypass.js
+
+      - name: Deploy the build
+        run: npx cf deploy --prebuilt --no-provision --message "Deploy of ${GITHUB_SHA}"
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+
+      - name: Check the workers.dev URL answers through Access
+        run: node scripts/check-deploy-access.js "${SUBDOMAIN}"
+        env:
+          SUBDOMAIN: ${{ steps.subdomain.outputs.subdomain }}

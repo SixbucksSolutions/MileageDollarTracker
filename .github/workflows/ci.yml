@@ -25,6 +25,8 @@ on:
   pull_request:
   push:
     branches: [main]
+  # deploy.yml calls this workflow, so a deploy runs exactly the checks that CI runs.
+  workflow_call:
 
 permissions:
   contents: read
@@ -35,7 +37,8 @@ env:
 
 # A pull request's runs share a group, so a new push cancels the superseded run. Every push to
 # main has its own group, because GitHub keeps only one pending run per group and would otherwise
-# cancel a waiting main run.
+# cancel a waiting main run. When deploy.yml calls this workflow, github.workflow and
+# github.run_id are the caller's, so the group is unique to that deploy run and never cancels.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}

@@ -1,0 +1,58 @@
+import { describe, expect, it } from 'vitest';
+import { PAGE_MARKS, judge } from './deploy-access-verdict.js';
+
+const EXPECTED = {
+	origin: 'https://worker.example-subdomain.workers.dev',
+	teamDomain: 'example-team.cloudflareaccess.com'
+};
+/**
+ * @param {number} status
+ * @param {string | null} [location]
+ * @param {string} [body]
+ */
+const answer = (status, location = null, body = '') => ({ status, location, body });
+
+describe('judge', () => {
+	it('passes a redirect to the Access team domain', () => {
+		const login = 'https://example-team.cloudflareaccess.com/cdn-cgi/access/login/worker?x=1';
+		expect(judge(answer(302, login), EXPECTED).verdict).toBe('pass');
+	});
+
+	it.each([
+		['another host', 'https://evil.example/cdn-cgi/access/login'],
+		['a look-alike host', 'https://example-team.cloudflareaccess.com.evil.example/'],
+		['plain http', 'http://example-team.cloudflareaccess.com/'],
+		['a relative path on the Worker', '/login'],
+		['no Location header', null]
+	])('fails a redirect to %s', (_name, location) => {
+		expect(judge(answer(302, location), EXPECTED).verdict).toBe('fail');
+	});
+
+	it.each([200, 204])('fails status %i', (status) => {
+		expect(judge(answer(status), EXPECTED).verdict).toBe('fail');
+	});
+
+	describe.each(PAGE_MARKS)('with the app page mark %s in the body', (mark) => {
+		it.each([302, 403, 404, 500])('fails status %i', (status) => {
+			const login = 'https://example-team.cloudflareaccess.com/';
+			expect(judge(answer(status, login, `<body ${mark}>`), EXPECTED).verdict).toBe('fail');
+		});
+	});
+
+	it('passes an Access redirect whose body names the app', () => {
+		const login = 'https://example-team.cloudflareaccess.com/';
+		expect(judge(answer(302, login, 'Mileage Dollar Tracker'), EXPECTED).verdict).toBe('pass');
+	});
+
+	it.each([401, 403])('warns on a refusal with status %i', (status) => {
+		expect(judge(answer(status, null, 'Forbidden'), EXPECTED).verdict).toBe('warn');
+	});
+
+	it.each([0, 404, 502, 522])('retries status %i', (status) => {
+		expect(judge(answer(status), EXPECTED).verdict).toBe('retry');
+	});
+
+	it.each([400, 418, 501])('fails status %i at once', (status) => {
+		expect(judge(answer(status), EXPECTED).verdict).toBe('fail');
+	});
+});
