@@ -100,7 +100,27 @@ Sign-in is part of v0.01 rather than an epic of its own, so that nothing is ever
 
 ## Status
 
-No code yet.
+The SvelteKit app is scaffolded on a Worker with a placeholder page; sign-in and flights are not built yet.
+
+## Development
+
+RFC 2119 keywords; the capitals are load-bearing.
+
+Development MUST use the Node version in [.nvmrc](.nvmrc); `engine-strict` refuses any other major
+version. Run `npm ci` once, then:
+
+| Command | Does |
+|---|---|
+| `npm run dev` | Starts the dev server |
+| `npm run check` | Generates the Worker types and runs `svelte-check` |
+| `npm run lint` | Runs Prettier and ESLint |
+| `npm test` | Runs the Vitest tests once |
+| `npm run build` | Generates the Worker types and builds the app |
+| `npm run preview` | Serves the built Worker in workerd, as Cloudflare runs it |
+
+`npm run dev` runs the app's server code in Node, with Cloudflare's bindings supplied by workerd.
+Code that works in Node but not on Workers shows up only in `npm run preview` or after a deploy, so
+a change to server code SHOULD be tried in `npm run preview` before it is merged.
 
 ## License
 

@@ -1,0 +1,3 @@
+# The app is private, so crawlers are asked to stay out.
+User-agent: *
+Disallow: /

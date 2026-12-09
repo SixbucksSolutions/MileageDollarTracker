@@ -1,0 +1,14 @@
+# Package managers
+package-lock.json
+
+# Generated
+/.cloudflare/
+/.svelte-kit/
+/build/
+/.output/
+
+# Miscellaneous
+/static/
+
+# Project docs, kept as written
+*.md
