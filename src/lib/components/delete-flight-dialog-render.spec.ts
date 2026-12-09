@@ -5,7 +5,7 @@ import type { Flight } from '#lib/server/flights.ts';
 
 // Every value is fictional: made-up routes on dates far in the past or the future.
 const flight: Flight = {
-	id: 7,
+	id: '3f2b8c1e-9d4a-4e7b-8a6c-0b1d2e3f4a5b',
 	airline: 'UA',
 	departureDate: '2199-11-30',
 	origin: 'ZZA',
@@ -65,15 +65,22 @@ describe('the delete dialog', () => {
 	});
 
 	it('names the flight it was given, not a constant', () => {
-		const body = html({ ...flight, id: 12, origin: 'ZZC', departureDate: '1901-03-04' });
+		const body = html({
+			...flight,
+			id: '7c0d1e2f-3a4b-4c5d-9e6f-1a2b3c4d5e6f',
+			origin: 'ZZC',
+			departureDate: '1901-03-04'
+		});
 		expect(body).toContain('<dd>1901-03-04</dd>');
 		expect(body).toContain('<dd>ZZC to ZZB</dd>');
-		expect(body).toContain('action="/flights/12?/delete"');
+		expect(body).toContain('action="/flights/7c0d1e2f-3a4b-4c5d-9e6f-1a2b3c4d5e6f?/delete"');
 	});
 
 	it('has a form that posts confirm=yes to the delete action, with Cancel before Delete', () => {
 		const body = html(flight);
-		expect(body).toContain('<form method="POST" action="/flights/7?/delete">');
+		expect(body).toContain(
+			'<form method="POST" action="/flights/3f2b8c1e-9d4a-4e7b-8a6c-0b1d2e3f4a5b?/delete">'
+		);
 		expect(body).toContain('<input type="hidden" name="confirm" value="yes"/>');
 		const cancel = body.indexOf('>Cancel</button>');
 		const del = body.indexOf('<button type="submit" class="delete">');

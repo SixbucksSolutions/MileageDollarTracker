@@ -13,14 +13,14 @@
 import { env } from 'cloudflare:workers';
 import { error, fail, redirect } from '@sveltejs/kit';
 import { flightToFormValues, parseFlightForm } from '#lib/flight-form.ts';
-import { parseId } from '#lib/server/flight-id.ts';
+import { parseFlightId } from '#lib/server/flight-id.ts';
 import { deleteFlight, getFlight, updateFlight } from '#lib/server/flights.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const prerender = false;
 
 export const load: PageServerLoad = async ({ params }) => {
-	const id = parseId(params.id);
+	const id = parseFlightId(params.id);
 	const flight = await getFlight(env.DB, id);
 	if (flight === null) error(404, 'Flight not found.');
 	return { values: flightToFormValues(flight) };
@@ -28,7 +28,7 @@ export const load: PageServerLoad = async ({ params }) => {
 
 export const actions: Actions = {
 	update: async ({ params, request }) => {
-		const id = parseId(params.id);
+		const id = parseFlightId(params.id);
 		const result = parseFlightForm(await request.formData());
 		if (!result.ok) {
 			// A flight that is gone MUST be answered with 404, not with advice to fix the form.
@@ -40,7 +40,7 @@ export const actions: Actions = {
 	},
 
 	delete: async ({ params, request }) => {
-		const id = parseId(params.id);
+		const id = parseFlightId(params.id);
 		// A flight that is gone MUST be answered with 404 before the confirmation is checked.
 		if ((await getFlight(env.DB, id)) === null) error(404, 'Flight not found.');
 		const form = await request.formData();

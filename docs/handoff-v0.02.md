@@ -93,7 +93,8 @@ holds secrets `CLOUDFLARE_API_TOKEN` and `ACCESS_ALLOWED_EMAIL` and variables
   not integer"). Because a migration MUST keep working with the code already deployed, v0.02's #33
   adds a unique `uuid` column beside the integer key and moves every URL and query to it. The table
   rebuild in v0.03's first story SHOULD then make the UUID the primary key and drop the integer
-  `id`.
+  `id`, and it MUST drop the `flights_fill_uuid` trigger and the `flights_uuid_unique` index of
+  migration `0004` with the old table, because the trigger keys on `id`.
 - **United's web activity page has more detail than the CSV, but only back to about July 2026**
   (Terry, 2026-12-09). Each flight's detail adds the fare class (`E Class`, `T Class`), a ticket
   number shared by the segments of one ticket, and the miles earned. It still has no operating

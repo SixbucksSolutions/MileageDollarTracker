@@ -122,8 +122,9 @@ the deployed page showed schema version 1.
 
 v0.02, Flights, was demonstrated on 2026-12-09: Terry added a flight, reloaded, edited it and deleted it on the deployed app. His changes from the demo, the flight number, the airline fixed at `UA` and an Actions column, are the epic's last story. Migration `0002` adds the `flights` table at schema
 version 2, and the app lists flights at `/flights`, adds them at `/flights/new`, edits them at
-`/flights/<id>`, and deletes them only from the list, through a confirmation dialog. Every write goes
-through a form action, and JavaScript is required.
+`/flights/<uuid>`, and deletes them only from the list, through a confirmation dialog. Every write goes
+through a form action, and JavaScript is required. A flight's id is a lower-case UUIDv4 (migration `0004`, schema
+version 4, added 2026-12-09), and a route answers 404 to any other id, an old integer one included.
 
 ## Development
 

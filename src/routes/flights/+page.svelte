@@ -69,7 +69,7 @@
 					<td>
 						<a
 							class="action"
-							href={resolve('/flights/[id]', { id: String(flight.id) })}
+							href={resolve('/flights/[id]', { id: flight.id })}
 							title="Edit"
 							aria-label={`Edit ${describeFlight(flight)}`}
 						>

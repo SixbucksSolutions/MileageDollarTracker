@@ -15,8 +15,14 @@ const migrationsDir = fileURLToPath(new URL('../../../../migrations/', import.me
 export type TestDb = {
 	/** The D1 database, as the Worker's `DB` binding sees it. */
 	db: D1Database;
-	/** Drops every table and applies the files in `migrations/` again, so a test starts fresh. */
-	reset: () => Promise<void>;
+	/**
+	 * Drops every table and applies the files in `migrations/` again, so a test starts fresh. With
+	 * `through`, it applies only the files numbered up to and including that number, so a test can
+	 * put rows into an older schema and then call `applyMigration`.
+	 */
+	reset: (through?: number) => Promise<void>;
+	/** Applies the one migration file with that number, such as 4 for `0004_...sql`. */
+	applyMigration: (number: number) => Promise<void>;
 	/** Stops workerd. A test file MUST call it once, after its last test. */
 	dispose: () => Promise<void>;
 };
@@ -24,16 +30,50 @@ export type TestDb = {
 /**
  * Splits a migration file into its statements, after removing `--` comments.
  *
- * It does not understand quoted strings or trigger bodies, so a migration with a `;` or `--` inside
- * a string, or a CREATE TRIGGER ... BEGIN ... END, would be split wrongly and fail loudly in the
- * tests.
+ * A `CREATE [TEMP] TRIGGER ... BEGIN ... END` is kept as one statement: the statements inside its
+ * body end in `;`, and the trigger ends at the first statement that is only `END`. This is
+ * narrower than SQLite's own tokenizer, which `cf d1 migrations apply --local` uses, so a trigger
+ * body MUST NOT contain a CASE expression, whose `END` would end the trigger early.
+ *
+ * It does not understand quoted strings, so a migration with a `;` or `--` inside a string would
+ * be split wrongly and fail loudly in the tests.
  */
-function statements(sql: string): string[] {
-	return sql
+export function statements(sql: string): string[] {
+	const parts = sql
 		.replace(/--.*$/gm, '')
 		.split(';')
-		.map((statement) => statement.trim())
-		.filter((statement) => statement !== '');
+		.map((part) => part.trim());
+	const result: string[] = [];
+	let trigger: string[] | null = null;
+	for (const part of parts) {
+		if (trigger !== null) {
+			trigger.push(part);
+			if (/^END$/i.test(part)) {
+				result.push(trigger.join(';\n'));
+				trigger = null;
+			}
+		} else if (/^CREATE\s+(TEMP\s+|TEMPORARY\s+)?TRIGGER\b/i.test(part)) {
+			trigger = [part];
+		} else if (part !== '') {
+			result.push(part);
+		}
+	}
+	// A trigger with no closing END is a mistake in the migration, so it fails loudly.
+	if (trigger !== null) throw new Error('A CREATE TRIGGER has no closing END.');
+	return result;
+}
+
+/** The migration files in name order, each with the number its name starts with. */
+function migrationFiles(): { file: string; number: number }[] {
+	return readdirSync(migrationsDir)
+		.filter((file) => file.endsWith('.sql'))
+		.sort()
+		.map((file) => ({ file, number: Number.parseInt(file, 10) }));
+}
+
+async function applyFile(db: D1Database, file: string): Promise<void> {
+	const sql = readFileSync(migrationsDir + file, 'utf8');
+	await db.batch(statements(sql).map((statement) => db.prepare(statement)));
 }
 
 /**
@@ -61,7 +101,7 @@ export async function startTestDb(): Promise<TestDb> {
 	});
 	try {
 		const db = await miniflare.getD1Database('DB');
-		const reset = async () => {
+		const reset = async (through = Number.POSITIVE_INFINITY) => {
 			const { results } = await db
 				.prepare(
 					"SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%'"
@@ -70,16 +110,17 @@ export async function startTestDb(): Promise<TestDb> {
 			for (const { name } of results) {
 				await db.prepare(`DROP TABLE "${name}"`).run();
 			}
-			const files = readdirSync(migrationsDir)
-				.filter((file) => file.endsWith('.sql'))
-				.sort();
-			for (const file of files) {
-				const sql = readFileSync(migrationsDir + file, 'utf8');
-				await db.batch(statements(sql).map((statement) => db.prepare(statement)));
+			for (const { file, number } of migrationFiles()) {
+				if (number <= through) await applyFile(db, file);
 			}
 		};
+		const applyMigration = async (wanted: number) => {
+			const found = migrationFiles().find(({ number }) => number === wanted);
+			if (found === undefined) throw new Error(`There is no migration numbered ${wanted}.`);
+			await applyFile(db, found.file);
+		};
 		await reset();
-		return { db, reset, dispose: () => miniflare.dispose() };
+		return { db, reset, applyMigration, dispose: () => miniflare.dispose() };
 	} catch (error) {
 		await miniflare.dispose();
 		throw error;

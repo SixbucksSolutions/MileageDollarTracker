@@ -106,12 +106,30 @@ async function expectRedirectToFlights(run: () => unknown) {
 	expect(isRedirect(e) && e.location).toBe('/flights');
 }
 
-const badIds = ['1.5', '0', '-1', 'abc', '1e3', '01', '+1', ' 1', '1 ', '', '9007199254740992'];
+// A valid id that no test saves.
+const missingId = '3f2b8c1e-9d4a-4e7b-8a6c-0b1d2e3f4a5b';
+
+// Every integer id answers 404, because the integer key is no longer an address: `1` and `5` are
+// the keys the first flights of a fresh table get.
+const badIds = [
+	'1',
+	'5',
+	'0',
+	'-1',
+	'1.5',
+	'abc',
+	'',
+	' ',
+	missingId.toUpperCase(),
+	'3f2b8c1e-9d4a-4e7b-8a6c-0b1d2e3f4a5b\n',
+	'{3f2b8c1e-9d4a-4e7b-8a6c-0b1d2e3f4a5b}',
+	missingId.replaceAll('-', '')
+];
 
 describe('load', () => {
 	it('returns the saved flight as the form’s text', async () => {
 		const id = await createFlight(db, sample);
-		const data = await runLoad(eventFor(String(id)));
+		const data = await runLoad(eventFor(id));
 		expect(data).toEqual({
 			values: {
 				departureDate: '2199-11-30',
@@ -134,14 +152,14 @@ describe('load', () => {
 	});
 
 	it('answers 404 to an id that is not saved', async () => {
-		await expectNotFound(() => runLoad(eventFor('999')));
+		await expectNotFound(() => runLoad(eventFor(missingId)));
 	});
 });
 
 describe('update action', () => {
 	it('saves a valid submission and redirects 303 to /flights', async () => {
 		const id = await createFlight(db, sample);
-		await expectRedirectToFlights(() => runUpdate(eventFor(String(id), validEdit)));
+		await expectRedirectToFlights(() => runUpdate(eventFor(id, validEdit)));
 		expect(await getFlight(db, id)).toEqual({
 			id,
 			airline: 'UA',
@@ -161,22 +179,20 @@ describe('update action', () => {
 
 	it('writes USD whatever currency the request carries, and for a row saved in another currency', async () => {
 		const id = await createFlight(db, sample);
-		await db.prepare("UPDATE flights SET currency = 'EUR' WHERE id = ?").bind(id).run();
-		await expectRedirectToFlights(() =>
-			runUpdate(eventFor(String(id), { ...validEdit, currency: 'GBP' }))
-		);
-		const row = await db.prepare('SELECT currency FROM flights WHERE id = ?').bind(id).first();
+		await db.prepare("UPDATE flights SET currency = 'EUR' WHERE uuid = ?").bind(id).run();
+		await expectRedirectToFlights(() => runUpdate(eventFor(id, { ...validEdit, currency: 'GBP' })));
+		const row = await db.prepare('SELECT currency FROM flights WHERE uuid = ?').bind(id).first();
 		expect(row).toEqual({ currency: 'USD' });
 	});
 
 	it('changes the flight number and keeps the airline UA', async () => {
 		const id = await createFlight(db, sample);
 		await expectRedirectToFlights(() =>
-			runUpdate(eventFor(String(id), { ...validEdit, flightNumber: '17', operatingCarrier: 'ZZ' }))
+			runUpdate(eventFor(id, { ...validEdit, flightNumber: '17', operatingCarrier: 'ZZ' }))
 		);
 		expect(await getFlight(db, id)).toMatchObject({ airline: 'UA', flightNumber: 17 });
 		const row = await db
-			.prepare('SELECT operating_carrier, marketing_carrier FROM flights WHERE id = ?')
+			.prepare('SELECT operating_carrier, marketing_carrier FROM flights WHERE uuid = ?')
 			.bind(id)
 			.first();
 		expect(row).toEqual({ operating_carrier: 'UA', marketing_carrier: 'UA' });
@@ -184,9 +200,9 @@ describe('update action', () => {
 
 	it('asks for a flight number when the saved flight has none', async () => {
 		const id = await createFlight(db, { ...sample, flightNumber: null });
-		const data = (await runLoad(eventFor(String(id)))) as { values: Record<string, string> };
+		const data = (await runLoad(eventFor(id))) as { values: Record<string, string> };
 		expect(data.values.flightNumber).toBe('');
-		const result = (await runUpdate(eventFor(String(id), { ...validEdit, flightNumber: '' }))) as {
+		const result = (await runUpdate(eventFor(id, { ...validEdit, flightNumber: '' }))) as {
 			status: number;
 			data: { errors: Record<string, string> };
 		};
@@ -198,7 +214,7 @@ describe('update action', () => {
 		const id = await createFlight(db, sample);
 		const before = await getFlight(db, id);
 		const bad = { ...validEdit, origin: 'Z', priceCents: 'abc', pqf: '' };
-		const result = (await runUpdate(eventFor(String(id), bad))) as {
+		const result = (await runUpdate(eventFor(id, bad))) as {
 			status: number;
 			data: { errors: Record<string, string>; values: Record<string, string> };
 		};
@@ -217,18 +233,18 @@ describe('update action', () => {
 	});
 
 	it('answers 404 to a valid submission for an id that is not saved', async () => {
-		await expectNotFound(() => runUpdate(eventFor('999', validEdit)));
+		await expectNotFound(() => runUpdate(eventFor(missingId, validEdit)));
 	});
 
 	it('answers 404, not 400, to a bad submission for an id that is not saved', async () => {
-		await expectNotFound(() => runUpdate(eventFor('999', { ...validEdit, origin: 'Z' })));
+		await expectNotFound(() => runUpdate(eventFor(missingId, { ...validEdit, origin: 'Z' })));
 	});
 });
 
 describe('delete action', () => {
 	it('answers 400 without the confirmation and deletes nothing', async () => {
 		const id = await createFlight(db, sample);
-		const e = await thrown(() => runDelete(eventFor(String(id), {})));
+		const e = await thrown(() => runDelete(eventFor(id, {})));
 		expect(isHttpError(e)).toBe(true);
 		expect(isHttpError(e) && e.status).toBe(400);
 		expect(isHttpError(e) && e.body.message).toBe('The delete was not confirmed.');
@@ -237,7 +253,7 @@ describe('delete action', () => {
 
 	it('answers 400 to a confirmation with any other value', async () => {
 		const id = await createFlight(db, sample);
-		const e = await thrown(() => runDelete(eventFor(String(id), { confirm: 'no' })));
+		const e = await thrown(() => runDelete(eventFor(id, { confirm: 'no' })));
 		expect(isHttpError(e) && e.status).toBe(400);
 		expect(await getFlight(db, id)).not.toBeNull();
 	});
@@ -245,20 +261,20 @@ describe('delete action', () => {
 	it('deletes with the confirmation and redirects 303 to /flights', async () => {
 		const id = await createFlight(db, sample);
 		const other = await createFlight(db, { ...sample, origin: 'ZZE' });
-		await expectRedirectToFlights(() => runDelete(eventFor(String(id), { confirm: 'yes' })));
+		await expectRedirectToFlights(() => runDelete(eventFor(id, { confirm: 'yes' })));
 		expect(await getFlight(db, id)).toBeNull();
 		expect(await getFlight(db, other)).not.toBeNull();
 	});
 
 	it('answers 404, not 400, to an unconfirmed delete of an id that is not saved', async () => {
-		await expectNotFound(() => runDelete(eventFor('999', {})));
+		await expectNotFound(() => runDelete(eventFor(missingId, {})));
 	});
 
 	it('answers 404 to an id that is not saved, and to a second delete', async () => {
 		const id = await createFlight(db, sample);
-		await expectRedirectToFlights(() => runDelete(eventFor(String(id), { confirm: 'yes' })));
-		await expectNotFound(() => runDelete(eventFor(String(id), { confirm: 'yes' })));
-		await expectNotFound(() => runDelete(eventFor('999', { confirm: 'yes' })));
+		await expectRedirectToFlights(() => runDelete(eventFor(id, { confirm: 'yes' })));
+		await expectNotFound(() => runDelete(eventFor(id, { confirm: 'yes' })));
+		await expectNotFound(() => runDelete(eventFor(missingId, { confirm: 'yes' })));
 	});
 
 	it.each(badIds)('answers 404 to the id %j', async (id) => {
