@@ -95,6 +95,11 @@ holds secrets `CLOUDFLARE_API_TOKEN` and `ACCESS_ALLOWED_EMAIL` and variables
   carrier or price. A ticket number is an account detail and MUST NOT be committed. The page also
   lists non-flight activity that earns PQP with PQF 0, such as an Economy Plus purchase, so
   v0.05's yearly totals MUST count it; epic card #6 records that.
+- **Price is the base airfare, without taxes or fees** (Terry, 2026-12-09), as the README's "Data
+  per flight" says. A receipt prices a whole ticket, so a ticket with several segments MUST have its
+  airfare split across them; epic card #5 records the likely rule. Terry can supply receipt-level
+  detail for only a few recent flights. Receipts carry confirmation codes, ticket numbers and card
+  details, none of which MAY be committed.
 - **The Google OAuth consent screen's publishing status was never confirmed.** It mattered only for
   the demo's second account, and the demo passed.
 
