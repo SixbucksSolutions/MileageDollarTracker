@@ -118,6 +118,9 @@ version. Run `npm ci` once, then:
 | `npm run build` | Generates the Worker types and builds the app |
 | `npm run preview` | Serves the built Worker in workerd, as Cloudflare runs it |
 
+CI runs `npm ci`, check, lint, test and build on every pull request and every push to `main`, then
+starts `npm run preview` and requires the built Worker to answer.
+
 `npm run dev` runs the app's server code in Node, with Cloudflare's bindings supplied by workerd.
 Code that works in Node but not on Workers shows up only in `npm run preview` or after a deploy, so
 a change to server code SHOULD be tried in `npm run preview` before it is merged.

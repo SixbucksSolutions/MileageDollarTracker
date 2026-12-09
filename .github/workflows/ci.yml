@@ -1,0 +1,110 @@
+# Checks every pull request and every push to main.
+#
+# RFC 2119 keywords; the capitals are load-bearing.
+#
+# Steps: install with the Node version in .nvmrc, then check, lint, test and build, then a smoke
+# test of the built Worker under "npm run preview". "npm run dev" runs server code in Node, but
+# "npm run preview" runs the build in workerd, as Cloudflare does, so only the smoke test catches
+# code that works in Node and fails on Workers.
+#
+# This workflow MUST NOT use any secret, and MUST NOT run on pull_request_target, because the
+# repository is public and takes pull requests from forks.
+#
+# The smoke test accepts a status in SMOKE_ACCEPTED_STATUSES for a request to "/" with no
+# Cloudflare Access token. Whichever of the Access token check and this workflow merges second
+# MUST tighten that list to exactly 403, so that CI proves the check is live in the built Worker.
+
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+env:
+  # The cf CLI reads this variable name; 0 turns its telemetry off.
+  CF_SEND_TELEMETRY: '0'
+
+# A pull request's runs share a group, so a new push cancels the superseded run. Every push to
+# main has its own group, because GitHub keeps only one pending run per group and would otherwise
+# cancel a waiting main run.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  ci:
+    name: CI
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - run: npm ci
+      - run: npm run check
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+
+      - name: Smoke test the built Worker under npm run preview
+        env:
+          SMOKE_PORT: '4173'
+          # Space-separated. It MUST be tightened to "403" by whichever of the Access token check
+          # and this workflow merges second, as the header of this file says.
+          SMOKE_ACCEPTED_STATUSES: '200 403'
+          SMOKE_TIMEOUT_SECONDS: '60'
+        run: |
+          # The server runs in its own process group (setsid), and its pid is its pgid, so the
+          # trap stops npm, vite and workerd together. This depends on setsid, not on job control.
+          log="$RUNNER_TEMP/preview.log"
+          url="http://127.0.0.1:$SMOKE_PORT/"
+
+          # Fail if anything already answers on the port, so the test cannot pass against it.
+          if curl -s -o /dev/null --max-time 2 "$url"; then
+            echo "Something already answers on port $SMOKE_PORT; refusing to test."
+            exit 1
+          fi
+
+          setsid npm run preview -- --host 127.0.0.1 --port "$SMOKE_PORT" --strictPort > "$log" 2>&1 &
+          server=$!
+          stop() {
+            pgid=$(ps -o pgid= -p "$server" 2>/dev/null | tr -d ' ')
+            [ -n "$pgid" ] && kill -- "-$pgid" 2>/dev/null
+            return 0
+          }
+          trap stop EXIT
+
+          status=000
+          while [ "$SECONDS" -lt "$SMOKE_TIMEOUT_SECONDS" ]; do
+            if ! kill -0 "$server" 2>/dev/null; then
+              echo "The preview server exited early."
+              break
+            fi
+            if ! status=$(curl -s -o /dev/null -w '%{http_code}' --max-time 2 "$url"); then
+              status=000
+            fi
+            [ "$status" != "000" ] && break
+            sleep 1
+          done
+
+          for accepted in $SMOKE_ACCEPTED_STATUSES; do
+            if [ "$status" = "$accepted" ]; then
+              echo "The Worker answered / with status $status."
+              exit 0
+            fi
+          done
+
+          echo "The Worker answered / with status $status; accepted: $SMOKE_ACCEPTED_STATUSES."
+          echo "Preview server log:"
+          cat "$log"
+          exit 1
