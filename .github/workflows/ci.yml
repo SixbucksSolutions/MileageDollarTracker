@@ -10,9 +10,9 @@
 # This workflow MUST NOT use any secret, and MUST NOT run on pull_request_target, because the
 # repository is public and takes pull requests from forks.
 #
-# The smoke test accepts a status in SMOKE_ACCEPTED_STATUSES for a request to "/" with no
-# Cloudflare Access token. Whichever of the Access token check and this workflow merges second
-# MUST tighten that list to exactly 403, so that CI proves the check is live in the built Worker.
+# The smoke test sends a request to "/" with no Cloudflare Access token, and SMOKE_ACCEPTED_STATUSES
+# MUST stay exactly 403, so that CI proves the Access token check is live in the built Worker. Any
+# other status, 200 included, means the check is missing from the build or the Worker is broken.
 
 name: CI
 
@@ -59,9 +59,8 @@ jobs:
       - name: Smoke test the built Worker under npm run preview
         env:
           SMOKE_PORT: '4173'
-          # Space-separated. It MUST be tightened to "403" by whichever of the Access token check
-          # and this workflow merges second, as the header of this file says.
-          SMOKE_ACCEPTED_STATUSES: '200 403'
+          # Space-separated, but it MUST stay exactly "403", as the header of this file says.
+          SMOKE_ACCEPTED_STATUSES: '403'
           SMOKE_TIMEOUT_SECONDS: '60'
         run: |
           # The server runs in its own process group (setsid), and its pid is its pgid, so the

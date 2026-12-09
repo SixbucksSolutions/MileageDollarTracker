@@ -48,5 +48,8 @@
 	"allowScripts": {
 		"workerd": true,
 		"esbuild": true
+	},
+	"dependencies": {
+		"jose": "^6.3.1"
 	}
 }

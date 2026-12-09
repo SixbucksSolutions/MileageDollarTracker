@@ -12,7 +12,12 @@ export default defineConfig({
 			DB: bindings.d1({
 				name: 'mileage-dollar-tracker',
 				id: '00000000-0000-4000-8000-000000000000'
-			})
+			}),
+			// The Cloudflare Access team domain whose keys sign the Cf-Access-Jwt-Assertion token.
+			ACCESS_TEAM_DOMAIN: bindings.text('snowy-queen-54cf.cloudflareaccess.com'),
+			// The Access application's AUD tag. Story E0.01-T02-S08 fills it in from the tag recorded
+			// on board card 20. While it is empty, the Worker refuses every request.
+			ACCESS_AUD: bindings.text('')
 		}
 	}
 });
