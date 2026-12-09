@@ -46,8 +46,11 @@ numbers no longer match its version: #3 to #9 are v0.02 to v0.08, and #10 is v1.
 - **A story MUST be placed in the first turn in which all of its entry requirements are met**, that
   is, the turn after the last story it depends on. Its card MUST list those entry requirements, and
   each one SHOULD also be a `blocks` relationship on the board.
-- **A story SHOULD name the model and effort its agent runs at**, chosen to suit the work, and a story
-  that only Terry can do MUST say so and be assigned to him.
+- **A story SHOULD name the model and effort of the subagent that implements it**, chosen to suit
+  the work, and a story that only Terry can do MUST say so and be assigned to him.
+- **Each turn gets a fresh dev lead, started by the architect at Opus/high**, which runs that turn's
+  stories through subagents. When the turn is done the dev lead is archived, and the next turn
+  starts with a new one (Terry, 2026-12-09).
 - **Agents SHOULD make heavy use of subagents**, at whatever model and effort suits each piece of
   work, and an epic's report SHOULD give the peak number of subagents running at once in each turn
   (Terry, 2026-12-09).
