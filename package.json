@@ -14,7 +14,7 @@
 		"prepare": "svelte-kit sync || echo \"\"",
 		"check": "cf workers types && svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
 		"check:watch": "cf workers types && svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
-		"lint": "prettier --check . && eslint .",
+		"lint": "cf workers types && prettier --check . && eslint .",
 		"format": "prettier --write .",
 		"test:unit": "vitest",
 		"test": "npm run test:unit -- --run",

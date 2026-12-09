@@ -106,7 +106,8 @@ The SvelteKit app is scaffolded on a Worker with a placeholder page; sign-in and
 
 RFC 2119 keywords; the capitals are load-bearing.
 
-Use the Node version in [.nvmrc](.nvmrc). Run `npm ci` once, then:
+Development MUST use the Node version in [.nvmrc](.nvmrc); `engine-strict` refuses any other major
+version. Run `npm ci` once, then:
 
 | Command | Does |
 |---|---|
@@ -115,8 +116,11 @@ Use the Node version in [.nvmrc](.nvmrc). Run `npm ci` once, then:
 | `npm run lint` | Runs Prettier and ESLint |
 | `npm test` | Runs the Vitest tests once |
 | `npm run build` | Generates the Worker types and builds the app |
+| `npm run preview` | Serves the built Worker in workerd, as Cloudflare runs it |
 
-A change MUST pass `check`, `lint`, `test` and `build` before it is merged.
+`npm run dev` runs the app's server code in Node, with Cloudflare's bindings supplied by workerd.
+Code that works in Node but not on Workers shows up only in `npm run preview` or after a deploy, so
+a change to server code SHOULD be tried in `npm run preview` before it is merged.
 
 ## License
 

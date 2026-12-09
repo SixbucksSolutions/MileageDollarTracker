@@ -11,5 +11,4 @@ package-lock.json
 /static/
 
 # Project docs, kept as written
-README.md
-AGENTS.md
+*.md
