@@ -1,5 +1,4 @@
-import type { DatabaseSync } from 'node:sqlite';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
 	createFlight,
 	deleteFlight,
@@ -8,7 +7,7 @@ import {
 	updateFlight,
 	type FlightInput
 } from './flights.ts';
-import { createMigratedDb } from './test-support/sqlite-d1.ts';
+import { startTestDb, type TestDb } from './test-support/miniflare-d1.ts';
 
 // Every value is fictional: made-up routes on dates far in the past or the future.
 const sample: FlightInput = {
@@ -26,18 +25,29 @@ const sample: FlightInput = {
 	flownMiles: 910
 };
 
+// The tests run against real D1, served by Miniflare's workerd, with the files in `migrations/`
+// applied. Each test starts from a database that was dropped and migrated again.
+let testDb: TestDb;
 let db: D1Database;
-let sqlite: DatabaseSync;
 
-beforeEach(() => {
-	({ db, sqlite } = createMigratedDb());
+beforeAll(async () => {
+	testDb = await startTestDb();
+	db = testDb.db;
+});
+
+beforeEach(async () => {
+	await testDb.reset();
+});
+
+afterAll(async () => {
+	await testDb.dispose();
 });
 
 describe('the migrations', () => {
-	it('record 2 as the newest schema version', () => {
-		const row = sqlite
+	it('record 2 as the newest schema version', async () => {
+		const row = await db
 			.prepare('SELECT version FROM schema_version ORDER BY version DESC LIMIT 1')
-			.get();
+			.first<{ version: number }>();
 		expect(row?.version).toBe(2);
 	});
 });
@@ -56,13 +66,20 @@ describe('createFlight and getFlight', () => {
 		}
 	});
 
+	it('stores a flownMiles left undefined as null', async () => {
+		const input = { ...sample, flownMiles: undefined } as unknown as FlightInput;
+		const id = await createFlight(db, input);
+		expect(await getFlight(db, id)).toEqual({ id, ...sample, flownMiles: null });
+	});
+
 	it('stores pqf as 0 or 1 and money as an integer', async () => {
 		const id = await createFlight(db, { ...sample, pqf: false });
-		const row = sqlite
+		const row = await db
 			.prepare(
 				'SELECT pqf, typeof(pqf) AS pqf_type, typeof(price_cents) AS price_type FROM flights WHERE id = ?'
 			)
-			.get(id);
+			.bind(id)
+			.first();
 		expect(row).toMatchObject({ pqf: 0, pqf_type: 'integer', price_type: 'integer' });
 	});
 
@@ -75,11 +92,72 @@ describe('createFlight and getFlight', () => {
 	it('returns null for a missing id', async () => {
 		expect(await getFlight(db, 999)).toBeNull();
 	});
+});
 
-	it('does not run a value as SQL', async () => {
-		const hostile = { ...sample, fareClass: "Q'; DROP TABLE flights; --" };
-		await expect(createFlight(db, hostile)).rejects.toThrow();
-		expect(await listFlights(db)).toEqual([]);
+describe('bound parameters', () => {
+	// Each marker is long enough or odd enough that it cannot appear in SQL text by chance.
+	const marker: FlightInput = {
+		departureDate: '2199-12-29',
+		origin: 'QXJ',
+		destination: 'QXK',
+		operatingCarrier: 'QX',
+		marketingCarrier: 'QY',
+		cabin: 'business',
+		fareClass: 'W',
+		priceCents: 7391357,
+		currency: 'QXL',
+		pqp: 4242424,
+		pqf: true,
+		flownMiles: 8686868
+	};
+	const markerId = 5151515;
+	const distinctive = [
+		marker.departureDate,
+		marker.origin,
+		marker.destination,
+		marker.currency,
+		marker.priceCents,
+		marker.pqp,
+		marker.flownMiles,
+		markerId
+	];
+
+	/** Wraps a database so every SQL text and every bound value is recorded. */
+	function recording(inner: D1Database) {
+		const sql: string[] = [];
+		const bound: unknown[] = [];
+		const wrapped = {
+			prepare(text: string) {
+				sql.push(text);
+				const statement = inner.prepare(text);
+				// Only `bind` is offered, so a query that skips it cannot run.
+				return {
+					bind(...values: unknown[]) {
+						bound.push(...values);
+						return statement.bind(...values);
+					}
+				};
+			}
+		} as unknown as D1Database;
+		return { wrapped, sql, bound };
+	}
+
+	it('keep every value out of the SQL text and send it through bind', async () => {
+		const { wrapped, sql, bound } = recording(db);
+		const id = await createFlight(wrapped, marker);
+		await updateFlight(wrapped, id, marker);
+		await updateFlight(wrapped, markerId, marker);
+		await getFlight(wrapped, markerId);
+		await deleteFlight(wrapped, markerId);
+		await listFlights(wrapped);
+
+		expect(sql.length).toBeGreaterThanOrEqual(6);
+		for (const value of distinctive) {
+			for (const text of sql) {
+				expect(text).not.toContain(String(value));
+			}
+			expect(bound).toContain(value);
+		}
 	});
 });
 
@@ -126,16 +204,20 @@ describe('updateFlight', () => {
 
 	it('changes updated_at and leaves created_at alone', async () => {
 		const id = await createFlight(db, sample);
-		sqlite
+		await db
 			.prepare(
 				"UPDATE flights SET created_at = '1901-01-01 00:00:00', updated_at = '1901-01-01 00:00:00' WHERE id = ?"
 			)
-			.run(id);
+			.bind(id)
+			.run();
 		await updateFlight(db, id, { ...sample, pqp: 1 });
-		const row = sqlite.prepare('SELECT created_at, updated_at FROM flights WHERE id = ?').get(id);
+		const row = await db
+			.prepare('SELECT created_at, updated_at FROM flights WHERE id = ?')
+			.bind(id)
+			.first<{ created_at: string; updated_at: string }>();
 		expect(row?.created_at).toBe('1901-01-01 00:00:00');
 		expect(row?.updated_at).not.toBe('1901-01-01 00:00:00');
-		expect(String(row?.updated_at)).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/);
+		expect(row?.updated_at).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/);
 	});
 
 	it('changes only the flight with that id', async () => {
@@ -208,11 +290,12 @@ describe('the flights table constraints', () => {
 		marketing_carrier, cabin, fare_class, price_cents, currency, pqp, pqf, flown_miles)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
 
-	function insertRow(overrides: Partial<Record<keyof FlightInput, unknown>>) {
+	/** Inserts a row with D1's own prepare, bind and run, so no code under test can tidy it up. */
+	async function insertRow(overrides: Partial<Record<keyof FlightInput, unknown>>) {
 		const row = { ...sample, pqf: 1, ...overrides } as Record<string, string | number | null>;
-		return sqlite
+		return db
 			.prepare(insert)
-			.run(
+			.bind(
 				row.departureDate,
 				row.origin,
 				row.destination,
@@ -225,38 +308,43 @@ describe('the flights table constraints', () => {
 				row.pqp,
 				row.pqf,
 				row.flownMiles
-			);
+			)
+			.run();
 	}
 
-	it('accepts the sample row, so each refusal below is caused by its own change', () => {
-		expect(insertRow({}).changes).toBe(1);
+	it('accepts the sample row, so each refusal below is caused by its own change', async () => {
+		expect((await insertRow({})).meta.changes).toBe(1);
 	});
 
-	it.each(rejected)('refuses %s', (_name, overrides) => {
-		expect(() => insertRow(overrides)).toThrow(/constraint/i);
+	it.each(rejected)('refuses %s', async (_name, overrides) => {
+		await expect(insertRow(overrides)).rejects.toThrow(/constraint/i);
 	});
 
-	it('accepts digit carriers, a null flown mileage and a zero price', () => {
-		expect(
-			insertRow({ operatingCarrier: '9W', marketingCarrier: '3U', flownMiles: null, priceCents: 0 })
-				.changes
-		).toBe(1);
+	it('accepts digit carriers, a null flown mileage and a zero price', async () => {
+		const result = await insertRow({
+			operatingCarrier: '9W',
+			marketingCarrier: '3U',
+			flownMiles: null,
+			priceCents: 0
+		});
+		expect(result.meta.changes).toBe(1);
 	});
 
-	it('defaults the currency to USD', () => {
-		sqlite
+	it('defaults the currency to USD', async () => {
+		await db
 			.prepare(
 				`INSERT INTO flights (departure_date, origin, destination, operating_carrier,
 				marketing_carrier, cabin, fare_class, price_cents, pqp, pqf)
 				VALUES ('2199-11-30', 'ZZA', 'ZZB', 'ZQ', 'Z9', 'economy', 'Q', 100, 5, 0)`
 			)
 			.run();
-		expect(sqlite.prepare('SELECT currency FROM flights').get()?.currency).toBe('USD');
+		const row = await db.prepare('SELECT currency FROM flights').first<{ currency: string }>();
+		expect(row?.currency).toBe('USD');
 	});
 
-	it('refuses a row with a required column missing', () => {
-		expect(() =>
-			sqlite.prepare("INSERT INTO flights (departure_date) VALUES ('2199-11-30')").run()
-		).toThrow(/constraint/i);
+	it('refuses a row with a required column missing', async () => {
+		await expect(
+			db.prepare("INSERT INTO flights (departure_date) VALUES ('2199-11-30')").run()
+		).rejects.toThrow(/constraint/i);
 	});
 });

@@ -76,7 +76,12 @@ function toFlight(row: FlightRow): Flight {
 	};
 }
 
-/** The values of a flight's input in the column order of `writeColumns`, ready to bind. */
+/**
+ * The values of a flight's input in the column order of `writeColumns`, ready to bind.
+ *
+ * D1 throws when it is asked to bind `undefined`, so `flownMiles` is turned into null here, in case
+ * a caller leaves it out.
+ */
 function toParams(input: FlightInput): (string | number | null)[] {
 	return [
 		input.departureDate,
@@ -90,7 +95,7 @@ function toParams(input: FlightInput): (string | number | null)[] {
 		input.currency,
 		input.pqp,
 		input.pqf ? 1 : 0,
-		input.flownMiles
+		input.flownMiles ?? null
 	];
 }
 

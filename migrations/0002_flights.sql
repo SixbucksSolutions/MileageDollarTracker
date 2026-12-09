@@ -1,4 +1,5 @@
 -- Adds the flights table, one row per flight segment.
+-- RFC 2119 keywords; the capitals are load-bearing.
 -- Money is integer cents, never a float. The CHECK constraints keep bad rows out of the table
 -- whatever code writes to it. Every migration MUST keep working with the code already deployed, so
 -- this one only adds a table that no deployed code reads.
