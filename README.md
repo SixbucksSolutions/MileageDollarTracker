@@ -108,6 +108,16 @@ Sign-in is part of v0.01 rather than an epic of its own, so that nothing is ever
 | v0.08 Export and polish | CSV and JSON export of all data, D1 backups confirmed restorable, and a layout that works on a phone | Terry exports his data, restores a backup to a scratch database, and checks status on his phone |
 | v1.0 Production | The app on its own domain, with all of Terry's history entered and 2027's tracking live | Terry opens it on his phone, signs in with Google and sees his 2027 Silver pace |
 
+## After v1.0
+
+Planned by Terry for after v1.0, and not part of any epic until he says so:
+
+| Idea | What it adds |
+|---|---|
+| Visual design | Typefaces, colours and the look of every page (Terry, 2026-12-09) |
+| Burndown rate | A single projection rate, where 1.0 is the ideal straight-line burndown that reaches the target, such as 6,000 PQP, on December 31 (Terry, 2026-12-09) |
+| Pace graph | A graph of the year's progress against that ideal line. On a phone it replaces the table for readability; a computer shows the table, the rate and the graph (Terry, 2026-12-09) |
+
 ## Status
 
 The SvelteKit app runs on a Worker with a home page that shows the D1 database's schema version
