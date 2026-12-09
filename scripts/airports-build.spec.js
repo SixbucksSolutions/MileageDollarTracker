@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildAirports, parseCsv, renderModule } from './airports-build.js';
+import { buildAirports, parseCsv, parseCsvRecords, renderModule } from './airports-build.js';
 
 // Fictional rows: the codes, names and places are made up, and so are the coordinates.
 const HEADER =
@@ -51,6 +51,11 @@ describe('parseCsv', () => {
 
 	it('names the line of a fault', () => {
 		expect(() => parseCsv('a,b\nc,d\ne,"f"g\n')).toThrow(/line 3/);
+	});
+
+	it('gives each record the physical line it starts on, after a field that spans lines', () => {
+		const records = parseCsvRecords('a,b\r\n"x\ny\nz",1\nc,d\n\ne,f');
+		expect(records.map((r) => r.line)).toEqual([1, 2, 5, 6, 7]);
 	});
 });
 
@@ -147,6 +152,19 @@ describe('buildAirports', () => {
 		for (const row of bad) {
 			expect(() => buildAirports(csv(line({ iata: 'ZAB' }), row), [])).toThrow(/line 3/);
 		}
+	});
+
+	it('names the physical line of a bad row after a field that spans lines', () => {
+		const first = line({ iata: 'ZAA', name: 'Two\nLines' });
+		expect(() => buildAirports(csv(first, line({ iata: 'ZAB', lat: 'north' })), [])).toThrow(
+			/line 4,/
+		);
+		expect(() =>
+			buildAirports(
+				csv(first, line({ iata: 'ZAB', name: 'Three\nLine\nName' }), line({ iata: 'ZAB' })),
+				[]
+			)
+		).toThrow(/line 7: the code ZAB appears twice/);
 	});
 
 	it('refuses a row with the wrong number of fields', () => {

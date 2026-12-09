@@ -29,15 +29,17 @@ const CODE = /^[A-Z]{3}$/;
 
 /**
  * Parses CSV as RFC 4180 describes it: quoted fields, doubled quotes, and line breaks inside quotes.
- * A fault throws, with the line it is on.
+ * A fault throws, with the line it is on. Each record carries the physical line it starts on, which
+ * differs from its position once a quoted field spans lines.
  *
  * @param {string} text
- * @returns {string[][]} The records, a final empty line not counted.
+ * @returns {{ fields: string[], line: number }[]} The records, a final empty line not counted.
  */
-export function parseCsv(text) {
+export function parseCsvRecords(text) {
 	const source = text.startsWith('﻿') ? text.slice(1) : text;
-	/** @type {string[][]} */
+	/** @type {{ fields: string[], line: number }[]} */
 	const records = [];
+	let recordLine = 1;
 	/** @type {string[]} */
 	let record = [];
 	let field = '';
@@ -77,11 +79,12 @@ export function parseCsv(text) {
 		} else if (c === '\n' || c === '\r') {
 			if (c === '\r' && source[i + 1] === '\n') i++;
 			record.push(field);
-			records.push(record);
+			records.push({ fields: record, line: recordLine });
 			record = [];
 			field = '';
 			closed = false;
 			line++;
+			recordLine = line;
 		} else if (c === '"') {
 			if (field !== '' || closed) fail('A quote in the middle of a field.');
 			quoted = true;
@@ -94,9 +97,19 @@ export function parseCsv(text) {
 	if (quoted) fail('A quoted field is never closed.');
 	if (field !== '' || record.length > 0 || closed) {
 		record.push(field);
-		records.push(record);
+		records.push({ fields: record, line: recordLine });
 	}
 	return records;
+}
+
+/**
+ * The same parse as parseCsvRecords, as the fields only.
+ *
+ * @param {string} text
+ * @returns {string[][]}
+ */
+export function parseCsv(text) {
+	return parseCsvRecords(text).map((record) => record.fields);
 }
 
 /**
@@ -186,9 +199,10 @@ export function checkExtras(extras) {
  */
 export function buildAirports(csv, extras) {
 	const extraCodes = checkExtras(extras);
-	const records = parseCsv(csv);
-	const header = records.shift();
-	if (!header) throw new Error('airports.csv is empty.');
+	const records = parseCsvRecords(csv);
+	const headerRecord = records.shift();
+	if (!headerRecord) throw new Error('airports.csv is empty.');
+	const header = headerRecord.fields;
 	/** @type {Map<string, number>} */
 	const index = new Map(header.map((name, position) => [name, position]));
 	for (const column of COLUMNS) {
@@ -202,8 +216,7 @@ export function buildAirports(csv, extras) {
 	/** @type {Map<string, Airport[]>} */
 	const wanted = new Map(extraCodes.map((code) => [code, []]));
 
-	records.forEach((cells, position) => {
-		const line = position + 2;
+	records.forEach(({ fields: cells, line }) => {
 		if (cells.length !== header.length) {
 			throw new Error(
 				`airports.csv line ${line}: ${cells.length} fields, but the header has ${header.length}.`

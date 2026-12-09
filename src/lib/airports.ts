@@ -9,26 +9,24 @@ import { AIRPORT_ROWS } from './airports-data.ts';
 
 export type Airport = {
 	/** Three capital letters, such as `LAX`. */
-	code: string;
-	name: string;
+	readonly code: string;
+	readonly name: string;
 	/** The city the airport serves, which can be empty. */
-	municipality: string;
+	readonly municipality: string;
 	/** The ISO 3166-1 country, such as `US` or `PR`. */
-	country: string;
-	latitude: number;
-	longitude: number;
+	readonly country: string;
+	readonly latitude: number;
+	readonly longitude: number;
 };
 
-/** The table, sorted by code. */
-export const AIRPORTS: readonly Airport[] = AIRPORT_ROWS.map(
-	([code, name, municipality, country, latitude, longitude]) => ({
-		code,
-		name,
-		municipality,
-		country,
-		latitude,
-		longitude
-	})
+/**
+ * The table, sorted by code. The array and every airport in it are frozen, because a Worker isolate
+ * serves many requests from one copy and a change by one would reach the rest.
+ */
+export const AIRPORTS: readonly Airport[] = Object.freeze(
+	AIRPORT_ROWS.map(([code, name, municipality, country, latitude, longitude]) =>
+		Object.freeze({ code, name, municipality, country, latitude, longitude })
+	)
 );
 
 const BY_CODE: ReadonlyMap<string, Airport> = new Map(AIRPORTS.map((a) => [a.code, a]));
@@ -85,12 +83,13 @@ function foldedTable(): Folded[] {
  *
  * An airport appears once, in the first group it fits, and each group is in code order. The query
  * MAY be several words, such as `new y`, which then has to start a word and carry on from there.
- * A blank query, or a limit under 1, gives nothing; a limit is cut to a whole number.
+ * A blank query, one with no letter or digit (such as `-` or `/`), or a limit under 1 gives
+ * nothing; a limit is cut to a whole number. The airports in the result are the table's own, frozen.
  */
 export function searchAirports(query: string, limit: number = DEFAULT_SEARCH_LIMIT): Airport[] {
 	const needle = fold(query).trim().replace(/\s+/g, ' ');
 	const max = Math.floor(limit);
-	if (needle === '' || !(max >= 1)) return [];
+	if (!/[\p{L}\p{N}]/u.test(needle) || !(max >= 1)) return [];
 
 	const groups: Airport[][] = [[], [], []];
 	for (const entry of foldedTable()) {

@@ -137,7 +137,7 @@ section says. The configuration carries the remote D1 database's id and the Acce
 AUD tag, and every push to `main` migrates the remote database and deploys the Worker to its
 `workers.dev` URL, behind Access.
 
-The airport table (card #41) is committed as `src/lib/airports-data.ts`: 698 US airports with an IATA
+The airport table (card #41) is committed as `src/lib/airports-data.ts`: 698 airports in the US and its territories with an IATA
 code and scheduled service, from OurAirports' public-domain data, and `src/lib/airports.ts` looks a
 code up and searches the table. Nothing uses it yet; the form and the rules will (#44 to #46).
 

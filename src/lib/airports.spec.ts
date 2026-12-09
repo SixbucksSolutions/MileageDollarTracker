@@ -7,6 +7,10 @@ import {
 	searchAirports
 } from './airports.ts';
 import { AIRPORT_ROWS } from './airports-data.ts';
+import extraFile from '../../scripts/airport-extras.json';
+
+const extraCodes: string[] = extraFile;
+const DOMESTIC = ['US', 'PR', 'GU', 'VI', 'AS', 'MP'];
 
 describe('the committed airport table', () => {
 	it('has no duplicate code', () => {
@@ -26,10 +30,17 @@ describe('the committed airport table', () => {
 	it('gives every airport a name, a known country and a place on the earth', () => {
 		for (const [code, name, , country, latitude, longitude] of AIRPORT_ROWS) {
 			expect(name, code).not.toBe('');
-			expect(['US', 'PR', 'GU', 'VI', 'AS', 'MP'], code).toContain(country);
+			// An airport from the extras file MAY be in any country, so it only has to have a code.
+			if (extraCodes.includes(code)) expect(country, code).toMatch(/^[A-Z]{2}$/);
+			else expect(DOMESTIC, code).toContain(country);
 			expect(Math.abs(latitude), code).toBeLessThanOrEqual(90);
 			expect(Math.abs(longitude), code).toBeLessThanOrEqual(180);
 		}
+	});
+
+	it('holds every code in the extras file', () => {
+		expect(Array.isArray(extraCodes)).toBe(true);
+		for (const code of extraCodes) expect(isKnownAirport(code), code).toBe(true);
 	});
 
 	it('holds the airports a flight is most likely to use', () => {
@@ -62,6 +73,23 @@ describe('isKnownAirport', () => {
 	it('says no to a name that is on every object', () => {
 		expect(isKnownAirport('constructor')).toBe(false);
 		expect(isKnownAirport('__proto__')).toBe(false);
+	});
+});
+
+describe('the table in memory', () => {
+	it('is frozen, with every airport in it', () => {
+		expect(Object.isFrozen(AIRPORTS)).toBe(true);
+		expect(AIRPORTS.every((a) => Object.isFrozen(a))).toBe(true);
+	});
+
+	it('hands out the frozen airports, so a caller cannot change the table', () => {
+		const lax = airportByCode('LAX');
+		expect(lax && Object.isFrozen(lax)).toBe(true);
+		expect(Object.isFrozen(searchAirports('lax')[0])).toBe(true);
+		expect(() => {
+			(lax as { name: string }).name = 'Changed';
+		}).toThrow(TypeError);
+		expect(airportByCode('LAX')?.name).toBe('Los Angeles International Airport');
 	});
 });
 
@@ -183,6 +211,16 @@ describe('searchAirports', () => {
 
 	it('cuts a fractional limit to a whole number', () => {
 		expect(searchAirports('a', 2.9)).toHaveLength(2);
+	});
+
+	it('gives nothing for a query with no letter or digit', () => {
+		for (const query of ['-', '/', ' - ', '.', '()', '--', "'"]) {
+			expect(searchAirports(query), query).toEqual([]);
+		}
+	});
+
+	it('still finds a query that has punctuation beside a letter or digit', () => {
+		expect(searchAirports("o'hare").map((a) => a.code)).toContain('ORD');
 	});
 
 	it('gives nothing for a query that fits no airport', () => {
