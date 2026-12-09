@@ -119,6 +119,7 @@
 			name="flightNumber"
 			type="text"
 			required
+			maxlength="4"
 			inputmode="numeric"
 			autocomplete="off"
 			spellcheck="false"

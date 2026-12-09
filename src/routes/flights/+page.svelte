@@ -59,7 +59,9 @@
 							class="action"
 							href={resolve('/flights/[id]', { id: String(flight.id) })}
 							title="Edit"
-							aria-label="Edit the flight on {flight.departureDate} from {flight.origin} to {flight.destination}"
+							aria-label={flight.flightNumber === null
+								? `Edit the flight on ${flight.departureDate} from ${flight.origin} to ${flight.destination}`
+								: `Edit flight ${flight.flightNumber} on ${flight.departureDate} from ${flight.origin} to ${flight.destination}`}
 						>
 							<svg
 								viewBox="0 0 24 24"

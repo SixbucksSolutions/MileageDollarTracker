@@ -76,14 +76,22 @@ describe('the flight list', () => {
 	});
 
 	it('gives each row an Edit link to its own flight, named for the flight, with a hidden glyph', () => {
-		const body = html([flight, { ...flight, id: 8, departureDate: '1901-03-04' }]);
+		const body = html([
+			flight,
+			{ ...flight, id: 8, departureDate: '1901-03-04', flightNumber: null },
+			{ ...flight, id: 9, flightNumber: 4322 }
+		]);
 		const links = [...body.matchAll(/<a\b[^>]*class="action"[^>]*>/g)].map((match) => match[0]);
-		expect(links).toHaveLength(2);
+		expect(links).toHaveLength(3);
 		expect(links[0]).toContain('href="/flights/7"');
 		expect(links[0]).toContain('title="Edit"');
-		expect(links[0]).toContain('aria-label="Edit the flight on 2199-11-30 from ZZA to ZZB"');
+		expect(links[0]).toContain('aria-label="Edit flight 1234 on 2199-11-30 from ZZA to ZZB"');
+		// A flight with no number keeps the wording without one.
 		expect(links[1]).toContain('href="/flights/8"');
 		expect(links[1]).toContain('aria-label="Edit the flight on 1901-03-04 from ZZA to ZZB"');
+		// Two flights on the same date and route have different names, by their numbers.
+		expect(links[2]).toContain('href="/flights/9"');
+		expect(links[2]).toContain('aria-label="Edit flight 4322 on 2199-11-30 from ZZA to ZZB"');
 		const actionsCell = firstRow(body).at(-1) ?? '';
 		expect(actionsCell).toMatch(/<svg[^>]*aria-hidden="true"[^>]*focusable="false"/);
 		expect(actionsCell).toContain('stroke="currentColor"');

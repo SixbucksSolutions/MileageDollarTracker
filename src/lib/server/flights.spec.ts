@@ -399,8 +399,9 @@ describe('the flights table constraints', () => {
 	});
 
 	it('stores the text "12" as the integer 12, because the column has integer affinity', async () => {
-		// SQLite converts a text value that looks like an integer before the CHECK runs, so the
-		// constraint cannot refuse it. The form and the code bind numbers, so this never arises.
+		// A text value that SQLite can convert to an integer without loss, such as '12', ' 12', '0012',
+		// '12.0' or '1e1', is converted before the CHECK runs, so the constraint cannot refuse it. The
+		// form and the code bind numbers, so this never arises.
 		await insertRow({ flightNumber: '12' });
 		const row = await db
 			.prepare('SELECT flight_number, typeof(flight_number) AS kind FROM flights')
