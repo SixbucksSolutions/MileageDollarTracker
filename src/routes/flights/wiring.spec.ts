@@ -71,9 +71,13 @@ describe('the delete dialog', () => {
 		expect(dialog).toContain('handleDeleteClick({');
 	});
 
+	it('sets its message from the outcome', () => {
+		expect(dialog).toMatch(/setMessage:\s*\(next\)\s*=>\s*\(message = next\)/);
+	});
+
 	it('disables Delete and Cancel while busy, and puts focus back on Delete after a message', () => {
 		expect(dialog).toContain('disabled={busy}');
-		expect(dialog).toContain('{busy}');
+		expect(dialog).toMatch(/<DeleteFlightConfirm[^>]*\{busy\}/);
 		expect(confirm).toContain('disabled={busy}');
 		expect(dialog).toContain("querySelector<HTMLElement>('button.delete')?.focus()");
 	});
@@ -82,6 +86,11 @@ describe('the delete dialog', () => {
 		expect(dialog).toMatch(/if \(busy && !deleted\) \{[^}]*dialog\.showModal\(\)/);
 		expect(dialog).toMatch(/typeof dialog\.showModal !== 'function' \|\| busy\) return/);
 		expect(dialog).toContain('if (busy) event.preventDefault()');
+	});
+
+	it('clears `deleted` in open, so that a later close during a request is undone', () => {
+		const open = /export function open\([^)]*\): void \{([\s\S]*?)\n\t\}/.exec(dialog)?.[1] ?? '';
+		expect(open).toContain('deleted = false;');
 	});
 
 	it('keeps the order of open: set the flight, flush, then show the dialog', () => {

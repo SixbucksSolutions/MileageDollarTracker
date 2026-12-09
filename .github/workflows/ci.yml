@@ -2,12 +2,14 @@
 #
 # RFC 2119 keywords; the capitals are load-bearing.
 #
-# Steps: install with the Node version in .nvmrc, then check, lint, test, test again unisolated
-# and build, then a check that the dev bypass is not in the build, then a check that the built client
-# has no down-levelled syntax (vite.config.ts builds for ES2025), then a smoke test of the built Worker under
-# "npm run preview", then a NODE_ENV=development build and the same bypass check on it. "npm run dev" runs server code in Node, but
-# "npm run preview" runs the build in workerd, as Cloudflare does, so only the smoke test catches
-# code that works in Node and fails on Workers.
+# Steps: install with the Node version in .nvmrc, then check, lint, test and test again unisolated,
+# then a check that every page answers a POST with 405 on a running dev server (the pages write
+# through the API and have no form actions), then build, then a check that the dev bypass is not in
+# the build, then a check that the built client has no down-levelled syntax (vite.config.ts builds
+# for ES2025), then a smoke test of the built Worker under "npm run preview", then a
+# NODE_ENV=development build and the same bypass check on it. "npm run dev" runs server code in
+# Node, but "npm run preview" runs the build in workerd, as Cloudflare does, so only the smoke test
+# catches code that works in Node and fails on Workers.
 #
 # This workflow MUST NOT use any secret, and MUST NOT run on pull_request_target, because the
 # repository is public and takes pull requests from forks.
@@ -69,6 +71,9 @@ jobs:
         run: npx vitest run --no-isolate --maxWorkers=1 --no-file-parallelism
       # The pages write through the API, so a POST to any page MUST answer 405. This checks it on
       # a running dev server, which needs no database and no token.
+      # The root layout reads the schema version from the local database, so it is migrated first.
+      - name: Migrate the local database
+        run: npm run db:migrate:local
       - name: Check that every page answers a POST with 405
         run: node scripts/check-pages-405.js
       - run: npm run build

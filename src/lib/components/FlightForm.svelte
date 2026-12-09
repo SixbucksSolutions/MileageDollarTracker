@@ -1,7 +1,7 @@
 <script lang="ts">
 	// The flight form, shared by the add and edit pages. JavaScript is required: the form never
-	// submits natively. On submit it checks the fields in the browser, sends the flight through the API with the
-	// `save` it is given, and goes on to the flight list when the write is made.
+	// submits natively. On submit it checks the fields in the browser, sends the flight through the
+	// API with the `save` it is given, and goes on to the flight list when the write is made.
 	//
 	// The page shows the values it was given, as strings, and a failed submit leaves what the person
 	// typed in the fields. Each field's error shows beside the field, and a message that belongs to no
@@ -128,7 +128,10 @@
 	{/if}
 {/snippet}
 
-<!-- The method is post, so that a native submit that got through would be answered with a 405 and not put the flight in the address. -->
+<!--
+	The method is post, so that a native submit that got through would be answered with a 405, and
+	would not put the flight in the address.
+-->
 <form method="post" bind:this={form} onsubmit={submit}>
 	{#if Object.keys(errors).length > 0}
 		<p class="error" role="alert">Fix the fields marked below, then submit again.</p>

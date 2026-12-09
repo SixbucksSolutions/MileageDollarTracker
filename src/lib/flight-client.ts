@@ -29,7 +29,7 @@ export type FlightFetch = (input: string, init?: RequestInit) => Promise<Respons
 export const CLIENT_MESSAGES = {
 	network:
 		'Could not reach the server, so the change may not have been made. Check the connection and try again. If the connection is fine, reload the page to sign in again.',
-	// An add that may have reached the server MUST NOT be sent again without a look at the list.
+	// The message tells the person to check the flight list before adding the flight again.
 	networkOnAdd:
 		'Could not reach the server, so the flight may already have been saved. Check the flight list before adding it again. If the connection is fine, reload the page to sign in again.',
 	refused: 'The server refused the request. Reload the page to sign in again.',

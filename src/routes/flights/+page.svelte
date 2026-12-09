@@ -158,6 +158,7 @@
 		padding: 0;
 		overflow: hidden;
 		clip-path: inset(50%);
+		white-space: nowrap;
 		border: 0;
 	}
 
