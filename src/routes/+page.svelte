@@ -10,7 +10,7 @@
 </svelte:head>
 
 <h1>{APP_NAME}</h1>
-<p>This page is a placeholder until sign-in and flights land.</p>
+<p>This page is a placeholder until flights land.</p>
 
 {#if data.schema.ok}
 	<p>Schema version: {data.schema.version}</p>
