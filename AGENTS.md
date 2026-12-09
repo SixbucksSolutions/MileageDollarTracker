@@ -34,6 +34,8 @@ The project's localswim board is **MileageDollarTracker** (id
 #10. Card #2, the old v0.02 Sign-in epic, is archived because it was merged into v0.01, so a card's
 numbers no longer match its version: #3 to #9 are v0.02 to v0.08, and #10 is v1.0.
 
+- **On the agentspace host, agents SHOULD use the `localswim` CLI** for the board, after loading its
+  credentials with `set -a; . ~/.config/localswim/bot.env; set +a`. That file MUST NOT be committed.
 - **An epic's stories MUST NOT be laid out until Terry says so for that epic.** The README's
   milestone table is the plan until then.
 - **Work SHOULD map to a card.** A change with no card SHOULD say why in its PR.
@@ -46,7 +48,9 @@ numbers no longer match its version: #3 to #9 are v0.02 to v0.08, and #10 is v1.
 - **Secrets MUST NOT be committed:** Cloudflare API tokens, Access service-token secrets,
   `.dev.vars` and `.env` files. Configuration that needs one SHOULD read it from
   the environment or a Worker secret.
-- **Local copies of real data MUST stay in `data/`**, which `.gitignore` excludes.
+- **Local copies of real data MUST stay in `data/`**, which `.gitignore` excludes. They MAY live on
+  this project's agentspace host as well as the laptop (Terry, 2026-12-09: the data is not hugely
+  sensitive); the public repository is the boundary, not the machine.
 - **Test and sample data MUST be clearly fictional**, for example made-up routes on dates far in
   the past or future, and MUST NOT be a lightly edited copy of a real flight.
 - **Every page and API route MUST require sign-in** and MUST verify the

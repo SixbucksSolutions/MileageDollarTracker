@@ -1,4 +1,4 @@
-# Personal flight data: this repository is public, so it never leaves the laptop.
+# Personal flight data: this repository is public, so it is never committed.
 data/
 *.local.*
 *.sqlite
