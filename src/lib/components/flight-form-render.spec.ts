@@ -93,4 +93,61 @@ describe('the flight form', () => {
 			.map((tag) => /name="([^"]+)"/.exec(tag)?.[1]);
 		expect(classed).toEqual(['origin', 'destination', 'fareClass']);
 	});
+
+	describe('each field accepts only its own characters', () => {
+		function input(name: string): string {
+			return new RegExp('<input\\b[^>]*name="' + name + '"[^>]*>').exec(html())?.[0] ?? '';
+		}
+
+		function attribute(tag: string, name: string): string | undefined {
+			return new RegExp('\\s' + name + '="([^"]*)"').exec(tag)?.[1];
+		}
+
+		const fields: [string, string, string | undefined][] = [
+			['flightNumber', '[0-9]*', 'numeric'],
+			['origin', '[A-Za-z]{3}', undefined],
+			['destination', '[A-Za-z]{3}', undefined],
+			['fareClass', '[A-Za-z]{1}', undefined],
+			['priceCents', '[0-9]*\\.?[0-9]*', 'decimal'],
+			['pqp', '[0-9]*', 'numeric'],
+			['flownMiles', '[0-9]*', 'numeric']
+		];
+
+		it.each(fields)(
+			'gives %s a pattern, a title and the right inputmode',
+			(name, pattern, mode) => {
+				const tag = input(name);
+				expect(tag).not.toBe('');
+				expect(attribute(tag, 'type')).toBe('text');
+				expect(attribute(tag, 'pattern')).toBe(pattern);
+				expect(attribute(tag, 'title')).toMatch(/^[A-Z].*\.$/);
+				expect(attribute(tag, 'inputmode')).toBe(mode);
+			}
+		);
+
+		it.each(fields)('writes the pattern of %s so that it compiles under the v flag', (name) => {
+			const pattern = attribute(input(name), 'pattern') ?? '';
+			// A browser compiles a pattern as `^(?:pattern)$` with the `v` flag, and silently ignores one
+			// that does not compile.
+			expect(() => new RegExp(`^(?:${pattern})$`, 'v')).not.toThrow();
+		});
+
+		it('never makes a field type="number"', () => {
+			expect(html()).not.toContain('type="number"');
+		});
+
+		it('accepts what the server accepts for a typical value', () => {
+			const matches = (name: string, text: string) =>
+				new RegExp(`^(?:${attribute(input(name), 'pattern')})$`, 'v').test(text);
+			expect(matches('flightNumber', '1234')).toBe(true);
+			expect(matches('origin', 'aaa')).toBe(true);
+			expect(matches('fareClass', 'y')).toBe(true);
+			expect(matches('priceCents', '123.45')).toBe(true);
+			expect(matches('priceCents', '.5')).toBe(true);
+			expect(matches('pqp', '0')).toBe(true);
+			expect(matches('flownMiles', '')).toBe(true);
+			// The server also takes `$` and commas; the pattern does not, as the PR says.
+			expect(matches('priceCents', '$1,234.50')).toBe(false);
+		});
+	});
 });
