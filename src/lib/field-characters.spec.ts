@@ -306,6 +306,16 @@ describe('decimal places', () => {
 					expect(parts.length, label).toBeLessThanOrEqual(2);
 					expect(parts[1]?.length ?? 0, label).toBeLessThanOrEqual(2);
 					expect(dropEdit.selectionStart, label).toBeLessThanOrEqual(dropEdit.value.length);
+					// The point stays where it was: the field's text surrounds digits and nothing else.
+					if (previous.includes('.')) {
+						expect(dropEdit.value.startsWith(previous.slice(0, at)), label).toBe(true);
+						expect(dropEdit.value.endsWith(previous.slice(at)), label).toBe(true);
+						const between = dropEdit.value.slice(
+							at,
+							dropEdit.value.length - (previous.length - at)
+						);
+						expect(between, label).toMatch(/^[0-9]*$/);
+					}
 					// Nothing that was in the field is lost: its digits stay, in order.
 					let next = 0;
 					for (const char of digitsOf(dropEdit.value)) {
