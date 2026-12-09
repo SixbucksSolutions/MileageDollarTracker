@@ -36,90 +36,94 @@
 {#if data.flights.length === 0}
 	<p>No flights yet. <a href={resolve('/flights/new')}>Add the first one</a>.</p>
 {:else}
-	<table>
-		<caption>Every flight, newest departure first</caption>
-		<thead>
-			<tr>
-				<th scope="col">Date</th>
-				<th scope="col">Route</th>
-				<th scope="col">Airline</th>
-				<th scope="col">Flight</th>
-				<th scope="col">Cabin</th>
-				<th scope="col">Fare class</th>
-				<th scope="col">Price</th>
-				<th scope="col">PQP</th>
-				<th scope="col">PQF</th>
-				<th scope="col">Flown miles</th>
-				<th scope="col">Actions</th>
-			</tr>
-		</thead>
-		<tbody>
-			{#each data.flights as flight (flight.id)}
+	<!-- A scrolling region takes focus, so that a keyboard can scroll it. -->
+	<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+	<div class="scroller" role="region" aria-label="Flights" tabindex="0">
+		<table>
+			<caption>Every flight, newest departure first</caption>
+			<thead>
 				<tr>
-					<th scope="row">{flight.departureDate}</th>
-					<td>{flight.origin} to {flight.destination}</td>
-					<td>{flight.airline}</td>
-					<td>{formatFlightNumber(flight.flightNumber)}</td>
-					<td>{cabinLabel(flight.cabin)}</td>
-					<td>{flight.fareClass}</td>
-					<td>{formatPrice(flight.priceCents, flight.currency)}</td>
-					<td>{formatCount(flight.pqp)}</td>
-					<td>{flight.pqf ? 'Yes' : 'No'}</td>
-					<td>{formatFlownMiles(flight.flownMiles)}</td>
-					<td>
-						<a
-							class="action"
-							href={resolve('/flights/[id]', { id: flight.id })}
-							title="Edit"
-							aria-label={`Edit ${describeFlight(flight)}`}
-						>
-							<svg
-								viewBox="0 0 24 24"
-								width="20"
-								height="20"
-								fill="none"
-								stroke="currentColor"
-								stroke-width="2"
-								stroke-linecap="round"
-								stroke-linejoin="round"
-								aria-hidden="true"
-								focusable="false"
-							>
-								<path d="M12 20h9" />
-								<path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4Z" />
-							</svg>
-						</a>
-						<button
-							type="button"
-							class="action"
-							title="Delete"
-							aria-label={`Delete ${describeFlight(flight)}`}
-							onclick={(event) => openDialog(event, flight)}
-						>
-							<svg
-								viewBox="0 0 24 24"
-								width="20"
-								height="20"
-								fill="none"
-								stroke="currentColor"
-								stroke-width="2"
-								stroke-linecap="round"
-								stroke-linejoin="round"
-								aria-hidden="true"
-								focusable="false"
-							>
-								<path d="M3 6h18" />
-								<path d="M8 6V4h8v2" />
-								<path d="M19 6l-1 14H6L5 6" />
-								<path d="M10 11v6" />
-								<path d="M14 11v6" />
-							</svg>
-						</button>
-					</td>
+					<th scope="col">Date</th>
+					<th scope="col">Route</th>
+					<th scope="col">Airline</th>
+					<th scope="col">Flight</th>
+					<th scope="col">Cabin</th>
+					<th scope="col">Fare class</th>
+					<th scope="col">Price</th>
+					<th scope="col">PQP</th>
+					<th scope="col">PQF</th>
+					<th scope="col">Flown miles</th>
+					<th scope="col">Actions</th>
 				</tr>
-			{/each}
-		</tbody>
-	</table>
+			</thead>
+			<tbody>
+				{#each data.flights as flight (flight.id)}
+					<tr>
+						<th scope="row">{flight.departureDate}</th>
+						<td>{flight.origin} to {flight.destination}</td>
+						<td>{flight.airline}</td>
+						<td>{formatFlightNumber(flight.flightNumber)}</td>
+						<td>{cabinLabel(flight.cabin)}</td>
+						<td>{flight.fareClass}</td>
+						<td>{formatPrice(flight.priceCents, flight.currency)}</td>
+						<td>{formatCount(flight.pqp)}</td>
+						<td>{flight.pqf ? 'Yes' : 'No'}</td>
+						<td>{formatFlownMiles(flight.flownMiles)}</td>
+						<td>
+							<a
+								class="action"
+								href={resolve('/flights/[id]', { id: flight.id })}
+								title="Edit"
+								aria-label={`Edit ${describeFlight(flight)}`}
+							>
+								<svg
+									viewBox="0 0 24 24"
+									width="20"
+									height="20"
+									fill="none"
+									stroke="currentColor"
+									stroke-width="2"
+									stroke-linecap="round"
+									stroke-linejoin="round"
+									aria-hidden="true"
+									focusable="false"
+								>
+									<path d="M12 20h9" />
+									<path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4Z" />
+								</svg>
+							</a>
+							<button
+								type="button"
+								class="action"
+								title="Delete"
+								aria-label={`Delete ${describeFlight(flight)}`}
+								onclick={(event) => openDialog(event, flight)}
+							>
+								<svg
+									viewBox="0 0 24 24"
+									width="20"
+									height="20"
+									fill="none"
+									stroke="currentColor"
+									stroke-width="2"
+									stroke-linecap="round"
+									stroke-linejoin="round"
+									aria-hidden="true"
+									focusable="false"
+								>
+									<path d="M3 6h18" />
+									<path d="M8 6V4h8v2" />
+									<path d="M19 6l-1 14H6L5 6" />
+									<path d="M10 11v6" />
+									<path d="M14 11v6" />
+								</svg>
+							</button>
+						</td>
+					</tr>
+				{/each}
+			</tbody>
+		</table>
+	</div>
 
 	<DeleteFlightDialog bind:this={dialog} />
 {/if}
@@ -164,8 +168,22 @@
 		outline-offset: 1px;
 	}
 
+	/* The table scrolls sideways inside this box, so that the page never does. The box takes focus,
+	   so that a keyboard can scroll it. */
+	.scroller {
+		max-width: 100%;
+		overflow-x: auto;
+	}
+
+	.scroller:focus-visible {
+		outline: 3px solid #3b8ff0;
+		outline-offset: 2px;
+	}
+
+	/* No heading or cell wraps. */
 	th,
 	td {
+		white-space: nowrap;
 		padding: 0.25rem 0.75rem;
 		text-align: start;
 		border-block-end: 1px solid #ccc;

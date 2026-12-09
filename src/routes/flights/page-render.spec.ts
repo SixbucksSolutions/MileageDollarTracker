@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { render } from 'svelte/server';
 import Page from './+page.svelte';
@@ -163,5 +164,59 @@ describe('the flight list', () => {
 		expect(body).not.toContain('<table');
 		expect(body).not.toContain('<dialog');
 		expect(body).not.toContain('class="action"');
+	});
+});
+
+describe('the flight list on a narrow window', () => {
+	const source = readFileSync(new URL('./+page.svelte', import.meta.url), 'utf8');
+	const style = /<style>([\s\S]*?)<\/style>/.exec(source)?.[1] ?? '';
+
+	/** The declarations of the first rule whose selector list is exactly `selectors`. */
+	function rule(selectors: string): string {
+		const rules = [...style.matchAll(/([^{}]+)\{([^{}]*)\}/g)];
+		const found = rules.find(
+			(match) =>
+				match[1]
+					.replace(/\/\*[\s\S]*?\*\//g, '')
+					.split(',')
+					.map((part) => part.trim())
+					.join(',') === selectors
+		);
+		return found?.[2] ?? '';
+	}
+
+	it('keeps every heading and cell on one line', () => {
+		expect(rule('th,td')).toMatch(/white-space:\s*nowrap\s*;/);
+	});
+
+	it('does not override the no-wrap rule for any other th or td selector', () => {
+		expect(style.replace(rule('th,td'), '')).not.toMatch(/white-space:\s*(?!nowrap)/);
+	});
+
+	it('scrolls the table sideways in its own container, never the page', () => {
+		const body = html([flight]);
+		expect(body).toMatch(
+			/<div class="scroller" role="region" aria-label="Flights" tabindex="0"><table>/
+		);
+		expect(body).toMatch(/<\/table><\/div>/);
+		expect(rule('.scroller')).toMatch(/overflow-x:\s*auto\s*;/);
+		expect(rule('.scroller')).toMatch(/max-width:\s*100%\s*;/);
+	});
+
+	it('shows a visible focus ring on the container', () => {
+		expect(rule('.scroller:focus-visible')).toMatch(/outline:\s*3px solid #3b8ff0/);
+	});
+
+	it('puts the Edit and Delete glyphs in one cell, as inline items with no break', () => {
+		const actions = firstRow(html([flight])).at(-1) ?? '';
+		expect(actions).toMatch(/^<a class="action"[\s\S]*<\/a>\s*<button[\s\S]*<\/button>$/);
+		expect(actions).not.toMatch(/<br|<div|<p[ >]|<ul/);
+		expect(rule('.action')).toMatch(/display:\s*inline-flex/);
+	});
+
+	it('does not put the empty-list message in the scrolling container', () => {
+		const body = html([]);
+		expect(body).toContain('No flights yet.');
+		expect(body).not.toContain('scroller');
 	});
 });
