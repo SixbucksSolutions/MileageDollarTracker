@@ -101,6 +101,10 @@ numbers no longer match its version: #3 to #9 are v0.02 to v0.08, and #10 is v1.
 - **Code changes MUST go through a pull request on a branch**, and from v0.01 on, a PR MUST NOT be
   merged while CI fails. Docs-only changes MAY be committed straight to `main`.
 - **The architect owns `main`** (Terry, 2026-12-09).
+- **`main` requires the `CI` check from GitHub Actions to pass before a PR merges** (Terry,
+  2026-12-09). Branch protection also blocks force pushes and deletion of `main`. Admins are
+  exempt so that docs-only commits can go straight to `main`, and an agent MUST NOT use that
+  exemption to merge a PR whose `CI` has not passed.
 - **The architect squash-merges a PR as soon as its review passes, and Terry then approves the story's
   card** by moving it to Completed (Terry, 2026-12-09). Only the architect MAY merge; a dev lead or
   subagent MUST NOT. The architect MUST NOT merge a PR that has changed since its review, and MUST
