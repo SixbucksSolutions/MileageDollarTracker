@@ -116,6 +116,7 @@ Planned by Terry for after v1.0, and not part of any epic until he says so:
 |---|---|
 | Visual design | Typefaces, colours and the look of every page (Terry, 2026-12-09) |
 | Burndown rate | A single projection rate, where 1.0 is the ideal straight-line burndown that reaches the target, such as 6,000 PQP, on December 31 (Terry, 2026-12-09) |
+| Confidence projection | A simulation of the rest of the year drawn from Terry's travel history, weighting recent years more, with flown flights, booked flights and expected bonuses counted as known, giving the chance of reaching each target, such as Silver and Gold, and a likely year-end range. The range narrows to nothing on December 31, roughly with the square root of the days left, and narrows in a step when a flight is booked (Terry, 2026-12-09, keeping it after v1.0 when offered v0.06) |
 | Pace graph | A graph of the year's progress against that ideal line. On a phone it replaces the table for readability; a computer shows the table, the rate and the graph (Terry, 2026-12-09) |
 
 ## Status
