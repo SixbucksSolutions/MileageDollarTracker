@@ -105,7 +105,10 @@ from a D1 database, and the Worker checks the Cloudflare Access token on every r
 SvelteKit. Static files and prerendered pages are served before that check, as the Development
 section says. The configuration carries the remote D1 database's id and the Access application's
 AUD tag, and every push to `main` migrates the remote database and deploys the Worker to its
-`workers.dev` URL, behind Access. Flights are not built yet.
+`workers.dev` URL, behind Access.
+
+v0.01, Skeleton and sign-in, was demonstrated on 2026-12-09: Terry signed in with Google and
+the deployed page showed schema version 1. Flights, v0.02, are next.
 
 ## Development
 
