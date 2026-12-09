@@ -70,8 +70,8 @@ jobs:
       - name: Run the tests unisolated
         run: npx vitest run --no-isolate --maxWorkers=1 --no-file-parallelism
       # The pages write through the API, so a POST to any page MUST answer 405. This checks it on
-      # a running dev server, which needs no database and no token.
-      # The root layout reads the schema version from the local database, so it is migrated first.
+      # a running dev server, which needs no token. The root layout reads the schema version from
+      # the local database, so it is migrated first, or each 405 page logs a missing-table error.
       - name: Migrate the local database
         run: npm run db:migrate:local
       - name: Check that every page answers a POST with 405
