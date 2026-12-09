@@ -50,6 +50,8 @@
 
 <p><a href={resolve('/flights/new')}>Add a flight</a></p>
 
+<p><a href={resolve('/flights/import')}>Import flights from United’s activity CSV</a></p>
+
 {#if data.flights.length === 0}
 	<p>No flights yet. <a href={resolve('/flights/new')}>Add the first one</a>.</p>
 {:else}

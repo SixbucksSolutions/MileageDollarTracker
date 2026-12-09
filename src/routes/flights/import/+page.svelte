@@ -1,0 +1,372 @@
+<script lang="ts">
+	// Import flights from United's activity CSV. The file is read in the browser with
+	// `parseActivityCsv` and never leaves it. The preview, from `buildImportPreview`, groups the rows
+	// before anything is saved, and Save sends only the new flights, in one `POST` to the bulk
+	// import, then goes on to the flight list with fresh data. JavaScript is required.
+	import { onMount, tick } from 'svelte';
+	import { goto } from '$app/navigation';
+	import { resolve } from '$app/paths';
+	import { APP_NAME } from '#lib/app-name.ts';
+	import { AIRLINE } from '#lib/deployment.ts';
+	import { parseActivityCsv } from '#lib/activity-csv.ts';
+	import { formatCount, formatFlightNumber } from '#lib/flight-display.ts';
+	import { MAX_IMPORT_FLIGHTS } from '#lib/flight-import.ts';
+	import {
+		buildImportPreview,
+		type DuplicateFlight,
+		type ImportPreview,
+		type PreviewFlight
+	} from '#lib/import-preview.ts';
+	import { createImportSubmitter, saveImport } from '#lib/import-client.ts';
+	import type { PageProps } from './$types';
+
+	let { data }: PageProps = $props();
+
+	// The file input and Save stay disabled until the page's JavaScript runs.
+	let ready = $state(false);
+	onMount(() => {
+		ready = true;
+	});
+
+	let busy = $state(false);
+	let preview = $state<ImportPreview | null>(null);
+	/** Why the chosen file was refused as a whole, or empty. */
+	let fileMessage = $state('');
+	/** Why Save did not go through, or empty. */
+	let message = $state('');
+	let saveButton: HTMLButtonElement | undefined = $state();
+
+	// Each choice of file gets a number, so that a slow read of an earlier file cannot replace the
+	// preview of a later one.
+	let reading = 0;
+
+	async function choose(event: Event & { currentTarget: HTMLInputElement }) {
+		const file = event.currentTarget.files?.[0];
+		const mine = ++reading;
+		preview = null;
+		fileMessage = '';
+		message = '';
+		if (file === undefined) return;
+		let text: string;
+		try {
+			text = await file.text();
+		} catch {
+			if (mine === reading) fileMessage = 'The file could not be read. Choose it again.';
+			return;
+		}
+		if (mine !== reading) return;
+		const parsed = parseActivityCsv(text);
+		if (!parsed.ok) {
+			fileMessage = parsed.message;
+			return;
+		}
+		preview = buildImportPreview(parsed.rows, data.saved);
+	}
+
+	const submitter = createImportSubmitter({
+		save: (flights) => saveImport(fetch, flights),
+		// The list is read again, so that it shows the flights that were just saved.
+		onSaved: () => goto(resolve('/flights'), { invalidateAll: true }),
+		onBusyChange: (value) => (busy = value)
+	});
+
+	async function save() {
+		if (preview === null || preview.tooMany) return;
+		if (!submitter.busy) message = '';
+		const outcome = await submitter.submit(preview.newFlights);
+		if (outcome.status === 'message') {
+			message = outcome.message;
+			// The button was disabled during the request, so focus fell away from it.
+			await tick();
+			saveButton?.focus();
+		}
+	}
+
+	function flightName(entry: PreviewFlight): string {
+		return `${AIRLINE} ${formatFlightNumber(entry.flight.flightNumber)}`;
+	}
+
+	function carrierNote(entry: PreviewFlight): string {
+		return entry.express === null
+			? entry.carrier
+			: `${entry.carrier}, United Express (${entry.express.name}), read as ${AIRLINE}`;
+	}
+
+	/** What a duplicate matches: a saved flight, or an earlier line of the file. */
+	function matchOf(
+		entry: PreviewFlight | DuplicateFlight
+	): { savedId: string } | { line: number } | null {
+		if (!('savedId' in entry)) return null;
+		if (entry.savedId !== null) return { savedId: entry.savedId };
+		return { line: entry.duplicateOfLine };
+	}
+
+	function plural(count: number, one: string, many: string): string {
+		return `${formatCount(count)} ${count === 1 ? one : many}`;
+	}
+
+	const pqpFormat = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
+
+	let expressCount = $derived(
+		preview === null
+			? 0
+			: [...preview.newFlights, ...preview.duplicates].filter((entry) => entry.express !== null)
+					.length
+	);
+</script>
+
+<svelte:head>
+	<title>Import flights – {APP_NAME}</title>
+</svelte:head>
+
+<h1>Import flights</h1>
+
+<p>
+	Choose the activity CSV from your MileagePlus account. The file is read in this browser and is not
+	uploaded. A preview shows what it holds, and only the new flights are sent when you save.
+</p>
+
+<div class="field">
+	<label for="import-file">Activity CSV</label>
+	<input
+		id="import-file"
+		type="file"
+		accept=".csv,text/csv"
+		disabled={busy || !ready}
+		onchange={choose}
+	/>
+</div>
+
+{#if fileMessage !== ''}
+	<p class="error" role="alert">{fileMessage}</p>
+{/if}
+
+{#if preview !== null}
+	<section aria-labelledby="new-heading">
+		<h2 id="new-heading">New flights ({formatCount(preview.newFlights.length)})</h2>
+		{#if preview.newFlights.length === 0}
+			<p>The file has no new flights.</p>
+		{:else}
+			<p>Save sends these flights. Cabin, fare class, price and flown miles are left blank.</p>
+			{@render flights(preview.newFlights, 'new-caption', 'The flights Save sends', false)}
+		{/if}
+		{#if expressCount > 0}
+			<p>
+				{plural(expressCount, 'flight was', 'flights were')} read as {AIRLINE} from a United Express operating
+				carrier, as the Carrier in file column shows.
+			</p>
+		{/if}
+	</section>
+
+	<section aria-labelledby="duplicates-heading">
+		<h2 id="duplicates-heading">Duplicates ({formatCount(preview.duplicates.length)})</h2>
+		{#if preview.duplicates.length === 0}
+			<p>None.</p>
+		{:else}
+			<p>
+				These match a saved flight, or an earlier row of this file, on date, flight number and
+				route. They are not saved.
+			</p>
+			{@render flights(
+				preview.duplicates,
+				'duplicates-caption',
+				'Flights that are not saved again',
+				true
+			)}
+		{/if}
+	</section>
+
+	<section aria-labelledby="bad-heading">
+		<h2 id="bad-heading">Bad rows ({formatCount(preview.bad.length)})</h2>
+		{#if preview.bad.length === 0}
+			<p>None.</p>
+		{:else}
+			<p>These rows are not imported.</p>
+			<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+			<div class="scroller" role="region" aria-labelledby="bad-caption" tabindex="0">
+				<table>
+					<caption id="bad-caption">Rows that are not imported, and why</caption>
+					<thead>
+						<tr>
+							<th scope="col">Line</th>
+							<th scope="col">Reason</th>
+						</tr>
+					</thead>
+					<tbody>
+						{#each preview.bad as row (row.line)}
+							<tr>
+								<th scope="row">{row.line}</th>
+								<td class="wrap">{row.reason}</td>
+							</tr>
+						{/each}
+					</tbody>
+				</table>
+			</div>
+		{/if}
+	</section>
+
+	<section aria-labelledby="pqp-heading">
+		<h2 id="pqp-heading">
+			Non-flight activity that earns PQP ({formatCount(preview.pqpActivity.length)})
+		</h2>
+		{#if preview.pqpActivity.length === 0}
+			<p>None.</p>
+		{:else}
+			<p>This activity counts toward status, but it is not a flight, and it is not saved.</p>
+			<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+			<div class="scroller" role="region" aria-labelledby="pqp-caption" tabindex="0">
+				<table>
+					<caption id="pqp-caption">Activity that earns PQP and is not saved</caption>
+					<thead>
+						<tr>
+							<th scope="col">Line</th>
+							<th scope="col">Date</th>
+							<th scope="col">Description</th>
+							<th scope="col">PQP</th>
+							<th scope="col">Saved</th>
+						</tr>
+					</thead>
+					<tbody>
+						{#each preview.pqpActivity as row (row.line)}
+							<tr>
+								<th scope="row">{row.line}</th>
+								<td>{row.date}</td>
+								<td class="wrap">{row.description}</td>
+								<td>{pqpFormat.format(row.pqp)}</td>
+								<td>Not saved</td>
+							</tr>
+						{/each}
+					</tbody>
+				</table>
+			</div>
+		{/if}
+		{#if preview.otherCount > 0}
+			<p>
+				{plural(preview.otherCount, 'row', 'rows')} of other activity, which earns no PQP, not shown and
+				not saved.
+			</p>
+		{/if}
+	</section>
+
+	{#if preview.tooMany}
+		<p class="error" role="alert">
+			The file has more than {formatCount(MAX_IMPORT_FLIGHTS)} new flights, which is more than one import
+			holds, so it cannot be saved.
+		</p>
+	{:else if preview.newFlights.length > 0}
+		<p>
+			<button type="button" bind:this={saveButton} disabled={busy || !ready} onclick={save}>
+				Save {plural(preview.newFlights.length, 'new flight', 'new flights')}
+			</button>
+		</p>
+	{:else}
+		<p>There is nothing to save.</p>
+	{/if}
+
+	{#if message !== ''}
+		<p class="error" role="alert">{message}</p>
+	{/if}
+{/if}
+
+<p><a href={resolve('/flights')}>Back to the flight list</a></p>
+
+{#snippet flights(
+	entries: (PreviewFlight | DuplicateFlight)[],
+	captionId: string,
+	caption: string,
+	duplicate: boolean
+)}
+	<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+	<div class="scroller" role="region" aria-labelledby={captionId} tabindex="0">
+		<table>
+			<caption id={captionId}>{caption}</caption>
+			<thead>
+				<tr>
+					<th scope="col">Line</th>
+					<th scope="col">Date</th>
+					<th scope="col">Flight</th>
+					<th scope="col">Route</th>
+					<th scope="col">PQP</th>
+					<th scope="col">PQF</th>
+					<th scope="col">Carrier in file</th>
+					{#if duplicate}
+						<th scope="col">Matches</th>
+					{/if}
+				</tr>
+			</thead>
+			<tbody>
+				{#each entries as entry (entry.line)}
+					<tr>
+						<th scope="row">{entry.line}</th>
+						<td>{entry.flight.departureDate}</td>
+						<td>{flightName(entry)}</td>
+						<td>{entry.flight.origin} to {entry.flight.destination}</td>
+						<td>{formatCount(entry.flight.pqp)}</td>
+						<td>{entry.flight.pqf ? 'Yes' : 'No'}</td>
+						<td>{carrierNote(entry)}</td>
+						{#if duplicate}
+							{@const matched = matchOf(entry)}
+							<td>
+								{#if matched === null}
+									—
+								{:else if 'savedId' in matched}
+									<a href={resolve('/flights/[id]', { id: matched.savedId })}>A saved flight</a>
+								{:else}
+									Line {matched.line} of this file
+								{/if}
+							</td>
+						{/if}
+					</tr>
+				{/each}
+			</tbody>
+		</table>
+	</div>
+{/snippet}
+
+<style>
+	.field {
+		display: flex;
+		flex-direction: column;
+		gap: 0.25rem;
+		margin-block-end: 1rem;
+	}
+
+	.error {
+		color: #8b0000;
+	}
+
+	table {
+		border-collapse: collapse;
+	}
+
+	caption {
+		text-align: start;
+		margin-block-end: 0.5rem;
+	}
+
+	/* A table scrolls sideways inside this box, so that the page never does on a phone. The box
+	   takes focus, so that a keyboard can scroll it. */
+	.scroller {
+		max-width: 100%;
+		overflow-x: auto;
+	}
+
+	.scroller:focus-visible {
+		outline: 3px solid #3b8ff0;
+		outline-offset: 2px;
+	}
+
+	th,
+	td {
+		white-space: nowrap;
+		padding: 0.25rem 0.75rem;
+		text-align: start;
+		border-block-end: 1px solid #ccc;
+	}
+
+	/* A reason or a description is a sentence, so it wraps, and the row stays readable on a phone. */
+	td.wrap {
+		white-space: normal;
+		min-width: 12rem;
+	}
+</style>

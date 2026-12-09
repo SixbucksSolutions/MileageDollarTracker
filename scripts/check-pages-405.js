@@ -17,10 +17,12 @@ import { createServer } from 'vite';
 
 const FLIGHT_ID = '3f2b8c1e-9d4a-4e7b-8a6c-0b1d2e3f4a5b';
 
-// Every address a form action once answered, and the two named actions that were removed.
+// Every address a form action once answered, the two named actions that were removed, and the
+// import page.
 const PATHS = [
 	'/flights',
 	'/flights/new',
+	'/flights/import',
 	`/flights/${FLIGHT_ID}`,
 	'/flights?/update',
 	'/flights/new?/update',

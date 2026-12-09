@@ -105,9 +105,10 @@ describe('the flight list page', () => {
 			form: null
 		};
 		const body = render(Page, { props }).body;
-		// Every flight address is `/flights/new` or `/flights/<uuid>`, and none is an integer.
+		// Every flight address is `/flights/new`, `/flights/import` or `/flights/<uuid>`, and none is
+		// an integer.
 		const addresses = [...body.matchAll(/\/flights\/([^"?#\s]*)/g)].map((match) => match[1]);
-		expect(addresses.filter((segment) => segment !== 'new').sort()).toEqual(
+		expect(addresses.filter((segment) => segment !== 'new' && segment !== 'import').sort()).toEqual(
 			[newerId, olderId].sort()
 		);
 		for (const { id } of keys.results) {

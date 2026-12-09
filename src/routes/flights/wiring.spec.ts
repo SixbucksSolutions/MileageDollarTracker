@@ -108,6 +108,38 @@ describe('the delete dialog', () => {
 	});
 });
 
+describe('the import page', () => {
+	const importPage = source('./import/+page.svelte');
+
+	it('reads the file in the browser with the parser, and shows a refused file’s message', () => {
+		expect(importPage).toContain('await file.text()');
+		expect(importPage).toContain('parseActivityCsv(text)');
+		expect(importPage).toContain('fileMessage = parsed.message');
+		expect(importPage).toContain('buildImportPreview(parsed.rows, data.saved)');
+	});
+
+	it('saves with saveImport, through the page’s fetch, and has no form to post', () => {
+		expect(importPage).toContain('saveImport(fetch, flights)');
+		expect(importPage).toContain('submitter.submit(preview.newFlights)');
+		expect(importPage).not.toContain('<form');
+		expect(importPage).not.toMatch(/\saction=/);
+	});
+
+	it('goes on to the list with fresh data, and reads the busy flag from the submitter', () => {
+		expect(importPage).toContain("goto(resolve('/flights'), { invalidateAll: true })");
+		expect(importPage).toContain('onBusyChange: (value) => (busy = value)');
+	});
+
+	it('disables Save while busy, and shows it only when there are new flights', () => {
+		expect(importPage).toMatch(/<button[^>]*disabled=\{busy \|\| !ready\}[^>]*onclick=\{save\}/);
+		expect(importPage).toMatch(/\{:else if preview\.newFlights\.length > 0\}\s*<p>\s*<button/);
+	});
+
+	it('is linked from the flight list', () => {
+		expect(listPage).toContain("resolve('/flights/import')");
+	});
+});
+
 describe('the flight list', () => {
 	it('moves focus to its heading and announces "Flight deleted." after a delete', () => {
 		expect(listPage).toContain('<h1 tabindex="-1" bind:this={heading}>');
