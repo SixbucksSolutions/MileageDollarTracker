@@ -39,6 +39,10 @@ numbers no longer match its version: #3 to #9 are v0.02 to v0.08, and #10 is v1.
 - **An epic's card MUST move to In Progress when its first story starts, and to Ready For Review
   when its last story moves to Ready For Review** (Terry, 2026-12-09). The dev lead who starts or
   finishes that story moves the epic's card in the same piece of work.
+- **Function and risk SHOULD be pulled into the earliest epic that can take them, and looks SHOULD be
+  pushed to the latest** (Terry, 2026-12-09: "pretty gets pushed late, functionality/risk gets pulled in
+  early"). Work that only changes how the app looks, such as styling an error page, SHOULD wait for
+  v0.08's polish unless Terry asks for it sooner.
 - **An epic's stories MUST NOT be laid out until Terry says so for that epic.** The README's
   milestone table is the plan until then.
 - **A story's card title MUST start with its ID, `E<epic>-T<turn>-S<story>`**, such as
