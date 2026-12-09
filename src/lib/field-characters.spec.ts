@@ -290,43 +290,51 @@ describe('decimal places', () => {
 		});
 		const dropped = [1, 2, 3, 4].flatMap(strings);
 		const digitsOf = (text: string): string => text.replaceAll('.', '');
+		// The loop checks plain conditions and collects the cases that fail, then asserts once. A
+		// labelled `expect` for each of the tens of thousands of checks costs about two seconds, which
+		// is too close to the five-second default under load.
+		const failures: string[] = [];
 		let cases = 0;
 		for (const previous of previousValues) {
+			const previousDigits = digitsOf(previous);
 			for (const text of dropped) {
 				for (let at = 0; at <= previous.length; at++) {
 					const value = previous.slice(0, at) + text + previous.slice(at);
-					const label = `${text} put in ${previous} at ${at}`;
 					const dropEdit = sanitizeValue('decimal', value, at + text.length, undefined, previous);
 					const paste = insertFiltered('decimal', field(previous, at), text);
-					expect(dropEdit.value, label).toBe(paste.value);
-					expect(dropEdit.selectionStart, label).toBe(paste.selectionStart);
-					expect(dropEdit.selectionEnd, label).toBe(paste.selectionEnd);
+					const problems: string[] = [];
+					if (dropEdit.value !== paste.value) problems.push('value differs from the paste');
+					if (dropEdit.selectionStart !== paste.selectionStart) problems.push('caret differs');
+					if (dropEdit.selectionEnd !== paste.selectionEnd) problems.push('selection end differs');
 					// One point at most, two digits after it, and the caret inside the value.
 					const parts = dropEdit.value.split('.');
-					expect(parts.length, label).toBeLessThanOrEqual(2);
-					expect(parts[1]?.length ?? 0, label).toBeLessThanOrEqual(2);
-					expect(dropEdit.selectionStart, label).toBeLessThanOrEqual(dropEdit.value.length);
+					if (parts.length > 2) problems.push('more than one point');
+					if ((parts[1]?.length ?? 0) > 2) problems.push('more than two decimals');
+					if (dropEdit.selectionStart > dropEdit.value.length) problems.push('caret out of range');
 					// The point stays where it was: the field's text surrounds digits and nothing else.
 					if (previous.includes('.')) {
-						expect(dropEdit.value.startsWith(previous.slice(0, at)), label).toBe(true);
-						expect(dropEdit.value.endsWith(previous.slice(at)), label).toBe(true);
-						const between = dropEdit.value.slice(
-							at,
-							dropEdit.value.length - (previous.length - at)
-						);
-						expect(between, label).toMatch(/^[0-9]*$/);
+						const tail = previous.slice(at);
+						const between = dropEdit.value.slice(at, dropEdit.value.length - tail.length);
+						if (!dropEdit.value.startsWith(previous.slice(0, at))) problems.push('head changed');
+						if (!dropEdit.value.endsWith(tail)) problems.push('tail changed');
+						if (!/^[0-9]*$/.test(between)) problems.push('not only digits around the point');
 					}
 					// Nothing that was in the field is lost: its digits stay, in order.
 					let next = 0;
 					for (const char of digitsOf(dropEdit.value)) {
-						if (char === digitsOf(previous)[next]) next++;
+						if (char === previousDigits[next]) next++;
 					}
-					expect(next, label).toBe(digitsOf(previous).length);
+					if (next !== previousDigits.length) problems.push('a digit was lost');
+					if (problems.length > 0) {
+						failures.push(`${text} put in ${previous} at ${at}: ${problems.join(', ')}`);
+					}
 					cases++;
 				}
 			}
 		}
 		expect(cases).toBeGreaterThan(5000);
+		// At most twenty failures are shown, so that a broken rule does not print thousands of lines.
+		expect(failures.slice(0, 20)).toEqual([]);
 	});
 
 	it('trims the typed text of a collapsed caret the same way as a paste, with maxlength', () => {
