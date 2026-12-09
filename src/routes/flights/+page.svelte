@@ -38,9 +38,7 @@
 			{#each data.flights as flight (flight.id)}
 				<tr>
 					<th scope="row">
-						<!-- The edit page, `/flights/[id]`, comes from story S04, so SvelteKit has no route type for it yet. When it exists, this link can be built with `resolve('/flights/[id]', { id })`. -->
-						<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
-						<a href="/flights/{flight.id}">{flight.departureDate}</a>
+						<a href={resolve('/flights/[id]', { id: String(flight.id) })}>{flight.departureDate}</a>
 					</th>
 					<td>{flight.origin} to {flight.destination}</td>
 					<td>{flight.operatingCarrier}</td>

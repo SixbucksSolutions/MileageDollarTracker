@@ -1,10 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEV_IDENTITY } from '#lib/server/dev-access.ts';
+import { setWorkerEnv } from '#lib/server/test-support/platform.ts';
 
-// The Worker's variables as hooks.server.ts reads them from cloudflare:workers, with fictional
-// values that each test sets before it imports the hook.
-const workerEnv = vi.hoisted((): Record<string, string> => ({}));
-vi.mock('cloudflare:workers', () => ({ env: workerEnv }));
+// The Worker's variables, as hooks.server.ts reads them from cloudflare:workers, are set with
+// setWorkerEnv, using fictional values. See test-support/platform.ts for why `vi.mock` is not used.
 
 // SvelteKit's `dev` flag, which each test sets before it imports the hook.
 const appEnv = vi.hoisted(() => ({ dev: false }));
@@ -13,11 +12,6 @@ vi.mock('$app/env', () => ({
 		return appEnv.dev;
 	}
 }));
-
-function configure(env: Record<string, string>) {
-	for (const key of Object.keys(workerEnv)) delete workerEnv[key];
-	Object.assign(workerEnv, env);
-}
 
 const CONFIGURED = {
 	ACCESS_TEAM_DOMAIN: 'example-team.cloudflareaccess.com',
@@ -45,38 +39,50 @@ async function requestWithoutToken(handle: Awaited<ReturnType<typeof loadHandle>
 
 afterEach(() => {
 	vi.restoreAllMocks();
+	setWorkerEnv({});
 });
+
+/**
+ * Spies on console.warn, where the check logs why it refused. A test asserts that reason, so a 403
+ * for the wrong reason, such as the hook passing the check the wrong variables, fails the test.
+ */
+function spyOnRefusals() {
+	return vi.spyOn(console, 'warn').mockImplementation(() => {});
+}
 
 describe('handle in hooks.server.ts', () => {
 	it('answers 403 to a request without a token when dev is false', async () => {
-		configure(CONFIGURED);
-		vi.spyOn(console, 'warn').mockImplementation(() => {});
+		setWorkerEnv(CONFIGURED);
+		const warn = spyOnRefusals();
 		const { response, resolve } = await requestWithoutToken(await loadHandle(false));
 		expect(response.status).toBe(403);
 		expect(resolve).not.toHaveBeenCalled();
+		expect(warn).toHaveBeenCalledExactlyOnceWith('Access: refused GET / (missing-token).');
 	});
 
 	it.each([
 		['the team domain', { ACCESS_AUD: CONFIGURED.ACCESS_AUD }],
 		['the AUD', { ACCESS_TEAM_DOMAIN: CONFIGURED.ACCESS_TEAM_DOMAIN, ACCESS_AUD: '' }]
 	])('answers 403 when %s is not configured and dev is false', async (_, env) => {
-		configure(env);
-		vi.spyOn(console, 'warn').mockImplementation(() => {});
+		setWorkerEnv(env);
+		const warn = spyOnRefusals();
 		const { response, resolve } = await requestWithoutToken(await loadHandle(false));
 		expect(response.status).toBe(403);
 		expect(resolve).not.toHaveBeenCalled();
+		expect(warn).toHaveBeenCalledExactlyOnceWith('Access: refused GET / (config).');
 	});
 
 	it('answers 403 when dev is false even though Vitest sets import.meta.env.DEV', async () => {
-		configure(CONFIGURED);
-		vi.spyOn(console, 'warn').mockImplementation(() => {});
+		setWorkerEnv(CONFIGURED);
+		const warn = spyOnRefusals();
 		expect(import.meta.env.DEV).toBe(true);
 		const { response } = await requestWithoutToken(await loadHandle(false));
 		expect(response.status).toBe(403);
+		expect(warn).toHaveBeenCalledExactlyOnceWith('Access: refused GET / (missing-token).');
 	});
 
 	it('lets requests through as the dev identity when dev is true, and logs that once', async () => {
-		configure({});
+		setWorkerEnv({});
 		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 		const handle = await loadHandle(true);
 		for (let i = 0; i < 2; i++) {

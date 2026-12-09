@@ -1,17 +1,7 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { setWorkerEnv } from '#lib/server/test-support/platform.ts';
 import { createFlight, type Flight, type FlightInput } from '#lib/server/flights.ts';
 import { startTestDb, type TestDb } from '#lib/server/test-support/miniflare-d1.ts';
-
-// The route reads its D1 binding from `cloudflare:workers`. Under Vitest the adapter's stand-in for
-// that module reads `globalThis.__sveltekit_cloudflare_platform` when it loads, so the platform is
-// set up before the route is imported. This relies on an adapter-cloudflare internal.
-// `vi.mock('cloudflare:workers')` does not reach it, because the adapter resolves the module to a
-// virtual one.
-const workerEnv = vi.hoisted(() => {
-	const env: { DB?: D1Database } = {};
-	(globalThis as Record<string, unknown>).__sveltekit_cloudflare_platform = { env };
-	return env;
-});
 
 // Every value is fictional: made-up routes on dates far in the past or the future.
 const older: FlightInput = {
@@ -43,7 +33,7 @@ let testDb: TestDb | undefined;
 
 beforeAll(async () => {
 	testDb = await startTestDb();
-	workerEnv.DB = testDb.db;
+	setWorkerEnv({ DB: testDb.db });
 });
 
 beforeEach(async () => {
@@ -51,6 +41,7 @@ beforeEach(async () => {
 });
 
 afterAll(async () => {
+	setWorkerEnv({});
 	await testDb?.dispose();
 });
 
