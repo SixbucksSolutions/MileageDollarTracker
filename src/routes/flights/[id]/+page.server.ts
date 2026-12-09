@@ -4,7 +4,8 @@
 // RFC 2119 keywords; the capitals are load-bearing.
 //
 // This route MUST NOT be prerendered, because it reads personal data. SvelteKit forbids a `default`
-// action next to named ones, so the forms post to `?/update` and `?/delete`.
+// action next to named ones, so the edit form posts to `?/update` and the list dialog's form to
+// `?/delete`.
 //
 // The `delete` action has one caller: the list's dialog, whose form sends a hidden `confirm=yes`.
 // This page has no delete form. The server MUST still check `confirm` and every id, because a

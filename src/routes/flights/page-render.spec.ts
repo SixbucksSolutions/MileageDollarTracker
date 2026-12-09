@@ -141,7 +141,7 @@ describe('the flight list', () => {
 		}
 	});
 
-	it('has a dialog that is closed and names no flight until a Delete link opens it', () => {
+	it('has a dialog that is closed and names no flight until a Delete button opens it', () => {
 		const body = html([flight]);
 		expect(body).toMatch(/<dialog\b/);
 		expect(body).not.toMatch(/<dialog\b[^>]*\bopen\b/);

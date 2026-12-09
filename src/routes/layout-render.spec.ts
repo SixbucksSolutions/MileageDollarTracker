@@ -7,7 +7,8 @@ import type { LayoutProps } from './$types';
 function html(): string {
 	const children = createRawSnippet(() => ({ render: () => '<p>Page content</p>' }));
 	const props = { children, data: {}, params: {} } as unknown as LayoutProps;
-	// The layout reads the page state that SvelteKit puts in the render context.
+	// The layout reads the page state that SvelteKit puts in the render context. The `__request__`
+	// key is SvelteKit's private API, so a SvelteKit upgrade MAY break this test.
 	const context = new Map([
 		['__request__', { page: { url: new URL('https://app.example.test/') } }]
 	]);
