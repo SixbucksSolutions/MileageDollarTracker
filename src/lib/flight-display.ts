@@ -46,3 +46,18 @@ export function formatFlownMiles(flownMiles: number | null): string {
 export function formatFlightNumber(flightNumber: number | null): string {
 	return flightNumber === null ? '—' : String(flightNumber);
 }
+
+/**
+ * Names one flight in words, for a link's accessible name: `flight 4321 on 2199-11-30 from ZZA to
+ * ZZB`, or `the flight on 2199-11-30 from ZZA to ZZB` when it has no number. A caller puts a verb in
+ * front, such as `Edit` or `Delete`.
+ */
+export function describeFlight(flight: {
+	departureDate: string;
+	origin: string;
+	destination: string;
+	flightNumber: number | null;
+}): string {
+	const which = flight.flightNumber === null ? 'the flight' : `flight ${flight.flightNumber}`;
+	return `${which} on ${flight.departureDate} from ${flight.origin} to ${flight.destination}`;
+}

@@ -81,7 +81,9 @@ describe('the flight list', () => {
 			{ ...flight, id: 8, departureDate: '1901-03-04', flightNumber: null },
 			{ ...flight, id: 9, flightNumber: 4322 }
 		]);
-		const links = [...body.matchAll(/<a\b[^>]*class="action"[^>]*>/g)].map((match) => match[0]);
+		const links = [...body.matchAll(/<a\b[^>]*class="action"[^>]*>/g)]
+			.map((match) => match[0])
+			.filter((link) => link.includes('title="Edit"'));
 		expect(links).toHaveLength(3);
 		expect(links[0]).toContain('href="/flights/7"');
 		expect(links[0]).toContain('title="Edit"');
@@ -97,9 +99,48 @@ describe('the flight list', () => {
 		expect(actionsCell).toContain('stroke="currentColor"');
 	});
 
-	it('shows no table, and no Edit link, when there are no flights', () => {
+	it('gives each row a Delete link after Edit, to its own confirmation page, named for the flight', () => {
+		const body = html([
+			flight,
+			{ ...flight, id: 8, departureDate: '1901-03-04', flightNumber: null },
+			{ ...flight, id: 9, flightNumber: 4322 }
+		]);
+		const links = [...body.matchAll(/<a\b[^>]*class="action"[^>]*>/g)].map((match) => match[0]);
+		// Each row has Edit, then Delete.
+		expect(links).toHaveLength(6);
+		expect(links[0]).toContain('title="Edit"');
+		expect(links[1]).toContain('href="/flights/7/delete"');
+		expect(links[1]).toContain('title="Delete"');
+		expect(links[1]).toContain('aria-label="Delete flight 1234 on 2199-11-30 from ZZA to ZZB"');
+		// A flight with no number keeps the wording without one.
+		expect(links[3]).toContain('href="/flights/8/delete"');
+		expect(links[3]).toContain('aria-label="Delete the flight on 1901-03-04 from ZZA to ZZB"');
+		expect(links[5]).toContain('href="/flights/9/delete"');
+		expect(links[5]).toContain('aria-label="Delete flight 4322 on 2199-11-30 from ZZA to ZZB"');
+	});
+
+	it('hides the Delete glyph from screen readers and draws it in the text colour', () => {
+		const actionsCell = firstRow(html([flight])).at(-1) ?? '';
+		const glyphs = [...actionsCell.matchAll(/<svg\b[^>]*>/g)].map((match) => match[0]);
+		expect(glyphs).toHaveLength(2);
+		for (const glyph of glyphs) {
+			expect(glyph).toContain('aria-hidden="true"');
+			expect(glyph).toContain('focusable="false"');
+			expect(glyph).toContain('stroke="currentColor"');
+		}
+	});
+
+	it('has a dialog that is closed and names no flight until a Delete link opens it', () => {
+		const body = html([flight]);
+		expect(body).toMatch(/<dialog\b/);
+		expect(body).not.toMatch(/<dialog\b[^>]*\bopen\b/);
+		expect(body).not.toContain('Delete this flight?');
+	});
+
+	it('shows no table, no dialog and no action links when there are no flights', () => {
 		const body = html([]);
 		expect(body).not.toContain('<table');
+		expect(body).not.toContain('<dialog');
 		expect(body).not.toContain('class="action"');
 	});
 });
