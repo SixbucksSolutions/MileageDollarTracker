@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { render } from 'svelte/server';
 import Page from './+page.svelte';
-import type { PageProps } from './$types';
 
 // Every value is fictional: made-up routes on dates far in the past or the future.
 const values = {
@@ -17,11 +16,12 @@ const values = {
 	flownMiles: '910'
 };
 
-function html(form: PageProps['form'] = null): string {
+function html(): string {
 	const props = {
 		data: { values, schema: { ok: true as const, version: 4 } },
 		params: { id: '3f2b8c1e-9d4a-4e7b-8a6c-0b1d2e3f4a5b' },
-		form
+		// There are no form actions, so a page has no action result.
+		form: undefined
 	};
 	return render(Page, { props }).body;
 }
@@ -30,7 +30,9 @@ describe('the edit page', () => {
 	it('shows the edit form and the link back to the flights', () => {
 		const body = html();
 		expect(body).toContain('<h1>Edit flight</h1>');
-		expect(body).toContain('action="?/update"');
+		// The form writes through the API, so it has no action to post to.
+		expect(body).not.toMatch(/<form\b[^>]*\s(?:action|method)=/);
+		expect(body).not.toContain('?/update');
 		expect(body).toContain('Save changes');
 		expect(body).toContain('href="/flights"');
 		expect(body).toContain('Back to flights');
@@ -45,10 +47,10 @@ describe('the edit page', () => {
 		expect(body.match(/<form\b/g)).toHaveLength(1);
 	});
 
-	it('offers no delete after a failed update either', () => {
-		const body = html({ errors: { origin: 'Enter three letters.' }, values });
-		expect(body).toContain('Enter three letters.');
-		expect(body).not.toMatch(/delete/i);
-		expect(body.match(/<form\b/g)).toHaveLength(1);
+	it('shows the saved values in the form', () => {
+		const body = html();
+		expect(body).toContain('value="ZZA"');
+		expect(body).toContain('value="123.45"');
+		expect(body).toContain('value="4321"');
 	});
 });

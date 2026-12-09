@@ -1,12 +1,14 @@
 <script lang="ts">
-	// Edit one flight. The form posts to `?/update`. This page offers no delete:
-	// a flight is deleted only from the flight list (Terry, 2026-12-09).
+	// Edit one flight. The form sends it through the API, with a `PUT` to the flight. This page
+	// offers no delete: a flight is deleted only from the flight list (Terry, 2026-12-09).
 	import { resolve } from '$app/paths';
 	import { APP_NAME } from '#lib/app-name.ts';
 	import FlightForm from '#lib/components/FlightForm.svelte';
+	import { updateFlight } from '#lib/flight-client.ts';
+	import type { FlightFormValue } from '#lib/flight-form.ts';
 	import type { PageProps } from './$types';
 
-	let { data, form }: PageProps = $props();
+	let { data, params }: PageProps = $props();
 </script>
 
 <svelte:head>
@@ -17,14 +19,8 @@
 
 <h1>Edit flight</h1>
 
-<!-- After a failed update the form shows what was submitted, not what is saved. -->
-{#if form?.errors && form.values}
-	<FlightForm
-		values={form.values}
-		errors={form.errors}
-		submitLabel="Save changes"
-		action="?/update"
-	/>
-{:else}
-	<FlightForm values={data.values} submitLabel="Save changes" action="?/update" />
-{/if}
+<FlightForm
+	values={data.values}
+	submitLabel="Save changes"
+	save={(value: FlightFormValue) => updateFlight(fetch, params.id, value)}
+/>

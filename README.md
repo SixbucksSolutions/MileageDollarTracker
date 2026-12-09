@@ -142,7 +142,7 @@ the deployed page showed schema version 1.
 v0.02, Flights, was demonstrated on 2026-12-09: Terry added a flight, reloaded, edited it and deleted it on the deployed app. His changes from the demo, the flight number, the airline fixed at `UA` and an Actions column, are the epic's last story. Migration `0002` adds the `flights` table at schema
 version 2, and the app lists flights at `/flights`, adds them at `/flights/new`, edits them at
 `/flights/<uuid>`, and deletes them only from the list, through a confirmation dialog. Every write goes
-through a form action, and JavaScript is required. A flight's id is a lower-case UUIDv4 (migration `0004`, schema
+through the JSON API below, and JavaScript is required. A flight's id is a lower-case UUIDv4 (migration `0004`, schema
 version 4, added 2026-12-09), and a route answers 404 to any other id, an old integer one included.
 
 The JSON API of version `2026-12-09` serves the flights at `/api/2026-12-09/flights` (`GET` and
@@ -156,7 +156,13 @@ two cases before the Access hook runs, and neither is problem JSON: a 308 redire
 slash, and a 403 for a `POST`, `PUT`, `PATCH` or `DELETE` that has a form content type or none and no
 matching `Origin` header, such as a bare `curl -X DELETE`. The version is `API_VERSION` in
 `src/lib/api.ts`, and the form and the API check a flight with the same rules, in
-`src/lib/flight-rules.ts`. The pages do not use the API yet.
+`src/lib/flight-rules.ts`. The pages write through it, with `fetch` at that version: adding sends a `POST`, saving an edit a `PUT` and the
+list dialog's Delete a `DELETE`, and a write does not reload the whole page, because it goes on to
+`/flights` with fresh data. A 400 shows each field's message beside the field and keeps what was typed. A
+network failure, a 404, a 413, a 415 or a 5xx shows a message on the page. The submit button, and the
+dialog's Delete, are disabled while a request is in flight. The pages' form actions are gone, so a
+`POST` to `/flights`, `/flights/new` or `/flights/<id>` is answered with 405, and the pages' `load`
+functions still read the database directly.
 
 ## Development
 
@@ -210,7 +216,7 @@ from `$app/env`, which only `vite dev` sets, and MUST NOT be chosen on `import.m
 follows `NODE_ENV`. `npm run preview` does not skip the check: `vite build` leaves the bypass out,
 whatever `NODE_ENV` says, so the built Worker MUST answer 403 to any request without a valid token.
 
-The check runs in SvelteKit's `handle` hook, so it covers every page, endpoint and form action. It
+The check runs in SvelteKit's `handle` hook, so it covers every page and endpoint. It
 does not cover static files (`static/`, `/_app/immutable/*`, `/_app/version.json`) or prerendered
 pages, which the Worker serves before SvelteKit runs. In production, Access in front of the Worker
 covers them.

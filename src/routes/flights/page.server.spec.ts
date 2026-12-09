@@ -62,6 +62,12 @@ describe('the flight list page', () => {
 		expect(prerender).toBe(false);
 	});
 
+	it('exports no actions, so SvelteKit answers a POST to the page with 405', async () => {
+		const pageServer = await import('./+page.server.ts');
+		expect(Object.keys(pageServer).sort()).toEqual(['load', 'prerender']);
+		expect('actions' in pageServer).toBe(false);
+	});
+
 	it('returns no flights from an empty database', async () => {
 		expect((await callLoad()).flights).toEqual([]);
 	});

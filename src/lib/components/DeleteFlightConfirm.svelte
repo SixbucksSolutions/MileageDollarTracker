@@ -1,20 +1,25 @@
 <script lang="ts">
-	// What the list's delete dialog shows: the flight's details and the form that deletes it. The
-	// dialog passes its own Cancel.
-	//
-	// The form posts to the edit route's `delete` action, which needs `confirm=yes`. Seeing this
-	// form is the confirmation, so the field is hidden.
+	// What the list's delete dialog shows: the flight's details, the message for a failed delete and
+	// the buttons. The dialog passes its own Cancel, and sends the delete through the API when
+	// `ondelete` is called. Seeing this dialog is the confirmation.
 	import type { Snippet } from 'svelte';
-	import { resolve } from '$app/paths';
 	import DeleteButton from '#lib/components/DeleteButton.svelte';
 	import { formatFlightNumber } from '#lib/flight-display.ts';
 	import type { Flight } from '#lib/server/flights.ts';
 
-	// `detailsId` is the id of the details list, for a dialog's `aria-describedby`.
-	let { flight, cancel, detailsId }: { flight: Flight; cancel: Snippet; detailsId?: string } =
-		$props();
+	interface Props {
+		flight: Flight;
+		cancel: Snippet;
+		ondelete: () => void;
+		/** True while the request is in flight, which disables the Delete button. */
+		busy?: boolean;
+		/** The message for a delete that failed, shown in an alert. */
+		message?: string;
+		/** The id of the details list, for a dialog's `aria-describedby`. */
+		detailsId?: string;
+	}
 
-	const action = $derived(`${resolve('/flights/[id]', { id: flight.id })}?/delete`);
+	let { flight, cancel, ondelete, busy = false, message = '', detailsId }: Props = $props();
 </script>
 
 <dl id={detailsId}>
@@ -28,13 +33,14 @@
 	<dd>{formatFlightNumber(flight.flightNumber)}</dd>
 </dl>
 
-<form method="POST" {action}>
-	<input type="hidden" name="confirm" value="yes" />
-	<p class="buttons">
-		{@render cancel()}
-		<DeleteButton>Delete</DeleteButton>
-	</p>
-</form>
+{#if message}
+	<p class="error" role="alert">{message}</p>
+{/if}
+
+<p class="buttons">
+	{@render cancel()}
+	<DeleteButton onclick={ondelete} disabled={busy}>{busy ? 'Deleting…' : 'Delete'}</DeleteButton>
+</p>
 
 <style>
 	dl {
@@ -54,5 +60,9 @@
 	.buttons {
 		display: flex;
 		gap: 0.75rem;
+	}
+
+	.error {
+		color: #b00020;
 	}
 </style>

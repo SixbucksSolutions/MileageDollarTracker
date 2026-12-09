@@ -3,10 +3,12 @@ import { describe, expect, it } from 'vitest';
 import { render } from 'svelte/server';
 import FlightForm from './FlightForm.svelte';
 import { AIRLINE, CURRENCY } from '#lib/deployment.ts';
-import { emptyFlightFormValues } from '#lib/flight-form.ts';
+import { emptyFlightFormValues, type FlightFormErrors } from '#lib/flight-form.ts';
 
-function html(): string {
-	const props = { values: emptyFlightFormValues(), submitLabel: 'Add flight' };
+const save = () => Promise.resolve({ status: 'ok' as const });
+
+function html(extra: { errors?: FlightFormErrors; message?: string } = {}): string {
+	const props = { values: emptyFlightFormValues(), submitLabel: 'Add flight', save, ...extra };
 	const body = render(FlightForm, { props }).body;
 	// Svelte adds a scoped-style class such as `svelte-p5gpns` to each element; drop it, so that the
 	// patterns below read the markup the component wrote.
@@ -161,5 +163,65 @@ describe('the flight form', () => {
 			for (const bad of ['0', '012']) expect(matches('flownMiles', bad)).toBe(false);
 			for (const good of ['1', '123456']) expect(matches('flownMiles', good)).toBe(true);
 		});
+	});
+});
+
+describe('the flight form writes through the API', () => {
+	function formTag(body: string): string {
+		return /<form\b[^>]*>/.exec(body)?.[0] ?? '';
+	}
+
+	it('has no method and no action, so nothing can post to a page', () => {
+		const tag = formTag(html());
+		expect(tag).not.toBe('');
+		expect(tag).not.toMatch(/\smethod=/);
+		expect(tag).not.toMatch(/\saction=/);
+		expect(html()).not.toContain('method="POST"');
+		expect(html()).not.toContain('?/');
+	});
+
+	it('has one form, no hidden confirm field and no file input', () => {
+		const body = html();
+		expect(body.match(/<form\b/g)).toHaveLength(1);
+		expect(body).not.toContain('type="hidden"');
+		expect(body).not.toContain('type="file"');
+	});
+
+	it('no longer says it posts without JavaScript', () => {
+		const source = readFileSync(new URL('./FlightForm.svelte', import.meta.url), 'utf8');
+		expect(source).not.toContain('posts without JavaScript');
+		expect(source).not.toContain('plain HTML form');
+		expect(source).toContain('JavaScript is required');
+	});
+
+	it('disables the submit button until the page’s JavaScript has run', () => {
+		expect(html()).toMatch(/<button type="submit" disabled[^>]*>(?:<!---->)?Add flight/);
+	});
+
+	it('shows no alert until something is wrong', () => {
+		expect(html()).not.toContain('role="alert"');
+	});
+
+	it('shows a message that belongs to no field in an alert after the submit button', () => {
+		const body = html({ message: 'The server had a problem. Try again in a moment.' });
+		const button = body.indexOf('<button type="submit"');
+		const alert = body.indexOf('<p class="error" role="alert">The server had a problem.');
+		expect(button).toBeGreaterThan(-1);
+		expect(alert).toBeGreaterThan(button);
+	});
+
+	it('shows each field’s error beside its field, and marks the field invalid', () => {
+		const body = html({ errors: { origin: 'Enter a three-letter airport code, such as AAA.' } });
+		const input = /<input\b[^>]*name="origin"[^>]*>/.exec(body)?.[0] ?? '';
+		expect(input).toContain('aria-invalid="true"');
+		const describedBy = /aria-describedby="([^"]+)"/.exec(input)?.[1] ?? '';
+		const errorId = describedBy.split(' ').find((id) => id.endsWith('-origin-error'));
+		expect(errorId).toBeTruthy();
+		expect(body).toContain(
+			`<small id="${errorId}" class="error">Enter a three-letter airport code, such as AAA.</small>`
+		);
+		expect(body).toContain('Fix the fields marked below, then submit again.');
+		// A field with no error is not marked.
+		expect(/<input\b[^>]*name="destination"[^>]*>/.exec(body)?.[0]).not.toContain('aria-invalid');
 	});
 });
