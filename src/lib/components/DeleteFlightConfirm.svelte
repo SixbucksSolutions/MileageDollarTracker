@@ -6,6 +6,7 @@
 	// form is the confirmation, so the field is hidden. The action works without JavaScript.
 	import type { Snippet } from 'svelte';
 	import { resolve } from '$app/paths';
+	import DeleteButton from '#lib/components/DeleteButton.svelte';
 	import { formatFlightNumber } from '#lib/flight-display.ts';
 	import type { Flight } from '#lib/server/flights.ts';
 
@@ -31,7 +32,7 @@
 	<input type="hidden" name="confirm" value="yes" />
 	<p class="buttons">
 		{@render cancel()}
-		<button type="submit">Delete</button>
+		<DeleteButton>Delete</DeleteButton>
 	</p>
 </form>
 

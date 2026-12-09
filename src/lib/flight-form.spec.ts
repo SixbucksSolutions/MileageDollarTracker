@@ -20,7 +20,6 @@ const GOOD: Record<string, string> = {
 	cabin: 'economy',
 	fareClass: 'Y',
 	priceCents: '123.45',
-	currency: 'USD',
 	pqp: '250',
 	pqf: 'on',
 	flownMiles: '1,000'
@@ -56,7 +55,6 @@ describe('parseFlightForm', () => {
 			cabin: 'economy',
 			fareClass: 'Y',
 			priceCents: 12345,
-			currency: 'USD',
 			pqp: 250,
 			pqf: true,
 			flownMiles: 1000
@@ -84,13 +82,11 @@ describe('parseFlightForm', () => {
 			cabin: '',
 			fareClass: '',
 			priceCents: '',
-			currency: 'US',
 			pqp: '',
 			flownMiles: '0'
 		});
 		expect(Object.keys(errors).sort()).toEqual([
 			'cabin',
-			'currency',
 			'departureDate',
 			'destination',
 			'fareClass',
@@ -290,18 +286,22 @@ describe('cabin', () => {
 });
 
 describe('currency', () => {
-	it('defaults to USD when empty or blank, or when the field is missing', () => {
-		expect(valueOf({ currency: '' }).currency).toBe('USD');
-		expect(valueOf({ currency: '   ' }).currency).toBe('USD');
-		expect(valueOf({ currency: null }).currency).toBe('USD');
+	it('is not read from the form: a submitted currency changes nothing', () => {
+		for (const currency of ['EUR', 'US', 'USDD', '$', '', 'ßßß']) {
+			const result = parseFlightForm(formOf({ currency }));
+			expect(result).toEqual(parseFlightForm(formOf({ currency: null })));
+			expect(result.ok).toBe(true);
+			if (result.ok) expect('currency' in result.value).toBe(false);
+		}
 	});
 
-	it('trims and upper-cases', () => {
-		expect(valueOf({ currency: ' eur ' }).currency).toBe('EUR');
-	});
-
-	it.each(['US', 'USDD', 'U5D', '$', 'ßßß'])('rejects %j', (currency) => {
-		expect(errorsOf({ currency }).currency).toMatch(/three-letter currency code/);
+	it('is not in the values a rejected form hands back', () => {
+		const result = parseFlightForm(formOf({ currency: 'EUR', origin: '' }));
+		expect(result.ok).toBe(false);
+		if (!result.ok) {
+			expect('currency' in result.values).toBe(false);
+			expect('currency' in result.errors).toBe(false);
+		}
 	});
 });
 
@@ -549,10 +549,10 @@ describe('formatCents', () => {
 });
 
 describe('form values helpers', () => {
-	it('starts an empty form with the default currency', () => {
+	it('starts an empty form with every field empty', () => {
 		const values = emptyFlightFormValues();
-		expect(values.currency).toBe('USD');
-		expect(Object.values(values).filter((v) => v !== '')).toEqual(['USD']);
+		expect(Object.values(values).filter((v) => v !== '')).toEqual([]);
+		expect('currency' in values).toBe(false);
 	});
 
 	it('turns a saved flight into the form text and back into the same flight', () => {
@@ -564,7 +564,6 @@ describe('form values helpers', () => {
 			cabin: 'premium_economy',
 			fareClass: 'W',
 			priceCents: 100000,
-			currency: 'EUR',
 			pqp: 1200,
 			pqf: true,
 			flownMiles: 5000

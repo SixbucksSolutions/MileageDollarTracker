@@ -76,7 +76,7 @@ describe('the delete dialog', () => {
 		expect(body).toContain('<form method="POST" action="/flights/7?/delete">');
 		expect(body).toContain('<input type="hidden" name="confirm" value="yes"/>');
 		const cancel = body.indexOf('>Cancel</button>');
-		const del = body.indexOf('<button type="submit">Delete</button>');
+		const del = body.indexOf('<button type="submit" class="delete">');
 		expect(cancel).toBeGreaterThan(-1);
 		expect(del).toBeGreaterThan(cancel);
 		// Cancel is the button a modal focuses first.

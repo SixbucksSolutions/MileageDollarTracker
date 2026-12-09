@@ -16,7 +16,6 @@ const sample: FlightInput = {
 	cabin: 'premium_economy',
 	fareClass: 'Q',
 	priceCents: 12345,
-	currency: 'EUR',
 	pqp: 678,
 	pqf: true,
 	flownMiles: 910
@@ -31,7 +30,8 @@ const validEdit: Record<string, string> = {
 	cabin: 'business',
 	fareClass: 'J',
 	priceCents: '2,000.50',
-	currency: 'USD',
+	// The form has no currency field, so the server ignores one that a request carries.
+	currency: 'EUR',
 	pqp: '1500',
 	pqf: 'on',
 	flownMiles: '2222'
@@ -121,7 +121,6 @@ describe('load', () => {
 				cabin: 'premium_economy',
 				fareClass: 'Q',
 				priceCents: '123.45',
-				currency: 'EUR',
 				pqp: '678',
 				pqf: 'on',
 				flownMiles: '910'
@@ -158,6 +157,16 @@ describe('update action', () => {
 			pqf: true,
 			flownMiles: 2222
 		});
+	});
+
+	it('writes USD whatever currency the request carries, and for a row saved in another currency', async () => {
+		const id = await createFlight(db, sample);
+		await db.prepare("UPDATE flights SET currency = 'EUR' WHERE id = ?").bind(id).run();
+		await expectRedirectToFlights(() =>
+			runUpdate(eventFor(String(id), { ...validEdit, currency: 'GBP' }))
+		);
+		const row = await db.prepare('SELECT currency FROM flights WHERE id = ?').bind(id).first();
+		expect(row).toEqual({ currency: 'USD' });
 	});
 
 	it('changes the flight number and keeps the airline UA', async () => {

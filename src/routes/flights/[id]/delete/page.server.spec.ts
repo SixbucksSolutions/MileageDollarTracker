@@ -19,7 +19,6 @@ const sample: FlightInput = {
 	cabin: 'premium_economy',
 	fareClass: 'Q',
 	priceCents: 12345,
-	currency: 'EUR',
 	pqp: 678,
 	pqf: true,
 	flownMiles: 910
@@ -70,7 +69,7 @@ describe('load', () => {
 	it('returns the saved flight', async () => {
 		const id = await createFlight(db, sample);
 		const data = (await runLoad(String(id))) as { flight: unknown };
-		expect(data.flight).toEqual({ id, airline: 'UA', ...sample });
+		expect(data.flight).toEqual({ id, airline: 'UA', currency: 'USD', ...sample });
 	});
 
 	it.each(badIds)('answers 404 to the id %j', async (id) => {
@@ -134,7 +133,9 @@ describe('the confirmation page', () => {
 	it('has a Delete button and a Cancel link back to the list', async () => {
 		const id = await createFlight(db, sample);
 		const body = html(await getFlight(db, id));
-		expect(body).toMatch(/<button type="submit">Delete<\/button>/);
+		expect(body).toMatch(
+			/<button type="submit" class="delete">(<!---->)?Delete(<!---->)?<\/button>/
+		);
 		expect(body).toMatch(/<a href="\/flights">Cancel<\/a>/);
 	});
 

@@ -7,7 +7,8 @@
 // departure date MUST be shown as the text it was stored as, never through a `Date`, which would
 // shift it by the time zone.
 
-import { CABINS, DEFAULT_CURRENCY, formatCents } from '#lib/flight-form.ts';
+import { CURRENCY } from '#lib/deployment.ts';
+import { CABINS, formatCents } from '#lib/flight-form.ts';
 import type { Cabin } from '#lib/flight-form.ts';
 
 /** The label the form shows for a cabin, such as `Premium economy`. */
@@ -28,13 +29,14 @@ export function formatCount(count: number): string {
 
 /**
  * A price as money, with thousands commas in the whole-dollar part: `$1,234.50` for US dollars, and
- * the amount followed by the currency code for any other currency, such as `1,234.50 EUR`. The
+ * the amount followed by the currency code for any other currency, such as `1,234.50 EUR`, which only a
+ * row saved before the currency became a constant can have. The
  * ungrouped `formatCents` stays the text of the edit form.
  */
 export function formatPrice(priceCents: number, currency: string): string {
 	const [dollars, cents] = formatCents(priceCents).split('.');
 	const amount = `${groupDigits(dollars)}.${cents}`;
-	return currency === DEFAULT_CURRENCY ? `$${amount}` : `${amount} ${currency}`;
+	return currency === CURRENCY ? `$${amount}` : `${amount} ${currency}`;
 }
 
 /** Flown miles with thousands commas, or a dash when they are not known. */
