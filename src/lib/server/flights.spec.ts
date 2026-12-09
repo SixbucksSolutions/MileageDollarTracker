@@ -257,43 +257,50 @@ describe('listFlights', () => {
 		expect(await listFlights(db)).toEqual([]);
 	});
 
-	it('orders by newest departure date, then by origin, destination and flight number', async () => {
+	/** Sets a flight's created_at, which has a resolution of one second. */
+	async function createdAt(id: string, value: string) {
+		await db.prepare('UPDATE flights SET created_at = ? WHERE uuid = ?').bind(value, id).run();
+	}
+
+	it('orders by newest departure date, then newest added first', async () => {
 		const oldest = await createFlight(db, { ...sample, departureDate: '1901-03-04' });
 		const newest = await createFlight(db, { ...sample, departureDate: '2200-01-02' });
-		// Two flights on one date, saved in the opposite order to the one the list uses.
-		const sameDayLaterRoute = await createFlight(db, { ...sample, origin: 'ZZC' });
-		const sameDayEarlierRoute = await createFlight(db, { ...sample, origin: 'ZZA' });
+		// Two flights on one date, so only created_at tells them apart. The one added first has the
+		// route that would sort second, so a route order would also show up as a failure.
+		const addedFirst = await createFlight(db, { ...sample, origin: 'ZZC' });
+		const addedSecond = await createFlight(db, { ...sample, origin: 'ZZA' });
+		await createdAt(addedFirst, '2199-01-01 00:00:01');
+		await createdAt(addedSecond, '2199-01-01 00:00:02');
 		const flights = await listFlights(db);
-		expect(flights.map((flight) => flight.id)).toEqual([
-			newest,
-			sameDayEarlierRoute,
-			sameDayLaterRoute,
-			oldest
-		]);
+		expect(flights.map((flight) => flight.id)).toEqual([newest, addedSecond, addedFirst, oldest]);
 	});
 
-	it('orders flights that differ only in flight number by it, a missing number first', async () => {
-		const high = await createFlight(db, { ...sample, flightNumber: 900 });
-		const none = await createFlight(db, { ...sample, flightNumber: null });
-		const low = await createFlight(db, { ...sample, flightNumber: 12 });
+	it('lists the flight with the later created_at first, whichever was saved first', async () => {
+		const savedFirst = await createFlight(db, sample);
+		const savedSecond = await createFlight(db, sample);
+		await createdAt(savedFirst, '2199-01-01 00:00:09');
+		await createdAt(savedSecond, '2199-01-01 00:00:01');
 		const flights = await listFlights(db);
-		expect(flights.map((flight) => flight.id)).toEqual([none, low, high]);
+		expect(flights.map((flight) => flight.id)).toEqual([savedFirst, savedSecond]);
 	});
 
-	it('ends the order with the uuid, so identical flights come in a fixed order', async () => {
-		const ids = [await createFlight(db, sample), await createFlight(db, sample)].sort();
-		const flights = await listFlights(db);
-		expect(flights.map((flight) => flight.id)).toEqual(ids);
-		expect((await listFlights(db)).map((flight) => flight.id)).toEqual(ids);
+	it('orders flights added in the same second by uuid, the same on every call', async () => {
+		const ids = [await createFlight(db, sample), await createFlight(db, sample)];
+		for (const id of ids) await createdAt(id, '2199-01-01 00:00:05');
+		const expected = [...ids].sort();
+		expect((await listFlights(db)).map((flight) => flight.id)).toEqual(expected);
+		expect((await listFlights(db)).map((flight) => flight.id)).toEqual(expected);
 	});
 
 	it('does not depend on the integer key: reversing every key leaves the order alone', async () => {
-		const first = await createFlight(db, { ...sample, origin: 'ZZA' });
-		await createFlight(db, { ...sample, origin: 'ZZC' });
+		const first = await createFlight(db, sample);
+		const second = await createFlight(db, sample);
+		await createdAt(first, '2199-01-01 00:00:01');
+		await createdAt(second, '2199-01-01 00:00:02');
 		const before = (await listFlights(db)).map((flight) => flight.id);
+		expect(before).toEqual([second, first]);
 		await db.prepare('UPDATE flights SET id = 1000 - id').run();
 		expect((await listFlights(db)).map((flight) => flight.id)).toEqual(before);
-		expect(before[0]).toBe(first);
 	});
 
 	it('returns no integer key from any read', async () => {

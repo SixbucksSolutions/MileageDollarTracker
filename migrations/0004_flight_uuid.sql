@@ -14,15 +14,18 @@
 --
 -- The CHECK allows NULL, because ALTER TABLE ADD COLUMN gives every existing row NULL until the
 -- backfill below runs, and SQLite cannot put UNIQUE in ADD COLUMN, so the unique index is separate.
--- It accepts only a lower-case canonical UUIDv4: 36 characters, hyphens at positions 9, 14, 19 and
--- 24 and nowhere else, the version nibble 4, the variant nibble 8, 9, a or b, and every other
--- character a digit or a letter from a to f. It is spelled out with substr() and a short GLOB
--- because D1 refuses a GLOB or LIKE pattern longer than 50 bytes, so one pattern for the whole UUID
--- does not work. GLOB is case-sensitive, so upper case fails the last test.
+-- It accepts only a lower-case canonical UUIDv4: 36 characters and 36 bytes, hyphens at positions
+-- 9, 14, 19 and 24 and nowhere else, the version nibble 4, the variant nibble 8, 9, a or b, and
+-- every other character a digit or a letter from a to f. The byte length is checked as well,
+-- because length() stops at a NUL byte, so a valid UUID followed by a NUL and more text would pass
+-- the character length. The CHECK is spelled out with substr() and a short GLOB because D1
+-- refuses a GLOB or LIKE pattern longer than 50 bytes, so one pattern for the whole UUID does not
+-- work. GLOB is case-sensitive, so upper case fails the last test.
 ALTER TABLE flights ADD COLUMN uuid TEXT CHECK (
 	uuid IS NULL OR (
 		typeof(uuid) = 'text'
 		AND length(uuid) = 36
+		AND length(CAST(uuid AS BLOB)) = 36
 		AND substr(uuid, 9, 1) = '-'
 		AND substr(uuid, 14, 1) = '-'
 		AND substr(uuid, 19, 1) = '-'
@@ -38,9 +41,7 @@ ALTER TABLE flights ADD COLUMN uuid TEXT CHECK (
 -- without a uuid, even if the statements of this file do not run as one transaction. `random() & 3`
 -- is always from 0 to 3, unlike `abs(random()) % 4`, which raises an error for the one value
 -- `abs` cannot negate. An UPDATE inside the trigger does not fire it again, because it is an
--- AFTER INSERT trigger. The body MUST NOT contain CASE, because the word END would end the
--- trigger early for `cf d1 migrations apply --local`, which splits a file the way SQLite's
--- sqlite3_complete does.
+-- AFTER INSERT trigger.
 CREATE TRIGGER flights_fill_uuid AFTER INSERT ON flights
 WHEN NEW.uuid IS NULL
 BEGIN

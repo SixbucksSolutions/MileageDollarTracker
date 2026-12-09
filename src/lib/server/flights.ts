@@ -136,20 +136,18 @@ const writeColumns = [
 ];
 
 /**
- * Lists every flight, newest departure date first.
+ * Lists every flight, newest departure date first and, within a date, newest added first.
  *
- * Flights on one date are ordered by origin, destination and flight number, each ascending, and
- * last by uuid. A flight has no time of day, so these are its own columns, and the order never
- * depends on the integer key, which goes away in v0.03. A row with no flight number sorts before
- * one with a number. The uuid ends the order so that it is the same on every call.
+ * Flights on one date are ordered by `created_at` descending, which keeps the order the integer
+ * key gave, and last by uuid. `created_at` has a resolution of one second, so flights added in
+ * the same second are ordered by uuid, which is arbitrary but is the same on every call. The
+ * order never depends on the integer key, which goes away in v0.03.
  *
  * Throws when the database fails, so a caller sees the failure instead of an empty list.
  */
 export async function listFlights(db: D1Database): Promise<Flight[]> {
 	const { results } = await db
-		.prepare(
-			`SELECT ${columns} FROM flights ORDER BY departure_date DESC, origin, destination, flight_number, uuid`
-		)
+		.prepare(`SELECT ${columns} FROM flights ORDER BY departure_date DESC, created_at DESC, uuid`)
 		.bind()
 		.all<FlightRow>();
 	return results.map(toFlight);

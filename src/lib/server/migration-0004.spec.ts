@@ -157,6 +157,8 @@ describe('the uuid column', () => {
 		['one digit too few', '3f2b8c1e-9d4a-4e7b-8a6c-0b1d2e3f4a5'],
 		['one digit too many', '3f2b8c1e-9d4a-4e7b-8a6c-0b1d2e3f4a5b0'],
 		['a non-hex digit', '3f2b8c1e-9d4a-4e7b-8a6c-0b1d2e3f4a5g'],
+		['an embedded NUL after a valid UUID', '3f2b8c1e-9d4a-4e7b-8a6c-0b1d2e3f4a5b\0junk'],
+		['a trailing NUL', '3f2b8c1e-9d4a-4e7b-8a6c-0b1d2e3f4a5b\0'],
 		['the empty string', '']
 	];
 

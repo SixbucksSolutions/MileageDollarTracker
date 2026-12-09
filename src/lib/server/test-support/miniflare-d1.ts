@@ -31,12 +31,10 @@ export type TestDb = {
  * Splits a migration file into its statements, after removing `--` comments.
  *
  * A `CREATE [TEMP] TRIGGER ... BEGIN ... END` is kept as one statement: the statements inside its
- * body end in `;`, and the trigger ends at the first statement that is only `END`. This is
- * narrower than SQLite's own tokenizer, which `cf d1 migrations apply --local` uses, so a trigger
- * body MUST NOT contain a CASE expression, whose `END` would end the trigger early.
- *
- * It does not understand quoted strings, so a migration with a `;` or `--` inside a string would
- * be split wrongly and fail loudly in the tests.
+ * body end in `;`, and the trigger ends at the first statement that is only `END`, so a CASE
+ * expression's `END` inside a body does not end it. It does not understand quoted strings, so a
+ * migration with a `;` or `--` inside a string would be split wrongly and fail loudly in the
+ * tests.
  */
 export function statements(sql: string): string[] {
 	const parts = sql
