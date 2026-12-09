@@ -79,7 +79,9 @@ holds secrets `CLOUDFLARE_API_TOKEN` and `ACCESS_ALLOWED_EMAIL` and variables
   for its header row first, and the file itself MUST go only into `data/`. Terry gave the header
   the same day: `Transaction Date`, `Activity Type`, `Description`, `PQF`, `PQP`, `PQM`, `PQS`,
   `PQD`, `Miles`. It has no price, carrier, cabin, fare class or flown-miles column, and `Miles`
-  is award miles, so v0.03 MUST settle where those fields come from.
+  is award miles, so v0.03 MUST settle where those fields come from. Terry has dollar amounts for
+  some flights but not all (2026-12-09), so price paid has to become optional: today
+  `price_cents` is `NOT NULL` and the form requires it.
 - **The Google OAuth consent screen's publishing status was never confirmed.** It mattered only for
   the demo's second account, and the demo passed.
 
