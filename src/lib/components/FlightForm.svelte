@@ -37,7 +37,7 @@
 		airport: 'Three letters, such as AAA.',
 		flightNumber: 'Digits only, a whole number from 1 to 9999.',
 		fareClass: 'One letter, such as Y.',
-		priceCents: 'Digits and at most one point, such as 123.45.',
+		priceCents: 'Digits, and if there is a point, one or two digits after it, such as 123.45.',
 		pqp: 'Digits only, a whole number of zero or more.',
 		flownMiles: 'Digits only, a whole number above zero.'
 	};
