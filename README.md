@@ -100,17 +100,18 @@ Sign-in is part of v0.01 rather than an epic of its own, so that nothing is ever
 
 ## Status
 
-The SvelteKit app is scaffolded on a Worker with a placeholder page; sign-in and flights are not built yet.
+The SvelteKit app is scaffolded on a Worker with a placeholder page that reads the schema version from a D1 database; the remote database, sign-in and flights are not built yet.
 
 ## Development
 
 RFC 2119 keywords; the capitals are load-bearing.
 
 Development MUST use the Node version in [.nvmrc](.nvmrc); `engine-strict` refuses any other major
-version. Run `npm ci` once, then:
+version. Run `npm ci` once, then `npm run db:migrate:local` once, then:
 
 | Command | Does |
 |---|---|
+| `npm run db:migrate:local` | Applies the migrations in `migrations/` to the local D1 database |
 | `npm run dev` | Starts the dev server |
 | `npm run check` | Generates the Worker types and runs `svelte-check` |
 | `npm run lint` | Runs Prettier and ESLint |
@@ -120,6 +121,11 @@ version. Run `npm ci` once, then:
 
 CI runs `npm ci`, check, lint, test and build on every pull request and every push to `main`, then
 starts `npm run preview` and requires the built Worker to answer.
+
+The local D1 database lives in `.cloudflare/state/`, which `.gitignore` excludes, and
+`npm run db:migrate:local` is safe to run again. The database id in `cloudflare.config.ts` and in that
+script is an all-zero placeholder for local use; the remote database's id replaces it when the
+database is provisioned.
 
 `npm run dev` runs the app's server code in Node, with Cloudflare's bindings supplied by workerd.
 Code that works in Node but not on Workers shows up only in `npm run preview` or after a deploy, so
