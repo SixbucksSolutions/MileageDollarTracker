@@ -108,7 +108,7 @@ describe('the flight form', () => {
 			['origin', '[A-Za-z]{3}', undefined],
 			['destination', '[A-Za-z]{3}', undefined],
 			['fareClass', '[A-Za-z]{1}', undefined],
-			['priceCents', '[0-9]*\\.?[0-9]*', 'decimal'],
+			['priceCents', '[0-9]*\\.?[0-9]{0,2}', 'decimal'],
 			['pqp', '[0-9]*', 'numeric'],
 			['flownMiles', '[1-9][0-9]*', 'numeric']
 		];

@@ -167,6 +167,147 @@ describe('decimal', () => {
 	});
 });
 
+describe('decimal places', () => {
+	it('types two digits after the point and refuses a third, caret and value unchanged', () => {
+		let current = field('', 0);
+		for (const char of '123.45') current = insertFiltered('decimal', current, char);
+		expect(current).toEqual(field('123.45', 6));
+		for (const char of '33') expect(insertFiltered('decimal', current, char)).toBe(current);
+		const middle = field('123.45', 5);
+		expect(insertFiltered('decimal', middle, '3')).toBe(middle);
+		const afterPoint = field('123.45', 4);
+		expect(insertFiltered('decimal', afterPoint, '3')).toBe(afterPoint);
+	});
+
+	it('types a third digit once one of the two is gone or selected', () => {
+		expect(typed('decimal', field('12.4', 4), '5')).toBe('12.45|');
+		expect(typed('decimal', field('12.45', 4, 5), '9')).toBe('12.49|');
+		expect(typed('decimal', field('12.45', 3, 5), '7')).toBe('12.7|');
+	});
+
+	it('types a digit before the point when two digits follow it', () => {
+		expect(typed('decimal', field('12.34', 0), '9')).toBe('9|12.34');
+		expect(typed('decimal', field('12.34', 2), '9')).toBe('129|.34');
+		expect(typed('decimal', field('.34', 0), '9')).toBe('9|.34');
+	});
+
+	it('leaves a typed character that fits to the browser, so that undo keeps working', () => {
+		for (const [value, at, char] of [
+			['', 0, '1'],
+			['12', 2, '.'],
+			['12.', 3, '3'],
+			['12.3', 4, '4'],
+			['12.34', 1, '5'],
+			['12.34', 0, '5'],
+			['1234', 2, '.']
+		] as const) {
+			expect(filterInsertion('decimal', field(value, at), char), `${char} in ${value}`).toBe(char);
+		}
+	});
+
+	it('refuses a point that would leave more than two digits after it', () => {
+		const current = field('12345', 1);
+		expect(insertFiltered('decimal', current, '.')).toBe(current);
+		expect(typed('decimal', field('12345', 3), '.')).toBe('123.|45');
+		expect(typed('decimal', field('12345', 5), '.')).toBe('12345.|');
+	});
+
+	it('keeps the first digits of a paste that does not fit', () => {
+		expect(typed('decimal', field('', 0), '1234.567')).toBe('1234.56|');
+		expect(typed('decimal', field('12.5', 4), '678')).toBe('12.56|');
+		expect(typed('decimal', field('12', 2), '.999')).toBe('12.99|');
+		expect(typed('decimal', field('12.34', 5), '5')).toBe('12.34|');
+		expect(typed('decimal', field('12.3', 2), '999')).toBe('12999|.3');
+	});
+
+	it('counts the digits after a pasted point together with the ones after the caret', () => {
+		expect(typed('decimal', field('1234', 2), '.5')).toBe('12.|34');
+		expect(typed('decimal', field('12', 1), '.567')).toBe('1.5|2');
+	});
+
+	it('does not count a selection that is replaced', () => {
+		expect(typed('decimal', field('1.2345', 1, 6), '.678')).toBe('1.67|');
+		expect(typed('decimal', field('12.34', 3, 5), '567')).toBe('12.56|');
+	});
+
+	it('cuts to the decimals before maxlength, and keeps both rules', () => {
+		expect(typed('decimal', field('', 0), '1.2345', 4)).toBe('1.23|');
+		expect(typed('decimal', field('', 0), '1.2345', 3)).toBe('1.2|');
+		expect(typed('decimal', field('', 0), '12345.678', 8)).toBe('12345.67|');
+	});
+
+	it('trims a whole value to two decimals, keeping the first ones', () => {
+		expect(filterValue('decimal', '12.3456')).toBe('12.34');
+		expect(filterValue('decimal', '$1,2.3.4.5.6')).toBe('12.34');
+		expect(filterValue('digits', '12.3456')).toBe('123456');
+	});
+
+	it('trims a value that already had three decimals to the first two, caret kept in range', () => {
+		expect(sanitizeValue('decimal', '123.4533', 8)).toEqual(field('123.45', 6));
+		expect(sanitizeValue('decimal', '123.4533', 5)).toEqual(field('123.45', 5));
+		expect(sanitizeValue('decimal', '123.4533', 0)).toEqual(field('123.45', 0));
+	});
+
+	it('keeps the digits nearest the point when text is dropped after the decimals', () => {
+		expect(sanitizeValue('decimal', '12.5678', 7, undefined, '12.5')).toEqual(field('12.56', 5));
+		// Dropped between the point and the first decimal: the dropped digits come first.
+		expect(sanitizeValue('decimal', '12.6785', 6, undefined, '12.5')).toEqual(field('12.67', 5));
+		// Dropped before the point: every digit before the point stays.
+		expect(sanitizeValue('decimal', '67812.5', 3, undefined, '12.5')).toEqual(field('67812.5', 3));
+	});
+
+	it('maps the caret when digits before it are removed', () => {
+		// The caret sits after the whole of 12.34567, and only five characters of it remain.
+		expect(sanitizeValue('decimal', '12.34567', 8)).toEqual(field('12.34', 5));
+		// A caret between two removed digits sits after the last kept one.
+		expect(sanitizeValue('decimal', '1.2345', 5)).toEqual(field('1.23', 4));
+		expect(sanitizeValue('decimal', '1.2345', 4)).toEqual(field('1.23', 4));
+		expect(sanitizeValue('decimal', '1.2345', 3)).toEqual(field('1.23', 3));
+	});
+
+	it('counts the digits after the point that is kept when a drop moves it', () => {
+		// 12.5 with 3.4 dropped at the start: the old point stays, so 3412.5 keeps its one decimal.
+		expect(sanitizeValue('decimal', '3.412.5', 3, undefined, '12.5').value).toBe('3412.5');
+		// 12.5 with 4.67 dropped at the end: the old point stays, two decimals are kept.
+		expect(sanitizeValue('decimal', '12.54.67', 8, undefined, '12.5').value).toBe('12.54');
+		// A stale previous falls back to the first point and its first two decimals.
+		expect(sanitizeValue('decimal', '3.4567', 6, undefined, '12.5').value).toBe('3.45');
+	});
+
+	it('keeps at most two decimals, every digit before the point and the caret in range for every drop', () => {
+		const strings = (length: number): string[] =>
+			length === 0
+				? ['']
+				: strings(length - 1).flatMap((head) => ['1', '2', '.'].map((char) => head + char));
+		// A previous value with no point: the first point of the new value is the one that stays.
+		const previousValues = [0, 1, 2, 3, 4, 5]
+			.flatMap(strings)
+			.filter((text) => !text.includes('.'));
+		const dropped = [1, 2, 3, 4].flatMap(strings);
+		let cases = 0;
+		for (const previous of previousValues) {
+			for (const text of dropped) {
+				for (let at = 0; at <= previous.length; at++) {
+					const value = previous.slice(0, at) + text + previous.slice(at);
+					const caret = at + text.length;
+					const edit = sanitizeValue('decimal', value, caret, undefined, previous);
+					const label = `${text} put in ${previous} at ${at}`;
+					// Every digit before the first point stays, and only the first point stays.
+					const point = value.indexOf('.');
+					const whole = point < 0 ? value : value.slice(0, point);
+					const decimals = point < 0 ? '' : value.slice(point + 1).replaceAll('.', '');
+					expect(edit.value, label).toBe(point < 0 ? whole : `${whole}.${decimals.slice(0, 2)}`);
+					expect(edit.selectionStart, label).toBe(edit.selectionEnd);
+					expect(edit.selectionStart, label).toBeGreaterThanOrEqual(0);
+					expect(edit.selectionStart, label).toBeLessThanOrEqual(edit.value.length);
+					cases++;
+				}
+			}
+		}
+		expect(cases).toBeGreaterThan(5000);
+	});
+});
+
 describe('filterInsertion', () => {
 	it('equals the text when the set keeps all of it, so that the browser may insert it', () => {
 		expect(filterInsertion('digits', field('12', 1), '345')).toBe('345');
@@ -218,12 +359,12 @@ describe('sanitizeValue', () => {
 		// 12.5 with 3.4 dropped at the start, the dropped text selected, so the caret is at 3.
 		expect(sanitizeValue('decimal', '3.412.5', 3, undefined, '12.5')).toEqual(field('3412.5', 2));
 		// The same drop at the end, and in the middle.
-		expect(sanitizeValue('decimal', '12.53.4', 7, undefined, '12.5')).toEqual(field('12.534', 6));
+		expect(sanitizeValue('decimal', '12.53.4', 7, undefined, '12.5')).toEqual(field('12.53', 5));
 		expect(sanitizeValue('decimal', '1.2.5', 4, undefined, '1.5')).toEqual(field('1.25', 3));
 		expect(sanitizeValue('decimal', '12.5', 3, undefined, '12.5')).toEqual(field('12.5', 3));
 	});
 
-	it('keeps the old point for every small value with text holding a point put in anywhere', () => {
+	it('keeps the old point, and its first two decimals, for every small value with text put in anywhere', () => {
 		const strings = (length: number): string[] =>
 			length === 0
 				? ['']
@@ -231,13 +372,20 @@ describe('sanitizeValue', () => {
 		const previousValues = [1, 2, 3, 4]
 			.flatMap(strings)
 			.filter((text) => text.split('.').length === 2);
-		const dropped = [1, 2, 3].flatMap(strings).filter((text) => text.includes('.'));
+		const dropped = [1, 2, 3, 4].flatMap(strings);
+		/** Keeps the first two digits after the point of a text that has at most one point. */
+		const cut = (text: string): string => {
+			const point = text.indexOf('.');
+			return point < 0 ? text : text.slice(0, point + 3);
+		};
 		let cases = 0;
 		for (const previous of previousValues) {
 			for (const text of dropped) {
 				for (let at = 0; at <= previous.length; at++) {
 					const value = previous.slice(0, at) + text + previous.slice(at);
-					const expected = previous.slice(0, at) + text.replaceAll('.', '') + previous.slice(at);
+					const expected = cut(
+						previous.slice(0, at) + text.replaceAll('.', '') + previous.slice(at)
+					);
 					const edit = sanitizeValue('decimal', value, at + text.length, undefined, previous);
 					expect(edit.value, `${text} put in ${previous} at ${at}`).toBe(expected);
 					cases++;
@@ -247,6 +395,8 @@ describe('sanitizeValue', () => {
 		expect(cases).toBeGreaterThan(5000);
 		// The case that a trim of the shared head and tail gets wrong.
 		expect(sanitizeValue('decimal', '1.1.', 2, undefined, '1.').value).toBe('11.');
+		// And one that the two-decimals cut changes.
+		expect(sanitizeValue('decimal', '1.2.34', 6, undefined, '1.2').value).toBe('1.23');
 	});
 
 	it('falls back to the first point when previous is stale', () => {
@@ -269,7 +419,7 @@ describe('sanitizeValue', () => {
 describe('characterPattern', () => {
 	const cases: [string, string, CharacterSet, number | undefined][] = [
 		['digits', '[0-9]*', 'digits', undefined],
-		['decimal', '[0-9]*\\.?[0-9]*', 'decimal', undefined],
+		['decimal', '[0-9]*\\.?[0-9]{0,2}', 'decimal', undefined],
 		['three letters', '[A-Za-z]{3}', 'letters', 3],
 		['one letter', '[A-Za-z]{1}', 'letters', 1],
 		['any letters', '[A-Za-z]*', 'letters', undefined]
@@ -287,8 +437,9 @@ describe('characterPattern', () => {
 
 	it('matches what the set keeps and refuses what it drops', () => {
 		const decimal = new RegExp(`^(?:${characterPattern('decimal')})$`, 'v');
-		for (const ok of ['', '1', '123.45', '.5', '12.']) expect(decimal.test(ok)).toBe(true);
-		for (const bad of ['1.2.3', '$1', '1,000', 'a', '１']) expect(decimal.test(bad)).toBe(false);
+		for (const ok of ['', '1', '123.45', '.5', '12.', '.07']) expect(decimal.test(ok)).toBe(true);
+		for (const bad of ['1.2.3', '$1', '1,000', 'a', '１', '123.456', '.123'])
+			expect(decimal.test(bad)).toBe(false);
 		const code = new RegExp(`^(?:${characterPattern('letters', 3)})$`, 'v');
 		expect(code.test('aBc')).toBe(true);
 		for (const bad of ['AB', 'ABCD', 'AB1', 'ÉAB']) expect(code.test(bad)).toBe(false);

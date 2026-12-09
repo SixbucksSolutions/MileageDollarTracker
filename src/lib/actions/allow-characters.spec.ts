@@ -141,6 +141,59 @@ describe('allowCharacters', () => {
 		expect(input.shown).toBe('1.23|');
 	});
 
+	it('cancels a third decimal typed, and leaves the value and the caret as they were', () => {
+		const { input, beforeInput } = mount('decimal');
+		input.set('', 0);
+		for (const char of '123.45') expect(beforeInput({ data: char })).toBe(false);
+		expect(input.shown).toBe('123.45|');
+		const inputs = input.inputs;
+		expect(beforeInput({ data: '3' })).toBe(true);
+		expect(beforeInput({ data: '3' })).toBe(true);
+		expect(input.shown).toBe('123.45|');
+		// A third decimal typed in the middle of the decimals is refused too.
+		input.set('123.45', 5);
+		expect(beforeInput({ data: '9' })).toBe(true);
+		expect(input.shown).toBe('123.4|5');
+		expect(input.inputs).toBe(inputs);
+	});
+
+	it('leaves a digit typed before the point to the browser when two decimals follow', () => {
+		const { input, beforeInput } = mount('decimal');
+		input.set('12.34', 0);
+		expect(beforeInput({ data: '9' })).toBe(false);
+		expect(input.shown).toBe('9|12.34');
+		expect(input.inputs).toBe(1);
+	});
+
+	it('keeps what fits of a long decimal pasted, and the caret after it', () => {
+		const { input, beforeInput } = mount('decimal');
+		input.set('', 0);
+		expect(beforeInput({ inputType: 'insertFromPaste', pasted: '1234.567' })).toBe(true);
+		expect(input.shown).toBe('1234.56|');
+		input.set('12.5', 4);
+		expect(beforeInput({ inputType: 'insertFromPaste', pasted: '678' })).toBe(true);
+		expect(input.shown).toBe('12.56|');
+	});
+
+	it('cleans a long decimal that was dropped in, keeping the digits nearest the point', () => {
+		const { input } = mount('decimal', '12.5');
+		// Chrome leaves the dropped text selected: here `678` dropped at the end.
+		input.set('12.5678', 4, 7);
+		input.dispatchEvent(new Event('input'));
+		expect(input.value).toBe('12.56');
+		expect(input.shown).toBe('12.56|');
+		// A drop in front of the point keeps every digit before it.
+		input.set('78.912.56', 0, 4);
+		input.dispatchEvent(new Event('input'));
+		expect(input.shown).toBe('789|12.56');
+	});
+
+	it('trims a value of three decimals that was in the field when the action started', () => {
+		const { input } = mount('decimal', '123.4533');
+		expect(input.value).toBe('123.45');
+		expect(input.inputs).toBe(1);
+	});
+
 	it('makes typed lower-case letters capitals in the value', () => {
 		const { input, beforeInput } = mount('letters');
 		input.set('', 0);
