@@ -8,7 +8,7 @@
 	// blank choice is "Not known"; the API saves each blank one as null. Each field's error shows
 	// beside the field, and a message that belongs to no field shows in an alert by the submit
 	// button. The submit button is disabled while a request is in flight.
-	import { onMount, tick, untrack } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { AIRLINE, CURRENCY } from '#lib/deployment.ts';
@@ -103,9 +103,10 @@
 
 	// The two airport fields hold their codes here, so that what was typed stays in them when a
 	// save fails. The airport input names each one in the form's data, and a chosen suggestion sends
-	// its code the way typing it does. The page gives the values once, and the fields own them after.
-	let origin = $state(untrack(() => values.origin));
-	let destination = $state(untrack(() => values.destination));
+	// its code the way typing it does. Each follows `values`, so a page reused for another flight
+	// shows that flight's codes, and a binding writes what the person types over it until then.
+	let origin = $derived(values.origin);
+	let destination = $derived(values.destination);
 
 	const hints: Partial<Record<FlightFormField, string>> = {
 		departureDate: 'The date in the departure airport’s local time.',
@@ -379,8 +380,8 @@
 		color: #b00020;
 	}
 
-	/* The server upper-cases an airport code and the fare class, so those fields show capitals as
-	   they are typed, and what the person sees is what is saved. This changes how the text is drawn, not the value it holds. */
+	/* The server upper-cases the fare class, so that field shows a capital as it is typed, and what
+	   the person sees is what is saved. This changes how the text is drawn, not the value it holds. */
 	.code {
 		text-transform: uppercase;
 	}

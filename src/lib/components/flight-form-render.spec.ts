@@ -287,7 +287,7 @@ describe('the flight form’s airport fields', () => {
 		expect(tag(body, 'origin')).not.toContain('aria-invalid');
 	});
 
-	it('sends a chosen airport’s code, because the form reads each input by its name', () => {
+	it('an SF search offers SFO, and the form accepts its code', () => {
 		// A suggestion fills its input with the code, and the form's data holds it under the input's name.
 		const airport = searchAirports('SF').find((match) => match.code === 'SFO');
 		expect(airport).toBeDefined();
