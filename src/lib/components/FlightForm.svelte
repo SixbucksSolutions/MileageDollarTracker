@@ -3,6 +3,12 @@
 	// without JavaScript. The page shows the values it was given, as strings, so that a failed
 	// submit can fill the form in again, and shows each field's error beside the field.
 	import { AIRLINE, CURRENCY } from '#lib/deployment.ts';
+	import { allowCharacters } from '#lib/actions/allow-characters.ts';
+	import {
+		characterPattern,
+		FLIGHT_NUMBER_PATTERN,
+		POSITIVE_WHOLE_PATTERN
+	} from '#lib/field-characters.ts';
 	import { CABINS } from '#lib/flight-form.ts';
 	import type { FlightFormErrors, FlightFormField, FlightFormValues } from '#lib/flight-form.ts';
 
@@ -23,6 +29,17 @@
 		flightNumber: 'A whole number from 1 to 9999.',
 		priceCents: 'In dollars and cents, such as 123.45.',
 		flownMiles: 'Optional. A whole number above zero.'
+	};
+
+	// Each field's `title` is the text a browser adds to its message when the `pattern` is not met,
+	// which is the only check a form has without JavaScript.
+	const titles = {
+		airport: 'Three letters, such as AAA.',
+		flightNumber: 'Digits only, a whole number from 1 to 9999.',
+		fareClass: 'One letter, such as Y.',
+		priceCents: 'Digits and at most one point, such as 123.45.',
+		pqp: 'Digits only, a whole number of zero or more.',
+		flownMiles: 'Digits only, a whole number above zero.'
 	};
 
 	function describedBy(field: FlightFormField): string | undefined {
@@ -70,6 +87,9 @@
 			class="code"
 			required
 			maxlength="3"
+			pattern={characterPattern('letters', 3)}
+			title={titles.airport}
+			use:allowCharacters={'letters'}
 			autocomplete="off"
 			autocapitalize="characters"
 			spellcheck="false"
@@ -90,6 +110,9 @@
 			class="code"
 			required
 			maxlength="3"
+			pattern={characterPattern('letters', 3)}
+			title={titles.airport}
+			use:allowCharacters={'letters'}
 			autocomplete="off"
 			autocapitalize="characters"
 			spellcheck="false"
@@ -123,6 +146,9 @@
 			required
 			maxlength="4"
 			inputmode="numeric"
+			pattern={FLIGHT_NUMBER_PATTERN}
+			title={titles.flightNumber}
+			use:allowCharacters={'digits'}
 			autocomplete="off"
 			spellcheck="false"
 			placeholder="1234"
@@ -159,6 +185,9 @@
 			type="text"
 			required
 			maxlength="1"
+			pattern={characterPattern('letters', 1)}
+			title={titles.fareClass}
+			use:allowCharacters={'letters'}
 			autocomplete="off"
 			autocapitalize="characters"
 			spellcheck="false"
@@ -178,6 +207,9 @@
 			type="text"
 			required
 			inputmode="decimal"
+			pattern={characterPattern('decimal')}
+			title={titles.priceCents}
+			use:allowCharacters={'decimal'}
 			autocomplete="off"
 			spellcheck="false"
 			placeholder="123.45"
@@ -209,6 +241,9 @@
 			type="text"
 			required
 			inputmode="numeric"
+			pattern={characterPattern('digits')}
+			title={titles.pqp}
+			use:allowCharacters={'digits'}
 			autocomplete="off"
 			spellcheck="false"
 			placeholder="0"
@@ -239,6 +274,9 @@
 			name="flownMiles"
 			type="text"
 			inputmode="numeric"
+			pattern={POSITIVE_WHOLE_PATTERN}
+			title={titles.flownMiles}
+			use:allowCharacters={'digits'}
 			autocomplete="off"
 			spellcheck="false"
 			value={values.flownMiles}
