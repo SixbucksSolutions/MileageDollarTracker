@@ -74,22 +74,23 @@ describe('the flight form', () => {
 		expect(names.slice(at, at + 3)).toEqual(['Price paid', 'Currency', 'PQP earned']);
 	});
 
-	it('shows the airport codes in capitals as they are typed', () => {
+	it('shows the airport codes and the fare class in capitals as they are typed', () => {
 		const body = html();
-		for (const name of ['origin', 'destination']) {
-			const input = new RegExp('<input\\b[^>]*name="' + name + '"[^>]*>').exec(body)?.[0] ?? '';
-			expect(input).toContain('class="airport"');
+		const input = (name: string) =>
+			new RegExp('<input\\b[^>]*name="' + name + '"[^>]*>').exec(body)?.[0] ?? '';
+		for (const name of ['origin', 'destination', 'fareClass']) {
+			expect(input(name)).toContain('class="code"');
 		}
 		// The class is drawn in capitals by this component's own style, which Svelte scopes to it.
 		const source = readFileSync(new URL('./FlightForm.svelte', import.meta.url), 'utf8');
-		expect(source).toMatch(/\.airport\s*\{[^}]*text-transform:\s*uppercase;/);
+		expect(source).toMatch(/\.code\s*\{[^}]*text-transform:\s*uppercase;/);
 	});
 
-	it('does not capitalize the fields that are not airport codes', () => {
-		const body = html();
-		for (const name of ['flightNumber', 'priceCents', 'pqp', 'flownMiles']) {
-			const input = new RegExp('<input\\b[^>]*name="' + name + '"[^>]*>').exec(body)?.[0] ?? '';
-			expect(input).not.toContain('airport');
-		}
+	it('gives the class to exactly Origin, Destination and Fare class', () => {
+		const classed = [...html().matchAll(/<input\b[^>]*>/g)]
+			.map((m) => m[0])
+			.filter((tag) => tag.includes('class="code"'))
+			.map((tag) => /name="([^"]+)"/.exec(tag)?.[1]);
+		expect(classed).toEqual(['origin', 'destination', 'fareClass']);
 	});
 });

@@ -67,7 +67,7 @@
 			id="{id}-origin"
 			name="origin"
 			type="text"
-			class="airport"
+			class="code"
 			required
 			maxlength="3"
 			autocomplete="off"
@@ -87,7 +87,7 @@
 			id="{id}-destination"
 			name="destination"
 			type="text"
-			class="airport"
+			class="code"
 			required
 			maxlength="3"
 			autocomplete="off"
@@ -155,6 +155,7 @@
 		<input
 			id="{id}-fareClass"
 			name="fareClass"
+			class="code"
 			type="text"
 			required
 			maxlength="1"
@@ -273,9 +274,9 @@
 		color: #b00020;
 	}
 
-	/* The server upper-cases a code, so the field shows capitals as they are typed, and what the
-	   person sees is what is saved. This changes how the text is drawn, not the value it holds. */
-	.airport {
+	/* The server upper-cases an airport code and the fare class, so those fields show capitals as
+	   they are typed, and what the person sees is what is saved. This changes how the text is drawn, not the value it holds. */
+	.code {
 		text-transform: uppercase;
 	}
 
