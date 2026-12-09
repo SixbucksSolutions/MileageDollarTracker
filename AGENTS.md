@@ -48,6 +48,14 @@ numbers no longer match its version: #3 to #9 are v0.02 to v0.08, and #10 is v1.
 - **Secrets MUST NOT be committed:** Cloudflare API tokens, Access service-token secrets,
   `.dev.vars` and `.env` files. Configuration that needs one SHOULD read it from
   the environment or a Worker secret.
+- **The Cloudflare API token MUST live only in the repository's GitHub Actions secret
+  `CLOUDFLARE_API_TOKEN`** (Terry, 2026-12-09). Terry creates it and sets the secret himself; an
+  agent MUST NOT ask for its value, and it MUST NOT be stored on the agentspace host or the laptop.
+  The account id is not secret and SHOULD be the repository variable `CLOUDFLARE_ACCOUNT_ID`.
+- **Anything that needs the token, such as a deploy, a D1 migration or a change to Access, MUST run
+  in GitHub Actions.** A workflow that uses it MUST run only on a push to `main` or a manual
+  dispatch, and MUST NOT run on `pull_request` or `pull_request_target`, because the repository is
+  public and takes pull requests from forks.
 - **Local copies of real data MUST stay in `data/`**, which `.gitignore` excludes. They MAY live on
   this project's agentspace host as well as the laptop (Terry, 2026-12-09: the data is not hugely
   sensitive); the public repository is the boundary, not the machine.
