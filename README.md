@@ -140,7 +140,7 @@ AUD tag, and every push to `main` migrates the remote database and deploys the W
 v0.01, Skeleton and sign-in, was demonstrated on 2026-12-09: Terry signed in with Google and
 the deployed page showed schema version 1.
 
-v0.02, Flights, was demonstrated on 2026-12-09: Terry added a flight, reloaded, edited it and deleted it on the deployed app. His changes from the demo, the flight number, the airline fixed at `UA` and an Actions column, are the epic's last story. Migration `0002` adds the `flights` table at schema
+v0.02, Flights, was approved by Terry on 2026-12-09, after he checked every story on the deployed app. The next epic is v0.03, whose stories wait for his word. Migration `0002` adds the `flights` table at schema
 version 2, and the app lists flights at `/flights`, adds them at `/flights/new`, edits them at
 `/flights/<uuid>`, and deletes them only from the list, through a confirmation dialog. Every write goes
 through the JSON API below, and JavaScript is required. A flight's id is a lower-case UUIDv4 (migration `0004`, schema
