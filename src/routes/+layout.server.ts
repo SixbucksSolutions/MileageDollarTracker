@@ -6,7 +6,7 @@ import type { LayoutServerLoad } from './$types';
 // schema version is read from the database on every request, behind the Access token check.
 export const prerender = false;
 
-// One SELECT per navigation. `readSchemaVersion` catches its own failures, so the layout never throws.
+// One SELECT per server render. `readSchemaVersion` catches its own failures, so the layout never throws.
 export const load: LayoutServerLoad = async () => {
 	return { schema: await readSchemaVersion(env.DB) };
 };

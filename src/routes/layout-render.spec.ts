@@ -44,8 +44,8 @@ describe('the layout', () => {
 		expect(body).not.toContain('>Home<');
 	});
 
-	it('marks Flights as current on a page below /flights', () => {
-		expect(html(undefined, '/flights/new')).toContain('aria-current="page"');
+	it('does not mark Flights as current on a page below /flights', () => {
+		expect(html(undefined, '/flights/new')).not.toContain('aria-current');
 	});
 
 	it('does not mark Flights as current elsewhere', () => {

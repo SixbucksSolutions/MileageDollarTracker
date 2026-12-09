@@ -18,9 +18,7 @@
 <nav aria-label="Main">
 	<a
 		href={resolve('/flights')}
-		aria-current={page.url.pathname === '/flights' || page.url.pathname.startsWith('/flights/')
-			? 'page'
-			: undefined}
+		aria-current={page.url.pathname === '/flights' ? 'page' : undefined}
 	>
 		Flights
 	</a>

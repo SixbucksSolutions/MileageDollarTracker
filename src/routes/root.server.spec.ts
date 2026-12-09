@@ -9,6 +9,8 @@ describe('the root address', () => {
 		} catch (error) {
 			thrown = error;
 		}
+		// The exact string: `resolve()` would give `./flights` during a real request.
 		expect(thrown).toMatchObject({ status: 307, location: '/flights' });
+		expect((thrown as { location: string }).location).toBe('/flights');
 	});
 });
