@@ -144,6 +144,14 @@ in it (#44). The airport input (card #45), `src/lib/components/AirportInput.svel
 airports from that table as a code is typed, and the add and edit pages use it for Origin and
 Destination (#46).
 
+The parser for United's activity CSV (card #43) is `src/lib/activity-csv.ts`, a pure function of the
+file's text, for the browser. Nothing uses it yet; the import page will (#47). It was built against
+the documented format and has been run over the real file on the host, which it read with no bad
+row. The real format is a double-quoted header and double-quoted fields, `YYYY-MM-DD` dates and
+numbers with one decimal place, and a format difference MUST be fixed in the parser's constants.
+`node scripts/activity-counts.js <file>` runs it over a file and prints only counts, and `--types`
+adds the file's Activity Type values, which MUST NOT be pasted anywhere.
+
 v0.01, Skeleton and sign-in, was demonstrated on 2026-12-09: Terry signed in with Google and
 the deployed page showed schema version 1.
 
