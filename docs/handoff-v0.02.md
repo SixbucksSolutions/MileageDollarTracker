@@ -84,8 +84,9 @@ holds secrets `CLOUDFLARE_API_TOKEN` and `ACCESS_ALLOWED_EMAIL` and variables
   `price_cents` is `NOT NULL` and the form requires it. A flight row's `Description` is
   `<marketing carrier> <flight number> <origin> - <destination>`, such as the fictional
   `ZZ 9999 AAA - BBB`, so an import gets the marketing carrier, flight number and route but no
-  operating carrier, cabin or fare class. Those MUST become optional too, or be entered by hand
-  after the import, and a `flight_number` column SHOULD be added for the duplicate check.
+  operating carrier, cabin or fare class. Terry decided on 2026-12-09, on the architect's
+  recommendation, that v0.03's first story MUST add a `flight_number` column and make those three
+  and the price optional, and that v0.02 stays as laid out. Epic card #4 records it.
 - **The Google OAuth consent screen's publishing status was never confirmed.** It mattered only for
   the demo's second account, and the demo passed.
 
