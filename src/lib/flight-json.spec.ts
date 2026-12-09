@@ -1,0 +1,264 @@
+import { describe, expect, it } from 'vitest';
+import { parseFlightForm } from './flight-form.ts';
+import { JSON_MESSAGES, parseFlightJson } from './flight-json.ts';
+import type { FlightField } from './flight-rules.ts';
+import { omit } from './server/test-support/api-request.ts';
+
+// Every value is fictional: made-up routes on dates far in the past or the future.
+const validJson = {
+	departureDate: '2199-11-30',
+	origin: 'ZZA',
+	destination: 'ZZB',
+	flightNumber: 4321,
+	cabin: 'premium_economy',
+	fareClass: 'Q',
+	priceCents: 12345,
+	pqp: 678,
+	pqf: true,
+	flownMiles: 910
+};
+
+// The same flight as the form sends it: text, dollars, and a checked box.
+const validForm: Record<string, string> = {
+	departureDate: '2199-11-30',
+	origin: 'ZZA',
+	destination: 'ZZB',
+	flightNumber: '4321',
+	cabin: 'premium_economy',
+	fareClass: 'Q',
+	priceCents: '123.45',
+	pqp: '678',
+	pqf: 'on',
+	flownMiles: '910'
+};
+
+function formOf(fields: Record<string, string>): FormData {
+	const form = new FormData();
+	for (const [name, value] of Object.entries(fields)) form.set(name, value);
+	return form;
+}
+
+function errorsOf(body: unknown): Record<string, string> {
+	const result = parseFlightJson(body);
+	if (result.ok) throw new Error('The body was accepted.');
+	return result.errors;
+}
+
+describe('parseFlightJson', () => {
+	it('accepts a valid flight and returns its fields', () => {
+		expect(parseFlightJson(validJson)).toEqual({ ok: true, value: validJson });
+	});
+
+	it('turns a missing or null flownMiles into null', () => {
+		expect(parseFlightJson(omit(validJson, 'flownMiles'))).toEqual({
+			ok: true,
+			value: { ...validJson, flownMiles: null }
+		});
+		expect(parseFlightJson({ ...validJson, flownMiles: null })).toEqual({
+			ok: true,
+			value: { ...validJson, flownMiles: null }
+		});
+	});
+
+	it('trims and upper-cases codes, as the form does', () => {
+		const result = parseFlightJson({
+			...validJson,
+			origin: ' zza ',
+			fareClass: ' q ',
+			departureDate: ' 2199-11-30 ',
+			cabin: ' premium_economy '
+		});
+		expect(result).toEqual({ ok: true, value: validJson });
+	});
+
+	it('turns -0 into 0', () => {
+		const result = parseFlightJson({ ...validJson, priceCents: -0, pqp: -0 });
+		expect(result.ok && Object.is(result.value.priceCents, 0)).toBe(true);
+		expect(result.ok && Object.is(result.value.pqp, 0)).toBe(true);
+	});
+
+	it('ignores id, airline and currency whatever they hold, and does not return them', () => {
+		for (const readOnly of [
+			{ id: '00000000-0000-4000-8000-000000000000', airline: 'ZZ', currency: 'EUR' },
+			{ id: 5, airline: null, currency: { a: 1 } },
+			{ id: [], airline: true, currency: '' }
+		]) {
+			const result = parseFlightJson({ ...validJson, ...readOnly });
+			expect(result).toEqual({ ok: true, value: validJson });
+		}
+	});
+
+	it('refuses an unknown field, keyed by its name', () => {
+		expect(errorsOf({ ...validJson, extra: 1 })).toEqual({ extra: JSON_MESSAGES.unknown });
+		expect(errorsOf({ ...validJson, PQP: 1, Id: 'x' })).toEqual({
+			PQP: JSON_MESSAGES.unknown,
+			Id: JSON_MESSAGES.unknown
+		});
+	});
+
+	it('treats a key named __proto__ as an unknown field', () => {
+		const body: unknown = JSON.parse(
+			`{"__proto__":{"origin":"ZZZ"},${JSON.stringify(validJson).slice(1)}`
+		);
+		const errors = errorsOf(body);
+		expect(Object.keys(errors)).toEqual(['__proto__']);
+		expect(Object.getPrototypeOf(errors)).toBe(Object.prototype);
+	});
+
+	it.each([null, undefined, [], [validJson], 'text', 5, true])(
+		'refuses %j as a body that is not a JSON object',
+		(body) => {
+			const result = parseFlightJson(body);
+			expect(result).toEqual({ ok: false, detail: JSON_MESSAGES.notObject, errors: {} });
+		}
+	);
+
+	it.each<[string, string, unknown, string]>([
+		['a number for text', 'origin', 5, JSON_MESSAGES.notString],
+		['an object for text', 'cabin', {}, JSON_MESSAGES.notString],
+		['a string for a number', 'flightNumber', '4321', JSON_MESSAGES.notNumber],
+		['a string for the price', 'priceCents', '12345', JSON_MESSAGES.notNumber],
+		['a string for pqp', 'pqp', '1', JSON_MESSAGES.notNumber],
+		['a string for flown miles', 'flownMiles', '910', JSON_MESSAGES.notNumber],
+		['a number for pqf', 'pqf', 1, JSON_MESSAGES.notBoolean],
+		['a string for pqf', 'pqf', 'true', JSON_MESSAGES.notBoolean],
+		['an array for a number', 'pqp', [1], JSON_MESSAGES.notNumber],
+		['null for a required string', 'departureDate', null, JSON_MESSAGES.required],
+		['null for a required number', 'flightNumber', null, JSON_MESSAGES.required],
+		['null for pqf', 'pqf', null, JSON_MESSAGES.required]
+	])('refuses %s with a message for that field only', (_, field, value, message) => {
+		expect(errorsOf({ ...validJson, [field]: value })).toEqual({ [field]: message });
+	});
+
+	it.each(Object.keys(validJson).filter((field) => field !== 'flownMiles'))(
+		'refuses a missing %s',
+		(field) => {
+			const body: Record<string, unknown> = { ...validJson };
+			delete body[field];
+			expect(errorsOf(body)).toEqual({ [field]: JSON_MESSAGES.required });
+		}
+	);
+
+	it('refuses a float where an integer goes', () => {
+		for (const field of ['flightNumber', 'priceCents', 'pqp', 'flownMiles']) {
+			expect(Object.keys(errorsOf({ ...validJson, [field]: 1.5 })), field).toEqual([field]);
+		}
+	});
+
+	it('reports every bad field at once', () => {
+		const errors = errorsOf({ ...validJson, origin: 5, pqp: -1, extra: 1, flightNumber: 0 });
+		expect(Object.keys(errors).sort()).toEqual(['extra', 'flightNumber', 'origin', 'pqp']);
+	});
+});
+
+// One value of one field, as the form's text and as the typed JSON value.
+type Row = {
+	field: FlightField;
+	/** The form's text, or null when the form does not send the field, as an unchecked box does. */
+	form: string | null;
+	json: unknown;
+	// False when the form and the API read the value differently before the rule applies, so each
+	// has its own message for a refusal.
+	sameMessage?: boolean;
+};
+
+// Rows where the form's text and the JSON value say the same thing. Both paths MUST accept both or
+// refuse both, and for a refusal by a rule they MUST give the rule's message.
+const rows: Row[] = [
+	{ field: 'departureDate', form: '2199-11-30', json: '2199-11-30' },
+	{ field: 'departureDate', form: ' 2199-11-30 ', json: ' 2199-11-30 ' },
+	{ field: 'departureDate', form: '2024-02-29', json: '2024-02-29' },
+	{ field: 'departureDate', form: '2023-02-29', json: '2023-02-29' },
+	{ field: 'departureDate', form: '2199-13-01', json: '2199-13-01' },
+	{ field: 'departureDate', form: '0999-12-31', json: '0999-12-31' },
+	{ field: 'departureDate', form: '2199-1-1', json: '2199-1-1' },
+	{ field: 'departureDate', form: '', json: '' },
+	{ field: 'origin', form: 'ZZA', json: 'ZZA' },
+	{ field: 'origin', form: ' zza ', json: ' zza ' },
+	{ field: 'origin', form: 'ZZ', json: 'ZZ' },
+	{ field: 'origin', form: 'ZZAA', json: 'ZZAA' },
+	{ field: 'origin', form: 'Z1A', json: 'Z1A' },
+	{ field: 'origin', form: 'ßßß', json: 'ßßß' },
+	{ field: 'origin', form: '', json: '' },
+	{ field: 'destination', form: 'ZZA', json: 'ZZA' },
+	{ field: 'destination', form: 'zza', json: 'zza' },
+	{ field: 'destination', form: 'ZZ', json: 'ZZ' },
+	{ field: 'destination', form: 'ZZB', json: 'ZZB' },
+	{ field: 'cabin', form: 'economy', json: 'economy' },
+	{ field: 'cabin', form: ' first ', json: ' first ' },
+	{ field: 'cabin', form: 'Economy', json: 'Economy' },
+	{ field: 'cabin', form: 'steerage', json: 'steerage' },
+	{ field: 'cabin', form: '', json: '' },
+	{ field: 'fareClass', form: 'Q', json: 'Q' },
+	{ field: 'fareClass', form: ' q ', json: ' q ' },
+	{ field: 'fareClass', form: 'QQ', json: 'QQ' },
+	{ field: 'fareClass', form: '1', json: '1' },
+	{ field: 'fareClass', form: '', json: '' },
+	{ field: 'flightNumber', form: '1', json: 1 },
+	{ field: 'flightNumber', form: '9999', json: 9999 },
+	{ field: 'flightNumber', form: '10000', json: 10000 },
+	{ field: 'flightNumber', form: '0', json: 0 },
+	{ field: 'flightNumber', form: '-5', json: -5, sameMessage: true },
+	{ field: 'flightNumber', form: '', json: null, sameMessage: false },
+	{ field: 'priceCents', form: '0', json: 0 },
+	{ field: 'priceCents', form: '0.01', json: 1 },
+	{ field: 'priceCents', form: '$1,234.50', json: 123450 },
+	{ field: 'priceCents', form: '-1', json: -100 },
+	{ field: 'priceCents', form: '90071992547409.91', json: 9007199254740991 },
+	{ field: 'priceCents', form: '90071992547409.92', json: 9007199254740992 },
+	{ field: 'priceCents', form: '99999999999999999', json: 1e19 },
+	{ field: 'priceCents', form: '', json: null, sameMessage: false },
+	{ field: 'pqp', form: '0', json: 0 },
+	{ field: 'pqp', form: '1,250', json: 1250 },
+	{ field: 'pqp', form: '-1', json: -1 },
+	{ field: 'pqp', form: '9007199254740991', json: 9007199254740991 },
+	{ field: 'pqp', form: '9007199254740993', json: Number.MAX_SAFE_INTEGER + 2 },
+	{ field: 'pqp', form: '', json: null, sameMessage: false },
+	{ field: 'pqf', form: 'on', json: true },
+	{ field: 'pqf', form: null, json: false },
+	{ field: 'flownMiles', form: '', json: null },
+	{ field: 'flownMiles', form: '1', json: 1 },
+	{ field: 'flownMiles', form: '0', json: 0 },
+	{ field: 'flownMiles', form: '-1', json: -1 },
+	{ field: 'flownMiles', form: '9007199254740993', json: Number.MAX_SAFE_INTEGER + 2 }
+];
+
+describe('the form and the JSON API share their rules', () => {
+	it.each(rows)('gives one decision for $field, form $form and JSON $json', (row) => {
+		const fields = { ...validForm };
+		if (row.form === null) delete fields[row.field];
+		else fields[row.field] = row.form;
+		const form = parseFlightForm(formOf(fields));
+		const body = parseFlightJson({ ...validJson, [row.field]: row.json });
+
+		// Both accept, or both refuse.
+		expect(form.ok, 'the form and the API disagree').toBe(body.ok);
+
+		if (form.ok && body.ok) {
+			// The same canonical values come out of both.
+			expect(body.value).toEqual(form.value);
+		} else if (!form.ok && !body.ok) {
+			// Only this field is refused, by both.
+			expect(Object.keys(form.errors)).toEqual([row.field]);
+			expect(Object.keys(body.errors)).toEqual([row.field]);
+			if (row.sameMessage !== false) expect(body.errors[row.field]).toBe(form.errors[row.field]);
+		}
+	});
+
+	it('covers every editable field', () => {
+		expect(new Set(rows.map((row) => row.field))).toEqual(new Set(Object.keys(validJson)));
+	});
+
+	it('refuses the same route in both, and keeps the same message', () => {
+		const form = parseFlightForm(formOf({ ...validForm, origin: 'ZZA', destination: 'zza' }));
+		const body = parseFlightJson({ ...validJson, origin: 'ZZA', destination: 'zza' });
+		expect(form.ok || body.ok).toBe(false);
+		if (!form.ok && !body.ok) expect(body.errors).toEqual(form.errors);
+	});
+
+	it('gives the same decision for the whole valid flight', () => {
+		const form = parseFlightForm(formOf(validForm));
+		const body = parseFlightJson(validJson);
+		expect(form.ok && body.ok && form.value).toEqual(body.ok && body.value);
+	});
+});

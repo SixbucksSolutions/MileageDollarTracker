@@ -1,0 +1,68 @@
+// One flight of API version 2026-12-09: `GET` reads it, `PUT` replaces its editable fields and
+// `DELETE` deletes it.
+//
+// RFC 2119 keywords; the capitals are load-bearing.
+//
+// - This route MUST NOT be prerendered, because it reads personal data.
+// - SvelteKit's own origin check runs before any handler, and it covers a `POST`, `PUT`, `PATCH`
+//   or `DELETE` that has no `Content-Type` or a form one. A `DELETE` from a script with neither
+//   a `Content-Type` nor an `Origin` header that matches is therefore answered with 403 by
+//   SvelteKit, whatever the token says. A browser's `fetch` sends `Origin`, so it is not affected.
+// - The id is read with `parseFlightId`, so a malformed id is answered with 404, as on the pages.
+// - The order of the checks on a `PUT` is: the method, then the body's media type (415), then
+//   the id (404 for a malformed id), then whether the flight exists (404), then the body (400 for
+//   a body that is not JSON or has invalid fields), then the write (404 if the flight went away
+//   in between). The pages check the id first as well, so an unknown flight is 404 whatever the
+//   body holds, and a body is never read for a flight that is not there.
+import { env } from 'cloudflare:workers';
+import { parseFlightJson } from '#lib/flight-json.ts';
+import {
+	api,
+	json,
+	methodNotAllowed,
+	noContent,
+	problem,
+	readJson,
+	refuseNonJson
+} from '#lib/server/api-response.ts';
+import { flightJson } from '#lib/server/flight-api.ts';
+import { parseFlightId } from '#lib/server/flight-id.ts';
+import { deleteFlight, getFlight, updateFlight } from '#lib/server/flights.ts';
+import type { RequestHandler } from './$types';
+
+export const prerender = false;
+
+const NOT_FOUND = 'Flight not found.';
+
+export const GET: RequestHandler = api(async ({ params }) => {
+	const flight = await getFlight(env.DB, parseFlightId(params.id));
+	if (flight === null) return problem(404, NOT_FOUND);
+	return json(flightJson(flight));
+});
+
+export const PUT: RequestHandler = api(async ({ params, request }) => {
+	const refused = refuseNonJson(request);
+	if (refused) return refused;
+
+	const id = parseFlightId(params.id);
+	if ((await getFlight(env.DB, id)) === null) return problem(404, NOT_FOUND);
+
+	const read = await readJson(request);
+	if (!read.ok) return read.response;
+
+	const parsed = parseFlightJson(read.body);
+	if (!parsed.ok) return problem(400, parsed.detail, { errors: parsed.errors });
+
+	if (!(await updateFlight(env.DB, id, parsed.value))) return problem(404, NOT_FOUND);
+	const flight = await getFlight(env.DB, id);
+	if (flight === null) return problem(404, NOT_FOUND);
+	return json(flightJson(flight));
+});
+
+export const DELETE: RequestHandler = api(async ({ params }) => {
+	if (!(await deleteFlight(env.DB, parseFlightId(params.id)))) return problem(404, NOT_FOUND);
+	return noContent();
+});
+
+// HEAD is answered with the GET handler, so it is allowed too.
+export const fallback = methodNotAllowed(['GET', 'HEAD', 'PUT', 'DELETE']);
