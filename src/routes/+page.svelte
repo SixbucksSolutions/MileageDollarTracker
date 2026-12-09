@@ -13,7 +13,7 @@
 <p>This page is a placeholder until sign-in and flights land.</p>
 
 {#if data.schema.ok}
-	<p>Schema version: {data.schema.version} (applied {data.schema.appliedAt} UTC)</p>
+	<p>Schema version: {data.schema.version}</p>
 {:else}
 	<p>Schema version unavailable: {data.schema.message}</p>
 {/if}

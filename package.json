@@ -11,7 +11,7 @@
 		"dev": "vite dev",
 		"build": "cf workers types && vite build",
 		"preview": "vite preview",
-		"db:migrate:local": "cf d1 migrations apply 00000000-0000-4000-8000-000000000000 --local",
+		"db:migrate:local": "node scripts/db-migrate-local.js",
 		"prepare": "svelte-kit sync || echo \"\"",
 		"check": "cf workers types && svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
 		"check:watch": "cf workers types && svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",

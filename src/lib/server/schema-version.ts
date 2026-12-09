@@ -1,29 +1,28 @@
 /** The result of reading the database's schema version. */
-export type SchemaVersionResult =
-	{ ok: true; version: number; appliedAt: string } | { ok: false; message: string };
+export type SchemaVersionResult = { ok: true; version: number } | { ok: false; message: string };
 
 /**
  * Reads the newest row of the `schema_version` table.
  *
- * Returns a message instead of throwing when the binding or the table is missing, so the page
- * can say what to do rather than answer with a 500.
+ * Returns a generic message instead of throwing when the binding or the table is unusable, so
+ * the page does not answer with a 500. The underlying error is logged on the server.
  */
 export async function readSchemaVersion(db: D1Database | undefined): Promise<SchemaVersionResult> {
 	if (!db) {
-		return { ok: false, message: 'The D1 binding DB is missing.' };
+		console.error('The D1 binding DB is missing.');
+		return { ok: false, message: 'The database is not available.' };
 	}
 	try {
 		const row = await db
-			.prepare('SELECT version, applied_at FROM schema_version ORDER BY version DESC LIMIT 1')
-			.first<{ version: number; applied_at: string }>();
+			.prepare('SELECT version FROM schema_version ORDER BY version DESC LIMIT 1')
+			.first<{ version: number }>();
 		if (!row) {
-			return { ok: false, message: 'The schema_version table has no rows.' };
+			console.error('The schema_version table has no rows.');
+			return { ok: false, message: 'The schema version is not recorded.' };
 		}
-		return { ok: true, version: row.version, appliedAt: row.applied_at };
-	} catch {
-		return {
-			ok: false,
-			message: 'The schema_version table could not be read. Run "npm run db:migrate:local".'
-		};
+		return { ok: true, version: row.version };
+	} catch (error) {
+		console.error('Reading schema_version failed:', error);
+		return { ok: false, message: 'The schema version could not be read.' };
 	}
 }

@@ -123,9 +123,12 @@ CI runs `npm ci`, check, lint, test and build on every pull request and every pu
 starts `npm run preview` and requires the built Worker to answer.
 
 The local D1 database lives in `.cloudflare/state/`, which `.gitignore` excludes, and
-`npm run db:migrate:local` is safe to run again. The database id in `cloudflare.config.ts` and in that
-script is an all-zero placeholder for local use; the remote database's id replaces it when the
-database is provisioned.
+`npm run db:migrate:local` is safe to run again. The database id is set only in `cloudflare.config.ts`,
+and `npm run db:migrate:local` reads it from there. It is an all-zero placeholder for local use until
+the remote database is provisioned, and then only that file changes.
+
+Every migration after the first MUST insert its own row into `schema_version`, with the next version
+number, so that the page shows the version the database is really at.
 
 `npm run dev` runs the app's server code in Node, with Cloudflare's bindings supplied by workerd.
 Code that works in Node but not on Workers shows up only in `npm run preview` or after a deploy, so
