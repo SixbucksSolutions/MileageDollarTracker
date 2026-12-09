@@ -1,6 +1,7 @@
 <script lang="ts">
-	// The submit button of the dialog's delete form, which `DeleteFlightConfirm` renders inside the
-	// list's dialog. It is its own component so that `delete-button.spec.ts` can read its CSS.
+	// The Delete button of the list's delete dialog, which `DeleteFlightConfirm` renders. It is its
+	// own component so that `delete-button.spec.ts` can read its CSS. It is a plain button, not a form
+	// submit: the dialog sends the delete through the API when it is clicked.
 	//
 	// RFC 2119 keywords; the capitals are load-bearing.
 	//
@@ -9,10 +10,14 @@
 	// page and against the button. `delete-button.spec.ts` computes the ratios from this file's CSS.
 	import type { Snippet } from 'svelte';
 
-	let { children }: { children: Snippet } = $props();
+	let {
+		children,
+		onclick,
+		disabled = false
+	}: { children: Snippet; onclick?: () => void; disabled?: boolean } = $props();
 </script>
 
-<button type="submit" class="delete">{@render children()}</button>
+<button type="button" class="delete" {onclick} {disabled}>{@render children()}</button>
 
 <style>
 	.delete {

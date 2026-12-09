@@ -1,7 +1,15 @@
 <script lang="ts">
-	// The flight form, shared by the add and edit pages. It is a plain HTML form that posts
-	// without JavaScript. The page shows the values it was given, as strings, so that a failed
-	// submit can fill the form in again, and shows each field's error beside the field.
+	// The flight form, shared by the add and edit pages. JavaScript is required: the form never
+	// submits natively. On submit it checks the fields in the browser, sends the flight through the
+	// API with the `save` it is given, and goes on to the flight list when the write is made.
+	//
+	// The page shows the values it was given, as strings, and a failed submit leaves what the person
+	// typed in the fields. Each field's error shows beside the field, and a message that belongs to no
+	// field shows in an alert by the submit button. The submit button is disabled while a request is
+	// in flight.
+	import { onMount, tick } from 'svelte';
+	import { goto } from '$app/navigation';
+	import { resolve } from '$app/paths';
 	import { AIRLINE, CURRENCY } from '#lib/deployment.ts';
 	import { allowCharacters } from '#lib/actions/allow-characters.ts';
 	import {
@@ -9,18 +17,78 @@
 		FLIGHT_NUMBER_PATTERN,
 		POSITIVE_WHOLE_PATTERN
 	} from '#lib/field-characters.ts';
+	import {
+		createFlightSubmitter,
+		handleFlightSubmit,
+		type WriteResult
+	} from '#lib/flight-client.ts';
 	import { CABINS } from '#lib/flight-form.ts';
-	import type { FlightFormErrors, FlightFormField, FlightFormValues } from '#lib/flight-form.ts';
+	import type {
+		FlightFormErrors,
+		FlightFormField,
+		FlightFormValue,
+		FlightFormValues
+	} from '#lib/flight-form.ts';
 
 	interface Props {
 		values: FlightFormValues;
-		errors?: FlightFormErrors;
 		submitLabel: string;
-		/** The form's `action`; omitted, the form posts to the page it is on. */
-		action?: string;
+		/** Sends the flight through the API: `createFlight` or `updateFlight`, with the page's `fetch`. */
+		save: (value: FlightFormValue) => Promise<WriteResult>;
+		/** The errors to show beside the fields. The form sets it after a submit that is refused. */
+		errors?: FlightFormErrors;
+		/** The message to show by the submit button. The form sets it after a write that fails. */
+		message?: string;
 	}
 
-	let { values, errors = {}, submitLabel, action }: Props = $props();
+	// `errors` and `message` are bindable only so that a test can render the form with them set. A
+	// page does not bind them, and the form then keeps its own.
+	let {
+		values,
+		submitLabel,
+		save,
+		errors = $bindable({}),
+		message = $bindable('')
+	}: Props = $props();
+
+	let busy = $state(false);
+	// The button stays disabled until the page's JavaScript runs, so that a click on the server's
+	// markup cannot submit the form natively.
+	let ready = $state(false);
+	onMount(() => {
+		ready = true;
+	});
+
+	let form: HTMLFormElement | undefined = $state();
+
+	const submitter = createFlightSubmitter({
+		save: (value) => save(value),
+		// The list is read again, so that it shows the flight that was just written.
+		onSaved: () => goto(resolve('/flights'), { invalidateAll: true }),
+		onBusyChange: (value) => (busy = value)
+	});
+
+	let submitButton: HTMLButtonElement | undefined = $state();
+
+	// The browser's constraint check has run before the submit event, so a pattern that fails never
+	// gets here. `handleFlightSubmit` stops the browser's own submit, so nothing is ever posted.
+	async function submit(event: SubmitEvent) {
+		const outcome = await handleFlightSubmit(event, {
+			submitter,
+			read: () => (form === undefined ? null : new FormData(form)),
+			setErrors: (next) => (errors = next),
+			setMessage: (next) => (message = next)
+		});
+		// Focus is moved once the DOM has been updated: the button was disabled during the request, so
+		// focus fell away from it.
+		if (outcome.status === 'invalid' || outcome.status === 'fieldErrors') {
+			await tick();
+			form?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+		} else if (outcome.status === 'message') {
+			await tick();
+			submitButton?.focus();
+		}
+	}
 
 	const id = $props.id();
 
@@ -31,8 +99,9 @@
 		flownMiles: 'Optional. A whole number above zero.'
 	};
 
-	// Each field's `title` is the text a browser adds to its message when the `pattern` is not met,
-	// which is the only check a form has without JavaScript.
+	// Each field's `title` is the text a browser adds to its message when the `pattern` is not met.
+	// The browser checks every pattern before the submit event, so a value that fails one is never
+	// sent.
 	const titles = {
 		airport: 'Three letters, such as AAA.',
 		flightNumber: 'Digits only, a whole number from 1 to 9999.',
@@ -59,7 +128,11 @@
 	{/if}
 {/snippet}
 
-<form method="POST" {action}>
+<!--
+	The method is post, so that a native submit that got through would be answered with a 405, and
+	would not put the flight in the address.
+-->
+<form method="post" bind:this={form} onsubmit={submit}>
 	{#if Object.keys(errors).length > 0}
 		<p class="error" role="alert">Fix the fields marked below, then submit again.</p>
 	{/if}
@@ -286,7 +359,12 @@
 		{@render notes('flownMiles')}
 	</div>
 
-	<button type="submit">{submitLabel}</button>
+	<button type="submit" bind:this={submitButton} disabled={busy || !ready}>
+		{busy ? 'Saving…' : submitLabel}
+	</button>
+	{#if message}
+		<p class="error" role="alert">{message}</p>
+	{/if}
 </form>
 
 <style>

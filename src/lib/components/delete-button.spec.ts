@@ -105,7 +105,7 @@ describe('the Delete button colours', () => {
 });
 
 describe('every Delete button', () => {
-	const button = /<button type="submit" class="delete">(?:<!---->)?([^<]*)(?:<!---->)?<\/button>/;
+	const button = /<button type="button" class="delete">(?:<!---->)?([^<]*)(?:<!---->)?<\/button>/;
 
 	function clean(body: string): string {
 		return body.replace(/ class="svelte-[a-z0-9]+"/g, '').replace(/ svelte-[a-z0-9]+"/g, '"');

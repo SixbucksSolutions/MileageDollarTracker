@@ -194,7 +194,7 @@ describe('the flight list on a narrow window', () => {
 	});
 
 	it('does not override the no-wrap rule for any other th or td selector', () => {
-		expect(style.replace(rule('th,td'), '')).not.toMatch(/white-space:\s*(?!nowrap)/);
+		expect(style.replace(rule('th,td'), '')).not.toMatch(/white-space:(?!\s*nowrap)/);
 		expect(style).not.toMatch(/text-wrap-mode:\s*wrap|text-wrap:\s*wrap/);
 	});
 

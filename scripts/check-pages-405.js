@@ -1,0 +1,67 @@
+// Fails unless every page answers a POST with 405, which proves the pages have no form actions.
+//
+// RFC 2119 keywords; the capitals are load-bearing.
+//
+// The pages write through the JSON API, so a page MUST NOT export `actions`. SvelteKit answers a
+// POST to a page that has none with 405, and this script checks that on the running app: it starts
+// Vite's dev server on a free port, POSTs to each page with a matching `Origin`, and requires 405
+// from every one. A unit test can only check that a module exports no `actions`, and this checks
+// what SvelteKit does with the module.
+//
+// It needs no Access token, because the dev server skips the token check, and SvelteKit decides a
+// 405 before it runs a page's `load`. The root layout's `load` does run on each 405 page, though,
+// and it reads the schema version from the local D1 database. It expects a migrated one, from
+// `npm run db:migrate:local`, and logs a "no such table" error for each POST without it, which
+// does not change the result. The paths below use a made-up flight id.
+import { createServer } from 'vite';
+
+const FLIGHT_ID = '3f2b8c1e-9d4a-4e7b-8a6c-0b1d2e3f4a5b';
+
+// Every address a form action once answered, and the two named actions that were removed.
+const PATHS = [
+	'/flights',
+	'/flights/new',
+	`/flights/${FLIGHT_ID}`,
+	'/flights?/update',
+	'/flights/new?/update',
+	`/flights/${FLIGHT_ID}?/update`,
+	`/flights/${FLIGHT_ID}?/delete`,
+	'/flights?/delete',
+	'/flights/new?/delete'
+];
+
+const server = await createServer({ server: { port: 0, host: '127.0.0.1' }, logLevel: 'error' });
+let failed = false;
+try {
+	await server.listen();
+	const address = server.httpServer?.address();
+	if (address === null || address === undefined || typeof address === 'string') {
+		throw new Error('The dev server did not report a port.');
+	}
+	const origin = `http://127.0.0.1:${address.port}`;
+	for (const path of PATHS) {
+		const response = await fetch(`${origin}${path}`, {
+			method: 'POST',
+			headers: {
+				accept: 'text/html',
+				origin,
+				'content-type': 'application/x-www-form-urlencoded'
+			},
+			body: 'confirm=yes',
+			redirect: 'manual'
+		});
+		await response.arrayBuffer();
+		if (response.status !== 405) {
+			failed = true;
+			console.error(`POST ${path} answered ${response.status}, not 405.`);
+		}
+	}
+} catch (error) {
+	failed = true;
+	console.error('The 405 check could not run:', error);
+} finally {
+	await server.close();
+}
+
+if (failed) process.exit(1);
+console.log(`Checked ${PATHS.length} POSTs to the pages; every one answered 405.`);

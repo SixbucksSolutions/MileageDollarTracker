@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { createRawSnippet } from 'svelte';
 import { render } from 'svelte/server';
+import DeleteFlightConfirm from './DeleteFlightConfirm.svelte';
 import DeleteFlightDialog from './DeleteFlightDialog.svelte';
 import type { Flight } from '#lib/server/flights.ts';
 
@@ -73,21 +75,30 @@ describe('the delete dialog', () => {
 		});
 		expect(body).toContain('<dd>1901-03-04</dd>');
 		expect(body).toContain('<dd>ZZC to ZZB</dd>');
-		expect(body).toContain('action="/flights/7c0d1e2f-3a4b-4c5d-9e6f-1a2b3c4d5e6f?/delete"');
 	});
 
-	it('has a form that posts confirm=yes to the delete action, with Cancel before Delete', () => {
+	it('has no form, no hidden confirm field and no action, since the delete goes through the API', () => {
 		const body = html(flight);
-		expect(body).toContain(
-			'<form method="POST" action="/flights/3f2b8c1e-9d4a-4e7b-8a6c-0b1d2e3f4a5b?/delete">'
-		);
-		expect(body).toContain('<input type="hidden" name="confirm" value="yes"/>');
+		expect(body).not.toContain('<form');
+		expect(body).not.toContain('confirm');
+		expect(body).not.toContain('action=');
+		expect(body).not.toContain('?/delete');
+		expect(body).not.toContain('method="POST"');
+	});
+
+	it('has Cancel before a Delete button that is a plain button and is not disabled', () => {
+		const body = html(flight);
 		const cancel = body.indexOf('>Cancel</button>');
-		const del = body.indexOf('<button type="submit" class="delete">');
+		const del = body.indexOf('<button type="button" class="delete">');
 		expect(cancel).toBeGreaterThan(-1);
 		expect(del).toBeGreaterThan(cancel);
+		expect(body).not.toMatch(/<button[^>]*disabled/);
 		// Cancel is the button a modal focuses first.
 		expect(body).toMatch(/<button type="button" autofocus[^>]*>\s*Cancel/);
+	});
+
+	it('shows no alert until a delete fails', () => {
+		expect(html(flight)).not.toContain('role="alert"');
 	});
 
 	it('names no flight and has no form until it is given one', () => {
@@ -95,5 +106,36 @@ describe('the delete dialog', () => {
 		expect(body).toMatch(/<dialog\b/);
 		expect(body).not.toContain('<form');
 		expect(body).not.toContain('<dd>');
+	});
+});
+
+describe('the delete dialog’s contents', () => {
+	const snippet = createRawSnippet(() => ({
+		render: () => '<button type="button">Cancel</button>'
+	}));
+
+	function confirm(props: { busy?: boolean; message?: string }): string {
+		const body = render(DeleteFlightConfirm, {
+			props: { flight, cancel: snippet, ondelete: () => {}, ...props }
+		}).body;
+		return body.replace(/ class="svelte-[a-z0-9]+"/g, '').replace(/ svelte-[a-z0-9]+"/g, '"');
+	}
+
+	it('shows a failed delete’s message in an alert, and keeps the Delete button', () => {
+		const body = confirm({ message: 'The server had a problem. Try again in a moment.' });
+		expect(body).toContain('<p class="error" role="alert">The server had a problem.');
+		expect(body).toMatch(/class="delete">(?:<!---->)?Delete(?:<!---->)?<\/button>/);
+	});
+
+	it('disables the Delete button and says so while the request is in flight', () => {
+		const body = confirm({ busy: true });
+		expect(body).toMatch(
+			/<button type="button" class="delete" disabled[^>]*>(?:<!---->)?Deleting…/
+		);
+		expect(body).not.toMatch(/>Delete(?:<!---->)?<\/button>/);
+	});
+
+	it('leaves the Delete button enabled when no request is in flight', () => {
+		expect(confirm({ busy: false })).not.toMatch(/class="delete"[^>]*disabled/);
 	});
 });

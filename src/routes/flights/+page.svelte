@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { tick } from 'svelte';
 	import { resolve } from '$app/paths';
 	import { APP_NAME } from '#lib/app-name.ts';
 	import DeleteFlightDialog from '#lib/components/DeleteFlightDialog.svelte';
@@ -18,10 +19,22 @@
 	// The dialog's `open`, typed here because ESLint cannot see the types a `.svelte` file exports.
 	let dialog: { open(flight: Flight, from: HTMLElement | null): void } | undefined = $state();
 
+	let heading: HTMLHeadingElement | undefined = $state();
+	let announcement = $state('');
+
 	// A click on a Delete button opens the dialog, which is the only way to delete a flight. It does
 	// nothing when the dialog is not ready.
 	function openDialog(event: MouseEvent & { currentTarget: HTMLButtonElement }, flight: Flight) {
+		announcement = '';
 		dialog?.open(flight, event.currentTarget);
+	}
+
+	// A delete removes the row whose button had focus, so focus goes to the heading, which stays, and
+	// a polite live region says what happened.
+	async function deleted() {
+		announcement = 'Flight deleted.';
+		await tick();
+		heading?.focus();
 	}
 </script>
 
@@ -29,7 +42,10 @@
 	<title>Flights – {APP_NAME}</title>
 </svelte:head>
 
-<h1>Flights</h1>
+<!-- The heading takes focus after a delete, which removes the button that had it. -->
+<h1 tabindex="-1" bind:this={heading}>Flights</h1>
+
+<p class="visually-hidden" role="status">{announcement}</p>
 
 <p><a href={resolve('/flights/new')}>Add a flight</a></p>
 
@@ -125,10 +141,27 @@
 		</table>
 	</div>
 
-	<DeleteFlightDialog bind:this={dialog} />
+	<DeleteFlightDialog bind:this={dialog} ondeleted={deleted} />
 {/if}
 
 <style>
+	h1:focus {
+		outline: none;
+	}
+
+	/* Hidden from the eye but read by a screen reader, which display: none would stop. */
+	.visually-hidden {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		margin: -1px;
+		padding: 0;
+		overflow: hidden;
+		clip-path: inset(50%);
+		white-space: nowrap;
+		border: 0;
+	}
+
 	table {
 		border-collapse: collapse;
 	}

@@ -1,4 +1,5 @@
-// Validation of the flight form, shared by the add and edit pages.
+// Validation of the flight form, which the add and edit pages run in the browser before they send
+// the flight through the API.
 //
 // RFC 2119 keywords; the capitals are load-bearing.
 //
@@ -20,8 +21,11 @@ import {
 
 export { CABINS, isRealDate, type Cabin } from './flight-rules.ts';
 
-/** A flight's fields as the contract defines them, without the `id` a saved flight also has. */
-export type FlightFormValue = FlightFields;
+/**
+ * A flight's fields as the contract defines them, without the `id` a saved flight also has. A form
+ * that passes has a flight number, which the form and the API both require, so it is a number here.
+ */
+export type FlightFormValue = FlightFields & { flightNumber: number };
 
 export type FlightFormField = FlightField;
 
@@ -55,7 +59,7 @@ export function emptyFlightFormValues(): FlightFormValues {
  * The text to show for a saved flight, for the edit form. Money is formatted with integers only, and
  * a missing flight number, which an older row has, is shown as empty so that the form asks for it.
  */
-export function flightToFormValues(flight: FlightFormValue): FlightFormValues {
+export function flightToFormValues(flight: FlightFields): FlightFormValues {
 	return {
 		departureDate: flight.departureDate,
 		origin: flight.origin,
