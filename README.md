@@ -61,6 +61,8 @@ Decided 2026-12-08:
 | Hosting | Cloudflare Workers, one Worker serving both |
 | Database | Cloudflare D1 |
 | Sign-in | Cloudflare Access with Google login, in front of every route |
+| Tooling | SvelteKit 3 with `@sveltejs/adapter-cloudflare`, and Cloudflare's `cf` CLI rather than `wrangler`, which Cloudflare's docs now describe as replaced (added 2026-12-09) |
+| Deploys | GitHub Actions only, with the Cloudflare token kept as a repository secret |
 
 **Why Cloudflare over AWS serverless:** the app has one user and a few dozen visits a year, so load
 doesn't matter. The deciding factors are how easy it is to write and how cheap it is to host, and
@@ -86,7 +88,7 @@ Sign-in is part of v0.01 rather than an epic of its own, so that nothing is ever
 
 | Epic | Delivers | The demo |
 |---|---|---|
-| v0.01 Skeleton and sign-in | The SvelteKit app on one Worker with `wrangler`, type checking, linting, tests and CI, a D1 database bound to it, Cloudflare Access with Google login allowing only Terry's account, the Worker's check of the Access token on every route, and one deployed page behind that sign-in | Terry signs in with Google and the page loads from its `workers.dev` URL; another Google account is refused; a request without the token is refused; CI passes on a pull request |
+| v0.01 Skeleton and sign-in | The SvelteKit app on one Worker with Cloudflare's `cf` CLI, type checking, linting, tests and CI, a D1 database bound to it, Cloudflare Access with Google login allowing only Terry's account, the Worker's check of the Access token on every route, and one deployed page behind that sign-in | Terry signs in with Google and the page loads from its `workers.dev` URL; another Google account is refused; a request without the token is refused; CI passes on a pull request |
 | v0.02 Flights | The flight table in D1 and pages to add, edit, delete and list flights with every field in "Data per flight" | Terry enters a flight, reloads, edits it and deletes it |
 | v0.03 History import | CSV import of past flights from a local file, with a preview, validation and a duplicate check before anything is saved | Terry imports his past flights and sees them listed, with duplicates and bad rows reported, not saved |
 | v0.04 Flight metrics | Flown miles from an airport table, and PQP per dollar, dollars per flown mile and PQP per flight, for each flight and on average | The flight list shows each flight's figures and the averages across all flights |

@@ -38,6 +38,19 @@ numbers no longer match its version: #3 to #9 are v0.02 to v0.08, and #10 is v1.
   credentials with `set -a; . ~/.config/localswim/bot.env; set +a`. That file MUST NOT be committed.
 - **An epic's stories MUST NOT be laid out until Terry says so for that epic.** The README's
   milestone table is the plan until then.
+- **A story's card title MUST start with its ID, `E<epic>-T<turn>-S<story>`**, such as
+  `E0.01-T01-S03`: epic v0.01, turn 1, story 3. Turn and story numbers are two digits, and story
+  numbers run through the whole epic, not per turn. A story card's parent is its epic's card.
+- **Every story in a turn MUST be able to run in parallel with every other story in that turn.**
+  Stories that cannot run in parallel are in different turns, by definition.
+- **A story MUST be placed in the first turn in which all of its entry requirements are met**, that
+  is, the turn after the last story it depends on. Its card MUST list those entry requirements, and
+  each one SHOULD also be a `blocks` relationship on the board.
+- **A story SHOULD name the model and effort its agent runs at**, chosen to suit the work, and a story
+  that only Terry can do MUST say so and be assigned to him.
+- **Agents SHOULD make heavy use of subagents**, at whatever model and effort suits each piece of
+  work, and an epic's report SHOULD give the peak number of subagents running at once in each turn
+  (Terry, 2026-12-09).
 - **Work SHOULD map to a card.** A change with no card SHOULD say why in its PR.
 
 ## Privacy: the repository is public
