@@ -4,6 +4,11 @@
 //
 // Every query MUST use bound parameters, and a value MUST NOT be interpolated into SQL. Money is
 // integer cents, and nothing here converts it to a float.
+//
+// The airline is a constant of the deployment, not an input. Both carrier columns stay in the table,
+// and every write puts `AIRLINE` in both, whatever the caller supplies.
+
+import { AIRLINE } from '#lib/deployment.ts';
 
 /** The cabins the `flights.cabin` column accepts. */
 export type Cabin = 'economy' | 'premium_economy' | 'business' | 'first';
@@ -16,10 +21,11 @@ export type FlightInput = {
 	origin: string;
 	/** The destination airport, three capital letters and not the origin. */
 	destination: string;
-	/** The carrier that flew the flight, two capital letters or digits. */
-	operatingCarrier: string;
-	/** The carrier that sold the flight, two capital letters or digits. */
-	marketingCarrier: string;
+	/**
+	 * The flight number, a whole number from 1 to 9999, or null for a row saved before the column
+	 * existed.
+	 */
+	flightNumber: number | null;
 	cabin: Cabin;
 	/** The fare class, one capital letter. */
 	fareClass: string;
@@ -35,8 +41,11 @@ export type FlightInput = {
 	flownMiles: number | null;
 };
 
-/** A stored flight: its input fields and the id the database assigned. */
-export type Flight = FlightInput & { id: number };
+/**
+ * A stored flight: its input fields, the id the database assigned and the airline as stored, which
+ * is read from `operating_carrier`.
+ */
+export type Flight = FlightInput & { id: number; airline: string };
 
 type FlightRow = {
 	id: number;
@@ -44,7 +53,7 @@ type FlightRow = {
 	origin: string;
 	destination: string;
 	operating_carrier: string;
-	marketing_carrier: string;
+	flight_number: number | null;
 	cabin: Cabin;
 	fare_class: string;
 	price_cents: number;
@@ -55,7 +64,7 @@ type FlightRow = {
 };
 
 const columns =
-	'id, departure_date, origin, destination, operating_carrier, marketing_carrier, cabin, ' +
+	'id, departure_date, origin, destination, operating_carrier, flight_number, cabin, ' +
 	'fare_class, price_cents, currency, pqp, pqf, flown_miles';
 
 function toFlight(row: FlightRow): Flight {
@@ -64,8 +73,8 @@ function toFlight(row: FlightRow): Flight {
 		departureDate: row.departure_date,
 		origin: row.origin,
 		destination: row.destination,
-		operatingCarrier: row.operating_carrier,
-		marketingCarrier: row.marketing_carrier,
+		airline: row.operating_carrier,
+		flightNumber: row.flight_number,
 		cabin: row.cabin,
 		fareClass: row.fare_class,
 		priceCents: row.price_cents,
@@ -79,16 +88,18 @@ function toFlight(row: FlightRow): Flight {
 /**
  * The values of a flight's input in the column order of `writeColumns`, ready to bind.
  *
- * D1 throws when it is asked to bind `undefined`, so `flownMiles` is turned into null here, in case
- * a caller leaves it out.
+ * The airline is `AIRLINE` for both carrier columns, whatever the input holds. D1 throws when it is
+ * asked to bind `undefined`, so `flightNumber` and `flownMiles` are turned into null here, in case a
+ * caller leaves one out.
  */
 function toParams(input: FlightInput): (string | number | null)[] {
 	return [
 		input.departureDate,
 		input.origin,
 		input.destination,
-		input.operatingCarrier,
-		input.marketingCarrier,
+		AIRLINE,
+		AIRLINE,
+		input.flightNumber ?? null,
 		input.cabin,
 		input.fareClass,
 		input.priceCents,
@@ -105,6 +116,7 @@ const writeColumns = [
 	'destination',
 	'operating_carrier',
 	'marketing_carrier',
+	'flight_number',
 	'cabin',
 	'fare_class',
 	'price_cents',

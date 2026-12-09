@@ -1,0 +1,97 @@
+import { describe, expect, it } from 'vitest';
+import { render } from 'svelte/server';
+import Page from './+page.svelte';
+import type { Flight } from '#lib/server/flights.ts';
+
+// Every value is fictional: made-up routes on dates far in the past or the future.
+const flight: Flight = {
+	id: 7,
+	airline: 'UA',
+	departureDate: '2199-11-30',
+	origin: 'ZZA',
+	destination: 'ZZB',
+	flightNumber: 1234,
+	cabin: 'economy',
+	fareClass: 'Y',
+	priceCents: 10000,
+	currency: 'USD',
+	pqp: 100,
+	pqf: false,
+	flownMiles: null
+};
+
+function html(flights: Flight[]): string {
+	const props = { data: { flights }, params: {}, form: null };
+	const body = render(Page, { props }).body;
+	// Svelte adds a scoped-style class such as `svelte-p5gpns` to each element; drop it, so that the
+	// patterns below read the markup the page wrote.
+	return body.replace(/ class="svelte-[a-z0-9]+"/g, '').replace(/ svelte-[a-z0-9]+"/g, '"');
+}
+
+/** The cells of the header row, in order. */
+function headers(body: string): string[] {
+	const thead = /<thead>([\s\S]*?)<\/thead>/.exec(body)?.[1] ?? '';
+	return [...thead.matchAll(/<th scope="col">([^<]*)<\/th>/g)].map((match) => match[1]);
+}
+
+/** The first body row's cells, as the raw HTML between each cell's tags. */
+function firstRow(body: string): string[] {
+	const row = /<tbody>(?:<!--.*?-->|\s)*<tr>([\s\S]*?)<\/tr>/.exec(body)?.[1] ?? '';
+	return [...row.matchAll(/<t[hd][^>]*>([\s\S]*?)<\/t[hd]>/g)].map((match) => match[1].trim());
+}
+
+describe('the flight list', () => {
+	it('has one Airline column, then a Flight column, and no carrier columns', () => {
+		const columns = headers(html([flight]));
+		expect(columns.slice(0, 4)).toEqual(['Date', 'Route', 'Airline', 'Flight']);
+		expect(columns.join(' ')).not.toMatch(/carrier/i);
+	});
+
+	it('ends with one Actions column', () => {
+		const columns = headers(html([flight]));
+		expect(columns.at(-1)).toBe('Actions');
+		expect(columns.filter((name) => name === 'Actions')).toHaveLength(1);
+	});
+
+	it('shows the airline, and the flight number without a thousands comma', () => {
+		const cells = firstRow(html([flight]));
+		expect(cells[2]).toBe('UA');
+		expect(cells[3]).toBe('1234');
+	});
+
+	it('shows a dash for a flight with no number', () => {
+		const cells = firstRow(html([{ ...flight, flightNumber: null }]));
+		expect(cells[3]).toBe('—');
+	});
+
+	it('shows the airline as stored, not a constant', () => {
+		expect(firstRow(html([{ ...flight, airline: 'ZQ' }]))[2]).toBe('ZQ');
+	});
+
+	it('shows the date as plain text in the row header, not as a link', () => {
+		const body = html([flight]);
+		expect(firstRow(body)[0]).toBe('2199-11-30');
+		expect(body).toMatch(/<th scope="row">2199-11-30<\/th>/);
+		expect(body).not.toMatch(/<a[^>]*>\s*2199-11-30/);
+	});
+
+	it('gives each row an Edit link to its own flight, named for the flight, with a hidden glyph', () => {
+		const body = html([flight, { ...flight, id: 8, departureDate: '1901-03-04' }]);
+		const links = [...body.matchAll(/<a\b[^>]*class="action"[^>]*>/g)].map((match) => match[0]);
+		expect(links).toHaveLength(2);
+		expect(links[0]).toContain('href="/flights/7"');
+		expect(links[0]).toContain('title="Edit"');
+		expect(links[0]).toContain('aria-label="Edit the flight on 2199-11-30 from ZZA to ZZB"');
+		expect(links[1]).toContain('href="/flights/8"');
+		expect(links[1]).toContain('aria-label="Edit the flight on 1901-03-04 from ZZA to ZZB"');
+		const actionsCell = firstRow(body).at(-1) ?? '';
+		expect(actionsCell).toMatch(/<svg[^>]*aria-hidden="true"[^>]*focusable="false"/);
+		expect(actionsCell).toContain('stroke="currentColor"');
+	});
+
+	it('shows no table, and no Edit link, when there are no flights', () => {
+		const body = html([]);
+		expect(body).not.toContain('<table');
+		expect(body).not.toContain('class="action"');
+	});
+});

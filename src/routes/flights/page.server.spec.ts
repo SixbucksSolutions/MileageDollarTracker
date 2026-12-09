@@ -8,8 +8,7 @@ const older: FlightInput = {
 	departureDate: '1901-03-04',
 	origin: 'ZZA',
 	destination: 'ZZB',
-	operatingCarrier: 'ZZ',
-	marketingCarrier: 'ZZ',
+	flightNumber: 4321,
 	cabin: 'economy',
 	fareClass: 'Y',
 	priceCents: 10000,
@@ -23,6 +22,7 @@ const newer: FlightInput = {
 	departureDate: '2199-11-30',
 	origin: 'ZZC',
 	destination: 'ZZD',
+	flightNumber: null,
 	cabin: 'business',
 	currency: 'EUR',
 	pqf: true,
@@ -73,8 +73,8 @@ describe('the flight list page', () => {
 		const { flights } = await callLoad();
 
 		expect(flights).toEqual([
-			{ id: newerId, ...newer },
-			{ id: olderId, ...older }
+			{ id: newerId, airline: 'UA', ...newer },
+			{ id: olderId, airline: 'UA', ...older }
 		]);
 	});
 });

@@ -12,8 +12,7 @@ const sample: FlightInput = {
 	departureDate: '2199-11-30',
 	origin: 'ZZA',
 	destination: 'ZZB',
-	operatingCarrier: 'ZQ',
-	marketingCarrier: 'Z9',
+	flightNumber: 4321,
 	cabin: 'premium_economy',
 	fareClass: 'Q',
 	priceCents: 12345,
@@ -28,8 +27,7 @@ const validEdit: Record<string, string> = {
 	departureDate: '1901-03-04',
 	origin: 'ZZC',
 	destination: 'ZZD',
-	operatingCarrier: 'ZX',
-	marketingCarrier: 'ZY',
+	flightNumber: '8765',
 	cabin: 'business',
 	fareClass: 'J',
 	priceCents: '2,000.50',
@@ -119,8 +117,7 @@ describe('load', () => {
 				departureDate: '2199-11-30',
 				origin: 'ZZA',
 				destination: 'ZZB',
-				operatingCarrier: 'ZQ',
-				marketingCarrier: 'Z9',
+				flightNumber: '4321',
 				cabin: 'premium_economy',
 				fareClass: 'Q',
 				priceCents: '123.45',
@@ -148,11 +145,11 @@ describe('update action', () => {
 		await expectRedirectToFlights(() => runUpdate(eventFor(String(id), validEdit)));
 		expect(await getFlight(db, id)).toEqual({
 			id,
+			airline: 'UA',
 			departureDate: '1901-03-04',
 			origin: 'ZZC',
 			destination: 'ZZD',
-			operatingCarrier: 'ZX',
-			marketingCarrier: 'ZY',
+			flightNumber: 8765,
 			cabin: 'business',
 			fareClass: 'J',
 			priceCents: 200050,
@@ -161,6 +158,31 @@ describe('update action', () => {
 			pqf: true,
 			flownMiles: 2222
 		});
+	});
+
+	it('changes the flight number and keeps the airline UA', async () => {
+		const id = await createFlight(db, sample);
+		await expectRedirectToFlights(() =>
+			runUpdate(eventFor(String(id), { ...validEdit, flightNumber: '17', operatingCarrier: 'ZZ' }))
+		);
+		expect(await getFlight(db, id)).toMatchObject({ airline: 'UA', flightNumber: 17 });
+		const row = await db
+			.prepare('SELECT operating_carrier, marketing_carrier FROM flights WHERE id = ?')
+			.bind(id)
+			.first();
+		expect(row).toEqual({ operating_carrier: 'UA', marketing_carrier: 'UA' });
+	});
+
+	it('asks for a flight number when the saved flight has none', async () => {
+		const id = await createFlight(db, { ...sample, flightNumber: null });
+		const data = (await runLoad(eventFor(String(id)))) as { values: Record<string, string> };
+		expect(data.values.flightNumber).toBe('');
+		const result = (await runUpdate(eventFor(String(id), { ...validEdit, flightNumber: '' }))) as {
+			status: number;
+			data: { errors: Record<string, string> };
+		};
+		expect(result.status).toBe(400);
+		expect(Object.keys(result.data.errors)).toEqual(['flightNumber']);
 	});
 
 	it('answers 400 with the errors and the submitted values, and changes nothing', async () => {

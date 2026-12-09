@@ -2,6 +2,7 @@
 	// The flight form, shared by the add and edit pages. It is a plain HTML form that posts
 	// without JavaScript. The page shows the values it was given, as strings, so that a failed
 	// submit can fill the form in again, and shows each field's error beside the field.
+	import { AIRLINE } from '#lib/deployment.ts';
 	import { CABINS } from '#lib/flight-form.ts';
 	import type { FlightFormErrors, FlightFormField, FlightFormValues } from '#lib/flight-form.ts';
 
@@ -19,6 +20,7 @@
 
 	const hints: Partial<Record<FlightFormField, string>> = {
 		departureDate: 'The date in the departure airport’s local time.',
+		flightNumber: 'A whole number from 1 to 9999.',
 		priceCents: 'In dollars and cents, such as 123.45.',
 		flownMiles: 'Optional. A whole number above zero.'
 	};
@@ -98,41 +100,34 @@
 	</div>
 
 	<div class="field">
-		<label for="{id}-operatingCarrier">Operating carrier</label>
+		<label for="{id}-airline">Airline</label>
+		<!-- No name, so that nothing is submitted even if someone removes `disabled`. -->
 		<input
-			id="{id}-operatingCarrier"
-			name="operatingCarrier"
+			id="{id}-airline"
 			type="text"
-			required
-			maxlength="2"
-			autocomplete="off"
-			autocapitalize="characters"
-			spellcheck="false"
-			placeholder="ZZ"
-			value={values.operatingCarrier}
-			aria-invalid={errors.operatingCarrier ? 'true' : undefined}
-			aria-describedby={describedBy('operatingCarrier')}
+			value={AIRLINE}
+			disabled
+			aria-describedby="{id}-airline-hint"
 		/>
-		{@render notes('operatingCarrier')}
+		<small id="{id}-airline-hint" class="hint">Fixed for this deployment.</small>
 	</div>
 
 	<div class="field">
-		<label for="{id}-marketingCarrier">Marketing carrier</label>
+		<label for="{id}-flightNumber">Flight number</label>
 		<input
-			id="{id}-marketingCarrier"
-			name="marketingCarrier"
+			id="{id}-flightNumber"
+			name="flightNumber"
 			type="text"
 			required
-			maxlength="2"
+			inputmode="numeric"
 			autocomplete="off"
-			autocapitalize="characters"
 			spellcheck="false"
-			placeholder="ZZ"
-			value={values.marketingCarrier}
-			aria-invalid={errors.marketingCarrier ? 'true' : undefined}
-			aria-describedby={describedBy('marketingCarrier')}
+			placeholder="1234"
+			value={values.flightNumber}
+			aria-invalid={errors.flightNumber ? 'true' : undefined}
+			aria-describedby={describedBy('flightNumber')}
 		/>
-		{@render notes('marketingCarrier')}
+		{@render notes('flightNumber')}
 	</div>
 
 	<div class="field">

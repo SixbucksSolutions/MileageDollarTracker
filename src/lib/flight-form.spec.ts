@@ -16,8 +16,7 @@ const GOOD: Record<string, string> = {
 	departureDate: '2199-11-30',
 	origin: 'AAA',
 	destination: 'BBB',
-	operatingCarrier: 'ZZ',
-	marketingCarrier: 'Z9',
+	flightNumber: '1234',
 	cabin: 'economy',
 	fareClass: 'Y',
 	priceCents: '123.45',
@@ -53,8 +52,7 @@ describe('parseFlightForm', () => {
 			departureDate: '2199-11-30',
 			origin: 'AAA',
 			destination: 'BBB',
-			operatingCarrier: 'ZZ',
-			marketingCarrier: 'Z9',
+			flightNumber: 1234,
 			cabin: 'economy',
 			fareClass: 'Y',
 			priceCents: 12345,
@@ -82,8 +80,7 @@ describe('parseFlightForm', () => {
 			departureDate: '',
 			origin: '',
 			destination: '',
-			operatingCarrier: '',
-			marketingCarrier: '',
+			flightNumber: '',
 			cabin: '',
 			fareClass: '',
 			priceCents: '',
@@ -97,9 +94,8 @@ describe('parseFlightForm', () => {
 			'departureDate',
 			'destination',
 			'fareClass',
+			'flightNumber',
 			'flownMiles',
-			'marketingCarrier',
-			'operatingCarrier',
 			'origin',
 			'pqp',
 			'priceCents'
@@ -198,21 +194,79 @@ describe('airports', () => {
 	});
 });
 
-describe('carriers and fare class', () => {
+describe('airline', () => {
+	it('is not read from the form, whatever field name it is submitted under', () => {
+		const value = valueOf({
+			operatingCarrier: 'ZZ',
+			marketingCarrier: 'Z9',
+			airline: 'ZQ',
+			carrier: 'ZX'
+		});
+		expect(value).toEqual(valueOf());
+		expect(JSON.stringify(value)).not.toMatch(/arrier|airline|ZZ|Z9|ZQ|ZX/);
+	});
+
+	it('is not a field of the form values', () => {
+		expect(Object.keys(emptyFlightFormValues())).not.toContain('operatingCarrier');
+		expect(Object.keys(emptyFlightFormValues())).not.toContain('marketingCarrier');
+		expect(Object.keys(emptyFlightFormValues())).not.toContain('airline');
+	});
+
+	it('is not reported as an error when a bad carrier is submitted', () => {
+		expect(Object.keys(errorsOf({ operatingCarrier: '!', origin: '' }))).toEqual(['origin']);
+	});
+});
+
+describe('flight number', () => {
+	it.each([
+		['1', 1],
+		['9999', 9999],
+		['1234', 1234],
+		['10', 10],
+		[' 42 ', 42]
+	])('accepts %j', (flightNumber, expected) => {
+		expect(valueOf({ flightNumber }).flightNumber).toBe(expected);
+	});
+
+	it.each(['', '   ', null])('asks for a number when it is %j', (flightNumber) => {
+		expect(errorsOf({ flightNumber }).flightNumber).toBe(
+			'Enter the flight number, a whole number from 1 to 9999.'
+		);
+	});
+
+	it.each([
+		['0', 'zero'],
+		['00', 'zeros'],
+		['0123', 'a leading zero'],
+		['10000', 'five digits'],
+		['99999', 'five digits'],
+		['12.0', 'a decimal point'],
+		['1.5', 'a fraction'],
+		['1e3', 'an exponent'],
+		['+5', 'a plus sign'],
+		['-5', 'a minus sign'],
+		['0x10', 'a hex prefix'],
+		['1,234', 'a thousands comma'],
+		['12 34', 'a space inside'],
+		['ab', 'letters'],
+		['１２３', 'full-width digits'],
+		['٣٤', 'Arabic-Indic digits']
+	])('rejects %j (%s)', (flightNumber) => {
+		expect(errorsOf({ flightNumber }).flightNumber).toBe(
+			'Enter the flight number as a whole number from 1 to 9999, with no leading zero.'
+		);
+	});
+
+	it('words its messages without a lowercase start', () => {
+		for (const flightNumber of ['', '0']) {
+			expect(errorsOf({ flightNumber }).flightNumber).toMatch(/^[A-Z]/);
+		}
+	});
+});
+
+describe('fare class', () => {
 	it('trims and upper-cases', () => {
-		const value = valueOf({ operatingCarrier: ' z9', marketingCarrier: 'a1 ', fareClass: ' k ' });
-		expect(value.operatingCarrier).toBe('Z9');
-		expect(value.marketingCarrier).toBe('A1');
-		expect(value.fareClass).toBe('K');
-	});
-
-	it.each(['Z', 'ZZZ', '', 'Z-', 'Z Z', 'ß', 'ÄÄ'])('rejects the carrier %j', (code) => {
-		expect(errorsOf({ operatingCarrier: code }).operatingCarrier).toBeDefined();
-		expect(errorsOf({ marketingCarrier: code }).marketingCarrier).toBeDefined();
-	});
-
-	it.each(['99', 'A9', '9A'])('accepts the carrier %s', (code) => {
-		expect(valueOf({ operatingCarrier: code }).operatingCarrier).toBe(code);
+		expect(valueOf({ fareClass: ' k ' }).fareClass).toBe('K');
 	});
 
 	it.each(['', 'YY', '1', '-', 'ß'])('rejects the fare class %j', (code) => {
@@ -506,8 +560,7 @@ describe('form values helpers', () => {
 			departureDate: '1901-03-04',
 			origin: 'AAA',
 			destination: 'BBB',
-			operatingCarrier: 'ZZ',
-			marketingCarrier: 'Z9',
+			flightNumber: 4321,
 			cabin: 'premium_economy',
 			fareClass: 'W',
 			priceCents: 100000,
@@ -517,12 +570,23 @@ describe('form values helpers', () => {
 			flownMiles: 5000
 		};
 		const values = flightToFormValues(flight);
+		expect(values.flightNumber).toBe('4321');
 		expect(values.priceCents).toBe('1000.00');
 		expect(values.pqf).toBe('on');
 		expect(values.flownMiles).toBe('5000');
 		const form = new FormData();
 		for (const [name, value] of Object.entries(values)) if (value !== '') form.set(name, value);
 		expect(parseFlightForm(form)).toEqual({ ok: true, value: flight });
+	});
+
+	it('shows an empty flight number for an old row that has none', () => {
+		const values = flightToFormValues({ ...valueOf(), flightNumber: null });
+		expect(values.flightNumber).toBe('');
+		const form = new FormData();
+		for (const [name, value] of Object.entries(values)) if (value !== '') form.set(name, value);
+		const result = parseFlightForm(form);
+		expect(result.ok).toBe(false);
+		if (!result.ok) expect(Object.keys(result.errors)).toEqual(['flightNumber']);
 	});
 
 	it('shows no flown miles and an unchecked PQF for a flight without them', () => {

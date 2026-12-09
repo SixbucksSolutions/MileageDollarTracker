@@ -10,8 +10,7 @@ const validFields: Record<string, string> = {
 	departureDate: '2199-11-30',
 	origin: 'zza',
 	destination: 'ZZB',
-	operatingCarrier: 'zz',
-	marketingCarrier: 'ZZ',
+	flightNumber: '4321',
 	cabin: 'premium_economy',
 	fareClass: 'q',
 	priceCents: '$1,234.50',
@@ -81,11 +80,11 @@ describe('the add-flight page', () => {
 		});
 		expect(saved).toEqual([
 			{
+				airline: 'UA',
 				departureDate: '2199-11-30',
 				origin: 'ZZA',
 				destination: 'ZZB',
-				operatingCarrier: 'ZZ',
-				marketingCarrier: 'ZZ',
+				flightNumber: 4321,
 				cabin: 'premium_economy',
 				fareClass: 'Q',
 				priceCents: 123450,
@@ -95,6 +94,27 @@ describe('the add-flight page', () => {
 				flownMiles: 910
 			}
 		]);
+	});
+
+	it('writes UA whatever airline fields the request carries', async () => {
+		await expect(
+			post({ ...validFields, operatingCarrier: 'ZZ', marketingCarrier: 'ZZ', airline: 'ZZ' })
+		).rejects.toMatchObject({ status: 303 });
+		const rows = await testDb!.db
+			.prepare('SELECT operating_carrier, marketing_carrier FROM flights')
+			.all();
+		expect(rows.results).toEqual([{ operating_carrier: 'UA', marketing_carrier: 'UA' }]);
+	});
+
+	it('refuses a missing flight number and saves nothing', async () => {
+		const withoutNumber = { ...validFields };
+		delete withoutNumber.flightNumber;
+		const result = await post(withoutNumber);
+
+		expect(isActionFailure(result)).toBe(true);
+		const { data } = result as { data: { errors: Record<string, string> } };
+		expect(Object.keys(data.errors)).toEqual(['flightNumber']);
+		expect(await listFlights(testDb!.db)).toEqual([]);
 	});
 
 	it('returns a 400 failure with the errors and the submitted values, and saves nothing', async () => {

@@ -14,8 +14,7 @@ const sample: FlightInput = {
 	departureDate: '2199-11-30',
 	origin: 'ZZA',
 	destination: 'ZZB',
-	operatingCarrier: 'ZQ',
-	marketingCarrier: 'Z9',
+	flightNumber: 4321,
 	cabin: 'premium_economy',
 	fareClass: 'Q',
 	priceCents: 12345,
@@ -44,32 +43,79 @@ afterAll(async () => {
 });
 
 describe('the migrations', () => {
-	it('record 2 as the newest schema version', async () => {
+	it('record 3 as the newest schema version', async () => {
 		const row = await db
 			.prepare('SELECT version FROM schema_version ORDER BY version DESC LIMIT 1')
 			.first<{ version: number }>();
-		expect(row?.version).toBe(2);
+		expect(row?.version).toBe(3);
 	});
 });
 
 describe('createFlight and getFlight', () => {
 	it('round-trips every field', async () => {
 		const id = await createFlight(db, sample);
-		expect(await getFlight(db, id)).toEqual({ id, ...sample });
+		expect(await getFlight(db, id)).toEqual({ id, airline: 'UA', ...sample });
 	});
 
 	it('round-trips a false pqf, a null flownMiles and every cabin', async () => {
 		for (const cabin of ['economy', 'premium_economy', 'business', 'first'] as const) {
 			const input = { ...sample, cabin, pqf: false, flownMiles: null };
 			const id = await createFlight(db, input);
-			expect(await getFlight(db, id)).toEqual({ id, ...input });
+			expect(await getFlight(db, id)).toEqual({ id, airline: 'UA', ...input });
 		}
 	});
 
 	it('stores a flownMiles left undefined as null', async () => {
 		const input = { ...sample, flownMiles: undefined } as unknown as FlightInput;
 		const id = await createFlight(db, input);
-		expect(await getFlight(db, id)).toEqual({ id, ...sample, flownMiles: null });
+		expect(await getFlight(db, id)).toEqual({ id, airline: 'UA', ...sample, flownMiles: null });
+	});
+
+	it('round-trips a null flightNumber, and stores one left undefined as null', async () => {
+		const nullId = await createFlight(db, { ...sample, flightNumber: null });
+		expect(await getFlight(db, nullId)).toEqual({
+			id: nullId,
+			airline: 'UA',
+			...sample,
+			flightNumber: null
+		});
+		const input = { ...sample, flightNumber: undefined } as unknown as FlightInput;
+		const undefinedId = await createFlight(db, input);
+		expect((await getFlight(db, undefinedId))?.flightNumber).toBeNull();
+	});
+
+	it('round-trips the smallest and the largest flight number', async () => {
+		for (const flightNumber of [1, 9999]) {
+			const id = await createFlight(db, { ...sample, flightNumber });
+			expect((await getFlight(db, id))?.flightNumber).toBe(flightNumber);
+		}
+	});
+
+	it('writes UA to both carrier columns, whatever the input carries', async () => {
+		const sneaky = {
+			...sample,
+			operatingCarrier: 'ZZ',
+			marketingCarrier: 'Z9',
+			airline: 'ZQ'
+		} as unknown as FlightInput;
+		const createdId = await createFlight(db, sneaky);
+		const updatedId = await createFlight(db, sample);
+		await updateFlight(db, updatedId, sneaky);
+		for (const id of [createdId, updatedId]) {
+			const row = await db
+				.prepare('SELECT operating_carrier, marketing_carrier FROM flights WHERE id = ?')
+				.bind(id)
+				.first();
+			expect(row).toEqual({ operating_carrier: 'UA', marketing_carrier: 'UA' });
+			expect((await getFlight(db, id))?.airline).toBe('UA');
+		}
+	});
+
+	it('reads the airline from the operating_carrier column', async () => {
+		const id = await createFlight(db, sample);
+		await db.prepare("UPDATE flights SET operating_carrier = 'ZQ' WHERE id = ?").bind(id).run();
+		expect((await getFlight(db, id))?.airline).toBe('ZQ');
+		expect((await listFlights(db))[0].airline).toBe('ZQ');
 	});
 
 	it('stores pqf as 0 or 1 and money as an integer', async () => {
@@ -100,8 +146,7 @@ describe('bound parameters', () => {
 		departureDate: '2199-12-29',
 		origin: 'QXJ',
 		destination: 'QXK',
-		operatingCarrier: 'QX',
-		marketingCarrier: 'QY',
+		flightNumber: 6173,
 		cabin: 'business',
 		fareClass: 'W',
 		priceCents: 7391357,
@@ -119,6 +164,7 @@ describe('bound parameters', () => {
 		marker.priceCents,
 		marker.pqp,
 		marker.flownMiles,
+		marker.flightNumber,
 		markerId
 	];
 
@@ -188,8 +234,7 @@ describe('updateFlight', () => {
 			departureDate: '1901-03-04',
 			origin: 'ZZC',
 			destination: 'ZZD',
-			operatingCarrier: 'Z8',
-			marketingCarrier: 'ZY',
+			flightNumber: 9999,
 			cabin: 'first',
 			fareClass: 'F',
 			priceCents: 0,
@@ -199,7 +244,7 @@ describe('updateFlight', () => {
 			flownMiles: null
 		};
 		expect(await updateFlight(db, id, changed)).toBe(true);
-		expect(await getFlight(db, id)).toEqual({ id, ...changed });
+		expect(await getFlight(db, id)).toEqual({ id, airline: 'UA', ...changed });
 	});
 
 	it('changes updated_at and leaves created_at alone', async () => {
@@ -234,7 +279,7 @@ describe('updateFlight', () => {
 	it('throws when the new values break a constraint, and keeps the old row', async () => {
 		const id = await createFlight(db, sample);
 		await expect(updateFlight(db, id, { ...sample, destination: sample.origin })).rejects.toThrow();
-		expect(await getFlight(db, id)).toEqual({ id, ...sample });
+		expect(await getFlight(db, id)).toEqual({ id, airline: 'UA', ...sample });
 	});
 });
 
@@ -256,7 +301,12 @@ describe('deleteFlight', () => {
 });
 
 describe('the flights table constraints', () => {
-	const rejected: [string, Partial<Record<keyof FlightInput, unknown>>][] = [
+	// The raw row still has both carrier columns, which the app fills with the airline constant.
+	type RawRow = Partial<
+		Record<keyof FlightInput | 'operatingCarrier' | 'marketingCarrier', unknown>
+	>;
+
+	const rejected: [string, RawRow][] = [
 		['a date with the wrong shape', { departureDate: '2199-1-30' }],
 		['a date with letters', { departureDate: '2199-11-3a' }],
 		['a lowercase origin', { origin: 'zza' }],
@@ -283,16 +333,29 @@ describe('the flights table constraints', () => {
 		['a pqf of -1', { pqf: -1 }],
 		['a flown mileage of 0', { flownMiles: 0 }],
 		['a negative flown mileage', { flownMiles: -5 }],
-		['a fractional flown mileage', { flownMiles: 10.5 }]
+		['a fractional flown mileage', { flownMiles: 10.5 }],
+		['a flight number of 0', { flightNumber: 0 }],
+		['a flight number of 10000', { flightNumber: 10000 }],
+		['a negative flight number', { flightNumber: -1 }],
+		['a fractional flight number', { flightNumber: 12.5 }],
+		['a flight number stored as text', { flightNumber: 'abc' }],
+		['a flight number that only starts with digits', { flightNumber: '12abc' }]
 	];
 
 	const insert = `INSERT INTO flights (departure_date, origin, destination, operating_carrier,
-		marketing_carrier, cabin, fare_class, price_cents, currency, pqp, pqf, flown_miles)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+		marketing_carrier, flight_number, cabin, fare_class, price_cents, currency, pqp, pqf,
+		flown_miles)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
 
 	/** Inserts a row with D1's own prepare, bind and run, so no code under test can tidy it up. */
-	async function insertRow(overrides: Partial<Record<keyof FlightInput, unknown>>) {
-		const row = { ...sample, pqf: 1, ...overrides } as Record<string, string | number | null>;
+	async function insertRow(overrides: RawRow) {
+		const row = {
+			...sample,
+			operatingCarrier: 'UA',
+			marketingCarrier: 'UA',
+			pqf: 1,
+			...overrides
+		} as Record<string, string | number | null>;
 		return db
 			.prepare(insert)
 			.bind(
@@ -301,6 +364,7 @@ describe('the flights table constraints', () => {
 				row.destination,
 				row.operatingCarrier,
 				row.marketingCarrier,
+				row.flightNumber,
 				row.cabin,
 				row.fareClass,
 				row.priceCents,
@@ -328,6 +392,35 @@ describe('the flights table constraints', () => {
 			priceCents: 0
 		});
 		expect(result.meta.changes).toBe(1);
+	});
+
+	it.each([1, 9999, null])('accepts the flight number %s', async (flightNumber) => {
+		expect((await insertRow({ flightNumber })).meta.changes).toBe(1);
+	});
+
+	it('stores the text "12" as the integer 12, because the column has integer affinity', async () => {
+		// SQLite converts a text value that looks like an integer before the CHECK runs, so the
+		// constraint cannot refuse it. The form and the code bind numbers, so this never arises.
+		await insertRow({ flightNumber: '12' });
+		const row = await db
+			.prepare('SELECT flight_number, typeof(flight_number) AS kind FROM flights')
+			.first();
+		expect(row).toEqual({ flight_number: 12, kind: 'integer' });
+	});
+
+	it('leaves the flight number NULL for an insert that does not name the column', async () => {
+		// This is how the code deployed before this migration writes a flight.
+		await db
+			.prepare(
+				`INSERT INTO flights (departure_date, origin, destination, operating_carrier,
+				marketing_carrier, cabin, fare_class, price_cents, pqp, pqf)
+				VALUES ('2199-11-30', 'ZZA', 'ZZB', 'UA', 'UA', 'economy', 'Q', 100, 5, 0)`
+			)
+			.run();
+		const row = await db
+			.prepare('SELECT flight_number FROM flights')
+			.first<{ flight_number: number | null }>();
+		expect(row?.flight_number).toBeNull();
 	});
 
 	it('defaults the currency to USD', async () => {
