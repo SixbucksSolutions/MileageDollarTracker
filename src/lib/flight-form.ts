@@ -92,7 +92,7 @@ export function flightToFormValues(flight: FlightFormValue): FlightFormValues {
  */
 export function formatCents(cents: number): string {
 	if (!Number.isSafeInteger(cents) || cents < 0) {
-		throw new RangeError('Cents must be a non-negative safe integer.');
+		throw new RangeError('Cents is not a non-negative safe integer.');
 	}
 	const big = BigInt(cents);
 	return `${big / 100n}.${String(big % 100n).padStart(2, '0')}`;
@@ -111,21 +111,21 @@ const PRICE = /^\$?(?:(0|[1-9]\d*|[1-9]\d{0,2}(?:,\d{3})+)(?:\.(\d{1,2}))?|\.(\d
 const MESSAGES = {
 	departureDate: 'Enter a real date as YYYY-MM-DD, such as 2199-11-30.',
 	airport: 'Enter a three-letter airport code, such as AAA.',
-	sameAirport: 'The destination must differ from the origin.',
+	sameAirport: 'The destination is the same as the origin.',
 	carrier: 'Enter a two-character airline code of letters or digits, such as ZZ.',
 	cabin: 'Choose a cabin.',
 	fareClass: 'Enter a one-letter fare class, such as Y.',
 	priceEmpty: 'Enter the price in dollars and cents, such as 123.45.',
 	price: 'Enter the price in dollars and cents, such as 123.45 or $1,234.50.',
 	priceDecimals: 'Enter at most two decimal places, such as 123.45.',
-	priceNegative: 'The price must not be negative.',
+	priceNegative: 'Enter a price of zero or more.',
 	priceTooLarge: 'The price is too large.',
 	currency: 'Enter a three-letter currency code, such as USD.',
 	pqpEmpty: 'Enter the PQP earned, as a whole number. Use 0 if none.',
 	pqp: 'Enter PQP as a whole number of zero or more, such as 1250.',
 	pqpTooLarge: 'The PQP is too large.',
 	flownMiles: 'Enter flown miles as a whole number above zero, or leave it empty.',
-	flownMilesZero: 'Flown miles must be above zero. Leave it empty if unknown.',
+	flownMilesZero: 'Enter flown miles above zero, or leave it empty.',
 	flownMilesTooLarge: 'The flown miles are too large.'
 } as const;
 

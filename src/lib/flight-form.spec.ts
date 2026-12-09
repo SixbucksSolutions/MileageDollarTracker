@@ -183,16 +183,18 @@ describe('airports', () => {
 
 	it('requires the origin and destination to differ, after upper-casing', () => {
 		expect(errorsOf({ origin: 'AAA', destination: 'AAA' }).destination).toBe(
-			'The destination must differ from the origin.'
+			'The destination is the same as the origin.'
 		);
-		expect(errorsOf({ origin: 'aaa', destination: ' AAA' }).destination).toMatch(/must differ/);
+		expect(errorsOf({ origin: 'aaa', destination: ' AAA' }).destination).toMatch(
+			/is the same as the origin/
+		);
 	});
 
 	it('does not add a same-airport error when the origin itself is bad', () => {
 		const errors = errorsOf({ origin: 'A', destination: 'A' });
 		expect(errors.origin).toBeDefined();
 		expect(errors.destination).toBeDefined();
-		expect(errors.destination).not.toMatch(/must differ/);
+		expect(errors.destination).not.toMatch(/is the same as the origin/);
 	});
 });
 
@@ -290,11 +292,11 @@ describe('parsePriceCents', () => {
 		['$1,234.5678', /at most two decimal places/],
 		['', /Enter the price/],
 		['   ', /Enter the price/],
-		['-5', /must not be negative/],
-		['-0.01', /must not be negative/],
-		['$-5', /must not be negative/],
-		['−5', /must not be negative/],
-		['(5.00)', /must not be negative/],
+		['-5', /Enter a price of zero or more/],
+		['-0.01', /Enter a price of zero or more/],
+		['$-5', /Enter a price of zero or more/],
+		['−5', /Enter a price of zero or more/],
+		['(5.00)', /Enter a price of zero or more/],
 		['abc', /Enter the price/],
 		['$', /Enter the price/],
 		['.', /Enter the price/],
@@ -450,7 +452,7 @@ describe('flown miles', () => {
 	});
 
 	it('rejects zero', () => {
-		expect(errorsOf({ flownMiles: '0' }).flownMiles).toMatch(/must be above zero/);
+		expect(errorsOf({ flownMiles: '0' }).flownMiles).toMatch(/Enter flown miles above zero/);
 	});
 
 	it.each(['1.5', '1e3', '-1', '0x10', 'abc', '1,00', '00'])('rejects %j', (flownMiles) => {
