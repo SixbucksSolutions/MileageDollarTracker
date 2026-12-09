@@ -24,8 +24,15 @@ on:
 permissions:
   contents: read
 
+env:
+  # The cf CLI reads this variable name; 0 turns its telemetry off.
+  CF_SEND_TELEMETRY: '0'
+
+# A pull request's runs share a group, so a new push cancels the superseded run. Every push to
+# main has its own group, because GitHub keeps only one pending run per group and would otherwise
+# cancel a waiting main run.
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -34,11 +41,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -52,24 +59,40 @@ jobs:
       - name: Smoke test the built Worker under npm run preview
         env:
           SMOKE_PORT: '4173'
-          # Space-separated. Tighten to "403" when both the Access token check and this workflow
-          # are on main.
+          # Space-separated. It MUST be tightened to "403" by whichever of the Access token check
+          # and this workflow merges second, as the header of this file says.
           SMOKE_ACCEPTED_STATUSES: '200 403'
           SMOKE_TIMEOUT_SECONDS: '60'
         run: |
+          # The server runs in its own process group (setsid), and its pid is its pgid, so the
+          # trap stops npm, vite and workerd together. This depends on setsid, not on job control.
           log="$RUNNER_TEMP/preview.log"
+          url="http://127.0.0.1:$SMOKE_PORT/"
+
+          # Fail if anything already answers on the port, so the test cannot pass against it.
+          if curl -s -o /dev/null --max-time 2 "$url"; then
+            echo "Something already answers on port $SMOKE_PORT; refusing to test."
+            exit 1
+          fi
+
           setsid npm run preview -- --host 127.0.0.1 --port "$SMOKE_PORT" --strictPort > "$log" 2>&1 &
           server=$!
-          stop() { kill -- "-$server" 2>/dev/null || true; }
+          stop() {
+            pgid=$(ps -o pgid= -p "$server" 2>/dev/null | tr -d ' ')
+            [ -n "$pgid" ] && kill -- "-$pgid" 2>/dev/null
+            return 0
+          }
           trap stop EXIT
 
           status=000
-          for _ in $(seq 1 "$SMOKE_TIMEOUT_SECONDS"); do
+          while [ "$SECONDS" -lt "$SMOKE_TIMEOUT_SECONDS" ]; do
             if ! kill -0 "$server" 2>/dev/null; then
               echo "The preview server exited early."
               break
             fi
-            status=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 "http://127.0.0.1:$SMOKE_PORT/" || true)
+            if ! status=$(curl -s -o /dev/null -w '%{http_code}' --max-time 2 "$url"); then
+              status=000
+            fi
             [ "$status" != "000" ] && break
             sleep 1
           done
