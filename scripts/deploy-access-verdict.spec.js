@@ -9,8 +9,15 @@ const EXPECTED = {
  * @param {number} status
  * @param {string | null} [location]
  * @param {string} [body]
+ * @param {string | null} [contentType]
  */
-const answer = (status, location = null, body = '') => ({ status, location, body });
+const answer = (status, location = null, body = '', contentType = null) => ({
+	status,
+	location,
+	body,
+	contentType
+});
+const WORKER_REFUSAL = answer(403, null, 'Forbidden', 'text/plain; charset=utf-8');
 
 describe('judge', () => {
 	it('passes a redirect to the Access team domain', () => {
@@ -44,8 +51,17 @@ describe('judge', () => {
 		expect(judge(answer(302, login, 'Mileage Dollar Tracker'), EXPECTED).verdict).toBe('pass');
 	});
 
-	it.each([401, 403])('warns on a refusal with status %i', (status) => {
-		expect(judge(answer(status, null, 'Forbidden'), EXPECTED).verdict).toBe('warn');
+	it("warns on the Worker's own refusal", () => {
+		expect(judge(WORKER_REFUSAL, EXPECTED).verdict).toBe('warn');
+	});
+
+	it.each([
+		['an edge block page', answer(403, null, '<html>Error 1010</html>', 'text/html')],
+		['a 403 with another body', answer(403, null, 'Access denied', 'text/plain')],
+		['a 403 that is not plain text', answer(403, null, 'Forbidden', 'text/html')],
+		['a 401', answer(401, null, 'Forbidden', 'text/plain')]
+	])('fails %s', (_name, result) => {
+		expect(judge(result, EXPECTED).verdict).toBe('fail');
 	});
 
 	it.each([0, 404, 502, 522])('retries status %i', (status) => {

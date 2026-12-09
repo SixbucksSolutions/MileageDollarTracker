@@ -6,19 +6,22 @@
 //
 // It sends requests with no Access cookie or token to "/" and to one other path, without
 // following redirects. Each MUST be answered by a redirect to the Access team domain in
-// cloudflare.config.ts, or refused with 401 or 403; a refusal passes with a warning, because it
-// means the Worker refused the request rather than Access. Any 2xx answer, or a body that carries
-// the app's page, fails the check, because that means the app is served without sign-in. A 404,
-// a 5xx or no answer is retried until the deadline, because a new Worker's route can take a
-// minute to go live; any other answer fails at once. .github/workflows/deploy.yml runs this after
+// cloudflare.config.ts, or refused by the Worker's own token check, which passes with a warning
+// because Access did not answer. Any 2xx answer, a body that carries the app's page, or any other
+// refusal fails the check: an edge block, such as Browser Integrity Check's error 1010, proves
+// nothing about what a browser gets. A 404, a listed 5xx or no answer is retried until the
+// deadline, because a new Worker's route can take a minute to go live; any other answer fails at
+// once. .github/workflows/deploy.yml runs this after
 // a deploy. scripts/deploy-access-verdict.js holds the rules for each answer.
-import { judge } from './deploy-access-verdict.js';
+import { PAGE_MARKS, judge } from './deploy-access-verdict.js';
 
 const PATHS = ['/', '/deploy-check-path'];
 const TIMEOUT_MS = 10_000;
 const DEADLINE_MS = 180_000;
 const RETRY_DELAY_MS = 5_000;
 const SUBDOMAIN_PATTERN = /^[a-z0-9][a-z0-9-]*$/;
+// Cloudflare's workers.dev docs say some default library User-Agents get error 1010.
+const USER_AGENT = 'mileage-dollar-tracker-deploy-check/1';
 
 const subdomain = process.argv[2];
 if (!subdomain || !SUBDOMAIN_PATTERN.test(subdomain)) {
@@ -47,10 +50,18 @@ async function probe(url) {
 		const response = await fetch(url, {
 			redirect: 'manual',
 			signal: AbortSignal.timeout(TIMEOUT_MS),
-			headers: { 'cache-control': 'no-cache' }
+			headers: { 'cache-control': 'no-cache', 'user-agent': USER_AGENT }
 		});
 		const body = await response.text();
-		return { status: response.status, location: response.headers.get('location'), body };
+		return {
+			status: response.status,
+			location: response.headers.get('location'),
+			contentType: response.headers.get('content-type'),
+			server: response.headers.get('server'),
+			cfMitigated: response.headers.get('cf-mitigated'),
+			cfRay: response.headers.get('cf-ray'),
+			body
+		};
 	} catch (error) {
 		const cause = error instanceof Error && error.cause !== undefined ? error.cause : error;
 		return { status: 0, location: null, body: '', error: String(cause) };
@@ -62,7 +73,8 @@ let failed = false;
 for (const path of PATHS) {
 	const url = `${origin}${path}`;
 	for (;;) {
-		const { verdict, reason } = judge(await probe(url), { origin, teamDomain });
+		const result = await probe(url);
+		const { verdict, reason } = judge(result, { origin, teamDomain });
 		if (verdict === 'pass') {
 			console.log(`${url} answered a request with no Access login with ${reason}.`);
 			break;
@@ -73,6 +85,16 @@ for (const path of PATHS) {
 		}
 		if (verdict === 'fail' || Date.now() - started > DEADLINE_MS) {
 			console.error(`::error::${url} did not answer through Access: ${reason}.`);
+			console.error(`Server: ${result.server ?? 'none'}`);
+			console.error(`Cf-Mitigated: ${result.cfMitigated ?? 'none'}`);
+			console.error(`Cf-Ray: ${result.cfRay ?? 'none'}`);
+			// The run's log is public, so a body that might be the app's page MUST NOT be printed.
+			const mayBePage =
+				(result.status >= 200 && result.status < 300) ||
+				PAGE_MARKS.some((mark) => result.body.includes(mark));
+			if (!mayBePage) {
+				console.error(`Body, first 200 characters: ${JSON.stringify(result.body.slice(0, 200))}`);
+			}
 			failed = true;
 			break;
 		}

@@ -131,12 +131,15 @@ token, which proves the token check is live in the build. It also checks that th
 is in neither that build nor one made with `NODE_ENV=development`.
 
 Every push to `main`, and a manual dispatch of the Deploy workflow from `main`, runs
-[`deploy.yml`](.github/workflows/deploy.yml). It runs CI's checks by calling `ci.yml`, then applies
-the migrations to the remote D1 database, builds with `cf build`, deploys that build with
-`cf deploy --prebuilt`, and fails unless the `workers.dev` URL answers a request with no Access
-login by redirecting to Access or refusing it. A migration therefore reaches the remote database
-before the code that needs it, and MUST keep working with the code already deployed until the deploy
-finishes. One deploy runs at a time and none is cancelled midway.
+[`deploy.yml`](.github/workflows/deploy.yml). It runs CI's checks by calling `ci.yml`, builds with
+`cf build`, applies the migrations to the remote D1 database, deploys that build with
+`cf deploy --prebuilt`, then checks that the Worker's `workers.dev` route is on with preview URLs
+off, and that the URL answers a request with no Access login by redirecting to Access or by the
+Worker's own refusal, never with the app's page. Access answers before the Worker runs, so a green
+run shows that Access is in front of the route, not that the new code serves requests; that takes
+a signed-in browser. A migration reaches the remote database before the code that needs it, and a
+deploy can fail after it, so every migration MUST keep working with the code already deployed. Two
+deploys never run at once, and none is cancelled once it starts.
 
 The local D1 database lives in `.cloudflare/state/`, which `.gitignore` excludes, and
 `npm run db:migrate:local` is safe to run again. The database id is set only in `cloudflare.config.ts`,

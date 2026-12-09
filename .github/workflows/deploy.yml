@@ -6,22 +6,30 @@
 #   1. The "checks" job calls ci.yml, so a deploy runs exactly the checks that CI runs: check,
 #      lint, test, build, the dev bypass check and the smoke test that requires 403.
 #   2. The "deploy" job, only after the checks pass:
-#      a. Looks up the account's workers.dev subdomain, which also proves the token and account
+#      a. Builds with "cf build", which runs "vite build" and writes .cloudflare/output/v1, and
+#         checks that the dev bypass is not in that build. Neither needs the token, and both run
+#         before anything changes, so a failed build leaves the remote database alone.
+#      b. Looks up the account's workers.dev subdomain, which also proves the token and account
 #         id work before anything changes.
-#      b. Applies the migrations in migrations/ to the remote D1 database, whose id is set only in
+#      c. Applies the migrations in migrations/ to the remote D1 database, whose id is set only in
 #         cloudflare.config.ts (npm run db:migrate:remote).
-#      c. Builds with "cf build", which runs "vite build" and writes .cloudflare/output/v1.
-#      d. Checks that the dev bypass is not in that build.
-#      e. Deploys that build with "cf deploy --prebuilt --no-provision". --no-provision makes a
+#      d. Deploys the build with "cf deploy --prebuilt --no-provision". --no-provision makes a
 #         binding without an id fail instead of creating a new resource.
+#      e. Reads the Worker back from the API and requires its workers.dev route to be on, at the
+#         expected URL, and its preview URLs to be off, because Access covers only that hostname.
 #      f. Requires the workers.dev URL to answer a request with no Access login by redirecting to
-#         the Access team domain, or by refusing it, and never with the app's page
+#         the Access team domain, or by the Worker's own refusal, and never with the app's page
 #         (scripts/check-deploy-access.js). The run fails otherwise.
 #
+# A pass in e and f shows that the route is live and Access is in front of it. Access answers
+# before the Worker runs, so f alone does not show that the new code serves requests; that needs
+# a signed-in browser.
+#
 # The cf commands and flags were checked on 2026-12-09 against cf 1.0.0's --help and
-# https://developers.cloudflare.com/cf/ci/, /cf/projects/ and /d1/reference/migrations/.
-# cf reads CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID, and in CI (CI=true) a prompt takes
-# its default answer or fails.
+# https://developers.cloudflare.com/cf/ci/, /cf/projects/ and /d1/reference/migrations/, and the
+# API path in step e against https://developers.cloudflare.com/api/resources/workers/ (Get
+# Worker). cf reads CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID, and in CI (CI=true) a prompt
+# takes its default answer or fails.
 #
 # Inputs:
 #   secrets.CLOUDFLARE_API_TOKEN   Secret. Needs Workers > Admin, D1 > Write and Account Settings
@@ -32,8 +40,9 @@
 #   - It MUST run only on a push to main or a manual dispatch. It MUST NOT run on pull_request or
 #     pull_request_target, because the repository is public and takes pull requests from forks.
 #   - The token MUST reach only the steps that call Cloudflare, never "npm ci", whose
-#     dependencies' install scripts could read it.
-#   - Only one deploy MUST run at a time, and a deploy MUST NOT be cancelled partway through.
+#     dependencies' install scripts could read it. A step that holds it MUST run cf from
+#     node_modules ("npx --no"), never a copy npx would fetch from the registry.
+#   - Two deploys MUST NOT run at once, and a deploy MUST NOT be cancelled partway through.
 
 name: Deploy
 
@@ -49,10 +58,13 @@ env:
   # The cf CLI reads this variable name; 0 turns its telemetry off.
   CF_SEND_TELEMETRY: '0'
 
-# One deploy at a time, queued in order, and never cancelled midway. This group MUST differ from
-# the one ci.yml computes when called from here ("Deploy-<run id>"), or the two would deadlock.
+# One deploy at a time, never cancelled once it runs. GitHub keeps one waiting run per group, so a
+# newer push replaces a waiting one; the newer commit contains the older, so nothing is lost. A
+# dispatch from another branch gets its own group, so it cannot replace a waiting main deploy.
+# The group MUST differ from the one ci.yml computes when called from here ("Deploy-<run id>"),
+# or the two would deadlock.
 concurrency:
-  group: deploy-production
+  group: deploy-${{ github.ref == 'refs/heads/main' && 'production' || github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -82,31 +94,24 @@ jobs:
 
       - run: npm ci
 
+      - name: Build
+        run: npx --no cf build
+
+      - name: Check the dev bypass is not in the build
+        run: node scripts/check-no-dev-bypass.js
+
       - name: Look up the workers.dev subdomain
         id: subdomain
-        shell: bash
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           set -euo pipefail
-          [ -n "${CLOUDFLARE_API_TOKEN:-}" ] || { echo "The CLOUDFLARE_API_TOKEN secret is not set."; exit 1; }
-          [[ ${CLOUDFLARE_ACCOUNT_ID:-} =~ ^[0-9a-f]{32}$ ]] || { echo "CLOUDFLARE_ACCOUNT_ID is not a 32-character hex account id."; exit 1; }
-          auth_header=$(mktemp)
-          response=$(mktemp)
-          trap 'rm -f "$auth_header" "$response"' EXIT
-          # The token goes to curl in a header file, so it is never in a command line.
-          printf 'Authorization: Bearer %s\n' "$CLOUDFLARE_API_TOKEN" > "$auth_header"
-          status=$(curl --silent --show-error --max-time 60 --output "$response" --write-out '%{http_code}' \
-            --header "@${auth_header}" --header 'Accept: application/json' \
-            "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/workers/subdomain")
-          if [[ ! $status =~ ^2 ]] || [ "$(jq -r '.success // false' "$response" 2> /dev/null)" != "true" ]; then
-            echo "Looking up the workers.dev subdomain failed with HTTP ${status}."
-            jq -r '(.errors // [])[] | "Cloudflare error \(.code): \(.message)"' "$response" 2> /dev/null || true
+          subdomain=$(scripts/cloudflare-api-get.sh /workers/subdomain | jq -r '.subdomain // empty')
+          if [[ ! $subdomain =~ ^[a-z0-9][a-z0-9-]*$ ]]; then
+            echo "The workers.dev subdomain in the API response is empty or malformed."
             exit 1
           fi
-          subdomain=$(jq -r '.result.subdomain // empty' "$response")
-          [[ $subdomain =~ ^[a-z0-9][a-z0-9-]*$ ]] || { echo "The workers.dev subdomain in the API response is empty or malformed."; exit 1; }
           echo "subdomain=${subdomain}" >> "$GITHUB_OUTPUT"
           echo "The account's workers.dev subdomain is ${subdomain}."
 
@@ -116,17 +121,34 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
 
-      - name: Build
-        run: npx cf build
-
-      - name: Check the dev bypass is not in the build
-        run: node scripts/check-no-dev-bypass.js
-
       - name: Deploy the build
-        run: npx cf deploy --prebuilt --no-provision --message "Deploy of ${GITHUB_SHA}"
+        run: npx --no cf deploy --prebuilt --no-provision --message "Deploy of ${GITHUB_SHA}"
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+
+      - name: Check the Worker's workers.dev route is on and preview URLs are off
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          SUBDOMAIN: ${{ steps.subdomain.outputs.subdomain }}
+        run: |
+          set -euo pipefail
+          name=$(node -e "import('./cloudflare.config.ts').then((m) => console.log(m.default.worker.name))")
+          [[ $name =~ ^[a-z0-9][a-z0-9-]*$ ]] || { echo "The Worker name in cloudflare.config.ts is malformed."; exit 1; }
+          worker=$(scripts/cloudflare-api-get.sh "/workers/workers/${name}")
+          expected="https://${name}.${SUBDOMAIN}.workers.dev"
+          if ! jq -e --arg url "$expected" '
+            .subdomain.enabled == true
+            and (.subdomain.previews_enabled // false) == false
+            and ((.subdomain.url // $url) | rtrimstr("/")) == $url
+          ' <<< "$worker" > /dev/null; then
+            echo "The Worker's workers.dev settings are not as expected:"
+            jq -c '{enabled: .subdomain.enabled, previews_enabled: .subdomain.previews_enabled, url: .subdomain.url}' <<< "$worker"
+            echo "Expected the route on at ${expected}, with preview URLs off."
+            exit 1
+          fi
+          echo "The workers.dev route is on at ${expected}, and preview URLs are off."
 
       - name: Check the workers.dev URL answers through Access
         run: node scripts/check-deploy-access.js "${SUBDOMAIN}"
