@@ -143,6 +143,12 @@ code up and searches the table. The form and the API refuse an origin or destina
 in it (#44). The airport input (card #45), `src/lib/components/AirportInput.svelte`, suggests
 airports from that table as a code is typed, but no page uses it yet; the flight form will (#46).
 
+The parser for United's activity CSV (card #43) is `src/lib/activity-csv.ts`, a pure function of the
+file's text, for the browser. Nothing uses it yet; the import page will (#47). It was built against
+the documented format and fictional rows, and has not yet been run on the real file.
+`node scripts/activity-counts.js <file>` runs it over a file and prints only counts, and `--types`
+adds the file's Activity Type values, which MUST NOT be pasted anywhere.
+
 v0.01, Skeleton and sign-in, was demonstrated on 2026-12-09: Terry signed in with Google and
 the deployed page showed schema version 1.
 
