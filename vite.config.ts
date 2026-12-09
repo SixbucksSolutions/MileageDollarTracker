@@ -8,6 +8,10 @@ export default defineConfig({
 		// Vite's cssTarget follows this target, so CSS is not prefixed or lowered for older browsers.
 		target: 'es2025'
 	},
+	// Vite's dev and preview servers send CORS headers by default, which the deployed Worker does not.
+	// The API sends none, so Vite's are turned off here and `npm run dev` answers as the Worker does.
+	server: { cors: false },
+	preview: { cors: false },
 	plugins: [
 		sveltekit({
 			compilerOptions: {

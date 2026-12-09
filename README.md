@@ -145,6 +145,19 @@ version 2, and the app lists flights at `/flights`, adds them at `/flights/new`,
 through a form action, and JavaScript is required. A flight's id is a lower-case UUIDv4 (migration `0004`, schema
 version 4, added 2026-12-09), and a route answers 404 to any other id, an old integer one included.
 
+The JSON API of version `2026-12-09` serves the flights at `/api/2026-12-09/flights` (`GET` and
+`POST`) and `/api/2026-12-09/flights/<id>` (`GET`, `PUT` and `DELETE`). Its errors are
+`application/problem+json`, a `POST` or `PUT` whose body is not `application/json` is answered with
+415, a body of more than 64 KiB with 413, any other method with 405 and an `Allow` header, and any
+other path under `/api/`, an unserved version included, with 404. It sends no CORS headers.
+`flightNumber` is null for a flight saved before migration 0003, and the API requires one on a
+`POST` or `PUT`, so a `PUT` of such a flight's own body is a 400 until a number is supplied. SvelteKit answers
+two cases before the Access hook runs, and neither is problem JSON: a 308 redirect for a trailing
+slash, and a 403 for a `POST`, `PUT`, `PATCH` or `DELETE` that has a form content type or none and no
+matching `Origin` header, such as a bare `curl -X DELETE`. The version is `API_VERSION` in
+`src/lib/api.ts`, and the form and the API check a flight with the same rules, in
+`src/lib/flight-rules.ts`. The pages do not use the API yet.
+
 ## Development
 
 RFC 2119 keywords; the capitals are load-bearing.

@@ -26,10 +26,15 @@ async function loadHandle(dev: boolean) {
 }
 
 /** Sends one request without a token through the hook. */
-async function requestWithoutToken(handle: Awaited<ReturnType<typeof loadHandle>>) {
+async function requestWithoutToken(
+	handle: Awaited<ReturnType<typeof loadHandle>>,
+	path = '/',
+	method = 'GET'
+) {
+	const url = new URL(path, 'https://app.example.test/');
 	const event = {
-		request: new Request('https://app.example.test/'),
-		url: new URL('https://app.example.test/'),
+		request: new Request(url, { method }),
+		url,
 		locals: {} as App.Locals
 	};
 	const resolve = vi.fn(() => Promise.resolve(new Response('Page', { status: 200 })));
@@ -58,6 +63,29 @@ describe('handle in hooks.server.ts', () => {
 		expect(response.status).toBe(403);
 		expect(resolve).not.toHaveBeenCalled();
 		expect(warn).toHaveBeenCalledExactlyOnceWith('Access: refused GET / (missing-token).');
+	});
+
+	// Without a token, Cloudflare Access answers before the Worker does, so this is the second line.
+	// The hook's refusal is the same for the API as for a page: 403, plain text, nothing resolved.
+	it.each([
+		['GET', '/api/2026-12-09/flights'],
+		['POST', '/api/2026-12-09/flights'],
+		['GET', '/api/2026-12-09/flights/0aa0aa0a-0aa0-4aa0-8aa0-0aa0aa0aa0aa'],
+		['PUT', '/api/2026-12-09/flights/0aa0aa0a-0aa0-4aa0-8aa0-0aa0aa0aa0aa'],
+		['DELETE', '/api/2026-12-09/flights/0aa0aa0a-0aa0-4aa0-8aa0-0aa0aa0aa0aa'],
+		['OPTIONS', '/api/2026-12-09/flights'],
+		['GET', '/api/2025-01-01/flights']
+	])('refuses %s %s without a token, as it does a page', async (method, path) => {
+		setWorkerEnv(CONFIGURED);
+		const warn = spyOnRefusals();
+		const { response, resolve } = await requestWithoutToken(await loadHandle(false), path, method);
+		expect(response.status).toBe(403);
+		expect(response.headers.get('content-type')).toBe('text/plain; charset=utf-8');
+		expect(await response.text()).toBe('Forbidden');
+		expect(resolve).not.toHaveBeenCalled();
+		expect(warn).toHaveBeenCalledExactlyOnceWith(
+			`Access: refused ${method} ${path} (missing-token).`
+		);
 	});
 
 	it.each([
