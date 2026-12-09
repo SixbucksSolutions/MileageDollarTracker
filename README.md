@@ -25,7 +25,8 @@ buying up to a premium cabin or switching a partner itinerary to a United ticket
 Thresholds change from year to year, so each qualification year has its own Silver requirements.
 They are entered per year rather than built into the code.
 
-The first target is **Silver for 2028, earned by 2027 activity**, the first year under the new rules.
+The first target is **Silver for 2028, earned by 2027 activity**, the first year under the new rules,
+and Gold for 2028 is the goal Terry would rather reach (2026-12-09), so the app tracks both.
 As reported when they were announced, 2027 activity no longer counts PQF: Silver needs 6,000 PQP
 and at least four flights operated by United or United Express, and partner flights don't count
 toward the four. Starter PQP goes only to members with an eligible United credit card. Epic v0.05
