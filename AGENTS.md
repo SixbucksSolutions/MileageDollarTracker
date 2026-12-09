@@ -57,9 +57,11 @@ numbers no longer match its version: #3 to #9 are v0.02 to v0.08, and #10 is v1.
 - **Agents SHOULD make heavy use of subagents**, at whatever model and effort suits each piece of
   work, and an epic's report SHOULD give the peak number of subagents running at once in each turn
   (Terry, 2026-12-09).
-- **Only Terry moves a card into Completed or out of Needs Terry.** The board refuses both moves from
-  an agent (HTTP 403). An agent that has checked a card's "Done when" MUST leave the card where it
-  is, with a comment saying what it checked, and MUST NOT try to get around the refusal.
+- **Only Terry moves a card into Completed.** The board's policy (`localswim policy get`) grants the
+  bot every move between the other lanes, including out of Needs Terry, but no move into Completed.
+  An agent that has checked a card's "Done when" MUST leave it in Ready For Review with a comment
+  saying what it checked, and MUST NOT try to get around a refusal. A refused move SHOULD be checked
+  against the policy before anyone concludes what the rule is.
 - **Work SHOULD map to a card.** A change with no card SHOULD say why in its PR.
 
 ## Privacy: the repository is public
