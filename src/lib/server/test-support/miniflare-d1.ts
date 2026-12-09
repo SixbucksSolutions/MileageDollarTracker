@@ -21,7 +21,13 @@ export type TestDb = {
 	dispose: () => Promise<void>;
 };
 
-/** Splits a migration file into its statements, after removing `--` comments. */
+/**
+ * Splits a migration file into its statements, after removing `--` comments.
+ *
+ * It does not understand quoted strings or trigger bodies, so a migration with a `;` or `--` inside
+ * a string, or a CREATE TRIGGER ... BEGIN ... END, would be split wrongly and fail loudly in the
+ * tests.
+ */
 function statements(sql: string): string[] {
 	return sql
 		.replace(/--.*$/gm, '')
@@ -32,6 +38,7 @@ function statements(sql: string): string[] {
 
 /**
  * Starts Miniflare with an empty D1 database named `DB` and returns it with the migrations applied.
+ * If the start fails, Miniflare is stopped before the error is rethrown.
  *
  * The migrations are the real files in `migrations/`, applied in name order, so a test exercises
  * the same SQL that `npm run db:migrate:local` and the deploy workflow run.
@@ -52,25 +59,29 @@ export async function startTestDb(): Promise<TestDb> {
 			}
 		]
 	});
-	const db = await miniflare.getD1Database('DB');
-
-	const reset = async () => {
-		const { results } = await db
-			.prepare(
-				"SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%'"
-			)
-			.all<{ name: string }>();
-		for (const { name } of results) {
-			await db.prepare(`DROP TABLE "${name}"`).run();
-		}
-		const files = readdirSync(migrationsDir)
-			.filter((file) => file.endsWith('.sql'))
-			.sort();
-		for (const file of files) {
-			const sql = readFileSync(migrationsDir + file, 'utf8');
-			await db.batch(statements(sql).map((statement) => db.prepare(statement)));
-		}
-	};
-
-	return { db, reset, dispose: () => miniflare.dispose() };
+	try {
+		const db = await miniflare.getD1Database('DB');
+		const reset = async () => {
+			const { results } = await db
+				.prepare(
+					"SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%'"
+				)
+				.all<{ name: string }>();
+			for (const { name } of results) {
+				await db.prepare(`DROP TABLE "${name}"`).run();
+			}
+			const files = readdirSync(migrationsDir)
+				.filter((file) => file.endsWith('.sql'))
+				.sort();
+			for (const file of files) {
+				const sql = readFileSync(migrationsDir + file, 'utf8');
+				await db.batch(statements(sql).map((statement) => db.prepare(statement)));
+			}
+		};
+		await reset();
+		return { db, reset, dispose: () => miniflare.dispose() };
+	} catch (error) {
+		await miniflare.dispose();
+		throw error;
+	}
 }

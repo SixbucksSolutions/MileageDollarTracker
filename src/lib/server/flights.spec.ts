@@ -27,7 +27,7 @@ const sample: FlightInput = {
 
 // The tests run against real D1, served by Miniflare's workerd, with the files in `migrations/`
 // applied. Each test starts from a database that was dropped and migrated again.
-let testDb: TestDb;
+let testDb: TestDb | undefined;
 let db: D1Database;
 
 beforeAll(async () => {
@@ -36,11 +36,11 @@ beforeAll(async () => {
 });
 
 beforeEach(async () => {
-	await testDb.reset();
+	await testDb?.reset();
 });
 
 afterAll(async () => {
-	await testDb.dispose();
+	await testDb?.dispose();
 });
 
 describe('the migrations', () => {
