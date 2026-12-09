@@ -13,6 +13,7 @@
 		"preview": "vite preview",
 		"db:migrate:local": "node scripts/db-migrate.js local",
 		"db:migrate:remote": "node scripts/db-migrate.js remote",
+		"airports:build": "node scripts/build-airports.js",
 		"prepare": "svelte-kit sync || echo \"\"",
 		"check": "cf workers types && svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
 		"check:watch": "cf workers types && svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",

@@ -137,6 +137,10 @@ section says. The configuration carries the remote D1 database's id and the Acce
 AUD tag, and every push to `main` migrates the remote database and deploys the Worker to its
 `workers.dev` URL, behind Access.
 
+The airport table (card #41) is committed as `src/lib/airports-data.ts`: 698 US airports with an IATA
+code and scheduled service, from OurAirports' public-domain data, and `src/lib/airports.ts` looks a
+code up and searches the table. Nothing uses it yet; the form and the rules will (#44 to #46).
+
 v0.01, Skeleton and sign-in, was demonstrated on 2026-12-09: Terry signed in with Google and
 the deployed page showed schema version 1.
 
@@ -183,6 +187,7 @@ version. Run `npm ci` once, then `npm run db:migrate:local` once, then:
 | `npm run lint` | Runs Prettier and ESLint |
 | `npm test` | Runs the Vitest tests once |
 | `npm run build` | Generates the Worker types and builds the app |
+| `npm run airports:build` | Rebuilds the airport table from a downloaded `airports.csv`; see "The airport table" below |
 | `npm run preview` | Serves the built Worker in workerd, as Cloudflare runs it |
 
 CI runs `npm ci`, check, lint, test and build on every pull request and every push to `main`, then
@@ -223,6 +228,37 @@ The check runs in SvelteKit's `handle` hook, so it covers every page and endpoin
 does not cover static files (`static/`, `/_app/immutable/*`, `/_app/version.json`) or prerendered
 pages, which the Worker serves before SvelteKit runs. In production, Access in front of the Worker
 covers them.
+
+### The airport table
+
+RFC 2119 keywords; the capitals are load-bearing.
+
+The table in [`src/lib/airports-data.ts`](src/lib/airports-data.ts) comes from
+[OurAirports](https://ourairports.com/data/)' `airports.csv`, which its author released into the
+public domain, so it MAY be committed and used freely. It holds every airport with a three-letter
+IATA code, `scheduled_service` of `yes` and an `iso_country` of `US`, `PR`, `GU`, `VI`, `AS` or
+`MP` (the US and the territories United serves as domestic), plus any airport named in
+[`scripts/airport-extras.json`](scripts/airport-extras.json): 698 airports on 2026-12-09, about 19 KB
+gzipped. Each has its code, name, municipality, country, and latitude and longitude cut to 4 decimal
+places (about 11 metres). The table is bundled with the code, and the app MUST NOT read it from the
+network at run time. `src/lib/airports.ts` serves it to the client and the Worker alike.
+
+**To update the table**, an agent MUST run the script, review the diff, and send it as a pull request,
+and a deploy then carries it:
+
+```sh
+node scripts/build-airports.js --download   # Same as: npm run airports:build -- --download
+```
+
+The download goes to `data/ourairports/airports.csv`, which `.gitignore` excludes and which MUST NOT
+be committed. To rebuild from a file already downloaded, run `npm run airports:build` (or pass a
+path). The script MUST fail, and write nothing, on a duplicate code or a row it cannot read, and the
+same input gives the same file byte for byte, sorted by code.
+
+**To add an airport the filter leaves out**, such as an international airport a real flight used,
+add its three-capital-letter code to `scripts/airport-extras.json`, a JSON array that starts empty,
+and run the script. It fills in the details from the same `airports.csv`, and it fails if the code is
+not in that file or the filter already includes it. Adding a code is a pull request.
 
 ## License
 
