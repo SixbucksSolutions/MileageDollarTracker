@@ -100,15 +100,19 @@ Sign-in is part of v0.01 rather than an epic of its own, so that nothing is ever
 
 ## Status
 
-The SvelteKit app is scaffolded on a Worker with a placeholder page that reads the schema version
-from a D1 database, and the Worker checks the Cloudflare Access token on every request that reaches
+The SvelteKit app runs on a Worker with a home page that shows the D1 database's schema version
+and links to the flights pages, and the Worker checks the Cloudflare Access token on every request that reaches
 SvelteKit. Static files and prerendered pages are served before that check, as the Development
 section says. The configuration carries the remote D1 database's id and the Access application's
 AUD tag, and every push to `main` migrates the remote database and deploys the Worker to its
 `workers.dev` URL, behind Access.
 
 v0.01, Skeleton and sign-in, was demonstrated on 2026-12-09: Terry signed in with Google and
-the deployed page showed schema version 1. Flights, v0.02, are next.
+the deployed page showed schema version 1.
+
+v0.02, Flights, is built and awaits Terry's demo. Migration `0002` adds the `flights` table at schema
+version 2, and the app lists flights at `/flights`, adds them at `/flights/new`, and edits and
+deletes them at `/flights/<id>`, every write through a form action that works without JavaScript.
 
 ## Development
 
