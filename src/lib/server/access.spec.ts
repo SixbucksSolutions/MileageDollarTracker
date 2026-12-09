@@ -65,25 +65,31 @@ interface TokenOptions {
 	audience?: string;
 	expiresAt?: number | null;
 	issuedAt?: number;
+	notBefore?: number;
+	/** The `sub` claim, or null to leave it out. */
+	subject?: unknown;
 }
 
 /** Signs a token shaped like the one Access sends, with the given fields changed. */
 async function makeToken(options: TokenOptions = {}): Promise<string> {
 	const now = Math.floor(Date.now() / 1000);
-	const jwt = new SignJWT({ email: EMAIL, type: 'app' })
+	const subject = options.subject === undefined ? SUBJECT : options.subject;
+	const claims: Record<string, unknown> = { email: EMAIL, type: 'app' };
+	if (subject !== null) claims.sub = subject;
+	const jwt = new SignJWT(claims)
 		.setProtectedHeader({ alg: options.alg ?? 'RS256', kid: options.kid ?? KEY_ID })
-		.setSubject(SUBJECT)
 		.setIssuer(options.issuer ?? `https://${TEAM_DOMAIN}`)
 		.setAudience([options.audience ?? AUD])
 		.setIssuedAt(options.issuedAt ?? now);
 	const expiresAt = options.expiresAt === undefined ? now + 3600 : options.expiresAt;
 	if (expiresAt !== null) jwt.setExpirationTime(expiresAt);
+	if (options.notBefore !== undefined) jwt.setNotBefore(options.notBefore);
 	return jwt.sign(options.key ?? signingKey);
 }
 
-function requestWith(token?: string): Request {
+function requestWith(token?: string, headerName: string = ACCESS_TOKEN_HEADER): Request {
 	const headers = new Headers();
-	if (token !== undefined) headers.set(ACCESS_TOKEN_HEADER, token);
+	if (token !== undefined) headers.set(headerName, token);
 	return new Request('https://app.example.test/', { headers });
 }
 
@@ -111,7 +117,10 @@ describe('readAccessConfig', () => {
 		['a team domain that is not a string', { ...ENV, ACCESS_TEAM_DOMAIN: 42 }],
 		['a short AUD', { ...ENV, ACCESS_AUD: AUD.slice(1) }],
 		['an AUD that is not hexadecimal', { ...ENV, ACCESS_AUD: 'z'.repeat(64) }],
-		['an AUD that is not a string', { ...ENV, ACCESS_AUD: ['x'] }]
+		['an AUD that is not a string', { ...ENV, ACCESS_AUD: ['x'] }],
+		['an AUD with a trailing newline', { ...ENV, ACCESS_AUD: `${AUD}\n` }],
+		['an AUD with spaces around it', { ...ENV, ACCESS_AUD: ` ${AUD} ` }],
+		['an uppercase AUD', { ...ENV, ACCESS_AUD: AUD.toUpperCase() }]
 	])('refuses %s', (_, env) => {
 		expect(readAccessConfig(env as AccessEnv | undefined)).toBeNull();
 	});
@@ -121,6 +130,29 @@ describe('verifyAccess', () => {
 	it('accepts a valid token and returns who it names', async () => {
 		const result = await verifyAccess(requestWith(await makeToken()), CONFIG, keySetFor);
 		expect(result).toEqual({ ok: true, identity: { subject: SUBJECT, email: EMAIL } });
+	});
+
+	it('finds the token whatever the case of the header name', async () => {
+		const request = requestWith(await makeToken(), 'Cf-Access-Jwt-Assertion');
+		const result = await verifyAccess(request, CONFIG, keySetFor);
+		expect(result).toEqual({ ok: true, identity: { subject: SUBJECT, email: EMAIL } });
+	});
+
+	it.each([
+		['no subject', null],
+		['an empty subject, as an Access service token has', ''],
+		['a subject that is not a string', 42]
+	])('refuses a verified token with %s', async (_, subject) => {
+		const token = await makeToken({ subject });
+		const result = await verifyAccess(requestWith(token), CONFIG, keySetFor);
+		expect(result).toEqual({ ok: false, reason: 'invalid-token', detail: 'no subject' });
+	});
+
+	it('refuses a token that is not valid until beyond the clock tolerance', async () => {
+		const now = Math.floor(Date.now() / 1000);
+		const token = await makeToken({ notBefore: now + CLOCK_TOLERANCE_SECONDS + 60 });
+		const result = await verifyAccess(requestWith(token), CONFIG, keySetFor);
+		expect(result).toMatchObject({ ok: false, reason: 'invalid-token', detail: /nbf/ });
 	});
 
 	it('refuses a request without a token', async () => {
@@ -259,6 +291,19 @@ describe('createAccessHandle', () => {
 		expect(logged).toContain('invalid-token');
 		expect(logged).not.toContain(token);
 		expect(logged).not.toContain(EMAIL);
+	});
+
+	it('answers 403 and logs the reason as error when reading the config throws', async () => {
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+		const env = {
+			get ACCESS_TEAM_DOMAIN(): string {
+				throw new Error('Unreadable');
+			}
+		};
+		const { response, resolve } = await runHandle(env, await makeToken());
+		expect(response.status).toBe(403);
+		expect(resolve).not.toHaveBeenCalled();
+		expect(JSON.stringify(warn.mock.calls)).toContain('(error)');
 	});
 
 	it('answers 403 to a request without a token when nothing is configured', async () => {

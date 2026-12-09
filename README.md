@@ -101,9 +101,10 @@ Sign-in is part of v0.01 rather than an epic of its own, so that nothing is ever
 ## Status
 
 The SvelteKit app is scaffolded on a Worker with a placeholder page that reads the schema version
-from a D1 database, and the Worker checks the Cloudflare Access token on every request. The Access
-application's AUD tag is not configured yet, so the built Worker refuses every request. The remote
-database and flights are not built yet.
+from a D1 database, and the Worker checks the Cloudflare Access token on every request that reaches
+SvelteKit. Static files and prerendered pages are served before that check, as the Development
+section says. The Access application's AUD tag is not configured yet, so the built Worker refuses
+every request that reaches the check. The remote database and flights are not built yet.
 
 ## Development
 
@@ -124,7 +125,8 @@ version. Run `npm ci` once, then `npm run db:migrate:local` once, then:
 
 CI runs `npm ci`, check, lint, test and build on every pull request and every push to `main`, then
 starts `npm run preview` and requires the built Worker to answer 403 to a request without an Access
-token, which proves the token check is live in the build.
+token, which proves the token check is live in the build. It also checks that the dev bypass below
+is in neither that build nor one made with `NODE_ENV=development`.
 
 The local D1 database lives in `.cloudflare/state/`, which `.gitignore` excludes, and
 `npm run db:migrate:local` is safe to run again. The database id is set only in `cloudflare.config.ts`,
@@ -139,8 +141,15 @@ Code that works in Node but not on Workers shows up only in `npm run preview` or
 a change to server code SHOULD be tried in `npm run preview` before it is merged.
 
 `npm run dev` skips the Access token check, because no Access sits in front of it, and treats every
-request as the fictional user `dev@example.invalid`. `npm run preview` does not skip it: `vite build`
-leaves the bypass out, so the built Worker MUST answer 403 to any request without a valid token.
+request as the fictional user `dev@example.invalid`. The bypass is chosen on SvelteKit's `dev` flag
+from `$app/env`, which only `vite dev` sets, and MUST NOT be chosen on `import.meta.env.DEV`, which
+follows `NODE_ENV`. `npm run preview` does not skip the check: `vite build` leaves the bypass out,
+whatever `NODE_ENV` says, so the built Worker MUST answer 403 to any request without a valid token.
+
+The check runs in SvelteKit's `handle` hook, so it covers every page, endpoint and form action. It
+does not cover static files (`static/`, `/_app/immutable/*`, `/_app/version.json`) or prerendered
+pages, which the Worker serves before SvelteKit runs. In production, Access in front of the Worker
+covers them.
 
 ## License
 

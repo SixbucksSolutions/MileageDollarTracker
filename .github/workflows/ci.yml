@@ -2,8 +2,9 @@
 #
 # RFC 2119 keywords; the capitals are load-bearing.
 #
-# Steps: install with the Node version in .nvmrc, then check, lint, test and build, then a smoke
-# test of the built Worker under "npm run preview". "npm run dev" runs server code in Node, but
+# Steps: install with the Node version in .nvmrc, then check, lint, test and build, then a check
+# that the dev bypass is not in the build, then a smoke test of the built Worker under
+# "npm run preview", then a NODE_ENV=development build and the same bypass check on it. "npm run dev" runs server code in Node, but
 # "npm run preview" runs the build in workerd, as Cloudflare does, so only the smoke test catches
 # code that works in Node and fails on Workers.
 #
@@ -13,6 +14,10 @@
 # The smoke test sends a request to "/" with no Cloudflare Access token, and SMOKE_ACCEPTED_STATUSES
 # MUST stay exactly 403, so that CI proves the Access token check is live in the built Worker. Any
 # other status, 200 included, means the check is missing from the build or the Worker is broken.
+#
+# The dev bypass of the Access check MUST NOT reach a build. scripts/check-no-dev-bypass.js
+# checks the build for it, and CI also rebuilds with NODE_ENV=development and checks again,
+# because a bypass chosen on NODE_ENV instead of the Vite command would ship in that build.
 
 name: CI
 
@@ -55,6 +60,8 @@ jobs:
       - run: npm run lint
       - run: npm test
       - run: npm run build
+      - name: Check the dev bypass is not in the build
+        run: node scripts/check-no-dev-bypass.js
 
       - name: Smoke test the built Worker under npm run preview
         env:
@@ -107,3 +114,10 @@ jobs:
           echo "Preview server log:"
           cat "$log"
           exit 1
+
+      - name: Build with NODE_ENV=development
+        run: npm run build
+        env:
+          NODE_ENV: development
+      - name: Check the dev bypass is not in the NODE_ENV=development build
+        run: node scripts/check-no-dev-bypass.js

@@ -2,8 +2,9 @@
 //
 // RFC 2119 keywords; the capitals are load-bearing.
 //
-// - This module MUST be used only when `import.meta.env.DEV` is true, as hooks.server.ts does.
-//   `vite build` replaces that with `false`, so this module is left out of the built Worker.
+// - This module MUST be used only when `dev` from `$app/env` is true, as hooks.server.ts does.
+//   SvelteKit makes `dev` false in `vite build` whatever NODE_ENV says, so this module is left out
+//   of the built Worker. It MUST NOT be chosen on `import.meta.env.DEV`, which follows NODE_ENV.
 
 import type { Handle } from '@sveltejs/kit/hooks';
 import type { AccessIdentity } from './access.ts';

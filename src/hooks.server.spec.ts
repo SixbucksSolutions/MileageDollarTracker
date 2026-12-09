@@ -1,10 +1,18 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEV_IDENTITY } from '#lib/server/dev-access.ts';
 
-// The Worker's variables as hooks.server.ts reads them from cloudflare:workers. The values are
-// fictional, and each test MAY change them before it imports the hook.
+// The Worker's variables as hooks.server.ts reads them from cloudflare:workers, with fictional
+// values that each test sets before it imports the hook.
 const workerEnv = vi.hoisted((): Record<string, string> => ({}));
 vi.mock('cloudflare:workers', () => ({ env: workerEnv }));
+
+// SvelteKit's `dev` flag, which each test sets before it imports the hook.
+const appEnv = vi.hoisted(() => ({ dev: false }));
+vi.mock('$app/env', () => ({
+	get dev() {
+		return appEnv.dev;
+	}
+}));
 
 function configure(env: Record<string, string>) {
 	for (const key of Object.keys(workerEnv)) delete workerEnv[key];
@@ -16,9 +24,9 @@ const CONFIGURED = {
 	ACCESS_AUD: '0123456789abcdef'.repeat(4)
 };
 
-/** Imports a fresh copy of the hook, as `npm run dev` (dev true) or the built Worker would. */
+/** Imports a fresh copy of the hook, as `vite dev` (dev true) or the built Worker would. */
 async function loadHandle(dev: boolean) {
-	vi.stubEnv('DEV', dev);
+	appEnv.dev = dev;
 	vi.resetModules();
 	return (await import('./hooks.server.ts')).handle;
 }
@@ -36,12 +44,10 @@ async function requestWithoutToken(handle: Awaited<ReturnType<typeof loadHandle>
 }
 
 afterEach(() => {
-	vi.unstubAllEnvs();
 	vi.restoreAllMocks();
 });
 
 describe('handle in hooks.server.ts', () => {
-	// Vitest runs with import.meta.env.DEV true, so these stub it false to stand in for the build.
 	it('answers 403 to a request without a token when dev is false', async () => {
 		configure(CONFIGURED);
 		vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -59,6 +65,14 @@ describe('handle in hooks.server.ts', () => {
 		const { response, resolve } = await requestWithoutToken(await loadHandle(false));
 		expect(response.status).toBe(403);
 		expect(resolve).not.toHaveBeenCalled();
+	});
+
+	it('answers 403 when dev is false even though Vitest sets import.meta.env.DEV', async () => {
+		configure(CONFIGURED);
+		vi.spyOn(console, 'warn').mockImplementation(() => {});
+		expect(import.meta.env.DEV).toBe(true);
+		const { response } = await requestWithoutToken(await loadHandle(false));
+		expect(response.status).toBe(403);
 	});
 
 	it('lets requests through as the dev identity when dev is true, and logs that once', async () => {

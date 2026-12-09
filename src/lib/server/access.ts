@@ -6,12 +6,14 @@
 //   signing keys, with the team domain as issuer and the application's AUD tag as audience.
 // - A missing or invalid token, or a missing or malformed team domain or AUD tag, MUST get 403,
 //   so a Worker deployed before Access is set up serves nothing.
+// - A verified token MUST also name a subject (`sub`). Access service tokens have an empty one,
+//   and they MUST be refused, because only a person signed in with Google is meant to get in.
 // - This module MUST NOT have a way past the check. The bypass for `npm run dev` lives in
-//   dev-access.ts, which hooks.server.ts uses only when `import.meta.env.DEV` is true, so
+//   dev-access.ts, which hooks.server.ts uses only when `dev` from `$app/env` is true, so
 //   `vite build` leaves it out of the built Worker.
 // - The 403 body and the log MUST NOT contain the token or the signed-in email.
 
-import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from 'jose';
+import { createRemoteJWKSet, jwtVerify, type JWTPayload, type JWTVerifyGetKey } from 'jose';
 import type { Handle } from '@sveltejs/kit/hooks';
 
 /** The header Cloudflare Access adds to each request it lets through. */
@@ -52,13 +54,32 @@ export interface AccessConfig {
 }
 
 /** Why a request was refused. It is logged, never sent to the client. */
-export type RefusalReason = 'config' | 'missing-token' | 'invalid-token';
+export type RefusalReason = 'config' | 'missing-token' | 'invalid-token' | 'error';
 
 export type AccessResult =
 	{ ok: true; identity: AccessIdentity } | { ok: false; reason: RefusalReason; detail?: string };
 
 /** Returns the key set that verifies tokens from the given team domain. */
 export type KeySetFor = (teamDomain: string) => JWTVerifyGetKey;
+
+/**
+ * How the team's keys are fetched and cached, at jose 6's defaults, stated here so that an
+ * upgrade cannot change them unseen.
+ *
+ * - `timeoutDuration`: a certs fetch is abandoned, and the request refused, after 5 seconds.
+ * - `cooldownDuration`: after a successful fetch, a token with an unknown key ID refetches the
+ *   keys at most once every 30 seconds, which covers Access rotating its keys.
+ * - `cacheMaxAge`: fetched keys are reused for 10 minutes, then fetched again.
+ *
+ * A failed fetch records no fetch time, so it sets no cooldown. On Workers, jose also does not
+ * share a fetch in progress between requests. While the certs URL is down, every request
+ * therefore makes its own fetch and waits up to `timeoutDuration` before it is refused.
+ */
+const REMOTE_KEY_SET_OPTIONS = {
+	timeoutDuration: 5_000,
+	cooldownDuration: 30_000,
+	cacheMaxAge: 600_000
+};
 
 const remoteKeySets = new Map<string, JWTVerifyGetKey>();
 
@@ -69,7 +90,10 @@ const remoteKeySets = new Map<string, JWTVerifyGetKey>();
 export const remoteKeySetFor: KeySetFor = (teamDomain) => {
 	let keySet = remoteKeySets.get(teamDomain);
 	if (!keySet) {
-		keySet = createRemoteJWKSet(new URL(`https://${teamDomain}/cdn-cgi/access/certs`));
+		keySet = createRemoteJWKSet(
+			new URL(`https://${teamDomain}/cdn-cgi/access/certs`),
+			REMOTE_KEY_SET_OPTIONS
+		);
 		remoteKeySets.set(teamDomain, keySet);
 	}
 	return keySet;
@@ -95,24 +119,29 @@ export async function verifyAccess(
 	const token = request.headers.get(ACCESS_TOKEN_HEADER);
 	if (!token) return { ok: false, reason: 'missing-token' };
 
+	let payload: JWTPayload;
 	try {
-		const { payload } = await jwtVerify(token, keySetFor(config.teamDomain), {
+		({ payload } = await jwtVerify(token, keySetFor(config.teamDomain), {
 			issuer: `https://${config.teamDomain}`,
 			audience: config.aud,
 			algorithms: ALGORITHMS,
 			clockTolerance: CLOCK_TOLERANCE_SECONDS,
 			requiredClaims: ['exp']
-		});
-		return {
-			ok: true,
-			identity: {
-				subject: typeof payload.sub === 'string' ? payload.sub : '',
-				email: typeof payload.email === 'string' ? payload.email : null
-			}
-		};
+		}));
 	} catch (error) {
 		return { ok: false, reason: 'invalid-token', detail: describeError(error) };
 	}
+
+	if (typeof payload.sub !== 'string' || payload.sub === '') {
+		return { ok: false, reason: 'invalid-token', detail: 'no subject' };
+	}
+	return {
+		ok: true,
+		identity: {
+			subject: payload.sub,
+			email: typeof payload.email === 'string' ? payload.email : null
+		}
+	};
 }
 
 /**
@@ -150,7 +179,9 @@ export function createAccessHandle(options: AccessHandleOptions): Handle {
 		try {
 			result = await verifyAccess(event.request, readAccessConfig(env), keySetFor);
 		} catch {
-			result = { ok: false, reason: 'config' };
+			// Reading the config or verifying threw something unexpected. The request is still
+			// refused, and the error is not logged in case it holds part of the token.
+			result = { ok: false, reason: 'error' };
 		}
 
 		if (!result.ok) {
