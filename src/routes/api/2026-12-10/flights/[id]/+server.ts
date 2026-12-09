@@ -1,4 +1,4 @@
-// One flight of API version 2026-12-09: `GET` reads it, `PUT` replaces its editable fields and
+// One flight of the current API version: `GET` reads it, `PUT` replaces its editable fields and
 // `DELETE` deletes it.
 //
 // RFC 2119 keywords; the capitals are load-bearing.

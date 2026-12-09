@@ -7,6 +7,7 @@
 		cabinLabel,
 		describeFlight,
 		formatCount,
+		formatFareClass,
 		formatFlightNumber,
 		formatFlownMiles,
 		formatPrice
@@ -80,7 +81,7 @@
 						<td>{flight.airline}</td>
 						<td>{formatFlightNumber(flight.flightNumber)}</td>
 						<td>{cabinLabel(flight.cabin)}</td>
-						<td>{flight.fareClass}</td>
+						<td>{formatFareClass(flight.fareClass)}</td>
 						<td>{formatPrice(flight.priceCents, flight.currency)}</td>
 						<td>{formatCount(flight.pqp)}</td>
 						<td>{flight.pqf ? 'Yes' : 'No'}</td>

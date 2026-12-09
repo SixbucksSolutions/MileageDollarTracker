@@ -75,7 +75,7 @@ Decided 2026-12-08:
 | Sign-in | Cloudflare Access with Google login, in front of every route |
 | Tooling | SvelteKit 3 with `@sveltejs/adapter-cloudflare`, and Cloudflare's `cf` CLI rather than `wrangler`, which Cloudflare's docs now describe as replaced (added 2026-12-09) |
 | Deploys | GitHub Actions only, with the Cloudflare token kept as a repository secret |
-| API | A JSON API under `/api/<version>/`, where the version is the date its contract was set, such as `/api/2026-12-09/` (Terry, 2026-12-09: "date rev the API. /api/YYYY-MM-DD/..."), with HTTP verbs on resources: `GET` and `POST .../flights`, and `GET`, `PUT` and `DELETE .../flights/<id>`. A new method or a breaking change MUST get a new date, and a deployed version's contract MUST NOT change in a way that breaks a caller. A backwards-compatible change, such as a new optional field, keeps the date (Terry, 2026-12-09: "Only bump date on new methods or breaking changes, backwards compat can keep same date"). The pages write through it, and later work such as the import and the export builds on it (Terry, 2026-12-09: "Let's pull API enhancements in as early as possible, a lot of work falls out of that"). It sits behind the same Access check as every page |
+| API | A JSON API under `/api/<version>/`, where the version is the date its contract was set, such as `/api/2026-12-10/` (Terry, 2026-12-09: "date rev the API. /api/YYYY-MM-DD/..."), with HTTP verbs on resources: `GET` and `POST .../flights`, `GET`, `PUT` and `DELETE .../flights/<id>`, and `POST .../flights/imports` for a bulk import. A new method or a breaking change MUST get a new date, and a deployed version's contract MUST NOT change in a way that breaks a caller. A backwards-compatible change, such as a new optional field, keeps the date (Terry, 2026-12-09: "Only bump date on new methods or breaking changes, backwards compat can keep same date"). The pages write through it, and later work such as the import and the export builds on it (Terry, 2026-12-09: "Let's pull API enhancements in as early as possible, a lot of work falls out of that"). It sits behind the same Access check as every page |
 | Browser | JavaScript is required, through v1.0 (Terry, 2026-12-09: "let's require JS for v1.0. as I'm the only user it's very safe. Simplifies a lot"). Pages need not work without it, and show a notice when it is off. The browsers are current Chrome on Terry's PC and Chrome on iOS 27.2, which runs Safari's engine, on an iPhone 16 Pro (402 by 874 CSS pixels in portrait, at 3 device pixels per CSS pixel), and the app is built for ECMAScript 2025 and refuses an older browser with a notice (Terry, 2026-12-09: "Not just ANY JS but recent JS"). The server still checks every request in full, because a request does not have to come from the app's own pages |
 
 **Why Cloudflare over AWS serverless:** the app has one user and a few dozen visits a year, so load
@@ -139,9 +139,9 @@ AUD tag, and every push to `main` migrates the remote database and deploys the W
 
 The airport table (card #41) is committed as `src/lib/airports-data.ts`: 698 airports in the US and its territories with an IATA
 code and scheduled service, from OurAirports' public-domain data, and `src/lib/airports.ts` looks a
-code up and searches the table. Nothing uses it yet; the form and the rules will (#44 to #46).
-The airport input (card #45), `src/lib/components/AirportInput.svelte`, suggests airports from that table as a
-code is typed, but no page uses it yet; the flight form will (#46).
+code up and searches the table. The form and the API refuse an origin or destination that is not
+in it (#44). The airport input (card #45), `src/lib/components/AirportInput.svelte`, suggests
+airports from that table as a code is typed, but no page uses it yet; the flight form will (#46).
 
 v0.01, Skeleton and sign-in, was demonstrated on 2026-12-09: Terry signed in with Google and
 the deployed page showed schema version 1.
@@ -151,12 +151,28 @@ version 2, and the app lists flights at `/flights`, adds them at `/flights/new`,
 `/flights/<uuid>`, and deletes them only from the list, through a confirmation dialog. Every write goes
 through the JSON API below, and JavaScript is required. A flight's id is a lower-case UUIDv4 (migration `0004`, schema
 version 4, added 2026-12-09), and a route answers 404 to any other id, an old integer one included.
+Migration `0005`, at schema version 5, rebuilds the table with the UUID as its primary key and no
+integer id, and makes the cabin, fare class and price nullable. The list and the edit page show an
+unknown one as blank, and the form can leave each blank: the cabin's blank choice is "Not known",
+and a blank price is saved as null.
 
-The JSON API of version `2026-12-09` serves the flights at `/api/2026-12-09/flights` (`GET` and
-`POST`) and `/api/2026-12-09/flights/<id>` (`GET`, `PUT` and `DELETE`). Its errors are
+The JSON API of version `2026-12-10` serves the flights at `/api/2026-12-10/flights` (`GET` and
+`POST`) and `/api/2026-12-10/flights/<id>` (`GET`, `PUT` and `DELETE`), and a bulk import at
+`/api/2026-12-10/flights/imports` (`POST`). Version `2026-12-09` is retired, because the app's pages
+were its only caller, and answers 404 like any other version the app does not serve. `cabin`,
+`fareClass` and `priceCents` are optional: a missing or `null` one is saved and returned as `null`,
+and any other value is checked by the same rule as before. An origin or destination that is not a
+code in the airport table is refused, and a known code in lower case is saved in capitals. The
+import takes `{ "flights": [ ... ] }`, each flight as a `POST` takes it, and saves every flight in
+one D1 batch or none: a 400 lists each invalid flight's index and field errors under `invalid`, and
+a 409 lists under `duplicates` each flight with the same departure date, flight number, origin and
+destination as a saved flight (`savedId`) or an earlier flight of the body (`duplicateOf`). A 201
+answers `{ "flights": [ ... ] }`, with their ids, in the order sent. An import holds at most 1,000
+flights, and more is a 413. A single `POST` does not check for duplicates. Errors are
 `application/problem+json`, a `POST` or `PUT` whose body is not `application/json` is answered with
-415, a body of more than 64 KiB with 413, any other method with 405 and an `Allow` header, and any
-other path under `/api/`, an unserved version included, with 404. It sends no CORS headers.
+415, a body of more than 64 KiB, or 1 MiB for an import, with 413, any other method with 405 and an
+`Allow` header, and any other path under `/api/`, an unserved version included, with 404. It sends
+no CORS headers.
 `flightNumber` is null for a flight saved before migration 0003, and the API requires one on a
 `POST` or `PUT`, so a `PUT` of such a flight's own body is a 400 until a number is supplied. SvelteKit answers
 two cases before the Access hook runs, and neither is problem JSON: a 308 redirect for a trailing

@@ -21,6 +21,7 @@
 
 <FlightForm
 	values={data.values}
+	currency={data.currency}
 	submitLabel="Save changes"
 	save={(value: FlightFormValue) => updateFlight(fetch, params.id, value)}
 />

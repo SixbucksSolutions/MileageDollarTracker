@@ -5,6 +5,10 @@
 // - The values are typed in JSON: a number is a JSON number, `priceCents` is a whole number of
 //   cents and `pqf` is a boolean. A value of the wrong type is refused with a message for its
 //   field, and nothing is converted: `"5"` is not 5, and `1` is not `true`.
+// - `cabin`, `fareClass`, `priceCents` and `flownMiles` are optional: a missing or `null` value is
+//   read as missing, which the rules accept and the server saves as null. Any other value MUST be
+//   of the field's type and pass its rule, so an empty string is refused, as it was before the
+//   fields were optional.
 // - Every rule that decides whether a value is acceptable is in `flight-rules.ts`, which the form
 //   uses as well. This file reads JSON types and nothing else.
 // - `id`, `airline` and `currency` are read-only. They MUST be ignored when a body carries them,
@@ -59,8 +63,9 @@ const readOnly: ReadonlySet<string> = new Set(READ_ONLY_FIELDS);
 
 /**
  * Validates a parsed JSON body as a flight's editable fields. A required field that is missing or
- * `null` is refused, an optional one (`flownMiles`) that is missing or `null` becomes `null`, and
- * a field of the wrong JSON type is refused. It returns every refusal at once, one per field.
+ * `null` is refused, an optional one (`cabin`, `fareClass`, `priceCents` and `flownMiles`) that is
+ * missing or `null` becomes `null`, and a field of the wrong JSON type is refused. It returns every
+ * refusal at once, one per field.
  */
 export function parseFlightJson(body: unknown): FlightJsonResult {
 	if (typeof body !== 'object' || body === null || Array.isArray(body)) {
@@ -85,12 +90,18 @@ export function parseFlightJson(body: unknown): FlightJsonResult {
 	};
 
 	// Each of these reads a field as one JSON type. A missing or null value is refused, and so is a
-	// value of another type, except that a missing optional number is `null`.
+	// value of another type, except that a missing optional value is `null`.
 	const text = (name: (typeof EDITABLE_FIELDS)[number]): string => {
 		const value = raw(name);
 		if (typeof value === 'string') return value;
 		readErrors.set(name, value === undefined ? JSON_MESSAGES.required : JSON_MESSAGES.notString);
 		return '';
+	};
+	const optionalText = (name: (typeof EDITABLE_FIELDS)[number]): string | null => {
+		const value = raw(name);
+		if (typeof value === 'string') return value;
+		if (value !== undefined) readErrors.set(name, JSON_MESSAGES.notString);
+		return null;
 	};
 	const number = (name: (typeof EDITABLE_FIELDS)[number], optional = false): number | null => {
 		const value = raw(name);
@@ -114,9 +125,9 @@ export function parseFlightJson(body: unknown): FlightJsonResult {
 		origin: text('origin'),
 		destination: text('destination'),
 		flightNumber: number('flightNumber'),
-		cabin: text('cabin'),
-		fareClass: text('fareClass'),
-		priceCents: number('priceCents'),
+		cabin: optionalText('cabin'),
+		fareClass: optionalText('fareClass'),
+		priceCents: number('priceCents', true),
 		pqp: number('pqp'),
 		pqf: flag('pqf'),
 		flownMiles: number('flownMiles', true)

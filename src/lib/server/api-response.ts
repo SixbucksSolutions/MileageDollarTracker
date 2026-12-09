@@ -14,8 +14,9 @@
 //   attempt to read an answer, and the check for JSON below stops that page from writing, because
 //   a cross-site form can only send form-encoded or plain text.
 // - Every answer MUST say `no-store`, because it holds personal data.
-// - A body MUST NOT be read past `MAX_BODY_BYTES`. A request that declares more in `Content-Length`
-//   is answered with 413 before its body is read, and one that has no `Content-Length`, or whose
+// - A body MUST NOT be read past its endpoint's limit: `MAX_BODY_BYTES` for one flight, and a larger
+//   one that the bulk import sets for itself. A request that declares more in `Content-Length` is
+//   answered with 413 before its body is read, and one that has no `Content-Length`, or whose
 //   `Content-Length` is wrong, is answered with 413 as soon as the bytes read pass the limit.
 import { isHttpError, isRedirect, type RequestEvent } from '@sveltejs/kit';
 
@@ -33,6 +34,7 @@ const TITLES: Record<number, string> = {
 	400: 'Bad Request',
 	404: 'Not Found',
 	405: 'Method Not Allowed',
+	409: 'Conflict',
 	413: 'Content Too Large',
 	415: 'Unsupported Media Type',
 	500: 'Internal Server Error'
@@ -49,6 +51,11 @@ export interface ProblemOptions {
 	errors?: Record<string, string>;
 	/** Headers to add, such as `Allow` on a 405. */
 	headers?: Record<string, string>;
+	/**
+	 * Members to add to the body, as RFC 9457 allows, such as the bulk import's list of the flights
+	 * it refused. A name that a problem already has is not replaced.
+	 */
+	extensions?: Record<string, unknown>;
 }
 
 /** Builds an `application/problem+json` answer. */
@@ -56,13 +63,16 @@ export function problem(status: number, detail: string, options: ProblemOptions 
 	const headers = baseHeaders();
 	headers.set('content-type', PROBLEM_CONTENT_TYPE);
 	for (const [name, value] of Object.entries(options.headers ?? {})) headers.set(name, value);
-	const body = {
+	const body: Record<string, unknown> = {
 		type: 'about:blank',
 		title: TITLES[status] ?? 'Error',
 		status,
 		detail,
 		...(options.errors === undefined ? {} : { errors: options.errors })
 	};
+	for (const [name, value] of Object.entries(options.extensions ?? {})) {
+		if (!Object.hasOwn(body, name)) body[name] = value;
+	}
 	return new Response(JSON.stringify(body), { status, headers });
 }
 
@@ -138,17 +148,19 @@ export function refuseNonJson(request: Request): Response | null {
 
 /**
  * Reads the body as JSON, or returns the answer for a body that cannot be used: 413 when it is
- * larger than `MAX_BODY_BYTES`, and 400 when it is empty or not JSON. The size is checked against
- * `Content-Length` before the body is read, and against the bytes read while it is, so a
- * `Content-Length` that is missing or wrong does not let a large body through.
+ * larger than `maxBytes`, which is `MAX_BODY_BYTES` unless the endpoint sets its own, and 400 when
+ * it is empty or not JSON. The size is checked against `Content-Length` before the body is read,
+ * and against the bytes read while it is, so a `Content-Length` that is missing or wrong does not
+ * let a large body through.
  */
 export async function readJson(
-	request: Request
+	request: Request,
+	maxBytes: number = MAX_BODY_BYTES
 ): Promise<{ ok: true; body: unknown } | { ok: false; response: Response }> {
-	const tooLarge = () => problem(413, `The body is larger than ${MAX_BODY_BYTES} bytes.`);
+	const tooLarge = () => problem(413, `The body is larger than ${maxBytes} bytes.`);
 
 	const declared = request.headers.get('content-length');
-	if (declared !== null && Number(declared) > MAX_BODY_BYTES) {
+	if (declared !== null && Number(declared) > maxBytes) {
 		return { ok: false, response: tooLarge() };
 	}
 
@@ -160,7 +172,7 @@ export async function readJson(
 			const chunk = await reader?.read();
 			if (chunk === undefined || chunk.done) break;
 			total += chunk.value.byteLength;
-			if (total > MAX_BODY_BYTES) {
+			if (total > maxBytes) {
 				await reader?.cancel();
 				return { ok: false, response: tooLarge() };
 			}

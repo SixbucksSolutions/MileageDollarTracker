@@ -14,11 +14,11 @@ import { startTestDb, type TestDb } from '#lib/server/test-support/miniflare-d1.
 // The route is imported after the platform module, which puts the adapter's platform in place.
 const { GET, POST, fallback } = await import('./+server.ts');
 
-// Every value is fictional: made-up routes on dates far in the past or the future.
+// Every flight is fictional: real airport codes, which the API requires, on dates far in the future.
 const sample: FlightInput = {
 	departureDate: '2199-11-30',
-	origin: 'ZZA',
-	destination: 'ZZB',
+	origin: 'ORD',
+	destination: 'DEN',
 	flightNumber: 4321,
 	cabin: 'premium_economy',
 	fareClass: 'Q',
@@ -58,7 +58,7 @@ function post(call: ApiCall) {
 	return POST(apiEvent(flightsPath(), { method: 'POST', ...call }) as unknown as Event);
 }
 
-describe('GET /api/2026-12-09/flights', () => {
+describe(`GET ${flightsPath()}`, () => {
 	it('answers 200 with an empty JSON array when there are no flights', async () => {
 		const response = await get();
 		expect(response.status).toBe(200);
@@ -84,8 +84,8 @@ describe('GET /api/2026-12-09/flights', () => {
 			{
 				id,
 				departureDate: '2199-11-30',
-				origin: 'ZZA',
-				destination: 'ZZB',
+				origin: 'ORD',
+				destination: 'DEN',
 				airline: 'UA',
 				flightNumber: 4321,
 				cabin: 'premium_economy',
@@ -121,11 +121,11 @@ describe('GET /api/2026-12-09/flights', () => {
 	});
 });
 
-describe('POST /api/2026-12-09/flights', () => {
+describe(`POST ${flightsPath()}`, () => {
 	const body = {
 		departureDate: '2199-11-30',
-		origin: 'ZZA',
-		destination: 'ZZB',
+		origin: 'ORD',
+		destination: 'DEN',
 		flightNumber: 4321,
 		cabin: 'premium_economy',
 		fareClass: 'Q',
@@ -141,7 +141,6 @@ describe('POST /api/2026-12-09/flights', () => {
 		expect(response.headers.get('content-type')).toBe('application/json');
 		const flight = await response.json<{ id: string }>();
 		expect(flight.id).toMatch(uuidV4);
-		expect(response.headers.get('location')).toBe(`/api/2026-12-09/flights/${flight.id}`);
 		expect(response.headers.get('location')).toBe(flightPath(flight.id));
 		expect(flight).toEqual({ ...body, id: flight.id, airline: 'UA', currency: 'USD' });
 		expect(corsHeaders(response)).toEqual([]);
@@ -210,15 +209,63 @@ describe('POST /api/2026-12-09/flights', () => {
 		const problem = await expectProblem(response, 400);
 		expect(problem.errors).toEqual({
 			departureDate: 'Enter a real date as YYYY-MM-DD, such as 2199-11-30.',
-			origin: 'Enter a three-letter airport code, such as AAA.',
+			origin: 'Enter a three-letter airport code, such as ORD.',
 			pqp: 'Enter PQP as a whole number of zero or more, such as 1250.'
 		});
 		expect(await listFlights(db)).toEqual([]);
 	});
 
+	it('stores a missing or null cabin, fareClass and priceCents as null, and returns null', async () => {
+		const unknown = { cabin: null, fareClass: null, priceCents: null };
+		const left = omit(omit(omit(body, 'cabin'), 'fareClass'), 'priceCents');
+		for (const json of [left, { ...body, ...unknown }]) {
+			const response = await post({ json });
+			expect(response.status).toBe(201);
+			const flight = await response.json<{ id: string }>();
+			expect(flight).toEqual({
+				...body,
+				...unknown,
+				id: flight.id,
+				airline: 'UA',
+				currency: 'USD'
+			});
+			expect(await getFlight(db, flight.id)).toMatchObject(unknown);
+		}
+		expect(await listFlights(db)).toHaveLength(2);
+	});
+
+	it('keeps the rules for a cabin, fareClass and priceCents that is not null', async () => {
+		const problem = await expectProblem(
+			await post({ json: { ...body, cabin: '', fareClass: '', priceCents: -1 } }),
+			400
+		);
+		expect(problem.errors).toEqual({
+			cabin: 'Choose a cabin.',
+			fareClass: 'Enter a one-letter fare class, such as Y.',
+			priceCents: 'Enter a price of zero or more.'
+		});
+		expect(await listFlights(db)).toEqual([]);
+	});
+
+	it('refuses an airport code that is not in the airport table, and writes nothing', async () => {
+		const problem = await expectProblem(
+			await post({ json: { ...body, origin: 'ZZZ', destination: 'zzz' } }),
+			400
+		);
+		const message =
+			'This code is not in the airport list, which holds US airports with scheduled service.';
+		expect(problem.errors).toEqual({ origin: message, destination: message });
+		expect(await listFlights(db)).toEqual([]);
+	});
+
+	it('upper-cases a known code sent in lower case', async () => {
+		const response = await post({ json: { ...body, origin: ' sfo ', destination: 'iah' } });
+		expect(await response.json()).toMatchObject({ origin: 'SFO', destination: 'IAH' });
+	});
+
 	it('answers 400 for a missing required field, and for a null one', async () => {
-		const missing = await expectProblem(await post({ json: omit(body, 'cabin') }), 400);
-		expect(Object.keys(missing.errors ?? {})).toEqual(['cabin']);
+		const missing = await expectProblem(await post({ json: omit(body, 'pqp') }), 400);
+		expect(Object.keys(missing.errors ?? {})).toEqual(['pqp']);
 		const nulled = await expectProblem(await post({ json: { ...body, flightNumber: null } }), 400);
 		expect(Object.keys(nulled.errors ?? {})).toEqual(['flightNumber']);
 		expect(await listFlights(db)).toEqual([]);
@@ -273,7 +320,7 @@ describe('POST /api/2026-12-09/flights', () => {
 	});
 
 	it.each([
-		['form-encoded', 'application/x-www-form-urlencoded', 'origin=ZZA'],
+		['form-encoded', 'application/x-www-form-urlencoded', 'origin=ORD'],
 		['multipart', 'multipart/form-data; boundary=x', '--x--'],
 		['plain text', 'text/plain', JSON.stringify(body)],
 		['a lookalike type', 'application/jsonp', JSON.stringify(body)],
@@ -296,7 +343,7 @@ describe('POST /api/2026-12-09/flights', () => {
 	});
 });
 
-describe('every other method on /api/2026-12-09/flights', () => {
+describe(`every other method on ${flightsPath()}`, () => {
 	it.each(['PUT', 'PATCH', 'DELETE', 'OPTIONS', 'QUERY'])(
 		'answers %s with 405 as problem JSON, an Allow header and no CORS header',
 		async (method) => {
@@ -318,8 +365,8 @@ describe('the rules, shared with the form', () => {
 			await post({
 				json: {
 					departureDate: '2199-11-30',
-					origin: 'ZZA',
-					destination: 'zza',
+					origin: 'ORD',
+					destination: 'ord',
 					flightNumber: 10000,
 					cabin: 'steerage',
 					fareClass: 'QQ',

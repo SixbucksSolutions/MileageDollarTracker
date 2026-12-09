@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { setWorkerEnv } from '#lib/server/test-support/platform.ts';
-import { flightPath } from '#lib/api.ts';
+import { flightPath, flightsPath } from '#lib/api.ts';
 import { createFlight, getFlight, listFlights, type FlightInput } from '#lib/server/flights.ts';
 import {
 	apiEvent,
@@ -14,11 +14,11 @@ import { startTestDb, type TestDb } from '#lib/server/test-support/miniflare-d1.
 // The route is imported after the platform module, which puts the adapter's platform in place.
 const { GET, PUT, DELETE, fallback } = await import('./+server.ts');
 
-// Every value is fictional: made-up routes on dates far in the past or the future.
+// Every flight is fictional: real airport codes, which the API requires, on dates far in the future.
 const sample: FlightInput = {
 	departureDate: '2199-11-30',
-	origin: 'ZZA',
-	destination: 'ZZB',
+	origin: 'ORD',
+	destination: 'DEN',
 	flightNumber: 4321,
 	cabin: 'premium_economy',
 	fareClass: 'Q',
@@ -31,8 +31,8 @@ const sample: FlightInput = {
 /** A valid replacement, different from `sample` in every field. */
 const replacement = {
 	departureDate: '1901-03-04',
-	origin: 'ZZC',
-	destination: 'ZZD',
+	origin: 'SFO',
+	destination: 'IAH',
 	flightNumber: 8765,
 	cabin: 'business',
 	fareClass: 'J',
@@ -70,7 +70,7 @@ function call(handler: typeof GET, id: string, extra: ApiCall = {}): Promise<Res
 	);
 }
 
-describe('GET /api/2026-12-09/flights/<id>', () => {
+describe(`GET ${flightsPath()}/<id>`, () => {
 	it('answers 200 with the flight', async () => {
 		const id = await createFlight(db, sample);
 		const response = await call(GET, id);
@@ -97,7 +97,7 @@ describe('GET /api/2026-12-09/flights/<id>', () => {
 	});
 });
 
-describe('PUT /api/2026-12-09/flights/<id>', () => {
+describe(`PUT ${flightsPath()}/<id>`, () => {
 	it('answers 200 with the flight, and replaces every editable field', async () => {
 		const id = await createFlight(db, sample);
 		const response = await call(PUT, id, { method: 'PUT', json: replacement });
@@ -118,6 +118,33 @@ describe('PUT /api/2026-12-09/flights/<id>', () => {
 		await call(PUT, id, { method: 'PUT', json: replacement });
 		await call(PUT, id, { method: 'PUT', json: { ...replacement, flownMiles: null } });
 		expect((await getFlight(db, id))?.flownMiles).toBeNull();
+	});
+
+	it('turns a missing or null cabin, fareClass and priceCents into null', async () => {
+		const id = await createFlight(db, sample);
+		const unknown = { cabin: null, fareClass: null, priceCents: null };
+		const left = omit(omit(omit(replacement, 'cabin'), 'fareClass'), 'priceCents');
+		const response = await call(PUT, id, { method: 'PUT', json: left });
+		expect(response.status).toBe(200);
+		expect(await response.json()).toMatchObject(unknown);
+		expect(await getFlight(db, id)).toMatchObject(unknown);
+
+		await call(PUT, id, { method: 'PUT', json: replacement });
+		await call(PUT, id, { method: 'PUT', json: { ...replacement, ...unknown } });
+		expect(await getFlight(db, id)).toMatchObject(unknown);
+	});
+
+	it('refuses an airport code that is not in the airport table, and changes nothing', async () => {
+		const id = await createFlight(db, sample);
+		const problem = await expectProblem(
+			await call(PUT, id, { method: 'PUT', json: { ...replacement, destination: 'ZZZ' } }),
+			400
+		);
+		expect(problem.errors).toEqual({
+			destination:
+				'This code is not in the airport list, which holds US airports with scheduled service.'
+		});
+		expect(await getFlight(db, id)).toEqual({ ...sample, id, airline: 'UA', currency: 'USD' });
 	});
 
 	it('answers 400 for a missing required field, and changes nothing', async () => {
@@ -167,7 +194,7 @@ describe('PUT /api/2026-12-09/flights/<id>', () => {
 			400
 		);
 		expect(Object.keys(problem.errors ?? {})).toEqual([field]);
-		expect((await getFlight(db, id))?.origin).toBe('ZZA');
+		expect((await getFlight(db, id))?.origin).toBe('ORD');
 	});
 
 	it('answers 400 for a body that is not valid JSON, or not an object', async () => {
@@ -195,7 +222,7 @@ describe('PUT /api/2026-12-09/flights/<id>', () => {
 			}),
 			413
 		);
-		expect((await getFlight(db, id))?.origin).toBe('ZZA');
+		expect((await getFlight(db, id))?.origin).toBe('ORD');
 	});
 
 	it('answers 400, keyed flightNumber, to a PUT of the GET body of a flight with no flight number', async () => {
@@ -239,7 +266,7 @@ describe('PUT /api/2026-12-09/flights/<id>', () => {
 	});
 
 	it.each([
-		['form-encoded', 'application/x-www-form-urlencoded', 'origin=ZZC'],
+		['form-encoded', 'application/x-www-form-urlencoded', 'origin=SFO'],
 		['plain text', 'text/plain', JSON.stringify(replacement)]
 	])('answers 415 to a %s body before anything else, and writes nothing', async (_, type, raw) => {
 		const id = await createFlight(db, sample);
@@ -262,7 +289,7 @@ describe('PUT /api/2026-12-09/flights/<id>', () => {
 	});
 });
 
-describe('DELETE /api/2026-12-09/flights/<id>', () => {
+describe(`DELETE ${flightsPath()}/<id>`, () => {
 	it('answers 204 with no body, and deletes the flight', async () => {
 		const id = await createFlight(db, sample);
 		const other = await createFlight(db, { ...sample, departureDate: '2199-01-01' });
@@ -289,7 +316,7 @@ describe('DELETE /api/2026-12-09/flights/<id>', () => {
 	});
 });
 
-describe('every other method on /api/2026-12-09/flights/<id>', () => {
+describe(`every other method on ${flightsPath()}/<id>`, () => {
 	it.each(['POST', 'PATCH', 'OPTIONS', 'QUERY'])(
 		'answers %s with 405 as problem JSON, an Allow header and no CORS header',
 		async (method) => {

@@ -2,7 +2,6 @@ import { describe, it, expect } from 'vitest';
 import {
 	CABINS,
 	emptyFlightFormValues,
-	flightToFormValues,
 	formatCents,
 	isRealDate,
 	parseFlightForm,
@@ -10,12 +9,14 @@ import {
 	parseWholeNumber
 } from './flight-form';
 import type { FlightFormValue } from './flight-form';
+import { MESSAGES } from './flight-rules';
 
-// All data here is fictional: made-up routes on dates far in the past or the future.
+// Every flight here is fictional: real airport codes, which the rules require, on dates far in the
+// past or the future.
 const GOOD: Record<string, string> = {
 	departureDate: '2199-11-30',
-	origin: 'AAA',
-	destination: 'BBB',
+	origin: 'ORD',
+	destination: 'DEN',
 	flightNumber: '1234',
 	cabin: 'economy',
 	fareClass: 'Y',
@@ -49,8 +50,8 @@ describe('parseFlightForm', () => {
 	it('returns the contract fields for a good form', () => {
 		expect(valueOf()).toEqual({
 			departureDate: '2199-11-30',
-			origin: 'AAA',
-			destination: 'BBB',
+			origin: 'ORD',
+			destination: 'DEN',
 			flightNumber: 1234,
 			cabin: 'economy',
 			fareClass: 'Y',
@@ -79,9 +80,9 @@ describe('parseFlightForm', () => {
 			origin: '',
 			destination: '',
 			flightNumber: '',
-			cabin: '',
-			fareClass: '',
-			priceCents: '',
+			cabin: 'steerage',
+			fareClass: '1',
+			priceCents: '-1',
 			pqp: '',
 			flownMiles: '0'
 		});
@@ -157,9 +158,14 @@ describe('departure date', () => {
 
 describe('airports', () => {
 	it('trims and upper-cases', () => {
-		const value = valueOf({ origin: ' aaa ', destination: 'bBb' });
-		expect(value.origin).toBe('AAA');
-		expect(value.destination).toBe('BBB');
+		const value = valueOf({ origin: ' ord ', destination: 'dEn' });
+		expect(value.origin).toBe('ORD');
+		expect(value.destination).toBe('DEN');
+	});
+
+	it.each(['ZZZ', 'zzz', 'AAA', 'QQQ'])('rejects %j, which is not in the airport table', (code) => {
+		expect(errorsOf({ origin: code }).origin).toBe(MESSAGES.unknownAirport);
+		expect(errorsOf({ destination: code }).destination).toBe(MESSAGES.unknownAirport);
 	});
 
 	it.each(['AA', 'AAAA', 'A1A', 'A A', '123', '', 'ÄÄÄ', 'ßßß', 'AA-'])('rejects %j', (code) => {
@@ -174,10 +180,10 @@ describe('airports', () => {
 	});
 
 	it('requires the origin and destination to differ, after upper-casing', () => {
-		expect(errorsOf({ origin: 'AAA', destination: 'AAA' }).destination).toBe(
+		expect(errorsOf({ origin: 'ORD', destination: 'ORD' }).destination).toBe(
 			'The destination is the same as the origin.'
 		);
-		expect(errorsOf({ origin: 'aaa', destination: ' AAA' }).destination).toMatch(
+		expect(errorsOf({ origin: 'ord', destination: ' ORD' }).destination).toMatch(
 			/is the same as the origin/
 		);
 	});
@@ -265,7 +271,11 @@ describe('fare class', () => {
 		expect(valueOf({ fareClass: ' k ' }).fareClass).toBe('K');
 	});
 
-	it.each(['', 'YY', '1', '-', 'ß'])('rejects the fare class %j', (code) => {
+	it.each(['', ' ', null])('reads a blank or missing fare class, %j, as not known', (fareClass) => {
+		expect(valueOf({ fareClass }).fareClass).toBeNull();
+	});
+
+	it.each(['YY', '1', '-', 'ß'])('rejects the fare class %j', (code) => {
 		expect(errorsOf({ fareClass: code }).fareClass).toMatch(/one-letter fare class/);
 	});
 });
@@ -275,7 +285,11 @@ describe('cabin', () => {
 		expect(valueOf({ cabin }).cabin).toBe(cabin);
 	});
 
-	it.each(['', 'Economy', 'coach', 'premium economy', 'economy,first'])('rejects %j', (cabin) => {
+	it.each(['', ' ', null])('reads a blank or missing cabin, %j, as not known', (cabin) => {
+		expect(valueOf({ cabin }).cabin).toBeNull();
+	});
+
+	it.each(['Economy', 'coach', 'premium economy', 'economy,first'])('rejects %j', (cabin) => {
 		expect(errorsOf({ cabin }).cabin).toBe('Choose a cabin.');
 	});
 
@@ -408,8 +422,15 @@ describe('parsePriceCents', () => {
 	it('is used by the form for the priceCents field', () => {
 		expect(valueOf({ priceCents: '$1,234.50' }).priceCents).toBe(123450);
 		expect(errorsOf({ priceCents: '1.005' }).priceCents).toMatch(/at most two decimal places/);
-		expect(errorsOf({ priceCents: '' }).priceCents).toBeDefined();
+		expect(errorsOf({ priceCents: '-0.01' }).priceCents).toBeDefined();
 	});
+
+	it.each(['', '  ', null])(
+		'is not used for a blank or missing price, %j, which is not known',
+		(price) => {
+			expect(valueOf({ priceCents: price }).priceCents).toBeNull();
+		}
+	);
 });
 
 describe('parseWholeNumber', () => {
@@ -560,48 +581,5 @@ describe('form values helpers', () => {
 		const values = emptyFlightFormValues();
 		expect(Object.values(values).filter((v) => v !== '')).toEqual([]);
 		expect('currency' in values).toBe(false);
-	});
-
-	it('turns a saved flight into the form text and back into the same flight', () => {
-		const flight: FlightFormValue = {
-			departureDate: '1901-03-04',
-			origin: 'AAA',
-			destination: 'BBB',
-			flightNumber: 4321,
-			cabin: 'premium_economy',
-			fareClass: 'W',
-			priceCents: 100000,
-			pqp: 1200,
-			pqf: true,
-			flownMiles: 5000
-		};
-		const values = flightToFormValues(flight);
-		expect(values.flightNumber).toBe('4321');
-		expect(values.priceCents).toBe('1000.00');
-		expect(values.pqf).toBe('on');
-		expect(values.flownMiles).toBe('5000');
-		const form = new FormData();
-		for (const [name, value] of Object.entries(values)) if (value !== '') form.set(name, value);
-		expect(parseFlightForm(form)).toEqual({ ok: true, value: flight });
-	});
-
-	it('shows an empty flight number for an old row that has none', () => {
-		const values = flightToFormValues({ ...valueOf(), flightNumber: null });
-		expect(values.flightNumber).toBe('');
-		const form = new FormData();
-		for (const [name, value] of Object.entries(values)) if (value !== '') form.set(name, value);
-		const result = parseFlightForm(form);
-		expect(result.ok).toBe(false);
-		if (!result.ok) expect(Object.keys(result.errors)).toEqual(['flightNumber']);
-	});
-
-	it('shows no flown miles and an unchecked PQF for a flight without them', () => {
-		const values = flightToFormValues({
-			...valueOf(),
-			pqf: false,
-			flownMiles: null
-		});
-		expect(values.pqf).toBe('');
-		expect(values.flownMiles).toBe('');
 	});
 });

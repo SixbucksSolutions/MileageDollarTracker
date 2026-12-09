@@ -5,15 +5,18 @@
 // Every query MUST use bound parameters, and a value MUST NOT be interpolated into SQL. Money is
 // integer cents, and nothing here converts it to a float.
 //
-// A flight's id is a UUIDv4, kept in the `uuid` column and written by `createFlight` from
-// `crypto.randomUUID()`. The integer `id` column stays until v0.03's table rebuild, so no code here
-// reads, writes or returns it, and nothing outside this file ever sees it: a query keys on `uuid`,
-// and an update never changes it. The one use of the integer key is the migration's trigger
-// `flights_fill_uuid`, which fills a row that arrived without a uuid.
+// A flight's id is a UUIDv4, kept in the `uuid` column, which is the table's primary key from
+// migration 0005 on, and written by `createFlight` from `crypto.randomUUID()`. A query keys on
+// `uuid`, and an update never changes it.
 //
-// The airline and the currency are constants of the deployment, not inputs. Both carrier columns and
-// the currency column stay in the table, and every write puts `AIRLINE` in both carrier columns and
-// `CURRENCY` in the currency column, whatever the caller supplies.
+// The airline and the currency are constants of the deployment, not inputs. The two carrier
+// columns and the currency column stay in the table, nullable with the defaults `UA`, `UA` and
+// `USD`, because the v0.02 code that ran between migration 0005 and this code's deploy wrote them.
+// Code here MUST NOT write any of the three, so that their defaults fill them on an insert and a
+// later migration can drop them, and MUST NOT read the carrier columns: a flight's airline is
+// `AIRLINE`. The currency is still read, so that a price saved in another currency is shown with
+// its code, so the migration that drops `currency` MUST come after a deploy of code that no
+// longer reads it.
 
 import { AIRLINE, CURRENCY } from '#lib/deployment.ts';
 
@@ -33,11 +36,15 @@ export type FlightInput = {
 	 * existed.
 	 */
 	flightNumber: number | null;
-	cabin: Cabin;
-	/** The fare class, one capital letter. */
-	fareClass: string;
-	/** The price paid in hundredths of the currency unit, as a whole number. */
-	priceCents: number;
+	/** The cabin, or null when it is not known. */
+	cabin: Cabin | null;
+	/** The fare class, one capital letter, or null when it is not known. */
+	fareClass: string | null;
+	/**
+	 * The price paid in hundredths of the currency unit, as a whole number, or null when it is not
+	 * known.
+	 */
+	priceCents: number | null;
 	/** The PQP posted for the flight, a whole number. */
 	pqp: number;
 	/** Whether the flight counted as a Premier qualifying flight. */
@@ -47,9 +54,10 @@ export type FlightInput = {
 };
 
 /**
- * A stored flight: its input fields, its id, which is its UUIDv4 in lower case, the airline as stored, which is
- * read from `operating_carrier`, and the currency as stored. A row saved before the currency became
- * a constant can hold a code other than `CURRENCY`.
+ * A stored flight: its input fields, its id, which is its UUIDv4 in lower case, the airline, which
+ * is always `AIRLINE`, and the currency as stored. A row saved before the currency became a
+ * constant can hold a code other than `CURRENCY`, and a row whose currency is null reads as
+ * `CURRENCY`.
  */
 export type Flight = FlightInput & { id: string; airline: string; currency: string };
 
@@ -58,20 +66,19 @@ type FlightRow = {
 	departure_date: string;
 	origin: string;
 	destination: string;
-	operating_carrier: string;
 	flight_number: number | null;
-	cabin: Cabin;
-	fare_class: string;
-	price_cents: number;
-	currency: string;
+	cabin: Cabin | null;
+	fare_class: string | null;
+	price_cents: number | null;
+	currency: string | null;
 	pqp: number;
 	pqf: number;
 	flown_miles: number | null;
 };
 
 const columns =
-	'uuid, departure_date, origin, destination, operating_carrier, flight_number, cabin, ' +
-	'fare_class, price_cents, currency, pqp, pqf, flown_miles';
+	'uuid, departure_date, origin, destination, flight_number, cabin, fare_class, price_cents, ' +
+	'currency, pqp, pqf, flown_miles';
 
 function toFlight(row: FlightRow): Flight {
 	return {
@@ -79,12 +86,12 @@ function toFlight(row: FlightRow): Flight {
 		departureDate: row.departure_date,
 		origin: row.origin,
 		destination: row.destination,
-		airline: row.operating_carrier,
+		airline: AIRLINE,
 		flightNumber: row.flight_number,
 		cabin: row.cabin,
 		fareClass: row.fare_class,
 		priceCents: row.price_cents,
-		currency: row.currency,
+		currency: row.currency ?? CURRENCY,
 		pqp: row.pqp,
 		pqf: row.pqf === 1,
 		flownMiles: row.flown_miles
@@ -94,23 +101,19 @@ function toFlight(row: FlightRow): Flight {
 /**
  * The values of a flight's input in the column order of `writeColumns`, ready to bind.
  *
- * The airline is `AIRLINE` for both carrier columns and the currency is `CURRENCY`, whatever the
- * input holds, so that a caller cannot choose either. D1 throws when it is
- * asked to bind `undefined`, so `flightNumber` and `flownMiles` are turned into null here, in case a
- * caller leaves one out.
+ * No carrier or currency is among them, whatever the input holds, so a caller cannot choose either.
+ * D1 throws when it is asked to bind `undefined`, so every nullable field is turned into null here,
+ * in case a caller leaves one out.
  */
 function toParams(input: FlightInput): (string | number | null)[] {
 	return [
 		input.departureDate,
 		input.origin,
 		input.destination,
-		AIRLINE,
-		AIRLINE,
 		input.flightNumber ?? null,
-		input.cabin,
-		input.fareClass,
-		input.priceCents,
-		CURRENCY,
+		input.cabin ?? null,
+		input.fareClass ?? null,
+		input.priceCents ?? null,
 		input.pqp,
 		input.pqf ? 1 : 0,
 		input.flownMiles ?? null
@@ -118,18 +121,15 @@ function toParams(input: FlightInput): (string | number | null)[] {
 }
 
 // The columns an update replaces. An insert adds `uuid` in front of them, and an update never
-// touches it.
+// touches it. Neither writes the carrier or currency columns.
 const writeColumns = [
 	'departure_date',
 	'origin',
 	'destination',
-	'operating_carrier',
-	'marketing_carrier',
 	'flight_number',
 	'cabin',
 	'fare_class',
 	'price_cents',
-	'currency',
 	'pqp',
 	'pqf',
 	'flown_miles'
@@ -138,10 +138,9 @@ const writeColumns = [
 /**
  * Lists every flight, newest departure date first and, within a date, newest added first.
  *
- * Flights on one date are ordered by `created_at` descending, which keeps the order the integer
- * key gave, and last by uuid. `created_at` has a resolution of one second, so flights added in
- * the same second are ordered by uuid, which is arbitrary but is the same on every call. The
- * order never depends on the integer key, which goes away in v0.03.
+ * Flights on one date are ordered by `created_at` descending, and last by uuid. `created_at` has a
+ * resolution of one second, so flights added in the same second are ordered by uuid, which is
+ * arbitrary but is the same on every call.
  *
  * Throws when the database fails, so a caller sees the failure instead of an empty list.
  */
@@ -211,4 +210,122 @@ export async function updateFlight(
 export async function deleteFlight(db: D1Database, id: string): Promise<boolean> {
 	const result = await db.prepare('DELETE FROM flights WHERE uuid = ?').bind(id).run();
 	return result.meta.changes > 0;
+}
+
+/**
+ * A flight of an import that is already saved: its index in the import, and the id of the saved
+ * flight it repeats. A saved flight that has no flight number repeats nothing.
+ */
+export type SavedDuplicate = { index: number; savedId: string };
+
+// The columns that make two flights the same flight. The airline is the deployment's constant, so
+// it is not among them.
+const duplicateColumns = ['departure_date', 'flight_number', 'origin', 'destination'];
+
+/**
+ * The flights as one JSON array, which a statement reads with `json_each` as a single bound
+ * parameter, so that the number of flights does not count against D1's limit of bound parameters
+ * per statement. Each element's keys are the column names, and `pqf` is 1 or 0.
+ */
+function rowsJson(inputs: readonly FlightInput[], ids: readonly string[] = []): string {
+	return JSON.stringify(
+		inputs.map((input, index) => {
+			const values = toParams(input);
+			const row: Record<string, string | number | null> = { uuid: ids[index] ?? null };
+			writeColumns.forEach((column, at) => (row[column] = values[at]));
+			return row;
+		})
+	);
+}
+
+/** True when the flight in the JSON element `j` has the same key as the saved flight `f`. */
+const sameFlight = duplicateColumns
+	.map((column) => `f.${column} = json_extract(j.value, '$.${column}')`)
+	.join(' AND ');
+
+/**
+ * Finds the flights of an import that are already saved: those whose departure date, flight
+ * number, origin and destination equal a saved flight's. It returns one entry for each such
+ * flight, in the import's order, naming the earliest saved flight it repeats. It reads the table
+ * once, whatever the number of flights. Throws when the database fails.
+ */
+export async function findSavedDuplicates(
+	db: D1Database,
+	inputs: readonly FlightInput[]
+): Promise<SavedDuplicate[]> {
+	if (inputs.length === 0) return [];
+	const { results } = await db
+		.prepare(
+			`SELECT CAST(j.key AS INTEGER) AS idx, f.uuid AS uuid FROM json_each(?1) AS j ` +
+				`JOIN flights AS f ON ${sameFlight} ORDER BY idx, f.created_at, f.uuid`
+		)
+		.bind(rowsJson(inputs))
+		.all<{ idx: number; uuid: string }>();
+	const found: SavedDuplicate[] = [];
+	for (const { idx, uuid } of results) {
+		if (found.at(-1)?.index !== idx) found.push({ index: idx, savedId: uuid });
+	}
+	return found;
+}
+
+/** What an import came to: every flight saved, or none because some were already saved. */
+export type ImportResult =
+	{ ok: true; flights: Flight[] } | { ok: false; duplicates: SavedDuplicate[] };
+
+/**
+ * Saves every flight of an import, each under a fresh `crypto.randomUUID()`, or none of them, and
+ * returns the saved flights in the order given.
+ *
+ * The caller MUST have checked every flight and refused one that repeats another of the same
+ * import, and SHOULD have refused the import if `findSavedDuplicates` found any. That check and
+ * this write are separate requests, so a flight saved in between would not be seen by it. The
+ * insert therefore checks again, as it writes: a row that repeats a saved flight gets a null uuid,
+ * which the table's NOT NULL refuses, and D1 then rolls back the whole batch. The insert and the
+ * read that follows it are one D1 batch, which D1 runs as one transaction, so no other write can
+ * land between the check and the insert, and a failure saves nothing. When the insert fails, this
+ * function looks for the duplicates again and returns them, and if it finds none, it throws the
+ * database's error.
+ *
+ * It sends two statements, each with one bound parameter, whatever the number of flights.
+ */
+export async function importFlights(
+	db: D1Database,
+	inputs: readonly FlightInput[]
+): Promise<ImportResult> {
+	if (inputs.length === 0) return { ok: true, flights: [] };
+	const ids = inputs.map(() => crypto.randomUUID());
+	const insertColumns = ['uuid', ...writeColumns];
+	const guardedUuid =
+		`CASE WHEN EXISTS (SELECT 1 FROM flights AS f WHERE ${sameFlight}) ` +
+		`THEN NULL ELSE json_extract(j.value, '$.uuid') END`;
+	const selected = [
+		guardedUuid,
+		...writeColumns.map((column) => `json_extract(j.value, '$.${column}')`)
+	];
+	const insert = db
+		.prepare(
+			`INSERT INTO flights (${insertColumns.join(', ')}) ` +
+				`SELECT ${selected.join(', ')} FROM json_each(?1) AS j ORDER BY j.key`
+		)
+		.bind(rowsJson(inputs, ids));
+	const read = db
+		.prepare(`SELECT ${columns} FROM flights WHERE uuid IN (SELECT value FROM json_each(?1))`)
+		.bind(JSON.stringify(ids));
+
+	let rows: FlightRow[];
+	try {
+		const [, readResult] = await db.batch<FlightRow>([insert, read]);
+		rows = readResult.results;
+	} catch (error) {
+		const duplicates = await findSavedDuplicates(db, inputs);
+		if (duplicates.length > 0) return { ok: false, duplicates };
+		throw error;
+	}
+
+	const byId = new Map(rows.map((row) => [row.uuid, toFlight(row)]));
+	const flights = ids.map((id) => byId.get(id));
+	if (flights.some((flight) => flight === undefined)) {
+		throw new Error('A flight that was just imported cannot be read.');
+	}
+	return { ok: true, flights: flights as Flight[] };
 }
