@@ -10,11 +10,11 @@
 //   SvelteKit, whatever the token says. A browser's `fetch` sends `Origin`, so it is not affected.
 // - The id is read with `parseFlightId`, so a malformed id is answered with 404, as on the pages.
 // - The order of the checks on a `PUT` is: the method, then the body's media type (415), then
-//   the id (404 for a malformed id), then whether the flight exists (404), then the body (400 for
-//   a body that is not JSON or has invalid fields, 413 when it is over `MAX_BODY_BYTES`), then
-//   the write (404 if the flight went away
-//   in between). The pages check the id first as well, so an unknown flight is 404 whatever the
-//   body holds, and a body is never read for a flight that is not there.
+//   the id (404 when malformed), then whether the flight exists (404), then the size of the body
+//   (413 when it is over `MAX_BODY_BYTES`), then the body (400 when it is not JSON or has invalid
+//   fields), then the write (404 if the flight went away in between). The pages check the id
+//   first as well, so an unknown flight is 404 whatever the body holds, and a body is never read
+//   for a flight that is not there.
 import { env } from 'cloudflare:workers';
 import { parseFlightJson } from '#lib/flight-json.ts';
 import {

@@ -228,12 +228,21 @@ describe('readJson', () => {
 			expect(!result.ok && result.response.status).toBe(413);
 		});
 
-		it('stops reading a streamed body at the limit', async () => {
+		it('reads a body of exactly the limit that declares its Content-Length', async () => {
+			const request = sized(MAX_BODY_BYTES, { 'content-length': String(MAX_BODY_BYTES) });
+			expect(await readJson(request)).toEqual({ ok: true, body: [] });
+		});
+
+		it('stops reading a streamed body at the limit, and cancels the stream', async () => {
 			let sent = 0;
+			let cancelled = false;
 			const stream = new ReadableStream<Uint8Array>({
 				pull(controller) {
 					sent += 1024;
 					controller.enqueue(new Uint8Array(1024).fill(32));
+				},
+				cancel() {
+					cancelled = true;
 				}
 			});
 			const request = new Request('https://app.example.test/', {
@@ -246,13 +255,14 @@ describe('readJson', () => {
 			expect(!result.ok && result.response.status).toBe(413);
 			// A stream that never ends is cut off soon after the limit, not read forever.
 			expect(sent).toBeLessThan(MAX_BODY_BYTES * 2);
+			expect(cancelled).toBe(true);
 		});
 
-		it('reads a body made of several chunks and non-ASCII text', async () => {
-			const parts = ['{"a":"', 'é€', '"}'].map((part) => new TextEncoder().encode(part));
+		it('reads a body sent in one-byte chunks, with multi-byte characters split between them', async () => {
+			const bytes = new TextEncoder().encode('{"a":"€é😀"}');
 			const stream = new ReadableStream<Uint8Array>({
 				start(controller) {
-					for (const part of parts) controller.enqueue(part);
+					for (const byte of bytes) controller.enqueue(new Uint8Array([byte]));
 					controller.close();
 				}
 			});
@@ -261,7 +271,7 @@ describe('readJson', () => {
 				body: stream,
 				duplex: 'half'
 			} as RequestInit);
-			expect(await readJson(request)).toEqual({ ok: true, body: { a: 'é€' } });
+			expect(await readJson(request)).toEqual({ ok: true, body: { a: '€é😀' } });
 		});
 	});
 });
