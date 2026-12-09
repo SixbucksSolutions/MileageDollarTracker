@@ -1,19 +1,57 @@
-// How a saved flight is shown in the flight list.
+// How a saved flight is shown in the flight list and on the edit form.
 //
 // RFC 2119 keywords; the capitals are load-bearing.
 //
 // This file MUST stay usable from both the client and the server, so it MUST NOT import anything
 // from `src/lib/server/`. Money MUST be formatted from integer cents with `formatCents`, and a
 // departure date MUST be shown as the text it was stored as, never through a `Date`, which would
-// shift it by the time zone.
+// shift it by the time zone. A saved flight's cabin, fare class and price can be unknown, from
+// migration 0005 on, and each MUST then be shown blank, in the list and on the edit form.
 
 import { CURRENCY } from '#lib/deployment.ts';
 import { CABINS, formatCents } from '#lib/flight-form.ts';
-import type { Cabin } from '#lib/flight-form.ts';
+import type { Cabin, FlightFormValues } from '#lib/flight-form.ts';
+import type { FlightFields } from '#lib/flight-rules.ts';
 
-/** The label the form shows for a cabin, such as `Premium economy`. */
-export function cabinLabel(cabin: Cabin): string {
+/**
+ * A saved flight's editable fields as the pages receive them. The cabin, the fare class and the
+ * price are null when they are not known.
+ */
+export type SavedFlightFields = Omit<FlightFields, 'cabin' | 'fareClass' | 'priceCents'> & {
+	cabin: Cabin | null;
+	fareClass: string | null;
+	priceCents: number | null;
+};
+
+/**
+ * The text to show for a saved flight, for the edit form. Money is formatted with integers only. A
+ * missing flight number, which an older row has, and an unknown cabin, fare class or price are
+ * shown as empty, so that the form asks for them.
+ */
+export function flightToFormValues(flight: SavedFlightFields): FlightFormValues {
+	return {
+		departureDate: flight.departureDate,
+		origin: flight.origin,
+		destination: flight.destination,
+		flightNumber: flight.flightNumber === null ? '' : String(flight.flightNumber),
+		cabin: flight.cabin ?? '',
+		fareClass: flight.fareClass ?? '',
+		priceCents: flight.priceCents === null ? '' : formatCents(flight.priceCents),
+		pqp: String(flight.pqp),
+		pqf: flight.pqf ? 'on' : '',
+		flownMiles: flight.flownMiles === null ? '' : String(flight.flownMiles)
+	};
+}
+
+/** The label the form shows for a cabin, such as `Premium economy`, or blank when it is not known. */
+export function cabinLabel(cabin: Cabin | null): string {
+	if (cabin === null) return '';
 	return CABINS.find((c) => c.value === cabin)?.label ?? cabin;
+}
+
+/** A fare class as stored, or blank when it is not known. */
+export function formatFareClass(fareClass: string | null): string {
+	return fareClass ?? '';
 }
 
 // Puts a comma between each group of three digits in a string of digits, with string operations
@@ -30,10 +68,11 @@ export function formatCount(count: number): string {
 /**
  * A price as money, with thousands commas in the whole-dollar part: `$1,234.50` for US dollars, and
  * the amount followed by the currency code for any other currency, such as `1,234.50 EUR`, which only a
- * row saved before the currency became a constant can have. The
- * ungrouped `formatCents` stays the text of the edit form.
+ * row saved before the currency became a constant can have, or blank when the price is not known.
+ * The ungrouped `formatCents` stays the text of the edit form.
  */
-export function formatPrice(priceCents: number, currency: string): string {
+export function formatPrice(priceCents: number | null, currency: string): string {
+	if (priceCents === null) return '';
 	const [dollars, cents] = formatCents(priceCents).split('.');
 	const amount = `${groupDigits(dollars)}.${cents}`;
 	return currency === CURRENCY ? `$${amount}` : `${amount} ${currency}`;

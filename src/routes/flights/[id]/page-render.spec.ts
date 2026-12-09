@@ -16,9 +16,13 @@ const values = {
 	flownMiles: '910'
 };
 
-function html(): string {
+function html(overrides: Partial<typeof values> = {}, currency = 'USD'): string {
 	const props = {
-		data: { values, schema: { ok: true as const, version: 4 } },
+		data: {
+			values: { ...values, ...overrides },
+			currency,
+			schema: { ok: true as const, version: 5 }
+		},
 		params: { id: '3f2b8c1e-9d4a-4e7b-8a6c-0b1d2e3f4a5b' },
 		// There are no form actions, so a page has no action result.
 		form: undefined
@@ -52,5 +56,37 @@ describe('the edit page', () => {
 		expect(body).toContain('value="ZZA"');
 		expect(body).toContain('value="123.45"');
 		expect(body).toContain('value="4321"');
+	});
+
+	it('shows an unknown cabin, fare class and price as blank fields', () => {
+		const body = html({ cabin: '', fareClass: '', priceCents: '' });
+		/** The opening tag of the element whose name is `name`. */
+		const field = (name: string) =>
+			new RegExp(`<(?:input|select)\\b[^>]*name="${name}"[^>]*>`).exec(body)?.[0] ?? '';
+		expect(field('fareClass')).toMatch(/value=""/);
+		expect(field('priceCents')).toMatch(/value=""/);
+		expect(body).not.toContain('value="Y"');
+		expect(body).not.toContain('value="123.45"');
+		// The cabin's empty choice is the selected one.
+		expect(body).toMatch(/<option value=""[^>]*selected[^>]*>Choose a cabin<\/option>/);
+		expect(body).not.toMatch(/<option value="economy"[^>]*selected/);
+		// Every other field keeps its saved value.
+		expect(body).toContain('value="ZZA"');
+		expect(body).toContain('value="4321"');
+	});
+
+	/** The disabled Currency input's opening tag. */
+	const currencyInput = (body: string) =>
+		/<input\b[^>]*id="[^"]*-currency"[^>]*>/.exec(body)?.[0] ?? '';
+
+	it('shows the flight’s own stored currency, for a fictional row saved in another one', () => {
+		const input = currencyInput(html({}, 'EUR'));
+		expect(input).toContain('value="EUR"');
+		expect(input).toContain('disabled');
+		expect(input).not.toMatch(/\sname=/);
+	});
+
+	it('shows USD for a flight stored in USD', () => {
+		expect(currencyInput(html())).toContain('value="USD"');
 	});
 });

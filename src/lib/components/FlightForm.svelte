@@ -39,6 +39,12 @@
 		errors?: FlightFormErrors;
 		/** The message to show by the submit button. The form sets it after a write that fails. */
 		message?: string;
+		/**
+		 * The currency the disabled Currency field shows. The add page leaves it out, so a new flight
+		 * shows `CURRENCY`. The edit page passes the flight's own stored currency, because saving does
+		 * not change it, and a row saved before the currency became a constant can hold another code.
+		 */
+		currency?: string;
 	}
 
 	// `errors` and `message` are bindable only so that a test can render the form with them set. A
@@ -48,7 +54,8 @@
 		submitLabel,
 		save,
 		errors = $bindable({}),
-		message = $bindable('')
+		message = $bindable(''),
+		currency = CURRENCY
 	}: Props = $props();
 
 	let busy = $state(false);
@@ -299,7 +306,7 @@
 		<input
 			id="{id}-currency"
 			type="text"
-			value={CURRENCY}
+			value={currency}
 			disabled
 			aria-describedby="{id}-currency-hint"
 		/>

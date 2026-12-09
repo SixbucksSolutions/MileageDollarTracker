@@ -5,15 +5,18 @@
 // Every query MUST use bound parameters, and a value MUST NOT be interpolated into SQL. Money is
 // integer cents, and nothing here converts it to a float.
 //
-// A flight's id is a UUIDv4, kept in the `uuid` column and written by `createFlight` from
-// `crypto.randomUUID()`. The integer `id` column stays until v0.03's table rebuild, so no code here
-// reads, writes or returns it, and nothing outside this file ever sees it: a query keys on `uuid`,
-// and an update never changes it. The one use of the integer key is the migration's trigger
-// `flights_fill_uuid`, which fills a row that arrived without a uuid.
+// A flight's id is a UUIDv4, kept in the `uuid` column, which is the table's primary key from
+// migration 0005 on, and written by `createFlight` from `crypto.randomUUID()`. A query keys on
+// `uuid`, and an update never changes it.
 //
-// The airline and the currency are constants of the deployment, not inputs. Both carrier columns and
-// the currency column stay in the table, and every write puts `AIRLINE` in both carrier columns and
-// `CURRENCY` in the currency column, whatever the caller supplies.
+// The airline and the currency are constants of the deployment, not inputs. The two carrier
+// columns and the currency column stay in the table, nullable with the defaults `UA`, `UA` and
+// `USD`, because the v0.02 code that ran between migration 0005 and this code's deploy wrote them.
+// Code here MUST NOT write any of the three, so that their defaults fill them on an insert and a
+// later migration can drop them, and MUST NOT read the carrier columns: a flight's airline is
+// `AIRLINE`. The currency is still read, so that a price saved in another currency is shown with
+// its code, so the migration that drops `currency` MUST come after a deploy of code that no
+// longer reads it.
 
 import { AIRLINE, CURRENCY } from '#lib/deployment.ts';
 
@@ -33,11 +36,15 @@ export type FlightInput = {
 	 * existed.
 	 */
 	flightNumber: number | null;
-	cabin: Cabin;
-	/** The fare class, one capital letter. */
-	fareClass: string;
-	/** The price paid in hundredths of the currency unit, as a whole number. */
-	priceCents: number;
+	/** The cabin, or null when it is not known. */
+	cabin: Cabin | null;
+	/** The fare class, one capital letter, or null when it is not known. */
+	fareClass: string | null;
+	/**
+	 * The price paid in hundredths of the currency unit, as a whole number, or null when it is not
+	 * known.
+	 */
+	priceCents: number | null;
 	/** The PQP posted for the flight, a whole number. */
 	pqp: number;
 	/** Whether the flight counted as a Premier qualifying flight. */
@@ -47,9 +54,10 @@ export type FlightInput = {
 };
 
 /**
- * A stored flight: its input fields, its id, which is its UUIDv4 in lower case, the airline as stored, which is
- * read from `operating_carrier`, and the currency as stored. A row saved before the currency became
- * a constant can hold a code other than `CURRENCY`.
+ * A stored flight: its input fields, its id, which is its UUIDv4 in lower case, the airline, which
+ * is always `AIRLINE`, and the currency as stored. A row saved before the currency became a
+ * constant can hold a code other than `CURRENCY`, and a row whose currency is null reads as
+ * `CURRENCY`.
  */
 export type Flight = FlightInput & { id: string; airline: string; currency: string };
 
@@ -58,20 +66,19 @@ type FlightRow = {
 	departure_date: string;
 	origin: string;
 	destination: string;
-	operating_carrier: string;
 	flight_number: number | null;
-	cabin: Cabin;
-	fare_class: string;
-	price_cents: number;
-	currency: string;
+	cabin: Cabin | null;
+	fare_class: string | null;
+	price_cents: number | null;
+	currency: string | null;
 	pqp: number;
 	pqf: number;
 	flown_miles: number | null;
 };
 
 const columns =
-	'uuid, departure_date, origin, destination, operating_carrier, flight_number, cabin, ' +
-	'fare_class, price_cents, currency, pqp, pqf, flown_miles';
+	'uuid, departure_date, origin, destination, flight_number, cabin, fare_class, price_cents, ' +
+	'currency, pqp, pqf, flown_miles';
 
 function toFlight(row: FlightRow): Flight {
 	return {
@@ -79,12 +86,12 @@ function toFlight(row: FlightRow): Flight {
 		departureDate: row.departure_date,
 		origin: row.origin,
 		destination: row.destination,
-		airline: row.operating_carrier,
+		airline: AIRLINE,
 		flightNumber: row.flight_number,
 		cabin: row.cabin,
 		fareClass: row.fare_class,
 		priceCents: row.price_cents,
-		currency: row.currency,
+		currency: row.currency ?? CURRENCY,
 		pqp: row.pqp,
 		pqf: row.pqf === 1,
 		flownMiles: row.flown_miles
@@ -94,23 +101,19 @@ function toFlight(row: FlightRow): Flight {
 /**
  * The values of a flight's input in the column order of `writeColumns`, ready to bind.
  *
- * The airline is `AIRLINE` for both carrier columns and the currency is `CURRENCY`, whatever the
- * input holds, so that a caller cannot choose either. D1 throws when it is
- * asked to bind `undefined`, so `flightNumber` and `flownMiles` are turned into null here, in case a
- * caller leaves one out.
+ * No carrier or currency is among them, whatever the input holds, so a caller cannot choose either.
+ * D1 throws when it is asked to bind `undefined`, so every nullable field is turned into null here,
+ * in case a caller leaves one out.
  */
 function toParams(input: FlightInput): (string | number | null)[] {
 	return [
 		input.departureDate,
 		input.origin,
 		input.destination,
-		AIRLINE,
-		AIRLINE,
 		input.flightNumber ?? null,
-		input.cabin,
-		input.fareClass,
-		input.priceCents,
-		CURRENCY,
+		input.cabin ?? null,
+		input.fareClass ?? null,
+		input.priceCents ?? null,
 		input.pqp,
 		input.pqf ? 1 : 0,
 		input.flownMiles ?? null
@@ -118,18 +121,15 @@ function toParams(input: FlightInput): (string | number | null)[] {
 }
 
 // The columns an update replaces. An insert adds `uuid` in front of them, and an update never
-// touches it.
+// touches it. Neither writes the carrier or currency columns.
 const writeColumns = [
 	'departure_date',
 	'origin',
 	'destination',
-	'operating_carrier',
-	'marketing_carrier',
 	'flight_number',
 	'cabin',
 	'fare_class',
 	'price_cents',
-	'currency',
 	'pqp',
 	'pqf',
 	'flown_miles'
@@ -138,10 +138,9 @@ const writeColumns = [
 /**
  * Lists every flight, newest departure date first and, within a date, newest added first.
  *
- * Flights on one date are ordered by `created_at` descending, which keeps the order the integer
- * key gave, and last by uuid. `created_at` has a resolution of one second, so flights added in
- * the same second are ordered by uuid, which is arbitrary but is the same on every call. The
- * order never depends on the integer key, which goes away in v0.03.
+ * Flights on one date are ordered by `created_at` descending, and last by uuid. `created_at` has a
+ * resolution of one second, so flights added in the same second are ordered by uuid, which is
+ * arbitrary but is the same on every call.
  *
  * Throws when the database fails, so a caller sees the failure instead of an empty list.
  */

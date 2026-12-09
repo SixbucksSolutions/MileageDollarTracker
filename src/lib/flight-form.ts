@@ -56,25 +56,6 @@ export function emptyFlightFormValues(): FlightFormValues {
 }
 
 /**
- * The text to show for a saved flight, for the edit form. Money is formatted with integers only, and
- * a missing flight number, which an older row has, is shown as empty so that the form asks for it.
- */
-export function flightToFormValues(flight: FlightFields): FlightFormValues {
-	return {
-		departureDate: flight.departureDate,
-		origin: flight.origin,
-		destination: flight.destination,
-		flightNumber: flight.flightNumber === null ? '' : String(flight.flightNumber),
-		cabin: flight.cabin,
-		fareClass: flight.fareClass,
-		priceCents: formatCents(flight.priceCents),
-		pqp: String(flight.pqp),
-		pqf: flight.pqf ? 'on' : '',
-		flownMiles: flight.flownMiles === null ? '' : String(flight.flownMiles)
-	};
-}
-
-/**
  * Formats integer cents as dollars and cents, such as `123.45`, with integer arithmetic only. It
  * throws a `RangeError` for a value that is not a non-negative safe integer.
  */

@@ -44,11 +44,11 @@ afterAll(async () => {
 });
 
 describe('the migrations', () => {
-	it('record 4 as the newest schema version', async () => {
+	it('record 5 as the newest schema version', async () => {
 		const row = await db
 			.prepare('SELECT version FROM schema_version ORDER BY version DESC LIMIT 1')
 			.first<{ version: number }>();
-		expect(row?.version).toBe(4);
+		expect(row?.version).toBe(5);
 	});
 });
 
@@ -99,36 +99,58 @@ describe('createFlight and getFlight', () => {
 		}
 	});
 
-	it('writes UA to both carrier columns, whatever the input carries', async () => {
+	it('leaves the carrier and currency columns to their defaults, whatever the input carries', async () => {
 		const sneaky = {
 			...sample,
 			operatingCarrier: 'ZZ',
 			marketingCarrier: 'Z9',
-			airline: 'ZQ'
+			airline: 'ZQ',
+			currency: 'EUR'
 		} as unknown as FlightInput;
-		const createdId = await createFlight(db, sneaky);
-		const updatedId = await createFlight(db, sample);
-		await updateFlight(db, updatedId, sneaky);
-		for (const id of [createdId, updatedId]) {
-			const row = await db
-				.prepare('SELECT operating_carrier, marketing_carrier FROM flights WHERE uuid = ?')
-				.bind(id)
-				.first();
-			expect(row).toEqual({ operating_carrier: 'UA', marketing_carrier: 'UA' });
-			expect((await getFlight(db, id))?.airline).toBe('UA');
-		}
+		const id = await createFlight(db, sneaky);
+		const row = await db
+			.prepare('SELECT operating_carrier, marketing_carrier, currency FROM flights WHERE uuid = ?')
+			.bind(id)
+			.first();
+		expect(row).toEqual({ operating_carrier: 'UA', marketing_carrier: 'UA', currency: 'USD' });
+		expect(await getFlight(db, id)).toMatchObject({ airline: 'UA', currency: 'USD' });
 	});
 
-	it('writes USD to the currency column, whatever the input carries', async () => {
-		const sneaky = { ...sample, currency: 'EUR' } as unknown as FlightInput;
-		const createdId = await createFlight(db, sneaky);
-		const updatedId = await createFlight(db, sample);
-		await updateFlight(db, updatedId, sneaky);
-		for (const id of [createdId, updatedId]) {
-			const row = await db.prepare('SELECT currency FROM flights WHERE uuid = ?').bind(id).first();
-			expect(row).toEqual({ currency: 'USD' });
-			expect((await getFlight(db, id))?.currency).toBe('USD');
-		}
+	it('names no carrier column in any statement, and no currency column in a write', async () => {
+		const sql: string[] = [];
+		const recording = {
+			prepare(text: string) {
+				sql.push(text);
+				return db.prepare(text);
+			}
+		} as unknown as D1Database;
+		const id = await createFlight(recording, sample);
+		await updateFlight(recording, id, sample);
+		const writes = sql.length;
+		await getFlight(recording, id);
+		await listFlights(recording);
+		await deleteFlight(recording, id);
+		expect(writes).toBe(2);
+		expect(sql).toHaveLength(5);
+		for (const text of sql) expect(text).not.toMatch(/carrier/);
+		for (const text of sql.slice(0, writes)) expect(text).not.toMatch(/currency/);
+	});
+
+	it('leaves the carrier and currency columns alone on an update', async () => {
+		const id = await createFlight(db, sample);
+		await db
+			.prepare(
+				"UPDATE flights SET operating_carrier = 'ZQ', marketing_carrier = 'Z9', currency = 'EUR' WHERE uuid = ?"
+			)
+			.bind(id)
+			.run();
+		const sneaky = { ...sample, currency: 'USD', airline: 'UA' } as unknown as FlightInput;
+		expect(await updateFlight(db, id, sneaky)).toBe(true);
+		const row = await db
+			.prepare('SELECT operating_carrier, marketing_carrier, currency FROM flights WHERE uuid = ?')
+			.bind(id)
+			.first();
+		expect(row).toEqual({ operating_carrier: 'ZQ', marketing_carrier: 'Z9', currency: 'EUR' });
 	});
 
 	it('reads the currency of a row saved before the currency was a constant', async () => {
@@ -138,11 +160,23 @@ describe('createFlight and getFlight', () => {
 		expect((await listFlights(db))[0].currency).toBe('EUR');
 	});
 
-	it('reads the airline from the operating_carrier column', async () => {
+	it('reads a null currency as USD', async () => {
 		const id = await createFlight(db, sample);
-		await db.prepare("UPDATE flights SET operating_carrier = 'ZQ' WHERE uuid = ?").bind(id).run();
-		expect((await getFlight(db, id))?.airline).toBe('ZQ');
-		expect((await listFlights(db))[0].airline).toBe('ZQ');
+		await db.prepare('UPDATE flights SET currency = NULL WHERE uuid = ?').bind(id).run();
+		expect((await getFlight(db, id))?.currency).toBe('USD');
+		expect((await listFlights(db))[0].currency).toBe('USD');
+	});
+
+	it('reports the airline as UA, whatever the carrier columns hold', async () => {
+		const id = await createFlight(db, sample);
+		for (const carrier of ['ZQ', null]) {
+			await db
+				.prepare('UPDATE flights SET operating_carrier = ?, marketing_carrier = ? WHERE uuid = ?')
+				.bind(carrier, carrier, id)
+				.run();
+			expect((await getFlight(db, id))?.airline).toBe('UA');
+			expect((await listFlights(db))[0].airline).toBe('UA');
+		}
 	});
 
 	it('stores pqf as 0 or 1 and money as an integer', async () => {
@@ -179,11 +213,76 @@ describe('createFlight and getFlight', () => {
 		}
 	});
 
-	it('returns null for a missing id, and for the integer key of a saved flight', async () => {
+	it('returns null for a missing id, and for the rowid of a saved flight', async () => {
 		await createFlight(db, sample);
 		expect(await getFlight(db, '3f2b8c1e-9d4a-4e7b-8a6c-0b1d2e3f4a5b')).toBeNull();
-		const row = await db.prepare('SELECT id FROM flights').first<{ id: number }>();
-		expect(await getFlight(db, String(row?.id))).toBeNull();
+		const row = await db.prepare('SELECT rowid FROM flights').first<{ rowid: number }>();
+		expect(await getFlight(db, String(row?.rowid))).toBeNull();
+	});
+});
+
+describe('an unknown cabin, fare class and price', () => {
+	const unknown: FlightInput = { ...sample, cabin: null, fareClass: null, priceCents: null };
+
+	it('round-trips as null, each alone and all together', async () => {
+		for (const input of [
+			unknown,
+			{ ...sample, cabin: null },
+			{ ...sample, fareClass: null },
+			{ ...sample, priceCents: null }
+		]) {
+			const id = await createFlight(db, input);
+			const expected = { id, airline: 'UA', currency: 'USD', ...input };
+			expect(await getFlight(db, id)).toEqual(expected);
+			expect((await listFlights(db)).find((flight) => flight.id === id)).toEqual(expected);
+		}
+	});
+
+	it('round-trips with a null flight number and null flown miles as well', async () => {
+		const input = { ...unknown, flightNumber: null, flownMiles: null };
+		const id = await createFlight(db, input);
+		expect(await getFlight(db, id)).toEqual({ id, airline: 'UA', currency: 'USD', ...input });
+	});
+
+	it('is stored as SQL NULL', async () => {
+		const id = await createFlight(db, unknown);
+		const row = await db
+			.prepare(
+				'SELECT typeof(cabin) AS cabin, typeof(fare_class) AS fare_class, typeof(price_cents) AS price_cents FROM flights WHERE uuid = ?'
+			)
+			.bind(id)
+			.first();
+		expect(row).toEqual({ cabin: 'null', fare_class: 'null', price_cents: 'null' });
+	});
+
+	it('stores each one left undefined as null', async () => {
+		const input = {
+			...sample,
+			cabin: undefined,
+			fareClass: undefined,
+			priceCents: undefined
+		} as unknown as FlightInput;
+		const id = await createFlight(db, input);
+		expect(await getFlight(db, id)).toEqual({
+			id,
+			airline: 'UA',
+			currency: 'USD',
+			...unknown
+		});
+	});
+
+	it('is set by an update, and replaced by known values in the next one', async () => {
+		const id = await createFlight(db, sample);
+		expect(await updateFlight(db, id, unknown)).toBe(true);
+		expect(await getFlight(db, id)).toEqual({ id, airline: 'UA', currency: 'USD', ...unknown });
+		expect(await updateFlight(db, id, sample)).toBe(true);
+		expect(await getFlight(db, id)).toEqual({ id, airline: 'UA', currency: 'USD', ...sample });
+	});
+
+	it('deletes like any other flight', async () => {
+		const id = await createFlight(db, unknown);
+		expect(await deleteFlight(db, id)).toBe(true);
+		expect(await getFlight(db, id)).toBeNull();
 	});
 });
 
@@ -292,14 +391,14 @@ describe('listFlights', () => {
 		expect((await listFlights(db)).map((flight) => flight.id)).toEqual(expected);
 	});
 
-	it('does not depend on the integer key: reversing every key leaves the order alone', async () => {
+	it('does not depend on the rowid: reversing every rowid leaves the order alone', async () => {
 		const first = await createFlight(db, sample);
 		const second = await createFlight(db, sample);
 		await createdAt(first, '2199-01-01 00:00:01');
 		await createdAt(second, '2199-01-01 00:00:02');
 		const before = (await listFlights(db)).map((flight) => flight.id);
 		expect(before).toEqual([second, first]);
-		await db.prepare('UPDATE flights SET id = 1000 - id').run();
+		await db.prepare('UPDATE flights SET rowid = 1000 - rowid').run();
 		expect((await listFlights(db)).map((flight) => flight.id)).toEqual(before);
 	});
 
@@ -356,11 +455,11 @@ describe('updateFlight', () => {
 		expect((await getFlight(db, other))?.pqp).toBe(sample.pqp);
 	});
 
-	it('returns false for a missing id, and for the integer key of a saved flight', async () => {
+	it('returns false for a missing id, and for the rowid of a saved flight', async () => {
 		expect(await updateFlight(db, '3f2b8c1e-9d4a-4e7b-8a6c-0b1d2e3f4a5b', sample)).toBe(false);
 		await createFlight(db, sample);
-		const row = await db.prepare('SELECT id FROM flights').first<{ id: number }>();
-		expect(await updateFlight(db, String(row?.id), { ...sample, pqp: 1 })).toBe(false);
+		const row = await db.prepare('SELECT rowid FROM flights').first<{ rowid: number }>();
+		expect(await updateFlight(db, String(row?.rowid), { ...sample, pqp: 1 })).toBe(false);
 	});
 
 	it('never changes the flight’s uuid', async () => {
@@ -396,7 +495,8 @@ describe('deleteFlight', () => {
 });
 
 describe('the flights table constraints', () => {
-	// The raw row still has both carrier columns, which the app fills with the airline constant.
+	// The raw row still has both carrier columns and the currency column, which the app leaves to
+	// their defaults.
 	type RawRow = Partial<
 		Record<keyof FlightInput | 'operatingCarrier' | 'marketingCarrier' | 'currency', unknown>
 	>;
@@ -437,15 +537,14 @@ describe('the flights table constraints', () => {
 		['a flight number that only starts with digits', { flightNumber: '12abc' }]
 	];
 
-	const insert = `INSERT INTO flights (departure_date, origin, destination, operating_carrier,
+	const insert = `INSERT INTO flights (uuid, departure_date, origin, destination, operating_carrier,
 		marketing_carrier, flight_number, cabin, fare_class, price_cents, currency, pqp, pqf,
 		flown_miles)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
 
 	/**
 	 * Inserts a row with D1's own prepare, bind and run, so no code under test can tidy it up. The
-	 * insert names no uuid, as the code deployed before migration 0004 does, so the trigger
-	 * flights_fill_uuid also updates the row and `meta.changes` is 2, not 1.
+	 * row gets a fresh uuid, as every writer supplies one from migration 0005 on.
 	 */
 	async function insertRow(overrides: RawRow) {
 		const row = {
@@ -459,6 +558,7 @@ describe('the flights table constraints', () => {
 		return db
 			.prepare(insert)
 			.bind(
+				crypto.randomUUID(),
 				row.departureDate,
 				row.origin,
 				row.destination,
@@ -509,14 +609,33 @@ describe('the flights table constraints', () => {
 		expect(row).toEqual({ flight_number: 12, kind: 'integer' });
 	});
 
+	it('accepts a null cabin, fare class and price, alone and together', async () => {
+		for (const overrides of [
+			{ cabin: null },
+			{ fareClass: null },
+			{ priceCents: null },
+			{ cabin: null, fareClass: null, priceCents: null }
+		]) {
+			expect((await insertRow(overrides)).meta.changes).toBe(1);
+		}
+	});
+
+	it('accepts null carriers and a null currency', async () => {
+		const result = await insertRow({
+			operatingCarrier: null,
+			marketingCarrier: null,
+			currency: null
+		});
+		expect(result.meta.changes).toBe(1);
+	});
+
 	it('leaves the flight number NULL for an insert that does not name the column', async () => {
-		// This is how the code deployed before this migration writes a flight.
 		await db
 			.prepare(
-				`INSERT INTO flights (departure_date, origin, destination, operating_carrier,
-				marketing_carrier, cabin, fare_class, price_cents, pqp, pqf)
-				VALUES ('2199-11-30', 'ZZA', 'ZZB', 'UA', 'UA', 'economy', 'Q', 100, 5, 0)`
+				`INSERT INTO flights (uuid, departure_date, origin, destination, pqp, pqf)
+				VALUES (?, '2199-11-30', 'ZZA', 'ZZB', 5, 0)`
 			)
+			.bind(crypto.randomUUID())
 			.run();
 		const row = await db
 			.prepare('SELECT flight_number FROM flights')
@@ -524,21 +643,46 @@ describe('the flights table constraints', () => {
 		expect(row?.flight_number).toBeNull();
 	});
 
-	it('defaults the currency to USD', async () => {
+	it('defaults the carriers to UA and the currency to USD, and the cabin, fare class and price to NULL', async () => {
 		await db
 			.prepare(
-				`INSERT INTO flights (departure_date, origin, destination, operating_carrier,
-				marketing_carrier, cabin, fare_class, price_cents, pqp, pqf)
-				VALUES ('2199-11-30', 'ZZA', 'ZZB', 'ZQ', 'Z9', 'economy', 'Q', 100, 5, 0)`
+				`INSERT INTO flights (uuid, departure_date, origin, destination, pqp, pqf)
+				VALUES (?, '2199-11-30', 'ZZA', 'ZZB', 5, 0)`
 			)
+			.bind(crypto.randomUUID())
 			.run();
-		const row = await db.prepare('SELECT currency FROM flights').first<{ currency: string }>();
-		expect(row?.currency).toBe('USD');
+		const row = await db
+			.prepare(
+				'SELECT operating_carrier, marketing_carrier, currency, cabin, fare_class, price_cents FROM flights'
+			)
+			.first();
+		expect(row).toEqual({
+			operating_carrier: 'UA',
+			marketing_carrier: 'UA',
+			currency: 'USD',
+			cabin: null,
+			fare_class: null,
+			price_cents: null
+		});
 	});
 
 	it('refuses a row with a required column missing', async () => {
 		await expect(
-			db.prepare("INSERT INTO flights (departure_date) VALUES ('2199-11-30')").run()
+			db
+				.prepare("INSERT INTO flights (uuid, departure_date) VALUES (?, '2199-11-30')")
+				.bind(crypto.randomUUID())
+				.run()
 		).rejects.toThrow(/constraint/i);
+	});
+
+	it('refuses a row with no uuid, because no trigger fills it any more', async () => {
+		await expect(
+			db
+				.prepare(
+					`INSERT INTO flights (departure_date, origin, destination, pqp, pqf)
+					VALUES ('2199-11-30', 'ZZA', 'ZZB', 5, 0)`
+				)
+				.run()
+		).rejects.toThrow(/NOT NULL/);
 	});
 });

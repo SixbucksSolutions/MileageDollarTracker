@@ -87,7 +87,7 @@ describe('the flight list page', () => {
 	it('shows no integer key in the data or the page, only UUIDs in the addresses', async () => {
 		const olderId = await createFlight(testDb!.db, older);
 		const newerId = await createFlight(testDb!.db, newer);
-		const keys = await testDb!.db.prepare('SELECT id FROM flights').all<{ id: number }>();
+		const keys = await testDb!.db.prepare('SELECT rowid AS id FROM flights').all<{ id: number }>();
 		expect(keys.results).toHaveLength(2);
 
 		const data = await callLoad();
@@ -100,7 +100,7 @@ describe('the flight list page', () => {
 		}
 
 		const props = {
-			data: { ...data, schema: { ok: true as const, version: 4 } },
+			data: { ...data, schema: { ok: true as const, version: 5 } },
 			params: {},
 			form: null
 		};

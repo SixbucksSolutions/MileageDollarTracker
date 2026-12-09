@@ -69,6 +69,18 @@ describe('the flight list', () => {
 		expect(cells[3]).toBe('—');
 	});
 
+	it('shows a known cabin, fare class and price', () => {
+		const cells = firstRow(html([flight]));
+		expect(cells.slice(4, 7)).toEqual(['Economy', 'Y', '$100.00']);
+	});
+
+	it('shows an unknown cabin, fare class and price as blank cells', () => {
+		const cells = firstRow(html([{ ...flight, cabin: null, fareClass: null, priceCents: null }]));
+		expect(headers(html([flight])).slice(4, 7)).toEqual(['Cabin', 'Fare class', 'Price']);
+		expect(cells.slice(4, 7)).toEqual(['', '', '']);
+		expect(cells[7]).toBe('100');
+	});
+
 	it('shows the airline as stored, not a constant', () => {
 		expect(firstRow(html([{ ...flight, airline: 'ZQ' }]))[2]).toBe('ZQ');
 	});

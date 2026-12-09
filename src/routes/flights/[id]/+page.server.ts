@@ -8,7 +8,7 @@
 //   a test checks that this file exports none.
 import { env } from 'cloudflare:workers';
 import { error } from '@sveltejs/kit';
-import { flightToFormValues } from '#lib/flight-form.ts';
+import { flightToFormValues } from '#lib/flight-display.ts';
 import { parseFlightId } from '#lib/server/flight-id.ts';
 import { getFlight } from '#lib/server/flights.ts';
 import type { PageServerLoad } from './$types';
@@ -19,5 +19,6 @@ export const load: PageServerLoad = async ({ params }) => {
 	const id = parseFlightId(params.id);
 	const flight = await getFlight(env.DB, id);
 	if (flight === null) error(404, 'Flight not found.');
-	return { values: flightToFormValues(flight) };
+	// The stored currency, which `getFlight` reads as `CURRENCY` when it is null. Saving keeps it.
+	return { values: flightToFormValues(flight), currency: flight.currency };
 };
