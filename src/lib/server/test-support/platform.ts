@@ -5,12 +5,13 @@
 //
 // - Under Vitest, adapter-cloudflare resolves `cloudflare:workers` to a virtual module, the file
 //   `node_modules/@sveltejs/adapter-cloudflare/src/virtual-cloudflare-workers.js`. That module reads
-//   `globalThis.__sveltekit_cloudflare_platform` once, when it first loads, and its `env` is a proxy
-//   onto the `env` of whatever object it found there. `__sveltekit_cloudflare_platform` is an
-//   adapter-cloudflare internal, not a documented interface, so an adapter upgrade MAY change it,
-//   and this file is the one place that depends on it.
+//   `globalThis.__sveltekit_cloudflare_platform` when Vitest evaluates it, which happens again after
+//   `vi.resetModules()`, and its `env` is a proxy onto the `env` of whatever object it found there,
+//   which it keeps. `__sveltekit_cloudflare_platform` is an adapter-cloudflare internal, not a
+//   documented interface, so an adapter upgrade can change it, and this file is the one place that
+//   depends on it.
 // - `vi.mock('cloudflare:workers')` has no effect, because the adapter resolves the module itself.
-// - Because the module reads the global only once, the object MUST be created once and MUST NOT be
+// - Because the module keeps the object it read, the object MUST be created once and MUST NOT be
 //   replaced. A spec MUST change the variables it needs through `setWorkerEnv`, never by assigning
 //   a new platform object, or a module that has already loaded keeps reading the old one. That is
 //   what makes the specs pass with `--no-isolate`, where one process runs every file.
