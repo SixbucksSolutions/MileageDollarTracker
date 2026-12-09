@@ -92,7 +92,9 @@ numbers no longer match its version: #3 to #9 are v0.02 to v0.08, and #10 is v1.
 
 - **Code changes MUST go through a pull request on a branch**, and from v0.01 on, a PR MUST NOT be
   merged while CI fails. Docs-only changes MAY be committed straight to `main`.
-- **Terry merges PRs.** An agent MUST NOT merge one unless Terry asks for that PR.
+- **The architect squash-merges a PR once its review passes, and Terry then approves the story's
+  card** by moving it to Completed (Terry, 2026-12-09). Only the architect MAY merge; a dev lead or
+  subagent MUST NOT. The architect MUST NOT merge a PR that has changed since its review.
 - **Git is a superset of memory.** A fact an agent keeps in its private memory MUST also be recorded
   in this file, the README or another pushed doc, in the same piece of work, committed and pushed.
 
