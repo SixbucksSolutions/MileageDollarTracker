@@ -76,7 +76,10 @@ holds secrets `CLOUDFLARE_API_TOKEN` and `ACCESS_ALLOWED_EMAIL` and variables
   also go to the run's log.
 - **Terry's United activity CSV, going back to 2021, is on the laptop and the keeper can reach it**
   (Terry, 2026-12-09). It is v0.03's input. When v0.03 starts, the architect SHOULD ask the keeper
-  for its header row first, and the file itself MUST go only into `data/`.
+  for its header row first, and the file itself MUST go only into `data/`. Terry gave the header
+  the same day: `Transaction Date`, `Activity Type`, `Description`, `PQF`, `PQP`, `PQM`, `PQS`,
+  `PQD`, `Miles`. It has no price, carrier, cabin, fare class or flown-miles column, and `Miles`
+  is award miles, so v0.03 MUST settle where those fields come from.
 - **The Google OAuth consent screen's publishing status was never confirmed.** It mattered only for
   the demo's second account, and the demo passed.
 
