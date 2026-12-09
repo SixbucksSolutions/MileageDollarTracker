@@ -19,18 +19,22 @@
 	// A suggestion is chosen by a click, which a tap also makes. A pointer pressed on the list MUST
 	// NOT move focus out of the field, or the field's blur would close the list before the click:
 	// `pointerdown` and `mousedown` are cancelled on the list, and `pressing` keeps the list open
-	// until the pointer is released, for a browser that moves focus anyway. The suggestions have
+	// until the pointer is released, for a browser that moves focus anyway. The release is heard on
+	// `window`, because a mouse released outside the list never reaches it, and `afterRelease`
+	// decides what it does: a release on the list leaves the list open for the click that follows it,
+	// since `pointerup` comes before `click`. The suggestions have
 	// `cursor: pointer` because WebKit on iOS does not send a click to an element that looks
 	// unclickable when a listener sits on an ancestor.
 	//
 	// This component MUST NOT be imported from a layout: it pulls in the airport table, about 19 KB
-	// gzipped, and only the routes that use it should carry it.
+	// gzipped, so that only the routes that use it carry it.
 	import { tick } from 'svelte';
 	import { allowCharacters } from '#lib/actions/allow-characters.ts';
-	import { searchAirports } from '#lib/airports.ts';
+	import { DEFAULT_SEARCH_LIMIT, searchAirports } from '#lib/airports.ts';
 	import {
 		afterBlur,
 		afterInput,
+		afterRelease,
 		CLOSED,
 		describeAirport,
 		isExpanded,
@@ -71,17 +75,27 @@
 	const optionId = (index: number) => `${id}-option-${index}`;
 
 	let input: HTMLInputElement | undefined = $state();
+	let list: HTMLUListElement | undefined = $state();
 	let combo: ComboState = $state(CLOSED);
 	// True while a pointer is down on the list.
 	let pressing = false;
+	// Removes the `window` listeners that hear the pointer's release, or is undefined when none is set.
+	let stopListening: (() => void) | undefined;
 
-	const matches = $derived(combo.open ? searchAirports(value) : []);
+	// The matches for what is in the field, whether or not the list is open, so that the arrow keys
+	// can open a closed list. The options are rendered only while the list is showing.
+	const matches = $derived(searchAirports(value));
 	const expanded = $derived(isExpanded(combo, matches.length));
+	// At the search's limit the list is cut, so it says what it shows and not how many match.
 	const status = $derived(
-		expanded
-			? `${matches.length} ${matches.length === 1 ? 'airport matches' : 'airports match'}.`
-			: ''
+		!expanded
+			? ''
+			: matches.length >= DEFAULT_SEARCH_LIMIT
+				? `Showing ${matches.length} airports.`
+				: `${matches.length} ${matches.length === 1 ? 'airport matches' : 'airports match'}.`
 	);
+
+	$effect(() => () => stopListening?.());
 
 	const describedBy = $derived(
 		[hint ? `${id}-hint` : '', error ? `${id}-error` : ''].filter(Boolean).join(' ') || undefined
@@ -91,6 +105,12 @@
 		const airport = matches[index];
 		if (airport === undefined) return;
 		value = airport.code;
+		// A listener, such as a form's, sees the change as it would see a typed one. The field's own
+		// `oninput` reopens the list, so the list is closed after it.
+		if (input !== undefined) {
+			input.value = airport.code;
+			input.dispatchEvent(new Event('input', { bubbles: true }));
+		}
 		combo = CLOSED;
 		pressing = false;
 		// Focus stays in, or returns to, the field, with the caret after the code.
@@ -102,9 +122,8 @@
 		if (event.isComposing) return;
 		const outcome = onKey(combo, event.key, matches.length);
 		if (outcome.handled) event.preventDefault();
-		// A choice is made before the state changes, because closing the list empties `matches`.
+		combo = outcome.state;
 		if (outcome.choose !== null) choose(outcome.choose);
-		else combo = outcome.state;
 	}
 
 	function oninput(): void {
@@ -122,13 +141,25 @@
 	function press(event: Event): void {
 		pressing = true;
 		keepFocus(event);
-	}
-
-	// The pointer was released or lost without a click on a suggestion, such as a scroll that began
-	// on the list. The list closes if the field no longer has focus.
-	function release(): void {
-		pressing = false;
-		if (input !== undefined && document.activeElement !== input) combo = CLOSED;
+		stopListening?.();
+		// One release or cancel ends the press, wherever the pointer is when it comes, in the capture
+		// phase so that it runs before the click that a release on a suggestion goes on to make.
+		const end = (released: Event) => {
+			stopListening?.();
+			pressing = false;
+			combo = afterRelease(combo, {
+				focused: input !== undefined && document.activeElement === input,
+				onList: released.target instanceof Node && (list?.contains(released.target) ?? false),
+				cancelled: released.type === 'pointercancel'
+			});
+		};
+		window.addEventListener('pointerup', end, true);
+		window.addEventListener('pointercancel', end, true);
+		stopListening = () => {
+			window.removeEventListener('pointerup', end, true);
+			window.removeEventListener('pointercancel', end, true);
+			stopListening = undefined;
+		};
 	}
 </script>
 
@@ -160,33 +191,38 @@
 			autocapitalize="characters"
 			autocorrect="off"
 			spellcheck="false"
-			enterkeyhint="done"
 			{placeholder}
 			{oninput}
 			{onkeydown}
 			{onblur}
 		/>
-		<ul id={listId} role="listbox" aria-label="{label} suggestions" hidden={!expanded}>
-			{#each matches as airport, index (airport.code)}
-				<!--
+		<ul
+			id={listId}
+			bind:this={list}
+			role="listbox"
+			aria-label="{label} suggestions"
+			hidden={!expanded}
+		>
+			{#if expanded}
+				{#each matches as airport, index (airport.code)}
+					<!--
 					Focus stays in the input, so a suggestion is not focusable and takes no key: the input's
 					keys choose it, and this click is for a pointer or a tap.
 				-->
-				<!-- svelte-ignore a11y_click_events_have_key_events -->
-				<li
-					id={optionId(index)}
-					role="option"
-					aria-selected={index === combo.highlight}
-					class:highlight={index === combo.highlight}
-					onpointerdown={press}
-					onmousedown={keepFocus}
-					onpointerup={release}
-					onpointercancel={release}
-					onclick={() => choose(index)}
-				>
-					{describeAirport(airport)}
-				</li>
-			{/each}
+					<!-- svelte-ignore a11y_click_events_have_key_events -->
+					<li
+						id={optionId(index)}
+						role="option"
+						aria-selected={index === combo.highlight}
+						class:highlight={index === combo.highlight}
+						onpointerdown={press}
+						onmousedown={keepFocus}
+						onclick={() => choose(index)}
+					>
+						{describeAirport(airport)}
+					</li>
+				{/each}
+			{/if}
 		</ul>
 	</div>
 	<div id="{id}-status" class="visually-hidden" role="status">{status}</div>
@@ -246,6 +282,9 @@
 		color: #000000;
 		border: 1px solid #767676;
 		max-width: 100%;
+		/* The list scrolls rather than run under the iOS keyboard. */
+		max-height: 50vh;
+		overflow-y: auto;
 	}
 
 	ul[hidden] {

@@ -44,6 +44,29 @@ export function afterBlur(state: ComboState, pressing: boolean): ComboState {
 	return pressing ? state : CLOSED;
 }
 
+/** Where a pointer that was pressed on a suggestion ended. */
+export interface Release {
+	/** Whether the field has focus when the pointer ends. */
+	focused: boolean;
+	/** Whether the pointer ended on the list. */
+	onList: boolean;
+	/** Whether the browser took the pointer away, as when a scroll begins, instead of releasing it. */
+	cancelled: boolean;
+}
+
+/**
+ * The state after a pointer pressed on a suggestion is released or cancelled. A release on the list
+ * leaves it open, because `pointerup` comes before the `click` that chooses a suggestion, and
+ * closing the list then would lose the click. Anything else ends the press without a choice, so
+ * the list closes: a cancelled pointer always, and a release outside the list when the field has
+ * lost focus, since the blur that was held back no longer has a click to wait for.
+ */
+export function afterRelease(state: ComboState, end: Release): ComboState {
+	if (end.cancelled) return CLOSED;
+	if (!end.onList && !end.focused) return CLOSED;
+	return state;
+}
+
 /**
  * The outcome of `key` (a `KeyboardEvent.key`) with `count` matches. A key not listed here is left
  * to the browser, so typing, deleting and moving the caret are never taken over.

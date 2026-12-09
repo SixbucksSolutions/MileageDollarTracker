@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
 	afterBlur,
 	afterInput,
+	afterRelease,
 	CLOSED,
 	describeAirport,
 	isExpanded,
@@ -59,6 +60,34 @@ describe('opening and closing the list', () => {
 	it('stays open on blur while a pointer is down on a suggestion, so that the click lands', () => {
 		const state = open(-1);
 		expect(afterBlur(state, true)).toBe(state);
+	});
+});
+
+describe('the end of a press on a suggestion', () => {
+	const state = open(1);
+
+	it('leaves the list open for the click when the pointer is released on the list, focused or not', () => {
+		for (const focused of [true, false]) {
+			expect(afterRelease(state, { focused, onList: true, cancelled: false })).toBe(state);
+		}
+	});
+
+	it('closes the list when the pointer is released outside it and the field has lost focus', () => {
+		expect(afterRelease(state, { focused: false, onList: false, cancelled: false })).toEqual(
+			CLOSED
+		);
+	});
+
+	it('keeps the list open when the pointer is released outside it and the field still has focus', () => {
+		expect(afterRelease(state, { focused: true, onList: false, cancelled: false })).toBe(state);
+	});
+
+	it('closes the list when the browser cancels the pointer, wherever focus is', () => {
+		for (const focused of [true, false]) {
+			for (const onList of [true, false]) {
+				expect(afterRelease(state, { focused, onList, cancelled: true })).toEqual(CLOSED);
+			}
+		}
 	});
 });
 

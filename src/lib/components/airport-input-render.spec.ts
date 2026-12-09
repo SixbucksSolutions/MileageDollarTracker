@@ -125,6 +125,26 @@ describe('the airport input’s wiring, read from its source', () => {
 		);
 	});
 
+	it('hears the end of a press on the window, in the capture phase, and not on a suggestion', () => {
+		expect(source).toMatch(/window\.addEventListener\('pointerup', end, true\)/);
+		expect(source).toMatch(/window\.addEventListener\('pointercancel', end, true\)/);
+		expect(source).toMatch(/window\.removeEventListener\('pointerup', end, true\)/);
+		expect(source).toMatch(/window\.removeEventListener\('pointercancel', end, true\)/);
+		expect(source).not.toContain('onpointerup=');
+		expect(source).not.toContain('onpointercancel=');
+		// The listeners are removed when the component is destroyed.
+		expect(source).toMatch(/\$effect\(\(\) => \(\) => stopListening\?\.\(\)\)/);
+	});
+
+	it('searches whether or not the list is open, so that an arrow key can open it', () => {
+		expect(source).toMatch(/const matches = \$derived\(searchAirports\(value\)\);/);
+		expect(source).toMatch(/\{#if expanded\}\s*\{#each matches/);
+	});
+
+	it('lets the list scroll rather than run under the iOS keyboard', () => {
+		expect(source).toMatch(/ul \{[^}]*max-height:\s*50vh;[^}]*overflow-y:\s*auto;/);
+	});
+
 	it('chooses on click, which a tap makes, and gives a suggestion a pointer cursor for iOS', () => {
 		expect(source).toMatch(/onclick=\{\(\) => choose\(index\)\}/);
 		expect(source).toMatch(/li \{[^}]*cursor:\s*pointer;/);
