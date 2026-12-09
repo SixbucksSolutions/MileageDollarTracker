@@ -7,6 +7,10 @@ const routes = Object.keys(modules).map((path) =>
 );
 
 describe('the routes', () => {
+	it('have no home page, so the root address only redirects', () => {
+		expect(Object.keys(modules).filter((path) => /^\/src\/routes\/\+page/.test(path))).toEqual([]);
+	});
+
 	it('include the flight list, the add page and the edit page', () => {
 		expect(routes).toEqual(expect.arrayContaining(['/flights', '/flights/new', '/flights/[id]']));
 	});

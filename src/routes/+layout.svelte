@@ -4,7 +4,7 @@
 	import favicon from '#lib/assets/favicon.svg';
 	import type { LayoutProps } from './$types';
 
-	let { children }: LayoutProps = $props();
+	let { children, data }: LayoutProps = $props();
 </script>
 
 <svelte:head>
@@ -16,14 +16,39 @@
 </noscript>
 
 <nav aria-label="Main">
-	<a href={resolve('/')} aria-current={page.url.pathname === '/' ? 'page' : undefined}>Home</a>
+	<a
+		href={resolve('/flights')}
+		aria-current={page.url.pathname === '/flights' || page.url.pathname.startsWith('/flights/')
+			? 'page'
+			: undefined}
+	>
+		Flights
+	</a>
 </nav>
 
 <main>
 	{@render children()}
 </main>
 
+<footer class="schema">
+	{#if data.schema.ok}
+		<p>Schema version: {data.schema.version}</p>
+	{:else}
+		<p>Schema version unavailable: {data.schema.message}</p>
+	{/if}
+</footer>
+
 <style>
+	.schema {
+		margin-top: 2rem;
+		font-size: 0.8rem;
+		color: #595959;
+	}
+
+	.schema p {
+		margin: 0;
+	}
+
 	.notice {
 		margin: 0;
 		padding: 0.75rem 1rem;

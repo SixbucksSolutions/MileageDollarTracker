@@ -21,7 +21,11 @@ const flight: Flight = {
 };
 
 function html(flights: Flight[]): string {
-	const props = { data: { flights }, params: {}, form: null };
+	const props = {
+		data: { flights, schema: { ok: true as const, version: 4 } },
+		params: {},
+		form: null
+	};
 	const body = render(Page, { props }).body;
 	// Svelte adds a scoped-style class such as `svelte-p5gpns` to each element; drop it, so that the
 	// patterns below read the markup the page wrote.

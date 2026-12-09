@@ -18,7 +18,11 @@ const values = {
 };
 
 function html(form: PageProps['form'] = null): string {
-	const props = { data: { values }, params: { id: '3f2b8c1e-9d4a-4e7b-8a6c-0b1d2e3f4a5b' }, form };
+	const props = {
+		data: { values, schema: { ok: true as const, version: 4 } },
+		params: { id: '3f2b8c1e-9d4a-4e7b-8a6c-0b1d2e3f4a5b' },
+		form
+	};
 	return render(Page, { props }).body;
 }
 

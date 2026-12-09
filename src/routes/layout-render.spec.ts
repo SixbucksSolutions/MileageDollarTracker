@@ -4,13 +4,15 @@ import { render } from 'svelte/server';
 import Layout from './+layout.svelte';
 import type { LayoutProps } from './$types';
 
-function html(): string {
+type Schema = { ok: true; version: number } | { ok: false; message: string };
+
+function html(schema: Schema = { ok: true, version: 4 }, path = '/flights'): string {
 	const children = createRawSnippet(() => ({ render: () => '<p>Page content</p>' }));
-	const props = { children, data: {}, params: {} } as unknown as LayoutProps;
+	const props = { children, data: { schema }, params: {} } as unknown as LayoutProps;
 	// The layout reads the page state that SvelteKit puts in the render context. The `__request__`
 	// key is SvelteKit's private API, so a SvelteKit upgrade MAY break this test.
 	const context = new Map([
-		['__request__', { page: { url: new URL('https://app.example.test/') } }]
+		['__request__', { page: { url: new URL(`https://app.example.test${path}`) } }]
 	]);
 	return render(Layout, { props, context }).body;
 }
@@ -25,5 +27,28 @@ describe('the layout', () => {
 
 	it('still shows the page inside the main element', () => {
 		expect(html()).toMatch(/<main>[\s\S]*<p>Page content<\/p>[\s\S]*<\/main>/);
+	});
+
+	it('shows the schema version in a footer', () => {
+		expect(html()).toMatch(/<footer[^>]*>[\s\S]*Schema version: 4[\s\S]*<\/footer>/);
+	});
+
+	it('shows the failure message when the schema version could not be read', () => {
+		const body = html({ ok: false, message: 'The database is not available.' });
+		expect(body).toContain('Schema version unavailable: The database is not available.');
+	});
+
+	it('links Flights to /flights and marks it as the current page there', () => {
+		const body = html();
+		expect(body).toMatch(/<a href="\/flights" aria-current="page">Flights<\/a>/);
+		expect(body).not.toContain('>Home<');
+	});
+
+	it('marks Flights as current on a page below /flights', () => {
+		expect(html(undefined, '/flights/new')).toContain('aria-current="page"');
+	});
+
+	it('does not mark Flights as current elsewhere', () => {
+		expect(html(undefined, '/other')).not.toContain('aria-current');
 	});
 });

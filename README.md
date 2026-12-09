@@ -110,8 +110,8 @@ Sign-in is part of v0.01 rather than an epic of its own, so that nothing is ever
 
 ## Status
 
-The SvelteKit app runs on a Worker with a home page that shows the D1 database's schema version
-and links to the flights pages, and the Worker checks the Cloudflare Access token on every request that reaches
+The SvelteKit app runs on a Worker whose root address redirects to `/flights`, with the D1 database's schema version
+at the foot of every page, and the Worker checks the Cloudflare Access token on every request that reaches
 SvelteKit. Static files and prerendered pages are served before that check, as the Development
 section says. The configuration carries the remote D1 database's id and the Access application's
 AUD tag, and every push to `main` migrates the remote database and deploys the Worker to its
