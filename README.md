@@ -81,17 +81,19 @@ Cloudflare wins on both:
 Each milestone is one epic, ending in a demo Terry can see. Its stories are laid out when the epic
 starts, not before. Each epic is tracked on the project's localswim board.
 
+Sign-in is part of v0.01 rather than an epic of its own, so that nothing is ever deployed without it
+(Terry, 2026-12-09). The epics after it moved up one version.
+
 | Epic | Delivers | The demo |
 |---|---|---|
-| v0.01 Skeleton | The SvelteKit app on one Worker with `wrangler`, type checking, linting, tests and CI, a D1 database bound to it, and one deployed page | The page loads from its `workers.dev` URL and CI passes on a pull request |
-| v0.02 Sign-in | Cloudflare Access with Google login allowing only Terry's account, and the Worker's check of the Access token on every route | Terry signs in with Google; another Google account is refused; a request without the token is refused |
-| v0.03 Flights | The flight table in D1 and pages to add, edit, delete and list flights with every field in "Data per flight" | Terry enters a flight, reloads, edits it and deletes it |
-| v0.04 History import | CSV import of past flights from a local file, with a preview, validation and a duplicate check before anything is saved | Terry imports his past flights and sees them listed, with duplicates and bad rows reported, not saved |
-| v0.05 Flight metrics | Flown miles from an airport table, and PQP per dollar, dollars per flown mile and PQP per flight, for each flight and on average | The flight list shows each flight's figures and the averages across all flights |
-| v0.06 Qualification years | Each qualification year's Silver thresholds entered by hand, flights grouped by the year they count toward, and each year's totals against its thresholds | Terry enters 2026's thresholds and sees how he made Silver for 2027, and by how much |
-| v0.07 Pace and projection | Year-to-date progress against pace, a projected year-end total from the current rate, and the shortfall, if any | Partway through a year, the page says whether Silver is on track and what is missing |
-| v0.08 Booked flights and what-ifs | Booked flights that count toward the projection until flown, and what-ifs: one more trip at the average rate, or a cabin upgrade | Terry adds a booked trip, then a premium-cabin what-if, and watches the projection change |
-| v0.09 Export and polish | CSV and JSON export of all data, D1 backups confirmed restorable, and a layout that works on a phone | Terry exports his data, restores a backup to a scratch database, and checks status on his phone |
+| v0.01 Skeleton and sign-in | The SvelteKit app on one Worker with `wrangler`, type checking, linting, tests and CI, a D1 database bound to it, Cloudflare Access with Google login allowing only Terry's account, the Worker's check of the Access token on every route, and one deployed page behind that sign-in | Terry signs in with Google and the page loads from its `workers.dev` URL; another Google account is refused; a request without the token is refused; CI passes on a pull request |
+| v0.02 Flights | The flight table in D1 and pages to add, edit, delete and list flights with every field in "Data per flight" | Terry enters a flight, reloads, edits it and deletes it |
+| v0.03 History import | CSV import of past flights from a local file, with a preview, validation and a duplicate check before anything is saved | Terry imports his past flights and sees them listed, with duplicates and bad rows reported, not saved |
+| v0.04 Flight metrics | Flown miles from an airport table, and PQP per dollar, dollars per flown mile and PQP per flight, for each flight and on average | The flight list shows each flight's figures and the averages across all flights |
+| v0.05 Qualification years | Each qualification year's Silver thresholds entered by hand, flights grouped by the year they count toward, and each year's totals against its thresholds | Terry enters 2026's thresholds and sees how he made Silver for 2027, and by how much |
+| v0.06 Pace and projection | Year-to-date progress against pace, a projected year-end total from the current rate, and the shortfall, if any | Partway through a year, the page says whether Silver is on track and what is missing |
+| v0.07 Booked flights and what-ifs | Booked flights that count toward the projection until flown, and what-ifs: one more trip at the average rate, or a cabin upgrade | Terry adds a booked trip, then a premium-cabin what-if, and watches the projection change |
+| v0.08 Export and polish | CSV and JSON export of all data, D1 backups confirmed restorable, and a layout that works on a phone | Terry exports his data, restores a backup to a scratch database, and checks status on his phone |
 | v1.0 Production | The app on its own domain, with all of Terry's history entered and 2027's tracking live | Terry opens it on his phone, signs in with Google and sees his 2027 Silver pace |
 
 ## Status
