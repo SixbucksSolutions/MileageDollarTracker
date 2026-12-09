@@ -6,7 +6,8 @@
 //   served before the Worker checks the Access token.
 // - The folder's name is `API_VERSION` from `src/lib/api.ts`, and a test checks that it is.
 // - The order of the checks on a `POST` is: the method, then the body's media type (415), then
-//   the body (400), then the write.
+//   the body (413 when it is over `MAX_BODY_BYTES`, 400 when it is not JSON or has invalid
+//   fields), then the write.
 import { env } from 'cloudflare:workers';
 import { flightPath } from '#lib/api.ts';
 import { parseFlightJson } from '#lib/flight-json.ts';

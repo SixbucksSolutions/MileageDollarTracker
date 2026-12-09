@@ -11,7 +11,6 @@
 // `deployment.ts`, the form shows each disabled, and `parseFlightForm` MUST NOT read either from the
 // submitted data.
 import {
-	MAX_SAFE,
 	MESSAGES,
 	checkFlight,
 	type FlightErrors,
@@ -83,8 +82,6 @@ export function formatCents(cents: number): string {
 	return `${big / 100n}.${String(big % 100n).padStart(2, '0')}`;
 }
 
-const MAX_SAFE_BIG = BigInt(MAX_SAFE);
-
 // A whole number: `0`, or digits with no leading zero. Thousands commas are optional, and when
 // present they MUST be in groups of exactly three after a first group of one to three digits.
 const WHOLE_NUMBER = /^(0|[1-9]\d*|[1-9]\d{0,2}(?:,\d{3})+)$/;
@@ -93,8 +90,9 @@ const WHOLE_NUMBER = /^(0|[1-9]\d*|[1-9]\d{0,2}(?:,\d{3})+)$/;
 // one or two digits. The whole-number part MAY be omitted when there is a fraction (`.5`).
 const PRICE = /^\$?(?:(0|[1-9]\d*|[1-9]\d{0,2}(?:,\d{3})+)(?:\.(\d{1,2}))?|\.(\d{1,2}))$/;
 
-// A flight number: one to four digits, from 1 to 9999, with no leading zero. `[0-9]` is ASCII only.
-const FLIGHT_NUMBER = /^[1-9][0-9]{0,3}$/;
+// A flight number as text: digits with no leading zero. `[0-9]` is ASCII only. Whether the number is
+// from 1 to 9999 is a rule, in `flight-rules.ts`.
+const FLIGHT_NUMBER = /^[1-9][0-9]*$/;
 
 function text(form: FormData, name: FlightFormField): string {
 	const entry = form.get(name);
@@ -108,8 +106,9 @@ type Parsed<T> = { value: T } | { error: string };
  * float. It accepts an optional leading `$`, thousands commas in groups of three, and zero, one or
  * two decimal places: `123.45`, `$1,234.50`, `0`, `12`, `12.5`, `.5`. It rejects a leading zero
  * (`007`), a trailing point (`12.`), more than two decimal places, a negative sign, malformed
- * commas (`1,23`, `,123`, `1234,567`), any other character, and an amount above
- * `Number.MAX_SAFE_INTEGER` cents.
+ * commas (`1,23`, `,123`, `1234,567`) and any other character. The amount is not limited here: one
+ * above `Number.MAX_SAFE_INTEGER` cents comes back as a number too large to be exact, which the
+ * rule for the price in `flight-rules.ts` refuses.
  */
 export function parsePriceCents(raw: string): Parsed<number> {
 	const input = raw.trim();
@@ -124,21 +123,19 @@ export function parsePriceCents(raw: string): Parsed<number> {
 	const dollars = (match[1] ?? '0').replaceAll(',', '');
 	const fraction = (match[2] ?? match[3] ?? '').padEnd(2, '0');
 	const cents = BigInt(dollars) * 100n + BigInt(fraction);
-	if (cents > MAX_SAFE_BIG) return { error: MESSAGES.priceTooLarge };
 	return { value: Number(cents) };
 }
 
 /**
  * Parses a whole number: `0`, or digits with no leading zero, with optional thousands commas in
- * groups of three. It rejects a sign, a decimal point, an exponent, a hex prefix, spaces and any
- * value above `Number.MAX_SAFE_INTEGER`. The error is `'syntax'` or `'range'`.
+ * groups of three. It rejects a sign, a decimal point, an exponent, a hex prefix and spaces. The
+ * value is not limited here: one above `Number.MAX_SAFE_INTEGER` comes back as a number too large
+ * to be exact, which the rule for the field in `flight-rules.ts` refuses.
  */
-export function parseWholeNumber(raw: string): { value: number } | { error: 'syntax' | 'range' } {
+export function parseWholeNumber(raw: string): { value: number } | { error: 'syntax' } {
 	const input = raw.trim();
 	if (!WHOLE_NUMBER.test(input)) return { error: 'syntax' };
-	const big = BigInt(input.replaceAll(',', ''));
-	if (big > MAX_SAFE_BIG) return { error: 'range' };
-	return { value: Number(big) };
+	return { value: Number(BigInt(input.replaceAll(',', ''))) };
 }
 
 /**
@@ -180,22 +177,15 @@ export function parseFlightForm(form: FormData): FlightFormResult {
 	let pqp: number | null = null;
 	if (values.pqp.trim() !== '') {
 		const parsed = parseWholeNumber(values.pqp);
-		if ('error' in parsed) {
-			readErrors.pqp = parsed.error === 'range' ? MESSAGES.pqpTooLarge : MESSAGES.pqp;
-		} else {
-			pqp = parsed.value;
-		}
+		if ('error' in parsed) readErrors.pqp = MESSAGES.pqp;
+		else pqp = parsed.value;
 	}
 
 	let flownMiles: number | null = null;
 	if (values.flownMiles.trim() !== '') {
 		const parsed = parseWholeNumber(values.flownMiles);
-		if ('error' in parsed) {
-			readErrors.flownMiles =
-				parsed.error === 'range' ? MESSAGES.flownMilesTooLarge : MESSAGES.flownMiles;
-		} else {
-			flownMiles = parsed.value;
-		}
+		if ('error' in parsed) readErrors.flownMiles = MESSAGES.flownMiles;
+		else flownMiles = parsed.value;
 	}
 
 	const checked = checkFlight({

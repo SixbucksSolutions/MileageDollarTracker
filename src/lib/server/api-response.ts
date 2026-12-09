@@ -14,7 +14,16 @@
 //   attempt to read an answer, and the check for JSON below stops that page from writing, because
 //   a cross-site form can only send form-encoded or plain text.
 // - Every answer MUST say `no-store`, because it holds personal data.
+// - A body MUST NOT be read past `MAX_BODY_BYTES`. A request that declares more in `Content-Length`
+//   is answered with 413 before its body is read, and one that has no `Content-Length`, or whose
+//   `Content-Length` is wrong, is answered with 413 as soon as the bytes read pass the limit.
 import { isHttpError, isRedirect, type RequestEvent } from '@sveltejs/kit';
+
+/**
+ * The most bytes of a request body the API reads. A flight's JSON is under a kilobyte, so this
+ * leaves room for whitespace and says nothing to a client that sends a flight.
+ */
+export const MAX_BODY_BYTES = 64 * 1024;
 
 /** The media type of an RFC 9457 error answer. */
 export const PROBLEM_CONTENT_TYPE = 'application/problem+json';
@@ -24,6 +33,7 @@ const TITLES: Record<number, string> = {
 	400: 'Bad Request',
 	404: 'Not Found',
 	405: 'Method Not Allowed',
+	413: 'Content Too Large',
 	415: 'Unsupported Media Type',
 	500: 'Internal Server Error'
 };
@@ -126,12 +136,48 @@ export function refuseNonJson(request: Request): Response | null {
 	return problem(415, 'Send the body as application/json.');
 }
 
-/** Reads the body as JSON, or returns the 400 answer for a body that is empty or not JSON. */
+/**
+ * Reads the body as JSON, or returns the answer for a body that cannot be used: 413 when it is
+ * larger than `MAX_BODY_BYTES`, and 400 when it is empty or not JSON. The size is checked against
+ * `Content-Length` before the body is read, and against the bytes read while it is, so a
+ * `Content-Length` that is missing or wrong does not let a large body through.
+ */
 export async function readJson(
 	request: Request
 ): Promise<{ ok: true; body: unknown } | { ok: false; response: Response }> {
+	const tooLarge = () => problem(413, `The body is larger than ${MAX_BODY_BYTES} bytes.`);
+
+	const declared = request.headers.get('content-length');
+	if (declared !== null && Number(declared) > MAX_BODY_BYTES) {
+		return { ok: false, response: tooLarge() };
+	}
+
+	const chunks: Uint8Array[] = [];
+	let total = 0;
 	try {
-		return { ok: true, body: await request.json<unknown>() };
+		const reader = request.body?.getReader();
+		for (;;) {
+			const chunk = await reader?.read();
+			if (chunk === undefined || chunk.done) break;
+			total += chunk.value.byteLength;
+			if (total > MAX_BODY_BYTES) {
+				await reader?.cancel();
+				return { ok: false, response: tooLarge() };
+			}
+			chunks.push(chunk.value);
+		}
+	} catch {
+		return { ok: false, response: problem(400, 'The body could not be read.') };
+	}
+
+	const bytes = new Uint8Array(total);
+	let offset = 0;
+	for (const chunk of chunks) {
+		bytes.set(chunk, offset);
+		offset += chunk.byteLength;
+	}
+	try {
+		return { ok: true, body: JSON.parse(new TextDecoder().decode(bytes)) as unknown };
 	} catch {
 		return { ok: false, response: problem(400, 'The body is not valid JSON.') };
 	}

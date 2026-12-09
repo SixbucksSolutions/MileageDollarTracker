@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseFlightForm } from './flight-form.ts';
-import { JSON_MESSAGES, parseFlightJson } from './flight-json.ts';
+import { JSON_MESSAGES, MAX_UNKNOWN_FIELDS, parseFlightJson } from './flight-json.ts';
 import type { FlightField } from './flight-rules.ts';
 import { omit } from './server/test-support/api-request.ts';
 
@@ -96,6 +96,19 @@ describe('parseFlightJson', () => {
 		});
 	});
 
+	it('names only the first 20 unknown keys, and still refuses the body', () => {
+		const many = Object.fromEntries(Array.from({ length: 500 }, (_, i) => [`extra${i}`, i]));
+		const errors = errorsOf({ ...validJson, ...many });
+		expect(MAX_UNKNOWN_FIELDS).toBe(20);
+		expect(Object.keys(errors)).toEqual(
+			Array.from({ length: MAX_UNKNOWN_FIELDS }, (_, i) => `extra${i}`)
+		);
+		// A body of unknown keys and nothing else is refused as well.
+		expect(Object.keys(errorsOf(many)).filter((key) => key.startsWith('extra'))).toHaveLength(
+			MAX_UNKNOWN_FIELDS
+		);
+	});
+
 	it('treats a key named __proto__ as an unknown field', () => {
 		const body: unknown = JSON.parse(
 			`{"__proto__":{"origin":"ZZZ"},${JSON.stringify(validJson).slice(1)}`
@@ -162,13 +175,13 @@ type Row = {
 	sameMessage?: boolean;
 };
 
-// Rows where the form's text and the JSON value say the same thing. Both paths MUST accept both or
-// refuse both, and for a refusal by a rule they MUST give the rule's message.
+// Rows where the form's text and the JSON value say the same thing. Both paths accept both or
+// refuse both, and for a refusal by a rule they give the rule's message.
 const rows: Row[] = [
 	{ field: 'departureDate', form: '2199-11-30', json: '2199-11-30' },
 	{ field: 'departureDate', form: ' 2199-11-30 ', json: ' 2199-11-30 ' },
-	{ field: 'departureDate', form: '2024-02-29', json: '2024-02-29' },
-	{ field: 'departureDate', form: '2023-02-29', json: '2023-02-29' },
+	{ field: 'departureDate', form: '2196-02-29', json: '2196-02-29' },
+	{ field: 'departureDate', form: '2197-02-29', json: '2197-02-29' },
 	{ field: 'departureDate', form: '2199-13-01', json: '2199-13-01' },
 	{ field: 'departureDate', form: '0999-12-31', json: '0999-12-31' },
 	{ field: 'departureDate', form: '2199-1-1', json: '2199-1-1' },

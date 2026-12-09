@@ -246,6 +246,32 @@ describe('POST /api/2026-12-09/flights', () => {
 		expect(await listFlights(db)).toEqual([]);
 	});
 
+	it('answers 413 to a body over 64 KiB as problem JSON, and writes nothing', async () => {
+		const headers = { 'content-type': 'application/json' };
+		const padded = JSON.stringify({ ...body }) + ' '.repeat(64 * 1024);
+		await expectProblem(await post({ body: padded, headers }), 413);
+		await expectProblem(
+			await post({
+				body: JSON.stringify(body),
+				headers: { ...headers, 'content-length': '70000' }
+			}),
+			413
+		);
+		// Thousands of unknown keys make a large body, which is refused before it is parsed.
+		const many = JSON.stringify(
+			Object.fromEntries(Array.from({ length: 20000 }, (_, i) => [`k${i}`, 1]))
+		);
+		await expectProblem(await post({ body: many, headers }), 413);
+		expect(await listFlights(db)).toEqual([]);
+	});
+
+	it('answers 415 before 413 for a large body of the wrong type', async () => {
+		await expectProblem(
+			await post({ body: 'x'.repeat(70000), headers: { 'content-type': 'text/plain' } }),
+			415
+		);
+	});
+
 	it.each([
 		['form-encoded', 'application/x-www-form-urlencoded', 'origin=ZZA'],
 		['multipart', 'multipart/form-data; boundary=x', '--x--'],

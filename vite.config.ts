@@ -9,8 +9,7 @@ export default defineConfig({
 		target: 'es2025'
 	},
 	// Vite's dev and preview servers send CORS headers by default, which the deployed Worker does not.
-	// The API MUST NOT send any, so they are turned off here and `npm run dev` answers as the Worker
-	// does.
+	// The API sends none, so Vite's are turned off here and `npm run dev` answers as the Worker does.
 	server: { cors: false },
 	preview: { cors: false },
 	plugins: [

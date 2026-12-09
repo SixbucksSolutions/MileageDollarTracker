@@ -31,6 +31,9 @@ export const EDITABLE_FIELDS = [
 /** The fields of a flight that the server writes, so a body's value for one is ignored. */
 export const READ_ONLY_FIELDS = ['id', 'airline', 'currency'] as const;
 
+/** The most unknown keys one answer reports, so that a body of many cannot make a larger answer. */
+export const MAX_UNKNOWN_FIELDS = 20;
+
 /** The messages for a value that is not read as the type its field takes. */
 export const JSON_MESSAGES = {
 	notObject: 'Send the flight as a JSON object.',
@@ -66,8 +69,11 @@ export function parseFlightJson(body: unknown): FlightJsonResult {
 
 	// A Map, so that a key such as `__proto__` is an ordinary entry.
 	const readErrors = new Map<string, string>();
+	let unknownCount = 0;
 	for (const key of Object.keys(body)) {
-		if (!editable.has(key) && !readOnly.has(key)) readErrors.set(key, JSON_MESSAGES.unknown);
+		if (editable.has(key) || readOnly.has(key)) continue;
+		// Only the first `MAX_UNKNOWN_FIELDS` are named, but any one of them refuses the body.
+		if (unknownCount++ < MAX_UNKNOWN_FIELDS) readErrors.set(key, JSON_MESSAGES.unknown);
 	}
 
 	/** The value of an editable field, or undefined when the body has none. */

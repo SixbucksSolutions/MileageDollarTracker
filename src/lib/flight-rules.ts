@@ -166,8 +166,8 @@ export function checkPriceCents(value: number | null): Check<number> {
  */
 export function checkPqp(value: number | null): Check<number> {
 	if (value === null) return { error: MESSAGES.pqpEmpty };
-	if (!Number.isInteger(value) || value < 0) return { error: MESSAGES.pqp };
 	if (value > MAX_SAFE) return { error: MESSAGES.pqpTooLarge };
+	if (!Number.isInteger(value) || value < 0) return { error: MESSAGES.pqp };
 	return { value: value + 0 };
 }
 
@@ -177,9 +177,9 @@ export function checkPqp(value: number | null): Check<number> {
  */
 export function checkFlownMiles(value: number | null): Check<number | null> {
 	if (value === null) return { value: null };
+	if (value > MAX_SAFE) return { error: MESSAGES.flownMilesTooLarge };
 	if (!Number.isInteger(value) || value < 0) return { error: MESSAGES.flownMiles };
 	if (value === 0) return { error: MESSAGES.flownMilesZero };
-	if (value > MAX_SAFE) return { error: MESSAGES.flownMilesTooLarge };
 	return { value };
 }
 

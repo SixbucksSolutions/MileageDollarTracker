@@ -184,6 +184,43 @@ describe('PUT /api/2026-12-09/flights/<id>', () => {
 		}
 	});
 
+	it('answers 413 to a body over 64 KiB, and changes nothing', async () => {
+		const id = await createFlight(db, sample);
+		const padded = JSON.stringify(replacement) + ' '.repeat(64 * 1024);
+		await expectProblem(
+			await call(PUT, id, {
+				method: 'PUT',
+				body: padded,
+				headers: { 'content-type': 'application/json' }
+			}),
+			413
+		);
+		expect((await getFlight(db, id))?.origin).toBe('ZZA');
+	});
+
+	it('answers 400, keyed flightNumber, to a PUT of the GET body of a flight with no flight number', async () => {
+		// A flight saved before migration 0003 has no flight number, so the row is set to NULL
+		// directly, as that migration left the older rows. The API never writes null.
+		const id = await createFlight(db, sample);
+		await db.prepare('UPDATE flights SET flight_number = NULL WHERE uuid = ?').bind(id).run();
+
+		const read = await call(GET, id);
+		expect(read.status).toBe(200);
+		const flight = await read.json<{ flightNumber: unknown }>();
+		expect(flight.flightNumber).toBeNull();
+
+		// A PUT of the same body is refused, because the flight number is required.
+		const put = await call(PUT, id, { method: 'PUT', json: flight });
+		const problem = await expectProblem(put, 400);
+		expect(Object.keys(problem.errors ?? {})).toEqual(['flightNumber']);
+		expect((await getFlight(db, id))?.flightNumber).toBeNull();
+
+		// With a number it is accepted.
+		const fixed = await call(PUT, id, { method: 'PUT', json: { ...flight, flightNumber: 12 } });
+		expect(fixed.status).toBe(200);
+		expect((await getFlight(db, id))?.flightNumber).toBe(12);
+	});
+
 	it('answers 404 for an unknown id even when the body is invalid, as the pages do', async () => {
 		await expectProblem(await call(PUT, UNKNOWN_ID, { method: 'PUT', json: { origin: 5 } }), 404);
 		await expectProblem(

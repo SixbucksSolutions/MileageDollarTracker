@@ -384,16 +384,18 @@ describe('parsePriceCents', () => {
 		if ('error' in result) expect(result.error).toMatch(message);
 	});
 
-	it('rejects an amount beyond Number.MAX_SAFE_INTEGER cents', () => {
-		// One cent more than the largest safe integer.
-		expect(parsePriceCents('90,071,992,547,409.92')).toEqual({
-			error: 'The price is too large.'
-		});
-		expect(parsePriceCents('90071992547409.92')).toEqual({ error: 'The price is too large.' });
-		expect(parsePriceCents('99999999999999999999999999999999.99')).toEqual({
-			error: 'The price is too large.'
-		});
-		expect(parsePriceCents('9'.repeat(5000))).toEqual({ error: 'The price is too large.' });
+	it('rejects an amount beyond Number.MAX_SAFE_INTEGER cents, in the form', () => {
+		// The parser does not limit the amount, and the rule for the price does. This is one cent more
+		// than the largest safe integer.
+		for (const price of [
+			'90,071,992,547,409.92',
+			'90071992547409.92',
+			'99999999999999999999999999999999.99',
+			'9'.repeat(5000)
+		]) {
+			expect(errorsOf({ priceCents: price }).priceCents, price).toBe('The price is too large.');
+		}
+		expect(valueOf({ priceCents: '90071992547409.91' }).priceCents).toBe(Number.MAX_SAFE_INTEGER);
 	});
 
 	it('gives the same cents whatever the comma and dollar-sign decoration', () => {
@@ -449,9 +451,14 @@ describe('parseWholeNumber', () => {
 		expect(parseWholeNumber(input)).toEqual({ error: 'syntax' });
 	});
 
-	it('rejects a value above Number.MAX_SAFE_INTEGER as a range error', () => {
-		expect(parseWholeNumber(String(Number.MAX_SAFE_INTEGER + 1))).toEqual({ error: 'range' });
-		expect(parseWholeNumber('9'.repeat(400))).toEqual({ error: 'range' });
+	it('does not limit the value, which the rule for the field does', () => {
+		expect(parseWholeNumber('9'.repeat(400))).toEqual({ value: Infinity });
+		const beyond = parseWholeNumber(String(Number.MAX_SAFE_INTEGER + 1));
+		expect('value' in beyond && beyond.value > Number.MAX_SAFE_INTEGER).toBe(true);
+		expect(errorsOf({ pqp: '9'.repeat(400) }).pqp).toBe('The PQP is too large.');
+		expect(errorsOf({ flownMiles: '9'.repeat(400) }).flownMiles).toBe(
+			'The flown miles are too large.'
+		);
 	});
 });
 
