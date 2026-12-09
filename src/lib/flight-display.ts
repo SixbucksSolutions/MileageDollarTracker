@@ -41,3 +41,8 @@ export function formatPrice(priceCents: number, currency: string): string {
 export function formatFlownMiles(flownMiles: number | null): string {
 	return flownMiles === null ? '—' : formatCount(flownMiles);
 }
+
+/** A flight number as plain digits, with no thousands comma, or a dash when it is not known. */
+export function formatFlightNumber(flightNumber: number | null): string {
+	return flightNumber === null ? '—' : String(flightNumber);
+}

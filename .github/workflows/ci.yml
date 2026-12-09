@@ -2,8 +2,8 @@
 #
 # RFC 2119 keywords; the capitals are load-bearing.
 #
-# Steps: install with the Node version in .nvmrc, then check, lint, test and build, then a check
-# that the dev bypass is not in the build, then a smoke test of the built Worker under
+# Steps: install with the Node version in .nvmrc, then check, lint, test, test again unisolated
+# and build, then a check that the dev bypass is not in the build, then a smoke test of the built Worker under
 # "npm run preview", then a NODE_ENV=development build and the same bypass check on it. "npm run dev" runs server code in Node, but
 # "npm run preview" runs the build in workerd, as Cloudflare does, so only the smoke test catches
 # code that works in Node and fails on Workers.
@@ -62,6 +62,10 @@ jobs:
       - run: npm run check
       - run: npm run lint
       - run: npm test
+      # One process runs every spec file, with no isolation between them, so a spec that replaces
+      # the platform object or loads a route before test-support/platform.ts fails here.
+      - name: Run the tests unisolated
+        run: npx vitest run --no-isolate --maxWorkers=1 --no-file-parallelism
       - run: npm run build
       - name: Check the dev bypass is not in the build
         run: node scripts/check-no-dev-bypass.js

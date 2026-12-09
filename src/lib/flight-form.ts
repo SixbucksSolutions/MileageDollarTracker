@@ -5,6 +5,9 @@
 // This file MUST stay usable from both the client and the server, so it MUST NOT import anything
 // from `src/lib/server/`. The field names and rules follow the flight contract of epic v0.02, which
 // the database's CHECK constraints enforce as well.
+//
+// The airline is not a field of the form. It is `AIRLINE` in `deployment.ts`, the form shows it
+// disabled, and `parseFlightForm` MUST NOT read an airline from the submitted data.
 
 /** The cabins, in the order the form lists them, with the labels it shows. */
 export const CABINS = [
@@ -22,8 +25,11 @@ export interface FlightFormValue {
 	departureDate: string;
 	origin: string;
 	destination: string;
-	operatingCarrier: string;
-	marketingCarrier: string;
+	/**
+	 * A whole number from 1 to 9999. It is required on the form, but a flight saved before the field
+	 * existed has none, so a saved flight's value MAY be null.
+	 */
+	flightNumber: number | null;
 	cabin: Cabin;
 	fareClass: string;
 	/** Integer cents. */
@@ -56,8 +62,7 @@ export function emptyFlightFormValues(): FlightFormValues {
 		departureDate: '',
 		origin: '',
 		destination: '',
-		operatingCarrier: '',
-		marketingCarrier: '',
+		flightNumber: '',
 		cabin: '',
 		fareClass: '',
 		priceCents: '',
@@ -68,14 +73,16 @@ export function emptyFlightFormValues(): FlightFormValues {
 	};
 }
 
-/** The text to show for a saved flight, for the edit form. Money is formatted with integers only. */
+/**
+ * The text to show for a saved flight, for the edit form. Money is formatted with integers only, and
+ * a missing flight number, which an older row has, is shown as empty so that the form asks for it.
+ */
 export function flightToFormValues(flight: FlightFormValue): FlightFormValues {
 	return {
 		departureDate: flight.departureDate,
 		origin: flight.origin,
 		destination: flight.destination,
-		operatingCarrier: flight.operatingCarrier,
-		marketingCarrier: flight.marketingCarrier,
+		flightNumber: flight.flightNumber === null ? '' : String(flight.flightNumber),
 		cabin: flight.cabin,
 		fareClass: flight.fareClass,
 		priceCents: formatCents(flight.priceCents),
@@ -108,11 +115,15 @@ const WHOLE_NUMBER = /^(0|[1-9]\d*|[1-9]\d{0,2}(?:,\d{3})+)$/;
 // one or two digits. The whole-number part MAY be omitted when there is a fraction (`.5`).
 const PRICE = /^\$?(?:(0|[1-9]\d*|[1-9]\d{0,2}(?:,\d{3})+)(?:\.(\d{1,2}))?|\.(\d{1,2}))$/;
 
+// A flight number: one to four digits, from 1 to 9999, with no leading zero. `[0-9]` is ASCII only.
+const FLIGHT_NUMBER = /^[1-9][0-9]{0,3}$/;
+
 const MESSAGES = {
 	departureDate: 'Enter a real date as YYYY-MM-DD, such as 2199-11-30.',
 	airport: 'Enter a three-letter airport code, such as AAA.',
 	sameAirport: 'The destination is the same as the origin.',
-	carrier: 'Enter a two-character airline code of letters or digits, such as ZZ.',
+	flightNumberEmpty: 'Enter the flight number, a whole number from 1 to 9999.',
+	flightNumber: 'Enter the flight number as a whole number from 1 to 9999, with no leading zero.',
 	cabin: 'Choose a cabin.',
 	fareClass: 'Enter a one-letter fare class, such as Y.',
 	priceEmpty: 'Enter the price in dollars and cents, such as 123.45.',
@@ -201,8 +212,7 @@ export function parseFlightForm(form: FormData): FlightFormResult {
 		departureDate: text(form, 'departureDate'),
 		origin: text(form, 'origin'),
 		destination: text(form, 'destination'),
-		operatingCarrier: text(form, 'operatingCarrier'),
-		marketingCarrier: text(form, 'marketingCarrier'),
+		flightNumber: text(form, 'flightNumber'),
 		cabin: text(form, 'cabin'),
 		fareClass: text(form, 'fareClass'),
 		priceCents: text(form, 'priceCents'),
@@ -222,10 +232,15 @@ export function parseFlightForm(form: FormData): FlightFormResult {
 	if (!/^[A-Z]{3}$/.test(destination)) errors.destination = MESSAGES.airport;
 	else if (!errors.origin && origin === destination) errors.destination = MESSAGES.sameAirport;
 
-	const operatingCarrier = code(values.operatingCarrier);
-	if (!/^[A-Z0-9]{2}$/.test(operatingCarrier)) errors.operatingCarrier = MESSAGES.carrier;
-	const marketingCarrier = code(values.marketingCarrier);
-	if (!/^[A-Z0-9]{2}$/.test(marketingCarrier)) errors.marketingCarrier = MESSAGES.carrier;
+	let flightNumber = 0;
+	const flightNumberText = values.flightNumber.trim();
+	if (flightNumberText === '') {
+		errors.flightNumber = MESSAGES.flightNumberEmpty;
+	} else if (!FLIGHT_NUMBER.test(flightNumberText)) {
+		errors.flightNumber = MESSAGES.flightNumber;
+	} else {
+		flightNumber = Number(flightNumberText);
+	}
 
 	const cabin = CABINS.find((c) => c.value === values.cabin.trim())?.value;
 	if (cabin === undefined) errors.cabin = MESSAGES.cabin;
@@ -274,8 +289,7 @@ export function parseFlightForm(form: FormData): FlightFormResult {
 			departureDate,
 			origin,
 			destination,
-			operatingCarrier,
-			marketingCarrier,
+			flightNumber,
 			cabin,
 			fareClass,
 			priceCents: price.value,

@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { cabinLabel, formatCount, formatFlownMiles, formatPrice } from './flight-display.ts';
+import {
+	cabinLabel,
+	formatCount,
+	formatFlightNumber,
+	formatFlownMiles,
+	formatPrice
+} from './flight-display.ts';
 
 describe('formatPrice', () => {
 	it('shows US dollars with a dollar sign and no code', () => {
@@ -46,5 +52,17 @@ describe('formatFlownMiles', () => {
 		expect(formatFlownMiles(null)).toBe('—');
 		expect(formatFlownMiles(910)).toBe('910');
 		expect(formatFlownMiles(1234567)).toBe('1,234,567');
+	});
+});
+
+describe('formatFlightNumber', () => {
+	it('shows the digits with no thousands comma', () => {
+		expect(formatFlightNumber(1)).toBe('1');
+		expect(formatFlightNumber(1234)).toBe('1234');
+		expect(formatFlightNumber(9999)).toBe('9999');
+	});
+
+	it('shows a dash when the number is not known', () => {
+		expect(formatFlightNumber(null)).toBe('—');
 	});
 });
