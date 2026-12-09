@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
 	cabinLabel,
+	describeFlight,
 	formatCount,
 	formatFlightNumber,
 	formatFlownMiles,
@@ -64,5 +65,24 @@ describe('formatFlightNumber', () => {
 
 	it('shows a dash when the number is not known', () => {
 		expect(formatFlightNumber(null)).toBe('—');
+	});
+});
+
+describe('describeFlight', () => {
+	const flight = {
+		departureDate: '2199-11-30',
+		origin: 'ZZA',
+		destination: 'ZZB',
+		flightNumber: 4321
+	};
+
+	it('names a flight by its number, date and route', () => {
+		expect(describeFlight(flight)).toBe('flight 4321 on 2199-11-30 from ZZA to ZZB');
+	});
+
+	it('leaves the number out when it is not known', () => {
+		expect(describeFlight({ ...flight, flightNumber: null })).toBe(
+			'the flight on 2199-11-30 from ZZA to ZZB'
+		);
 	});
 });
