@@ -85,8 +85,10 @@ holds secrets `CLOUDFLARE_API_TOKEN` and `ACCESS_ALLOWED_EMAIL` and variables
   `<marketing carrier> <flight number> <origin> - <destination>`, such as the fictional
   `ZZ 9999 AAA - BBB`, so an import gets the marketing carrier, flight number and route but no
   operating carrier, cabin or fare class. Terry decided on 2026-12-09, on the architect's
-  recommendation, that v0.03's first story MUST add a `flight_number` column and make those three
-  and the price optional, and that v0.02 stays as laid out. Epic card #4 records it.
+  recommendation, that v0.03's first story MUST make those three and the price optional. Later
+  that day, during the v0.02 demo, he had v0.02 add the flight number and fix the airline at `UA`
+  as a deployment constant (#28), so v0.03 no longer needs carrier fields. Epic card #4 holds the
+  current plan.
 - **United's web activity page has more detail than the CSV, but only back to about July 2026**
   (Terry, 2026-12-09). Each flight's detail adds the fare class (`E Class`, `T Class`), a ticket
   number shared by the segments of one ticket, and the miles earned. It still has no operating
