@@ -5,10 +5,11 @@
 //
 // The action MUST take the edit itself when the browser lets it cancel the edit (`beforeinput`) and
 // the text needs filtering, because then the field never shows a refused character. Text the set
-// keeps whole MUST be left to the browser, which keeps undo. The action MUST also clean the value after any
-// `input` event, for the edits the browser does not let it cancel: autofill, some Android keyboards
-// and a drop. It MUST NOT touch the field while an IME composition is in progress, and MUST clean
-// it when the composition ends. Deleting, undoing and moving the caret MUST be left to the browser.
+// keeps whole MUST be left to the browser, which keeps undo. The action MUST also clean the value
+// after any `input` event, for the edits the browser does not let it cancel: autofill, some
+// Android keyboards and a drop. It MUST NOT touch the field while an IME composition is in
+// progress, and MUST clean it when the composition ends. Deleting, undoing and moving the caret
+// MUST be left to the browser.
 import type { Action } from 'svelte/action';
 import { filterInsertion, insertFiltered, sanitizeValue } from '#lib/field-characters.ts';
 import type { CharacterSet, FieldEdit } from '#lib/field-characters.ts';
@@ -34,7 +35,8 @@ function selectionOf(input: HTMLInputElement): FieldEdit {
 	};
 }
 
-// An `InputEvent` carries the kind of edit; a runtime without one, such as Node, gets a plain event.
+// An `InputEvent` carries the kind of edit; a runtime without one, such as Node, gets a plain
+// event.
 function inputEvent(inputType: string): Event {
 	return typeof InputEvent === 'function'
 		? new InputEvent('input', { bubbles: true, inputType })
@@ -49,6 +51,8 @@ function apply(input: HTMLInputElement, edit: FieldEdit): void {
 export const allowCharacters: Action<HTMLInputElement, CharacterSet> = (input, initial) => {
 	let set = initial;
 	// The last value the field held while it was clean, which tells a cleaned drop which `.` is old.
+	// A stale value, as after the form is reset, is harmless: `sanitizeValue` checks it against the
+	// new value and keeps the first `.` when it does not fit.
 	let lastClean = '';
 
 	function onBeforeInput(event: InputEvent): void {

@@ -122,8 +122,8 @@ export function insertFiltered(
  * it followed before; `caret` is the caret in `value`, and `maxLength` is as for `insertFiltered`.
  *
  * `previous` is the last value the field held while it was clean. For `decimal`, a `.` that was in
- * it and is still there, outside the text that changed, is the point that stays; without one, the
- * first `.` stays. So 12.5 with 3.4 dropped at the start becomes 3412.5, not 3.4125.
+ * it and is still there, when `caret` is the end of the text that came in, is the point that stays;
+ * otherwise the first `.` stays. So 12.5 with 3.4 dropped at the start becomes 3412.5, not 3.4125.
  */
 export function sanitizeValue(
 	set: CharacterSet,
@@ -132,7 +132,7 @@ export function sanitizeValue(
 	maxLength?: number,
 	previous = ''
 ): FieldEdit {
-	const point = set === 'decimal' ? pointToKeep(value, previous) : -1;
+	const point = set === 'decimal' ? pointToKeep(value, previous, caret) : -1;
 	let clean = '';
 	let keptBeforeCaret = 0;
 	for (let i = 0; i < value.length; i++) {
@@ -148,30 +148,23 @@ export function sanitizeValue(
 }
 
 /**
- * The index in `value` of the `.` to keep, or -1 when it has none. The text that changed is what
- * lies between the characters `value` shares with `previous` at its start and at its end; a point
- * of `previous` outside that text is the one to keep, and otherwise the first `.` is.
+ * The index in `value` of the `.` to keep, or -1 when it has none.
+ *
+ * The text that came in ends at `caret` and is `value.length - previous.length` long, so removing
+ * it from `value` MUST give `previous` back. When it does, the `.` that `previous` had is the one
+ * to keep, at its old index or moved along by the length of the new text. When it does not, as
+ * when a selection was replaced or `previous` is stale, the first `.` is kept. A stale `previous`
+ * is therefore harmless.
  */
-function pointToKeep(value: string, previous: string): number {
+function pointToKeep(value: string, previous: string, caret: number): number {
 	const old = previous.indexOf('.');
-	if (old >= 0) {
-		let head = 0;
-		const shortest = Math.min(value.length, previous.length);
-		while (head < shortest && value[head] === previous[head]) head++;
-		let tail = 0;
-		while (
-			tail < shortest - head &&
-			value[value.length - 1 - tail] === previous[previous.length - 1 - tail]
-		) {
-			tail++;
-		}
-		if (old < head) return value[old] === '.' ? old : value.indexOf('.');
-		if (old >= previous.length - tail) {
-			const moved = old + value.length - previous.length;
-			return value[moved] === '.' ? moved : value.indexOf('.');
-		}
+	if (old < 0) return value.indexOf('.');
+	const delta = value.length - previous.length;
+	const start = caret - delta;
+	if (delta < 0 || start < 0 || value.slice(0, start) + value.slice(caret) !== previous) {
+		return value.indexOf('.');
 	}
-	return value.indexOf('.');
+	return old < start ? old : old + delta;
 }
 
 /** The patterns of the two fields whose range is narrower than their characters. */

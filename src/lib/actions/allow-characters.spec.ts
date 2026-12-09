@@ -117,9 +117,9 @@ describe('allowCharacters', () => {
 		const { input, beforeInput } = mount('letters');
 		input.set('LA', 2);
 		// The action MUST NOT insert the suggestion at the caret, because on an input the browser
-		// gives no range for the word it replaces. The `input` listener cleans the result instead.
+		// gives no range for the word it replaces. The `input` listener cleans the result instead,
+		// which a stand-in that only inserts at the caret cannot show, so this asserts the event alone.
 		expect(beforeInput({ inputType: 'insertReplacementText', data: 'lax' })).toBe(false);
-		expect(input.shown).toBe('LALAX|');
 	});
 
 	it('cancels a typed refused character and changes nothing', () => {

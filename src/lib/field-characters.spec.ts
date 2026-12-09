@@ -223,6 +223,38 @@ describe('sanitizeValue', () => {
 		expect(sanitizeValue('decimal', '12.5', 3, undefined, '12.5')).toEqual(field('12.5', 3));
 	});
 
+	it('keeps the old point for every small value with text holding a point put in anywhere', () => {
+		const strings = (length: number): string[] =>
+			length === 0
+				? ['']
+				: strings(length - 1).flatMap((head) => ['1', '2', '.'].map((char) => head + char));
+		const previousValues = [1, 2, 3, 4]
+			.flatMap(strings)
+			.filter((text) => text.split('.').length === 2);
+		const dropped = [1, 2, 3].flatMap(strings).filter((text) => text.includes('.'));
+		let cases = 0;
+		for (const previous of previousValues) {
+			for (const text of dropped) {
+				for (let at = 0; at <= previous.length; at++) {
+					const value = previous.slice(0, at) + text + previous.slice(at);
+					const expected = previous.slice(0, at) + text.replaceAll('.', '') + previous.slice(at);
+					const edit = sanitizeValue('decimal', value, at + text.length, undefined, previous);
+					expect(edit.value, `${text} put in ${previous} at ${at}`).toBe(expected);
+					cases++;
+				}
+			}
+		}
+		expect(cases).toBeGreaterThan(5000);
+		// The case that a trim of the shared head and tail gets wrong.
+		expect(sanitizeValue('decimal', '1.1.', 2, undefined, '1.').value).toBe('11.');
+	});
+
+	it('falls back to the first point when previous is stale', () => {
+		expect(sanitizeValue('decimal', '3.4', 3, undefined, '12.5').value).toBe('3.4');
+		expect(sanitizeValue('decimal', '9.9.', 4, undefined, '9.').value).toBe('9.9');
+		expect(sanitizeValue('decimal', '1.2.3', 5, undefined, '7.7').value).toBe('1.23');
+	});
+
 	it('keeps the first point when the old one was replaced or there was none', () => {
 		expect(sanitizeValue('decimal', '2.2', 3, undefined, '1.5')).toEqual(field('2.2', 3));
 		expect(sanitizeValue('decimal', '1.2.3', 5, undefined, '12')).toEqual(field('1.23', 4));
