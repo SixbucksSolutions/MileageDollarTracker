@@ -22,6 +22,10 @@ Every year the tracker should answer one question early enough to act on: **at t
 Silver on track?** If it isn't, the shortfall shows what would close the gap, such as one more trip,
 buying up to a premium cabin or switching a partner itinerary to a United ticket.
 
+The answer has to read at a glance on a phone, so that it prompts a booking early: in March, a
+pace that looks well short is the cue to book a trip months ahead (Terry, 2026-12-09: "Want a quick
+glance to motivate me to book fun flights in advance").
+
 Thresholds change from year to year, so each qualification year has its own Silver requirements.
 They are entered per year rather than built into the code.
 
