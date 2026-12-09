@@ -21,12 +21,18 @@
 #   vars.ACCESS_TEAM_DOMAIN        Repository variable. Not a secret. The Zero Trust team domain,
 #                                  such as "example.cloudflareaccess.com".
 #
-# The token MUST be an account-scoped API token with at least these permissions. It is the same
-# token the deploy workflows use, so it also holds Workers Scripts Edit and Account Settings Read:
-#   Account > D1 > Edit
-#   Account > Workers Scripts > Read, or Edit, which includes it
-#   Account > Access: Apps and Policies > Edit
-#   Account > Access: Organizations, Identity Providers, and Groups > Read
+# The two repository variables, and the Worker's workers.dev hostname, are not secrets and appear
+# in the run's log, which is public. GitHub prints a step's env block before its script runs, so
+# masking a variable cannot hide it. A value that MUST stay out of the log MUST be a secret.
+#
+# The token MUST be an account-owned API token with at least these permissions, named as
+# Cloudflare's token page names them:
+#   Workers > Metadata Read-only, or a higher Workers level, which includes it
+#   D1 > Write
+#   Access: Apps and Policies > Write
+#   Access: Organizations, Identity Providers, and Groups > Read
+# The project's one token also deploys the Worker, so it holds Workers > Admin, which creating a
+# Worker needs, and Account Settings > Read.
 #
 # Every API call below was checked on 2026-12-09 against Cloudflare's API reference.
 # Paths are relative to /client/v4/accounts/{account_id}.
@@ -81,7 +87,9 @@ concurrency:
 jobs:
   provision:
     name: Provision
-    # A dispatch from another branch would run that branch's copy of this file with the secrets.
+    # This only stops a run started from another branch by mistake. A dispatch from another
+    # branch runs that branch's copy of this file, which can remove the check, so it is not a
+    # boundary against anyone who can push a branch.
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -108,12 +116,10 @@ jobs:
             exit 1
           }
 
-          # Mask first, so that no later line can print these values.
+          # GitHub already masks secrets. Masking the email again also covers a copy that the API
+          # returns in a different case or format.
           if [ -n "${ACCESS_ALLOWED_EMAIL:-}" ]; then
             echo "::add-mask::${ACCESS_ALLOWED_EMAIL}"
-          fi
-          if [ -n "${CLOUDFLARE_ACCOUNT_ID:-}" ]; then
-            echo "::add-mask::${CLOUDFLARE_ACCOUNT_ID}"
           fi
 
           echo "::group::Check the inputs"
@@ -135,6 +141,8 @@ jobs:
           trap 'rm -f "$auth_header" "$response"' EXIT
           # The token goes to curl in a header file, so it is never in a command line.
           printf 'Authorization: Bearer %s\n' "$CLOUDFLARE_API_TOKEN" > "$auth_header"
+          # No child process needs the token in its environment after this.
+          unset CLOUDFLARE_API_TOKEN
 
           # Usage: cf METHOD PATH [JSON_BODY]
           # Prints the "result" of a successful call.
@@ -160,6 +168,10 @@ jobs:
               jq -r '(.errors // [])[] | "Cloudflare error \(.code): \(.message)"' "$response" >&2
               exit 1
             fi
+            # A list that spans more pages than one could hide a match and lead to a duplicate.
+            if [ "$(jq -r '.result_info.total_pages // 1' "$response")" != "1" ]; then
+              fail "${method} ${path} returned more than one page of results, which this workflow does not read."
+            fi
             jq -c '.result' "$response"
           }
 
@@ -177,7 +189,7 @@ jobs:
           echo "::group::D1 database"
           databases=$(cf GET "/d1/database?name=${D1_NAME}")
           # The name filter is a search, so keep only an exact match.
-          matches=$(jq -c --arg n "$D1_NAME" '[.[] | select(.name == $n)]' <<< "$databases")
+          matches=$(jq -c --arg n "$D1_NAME" '[.[] | select(.name == $n)]' <<< "$databases" 2> /dev/null) || fail "The D1 database list has an unexpected shape."
           existing=$(one_or_none "$matches" "the D1 database ${D1_NAME}")
           if [ -n "$existing" ]; then
             d1_action=Found
@@ -198,12 +210,9 @@ jobs:
 
           echo "::group::Worker hostname"
           subdomain=$(cf GET "/workers/subdomain" | jq -r '.subdomain // empty')
-          [[ $subdomain =~ ^[a-z0-9][a-z0-9-]*$ ]] || fail "The account has no workers.dev subdomain. Create one in the dashboard under Workers and Pages first."
+          [[ $subdomain =~ ^[a-z0-9][a-z0-9-]*$ ]] || fail "The workers.dev subdomain in the API response is empty or malformed."
           host="${WORKER_NAME}.${subdomain}.workers.dev"
-          # The subdomain is an account detail and this repository's logs are public.
-          echo "::add-mask::${subdomain}"
-          echo "::add-mask::${host}"
-          echo "Resolved the Worker's workers.dev hostname."
+          echo "The Worker's hostname is ${host}."
           echo "::endgroup::"
 
           echo "::group::Zero Trust organization"
@@ -214,7 +223,9 @@ jobs:
 
           echo "::group::Google identity provider"
           providers=$(cf GET "/access/identity_providers?per_page=1000")
-          google=$(jq -c '[.[] | select(.type == "google" or .type == "google-apps")]' <<< "$providers")
+          # Only the "google" type admits a personal Google account. "google-apps" is Google
+          # Workspace, which admits only that Workspace's users, so it is not used.
+          google=$(jq -c '[.[] | select(.type == "google")]' <<< "$providers" 2> /dev/null) || fail "The identity provider list has an unexpected shape."
           google_count=$(jq 'length' <<< "$google")
           if [ "$google_count" -eq 0 ]; then
             fail "No Google identity provider is configured in Zero Trust. Add one under Settings, Authentication, Login methods first."
@@ -229,13 +240,12 @@ jobs:
 
           echo "::group::Access policy"
           policies=$(cf GET "/access/policies?per_page=1000")
-          matches=$(jq -c --arg n "$ACCESS_POLICY_NAME" '[.[] | select(.name == $n)]' <<< "$policies")
+          matches=$(jq -c --arg n "$ACCESS_POLICY_NAME" '[.[] | select(.name == $n)]' <<< "$policies" 2> /dev/null) || fail "The Access policy list has an unexpected shape."
           existing=$(one_or_none "$matches" "the Access policy ${ACCESS_POLICY_NAME}")
           body=$(jq -nc \
             --arg name "$ACCESS_POLICY_NAME" \
-            --arg email "$ACCESS_ALLOWED_EMAIL" \
             --arg duration "$ACCESS_SESSION_DURATION" \
-            '{name: $name, decision: "allow", include: [{email: {email: $email}}], session_duration: $duration}')
+            '{name: $name, decision: "allow", include: [{email: {email: $ENV.ACCESS_ALLOWED_EMAIL}}], session_duration: $duration}')
           if [ -n "$existing" ]; then
             policy_id=$(jq -r '.id // empty' <<< "$existing")
             [ -n "$policy_id" ] || fail "The existing Access policy has no id in the API response."
@@ -253,7 +263,7 @@ jobs:
 
           echo "::group::Access application"
           apps=$(cf GET "/access/apps?per_page=1000")
-          matches=$(jq -c --arg n "$ACCESS_APP_NAME" --arg h "$host" '[.[] | select(.name == $n or .domain == $h)]' <<< "$apps")
+          matches=$(jq -c --arg n "$ACCESS_APP_NAME" --arg h "$host" '[.[] | select(.name == $n or .domain == $h)]' <<< "$apps" 2> /dev/null) || fail "The Access application list has an unexpected shape."
           existing=$(one_or_none "$matches" "the Access application ${ACCESS_APP_NAME}")
           # A PUT replaces the whole application, so every setting is stated here.
           # Google is the only login, and users skip the login picker.
@@ -306,6 +316,6 @@ jobs:
             echo "| Access AUD tag | \`${aud}\` | ${app_action} |"
             echo "| Access policy | ${ACCESS_POLICY_NAME} | ${policy_action} |"
             echo
-            echo "Neither value is a secret. The Worker's configuration needs the database id, and the Worker needs the AUD tag to check the Access token."
+            echo "None of these values is a secret. The Worker's configuration needs the database id, and the Worker needs the AUD tag to check the Access token."
           } >> "$GITHUB_STEP_SUMMARY"
           echo "Wrote the database id and the AUD tag to the job summary."
