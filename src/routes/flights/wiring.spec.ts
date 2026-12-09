@@ -108,6 +108,60 @@ describe('the delete dialog', () => {
 	});
 });
 
+describe('the import page', () => {
+	const importPage = source('./import/+page.svelte');
+
+	it('reads the file in the browser with the parser, and shows a refused file’s message', () => {
+		expect(importPage).toContain('await file.text()');
+		expect(importPage).toContain('parseActivityCsv(text)');
+		expect(importPage).toContain('fileMessage = parsed.message');
+		expect(importPage).toContain('buildImportPreview(parsed.rows, data.saved)');
+	});
+
+	it('saves with saveImport, through the page’s fetch, and has no form to post', () => {
+		expect(importPage).toContain('saveImport(fetch, flights)');
+		expect(importPage).toContain('submitter.submit(preview.newFlights)');
+		expect(importPage).not.toContain('<form');
+		expect(importPage).not.toMatch(/\saction=/);
+	});
+
+	it('goes on to the list with fresh data, and reads the busy flag from the submitter', () => {
+		expect(importPage).toContain("goto(resolve('/flights'), { invalidateAll: true })");
+		expect(importPage).toContain('onBusyChange: (value) => (busy = value)');
+	});
+
+	it('disables Save while busy, and shows it only when there are new flights', () => {
+		expect(importPage).toMatch(/<button[^>]*disabled=\{busy \|\| !ready\}[^>]*onclick=\{save\}/);
+		expect(importPage).toMatch(/\{:else if preview\.newFlights\.length > 0\}\s*<p>\s*<button/);
+	});
+
+	it('is linked from the flight list', () => {
+		expect(listPage).toContain("resolve('/flights/import')");
+	});
+
+	it('refuses a file that is too large before it reads it', () => {
+		const check = importPage.indexOf('fileSizeMessage(file.size)');
+		const read = importPage.indexOf('await file.text()');
+		expect(check).toBeGreaterThan(-1);
+		expect(read).toBeGreaterThan(check);
+		expect(importPage.slice(check, read)).toContain('return;');
+	});
+
+	it('keeps the preview as raw state, because it is only ever replaced', () => {
+		expect(importPage).toContain('let preview = $state.raw<ImportPreview | null>(null);');
+	});
+
+	it('reads out the four counts in a status line that is always on the page', () => {
+		expect(importPage).toContain('summary = previewSummary(preview)');
+		expect(importPage).toMatch(/^<p class="visually-hidden" role="status">\{summary\}<\/p>$/m);
+	});
+
+	it('stops offering Save once the flights are saved, even if the list did not open', () => {
+		expect(importPage).toMatch(/outcome\.status === 'saved'\) \{\s*saved = true;/);
+		expect(importPage).toMatch(/\{#if saved\}[\s\S]*?\{:else if preview\.tooMany\}/);
+	});
+});
+
 describe('the flight list', () => {
 	it('moves focus to its heading and announces "Flight deleted." after a delete', () => {
 		expect(listPage).toContain('<h1 tabindex="-1" bind:this={heading}>');

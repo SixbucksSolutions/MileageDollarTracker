@@ -11,8 +11,10 @@ describe('the routes', () => {
 		expect(Object.keys(modules).filter((path) => /^\/src\/routes\/\+page/.test(path))).toEqual([]);
 	});
 
-	it('include the flight list, the add page and the edit page', () => {
-		expect(routes).toEqual(expect.arrayContaining(['/flights', '/flights/new', '/flights/[id]']));
+	it('include the flight list, the add page, the edit page and the import page', () => {
+		expect(routes).toEqual(
+			expect.arrayContaining(['/flights', '/flights/new', '/flights/[id]', '/flights/import'])
+		);
 	});
 
 	it('have no delete route, so that /flights/<id>/delete answers 404', () => {
