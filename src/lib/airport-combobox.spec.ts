@@ -82,11 +82,15 @@ describe('the end of a press on a suggestion', () => {
 		expect(afterRelease(state, { focused: true, onList: false, cancelled: false })).toBe(state);
 	});
 
-	it('closes the list when the browser cancels the pointer, wherever focus is', () => {
-		for (const focused of [true, false]) {
-			for (const onList of [true, false]) {
-				expect(afterRelease(state, { focused, onList, cancelled: true })).toEqual(CLOSED);
-			}
+	it('keeps the list open when the browser cancels the pointer while the field has focus, as a scroll does', () => {
+		for (const onList of [true, false]) {
+			expect(afterRelease(state, { focused: true, onList, cancelled: true })).toBe(state);
+		}
+	});
+
+	it('closes the list when the browser cancels the pointer and the field has lost focus', () => {
+		for (const onList of [true, false]) {
+			expect(afterRelease(state, { focused: false, onList, cancelled: true })).toEqual(CLOSED);
 		}
 	});
 });

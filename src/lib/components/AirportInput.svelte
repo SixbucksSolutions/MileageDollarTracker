@@ -21,13 +21,13 @@
 	// `pointerdown` and `mousedown` are cancelled on the list, and `pressing` keeps the list open
 	// until the pointer is released, for a browser that moves focus anyway. The release is heard on
 	// `window`, because a mouse released outside the list never reaches it, and `afterRelease`
-	// decides what it does: a release on the list leaves the list open for the click that follows it,
-	// since `pointerup` comes before `click`. The suggestions have
-	// `cursor: pointer` because WebKit on iOS does not send a click to an element that looks
-	// unclickable when a listener sits on an ancestor.
+	// decides what it does: a release on the list leaves the list open for the click that follows
+	// it, since `pointerup` comes before `click`. The suggestions have `cursor: pointer` because
+	// WebKit on iOS does not send a click to an element that looks unclickable when a listener sits
+	// on an ancestor.
 	//
-	// This component MUST NOT be imported from a layout: it pulls in the airport table, about 19 KB
-	// gzipped, so that only the routes that use it carry it.
+	// This component MUST NOT be imported from a layout, so that only the routes that use it carry
+	// the airport table, about 19 KB gzipped.
 	import { tick } from 'svelte';
 	import { allowCharacters } from '#lib/actions/allow-characters.ts';
 	import { DEFAULT_SEARCH_LIMIT, searchAirports } from '#lib/airports.ts';
@@ -109,7 +109,9 @@
 		// `oninput` reopens the list, so the list is closed after it.
 		if (input !== undefined) {
 			input.value = airport.code;
-			input.dispatchEvent(new Event('input', { bubbles: true }));
+			input.dispatchEvent(
+				new InputEvent('input', { bubbles: true, inputType: 'insertReplacementText' })
+			);
 		}
 		combo = CLOSED;
 		pressing = false;
@@ -138,18 +140,25 @@
 		event.preventDefault();
 	}
 
+	function onListAt(x: number, y: number): boolean {
+		const at = document.elementFromPoint(x, y);
+		return at !== null && (list?.contains(at) ?? false);
+	}
+
 	function press(event: Event): void {
 		pressing = true;
 		keepFocus(event);
 		stopListening?.();
 		// One release or cancel ends the press, wherever the pointer is when it comes, in the capture
 		// phase so that it runs before the click that a release on a suggestion goes on to make.
-		const end = (released: Event) => {
+		const end = (released: PointerEvent) => {
 			stopListening?.();
 			pressing = false;
 			combo = afterRelease(combo, {
 				focused: input !== undefined && document.activeElement === input,
-				onList: released.target instanceof Node && (list?.contains(released.target) ?? false),
+				// A touch is captured by the element it began on, so `target` is the suggestion even when
+				// the finger slid off the list: the point it ended at says where it ended.
+				onList: onListAt(released.clientX, released.clientY),
 				cancelled: released.type === 'pointercancel'
 			});
 		};

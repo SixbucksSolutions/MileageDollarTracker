@@ -57,13 +57,13 @@ export interface Release {
 /**
  * The state after a pointer pressed on a suggestion is released or cancelled. A release on the list
  * leaves it open, because `pointerup` comes before the `click` that chooses a suggestion, and
- * closing the list then would lose the click. Anything else ends the press without a choice, so
- * the list closes: a cancelled pointer always, and a release outside the list when the field has
- * lost focus, since the blur that was held back no longer has a click to wait for.
+ * closing the list then would lose the click. A pointer the browser cancels, as when a drag on the
+ * list begins to scroll it, leaves the list open too while the field has focus. When the field has
+ * lost focus, the blur that was held back has no click left to wait for, so the list closes after a
+ * cancel and after a release outside the list.
  */
 export function afterRelease(state: ComboState, end: Release): ComboState {
-	if (end.cancelled) return CLOSED;
-	if (!end.onList && !end.focused) return CLOSED;
+	if (!end.focused && (end.cancelled || !end.onList)) return CLOSED;
 	return state;
 }
 
