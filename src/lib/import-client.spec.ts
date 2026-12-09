@@ -322,15 +322,33 @@ describe('createImportSubmitter', () => {
 		expect(opened).toBe(0);
 	});
 
-	it('says the flights were saved when the list does not open', async () => {
+	it('says the flights were saved when the list does not open, and never sends them again', async () => {
+		let calls = 0;
 		const submitter = createImportSubmitter({
-			save: () => Promise.resolve({ status: 'ok' }),
+			save: () => {
+				calls += 1;
+				return Promise.resolve({ status: 'ok' });
+			},
 			onSaved: () => Promise.reject(new Error('No navigation.'))
 		});
+		expect(submitter.saved).toBe(false);
 		expect(await submitter.submit(flights)).toEqual({
-			status: 'message',
+			status: 'saved',
 			message: IMPORT_CLIENT_MESSAGES.saved
 		});
+		expect(submitter.saved).toBe(true);
+		expect(submitter.busy).toBe(false);
+		expect(await submitter.submit(flights)).toEqual({ status: 'ignored' });
+		expect(calls).toBe(1);
+	});
+
+	it('stays unsaved after a failure, so that Save MAY be tried again', async () => {
+		const submitter = createImportSubmitter({
+			save: () => Promise.resolve({ status: 'failed', message: 'Refused.' }),
+			onSaved: () => Promise.resolve()
+		});
+		await submitter.submit(flights);
+		expect(submitter.saved).toBe(false);
 	});
 
 	it('ignores a second Save while one is in flight, until the list has opened', async () => {

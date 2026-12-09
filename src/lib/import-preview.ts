@@ -18,12 +18,15 @@
 //   duplicate of a saved flight names that flight; one of an earlier row names that row's line.
 // - The saved flights MUST be every saved flight, because a flight left out would preview as new
 //   and the server's 409 would then refuse the whole import.
+// - A file larger than `MAX_IMPORT_FILE_BYTES` MUST be refused before it is read, so that a wrong
+//   file cannot freeze the tab.
 // - This file MUST stay usable from both the client and the server, so it MUST NOT import anything
 //   from `src/lib/server/`.
 import type { ActivityRow } from './activity-csv.ts';
 import { duplicateKey, MAX_IMPORT_FLIGHTS, type ImportFlight } from './flight-import.ts';
 import { checkFlight, type FlightField } from './flight-rules.ts';
 import { AIRLINE } from './deployment.ts';
+import { formatCount } from './flight-display.ts';
 import { readCarrier, type ExpressCarrier } from './united-express.ts';
 
 /** What the preview needs of a saved flight: its id and the fields of the duplicate key. */
@@ -91,6 +94,30 @@ export const FIELD_LABELS: Record<FlightField, string> = {
 	pqf: 'PQF',
 	flownMiles: 'Flown miles'
 };
+
+/** The largest file the page reads: 5 MB, far more than years of activity. */
+export const MAX_IMPORT_FILE_BYTES = 5 * 1024 * 1024;
+
+/** The message for a file too large to read, or null for a file that may be read. */
+export function fileSizeMessage(bytes: number): string | null {
+	return bytes > MAX_IMPORT_FILE_BYTES
+		? 'The file is larger than 5 MB, so it is not an activity CSV and was not read. Choose the activity CSV from your MileagePlus account.'
+		: null;
+}
+
+function plural(count: number, one: string, many: string): string {
+	return `${formatCount(count)} ${count === 1 ? one : many}`;
+}
+
+/** One sentence that gives the four groups' counts, for the page's status line. */
+export function previewSummary(preview: ImportPreview): string {
+	return (
+		`Preview ready: ${plural(preview.newFlights.length, 'new flight', 'new flights')}, ` +
+		`${plural(preview.duplicates.length, 'duplicate', 'duplicates')}, ` +
+		`${plural(preview.bad.length, 'bad row', 'bad rows')} and ` +
+		`${plural(preview.pqpActivity.length, 'row', 'rows')} of non-flight activity that earns PQP.`
+	);
+}
 
 /** The reason for a flight of a carrier that is neither the airline nor a United Express one. */
 export function carrierReason(carrier: string): string {

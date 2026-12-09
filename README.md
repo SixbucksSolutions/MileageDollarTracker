@@ -145,25 +145,25 @@ airports from that table as a code is typed, and the add and edit pages use it f
 Destination (#46).
 
 The parser for United's activity CSV (card #43) is `src/lib/activity-csv.ts`, a pure function of the
-file's text, for the browser, and the import page uses it. It was built against
-the documented format and has been run over the real file on the host, which it read with no bad
-row. The real format is a double-quoted header and double-quoted fields, `YYYY-MM-DD` dates and
-numbers with one decimal place, and a format difference MUST be fixed in the parser's constants.
+file's text, for the browser, and the import page uses it. It was built against the documented
+format and has been run over the real file on the host, which it read with no bad row. The real
+format is a double-quoted header and double-quoted fields, `YYYY-MM-DD` dates and numbers with one
+decimal place, and a format difference MUST be fixed in the parser's constants.
 `node scripts/activity-counts.js <file>` runs it over a file and prints only counts, and `--types`
 adds the file's Activity Type values, which MUST NOT be pasted anywhere.
 
-The import page (card #47), `/flights/import`, linked from `/flights`, reads a chosen activity CSV in
-the browser; the file is never uploaded. Before anything is saved it previews four groups with
+The import page (card #47), `/flights/import`, linked from `/flights`, reads a chosen activity CSV
+in the browser; the file is never uploaded. Before anything is saved it previews four groups with
 counts: new flights; duplicates, which match a saved flight or an earlier row of the file on
 departure date, flight number, origin and destination, each saying which; bad rows, each with its
 line and reason, such as another airline, an airport not in the table or anything the flight rules
 refuse; and non-flight activity that earns PQP, which is shown and not saved. A flight of a United
 Express operating carrier in `src/lib/united-express.ts` (`OO`, `YV`, `YX`, `C5`, `G7` and `ZW`,
-extended by PR) is read as `UA` with its flight number as written, and the preview says so. One
-Save sends every new flight to the bulk import, with cabin, fare class, price and flown miles left
-blank, then opens `/flights`; a refusal saves nothing and names the rows by line, so importing the
-same file again saves nothing. The logic is in `src/lib/import-preview.ts` and
-`src/lib/import-client.ts`.
+extended by PR) is read as `UA` with its flight number as written, and the preview says so. One Save
+sends every new flight to the bulk import, with cabin, fare class, price and flown miles left blank,
+then opens `/flights`. A 400 or 409 saves nothing and names the rows by line. Importing the same
+file again saves nothing, because every flight shows as a duplicate. The logic is in
+`src/lib/import-preview.ts` and `src/lib/import-client.ts`.
 
 v0.01, Skeleton and sign-in, was demonstrated on 2026-12-09: Terry signed in with Google and
 the deployed page showed schema version 1.
@@ -194,22 +194,22 @@ flights, and more is a 413. A single `POST` does not check for duplicates. Error
 `application/problem+json`, a `POST` or `PUT` whose body is not `application/json` is answered with
 415, a body of more than 64 KiB, or 1 MiB for an import, with 413, any other method with 405 and an
 `Allow` header, and any other path under `/api/`, an unserved version included, with 404. It sends
-no CORS headers.
-`flightNumber` is null for a flight saved before migration 0003, and the API requires one on a
-`POST` or `PUT`, so a `PUT` of such a flight's own body is a 400 until a number is supplied. SvelteKit answers
-two cases before the Access hook runs, and neither is problem JSON: a 308 redirect for a trailing
-slash, and a 403 for a `POST`, `PUT`, `PATCH` or `DELETE` that has a form content type or none and no
-matching `Origin` header, such as a bare `curl -X DELETE`. The version is `API_VERSION` in
-`src/lib/api.ts`, and the form and the API check a flight with the same rules, in
-`src/lib/flight-rules.ts`. The pages write through it, with `fetch` at that version: adding sends a `POST`, saving an edit a `PUT` and the
-list dialog's Delete a `DELETE`, and no write reloads the whole page. An add or a save goes on to
-`/flights` with fresh data, and a delete stays on `/flights` and refreshes the list. A 400 shows each
-field's message beside the field and keeps what was typed. A network failure, a 404, a 413, a 415, a
-5xx, a redirect to a login or any other unexpected answer shows a message on the page. The submit
-button, and the dialog's Delete and Cancel, are disabled while a request is in flight. The pages'
-form actions are gone, so a `POST` to `/flights`, `/flights/new`, `/flights/import` or `/flights/<id>` is answered with
-405, which CI checks on a running server with `scripts/check-pages-405.js`, and the pages' `load`
-functions still read the database directly.
+no CORS headers. `flightNumber` is null for a flight saved before migration 0003, and the API
+requires one on a `POST` or `PUT`, so a `PUT` of such a flight's own body is a 400 until a number is
+supplied. SvelteKit answers two cases before the Access hook runs, and neither is problem JSON: a
+308 redirect for a trailing slash, and a 403 for a `POST`, `PUT`, `PATCH` or `DELETE` that has a
+form content type or none and no matching `Origin` header, such as a bare `curl -X DELETE`. The
+version is `API_VERSION` in `src/lib/api.ts`, and the form and the API check a flight with the same
+rules, in `src/lib/flight-rules.ts`. The pages write through it, with `fetch` at that version:
+adding sends a `POST`, saving an edit a `PUT` and the list dialog's Delete a `DELETE`, and no write
+reloads the whole page. An add or a save goes on to `/flights` with fresh data, and a delete stays
+on `/flights` and refreshes the list. A 400 shows each field's message beside the field and keeps
+what was typed. A network failure, a 404, a 413, a 415, a 5xx, a redirect to a login or any other
+unexpected answer shows a message on the page. The submit button, and the dialog's Delete and
+Cancel, are disabled while a request is in flight. The pages' form actions are gone, so a `POST` to
+`/flights`, `/flights/new`, `/flights/import` or `/flights/<id>` is answered with 405, which CI
+checks on a running server with `scripts/check-pages-405.js`, and the pages' `load` functions still
+read the database directly.
 
 ## Development
 

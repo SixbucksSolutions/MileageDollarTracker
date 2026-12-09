@@ -13,6 +13,8 @@
 	import { MAX_IMPORT_FLIGHTS } from '#lib/flight-import.ts';
 	import {
 		buildImportPreview,
+		fileSizeMessage,
+		previewSummary,
 		type DuplicateFlight,
 		type ImportPreview,
 		type PreviewFlight
@@ -29,7 +31,12 @@
 	});
 
 	let busy = $state(false);
-	let preview = $state<ImportPreview | null>(null);
+	// The preview is only ever replaced, never changed in place, so it need not be deeply reactive.
+	let preview = $state.raw<ImportPreview | null>(null);
+	/** The four groups' counts, read out by the status line when a preview appears. */
+	let summary = $state('');
+	/** True once a Save has gone through, so that Save is not offered again. */
+	let saved = $state(false);
 	/** Why the chosen file was refused as a whole, or empty. */
 	let fileMessage = $state('');
 	/** Why Save did not go through, or empty. */
@@ -44,9 +51,16 @@
 		const file = event.currentTarget.files?.[0];
 		const mine = ++reading;
 		preview = null;
+		summary = '';
 		fileMessage = '';
-		message = '';
+		if (!saved) message = '';
 		if (file === undefined) return;
+		// A wrong file can be very large, and reading it would freeze the tab.
+		const tooLarge = fileSizeMessage(file.size);
+		if (tooLarge !== null) {
+			fileMessage = tooLarge;
+			return;
+		}
 		let text: string;
 		try {
 			text = await file.text();
@@ -61,6 +75,7 @@
 			return;
 		}
 		preview = buildImportPreview(parsed.rows, data.saved);
+		summary = previewSummary(preview);
 	}
 
 	const submitter = createImportSubmitter({
@@ -74,7 +89,10 @@
 		if (preview === null || preview.tooMany) return;
 		if (!submitter.busy) message = '';
 		const outcome = await submitter.submit(preview.newFlights);
-		if (outcome.status === 'message') {
+		if (outcome.status === 'saved') {
+			saved = true;
+			message = outcome.message;
+		} else if (outcome.status === 'message') {
 			message = outcome.message;
 			// The button was disabled during the request, so focus fell away from it.
 			await tick();
@@ -136,6 +154,8 @@
 		onchange={choose}
 	/>
 </div>
+
+<p class="visually-hidden" role="status">{summary}</p>
 
 {#if fileMessage !== ''}
 	<p class="error" role="alert">{fileMessage}</p>
@@ -248,7 +268,9 @@
 		{/if}
 	</section>
 
-	{#if preview.tooMany}
+	{#if saved}
+		<p>The flights were saved. Open the flight list to see them.</p>
+	{:else if preview.tooMany}
 		<p class="error" role="alert">
 			The file has more than {formatCount(MAX_IMPORT_FLIGHTS)} new flights, which is more than one import
 			holds, so it cannot be saved.
@@ -333,6 +355,19 @@
 
 	.error {
 		color: #8b0000;
+	}
+
+	/* The status line is read out by a screen reader; the headings show the same counts. */
+	.visually-hidden {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		margin: -1px;
+		padding: 0;
+		overflow: hidden;
+		clip-path: inset(50%);
+		white-space: nowrap;
+		border: 0;
 	}
 
 	table {

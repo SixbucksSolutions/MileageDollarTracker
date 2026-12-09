@@ -138,6 +138,28 @@ describe('the import page', () => {
 	it('is linked from the flight list', () => {
 		expect(listPage).toContain("resolve('/flights/import')");
 	});
+
+	it('refuses a file that is too large before it reads it', () => {
+		const check = importPage.indexOf('fileSizeMessage(file.size)');
+		const read = importPage.indexOf('await file.text()');
+		expect(check).toBeGreaterThan(-1);
+		expect(read).toBeGreaterThan(check);
+		expect(importPage.slice(check, read)).toContain('return;');
+	});
+
+	it('keeps the preview as raw state, because it is only ever replaced', () => {
+		expect(importPage).toContain('let preview = $state.raw<ImportPreview | null>(null);');
+	});
+
+	it('reads out the four counts in a status line that is always on the page', () => {
+		expect(importPage).toContain('summary = previewSummary(preview)');
+		expect(importPage).toMatch(/^<p class="visually-hidden" role="status">\{summary\}<\/p>$/m);
+	});
+
+	it('stops offering Save once the flights are saved, even if the list did not open', () => {
+		expect(importPage).toMatch(/outcome\.status === 'saved'\) \{\s*saved = true;/);
+		expect(importPage).toMatch(/\{#if saved\}[\s\S]*?\{:else if preview\.tooMany\}/);
+	});
 });
 
 describe('the flight list', () => {

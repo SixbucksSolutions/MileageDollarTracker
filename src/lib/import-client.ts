@@ -185,8 +185,10 @@ export async function saveImport(
 export type ImportOutcome =
 	/** A Save was already in flight, or there was nothing to save, so nothing was done. */
 	| { status: 'ignored' }
-	/** Nothing was saved, or the list did not open, with a message to show. */
+	/** Nothing was saved, with a message to show. Save MAY be tried again. */
 	| { status: 'message'; message: string }
+	/** The flights were saved, but the list did not open. Save MUST NOT be offered again. */
+	| { status: 'saved'; message: string }
 	/** The flights were saved and the page has moved on. */
 	| { status: 'done' };
 
@@ -199,22 +201,31 @@ export interface ImportSubmitterOptions {
 	onBusyChange?: (busy: boolean) => void;
 }
 
-/** The import page's Save, with the guard that keeps a second click from sending it twice. */
+/**
+ * The import page's Save, with the guard that keeps a second click from sending it twice. Once a
+ * Save has gone through, `saved` stays true and every later Save is ignored, so that flights saved
+ * when the list did not open are not sent again.
+ */
 export function createImportSubmitter(options: ImportSubmitterOptions) {
 	const guard = createGuard(options.onBusyChange);
+	let saved = false;
 	return {
 		get busy() {
 			return guard.busy;
 		},
+		get saved() {
+			return saved;
+		},
 		async submit(flights: readonly PreviewFlight[]): Promise<ImportOutcome> {
-			if (flights.length === 0) return { status: 'ignored' };
+			if (flights.length === 0 || saved) return { status: 'ignored' };
 			const ran = await guard.run(async (): Promise<ImportOutcome> => {
 				const result = await options.save(flights);
 				if (result.status !== 'ok') return { status: 'message', message: result.message };
+				saved = true;
 				try {
 					await options.onSaved();
 				} catch {
-					return { status: 'message', message: IMPORT_CLIENT_MESSAGES.saved };
+					return { status: 'saved', message: IMPORT_CLIENT_MESSAGES.saved };
 				}
 				return { status: 'done' };
 			});

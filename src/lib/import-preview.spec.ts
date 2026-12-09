@@ -5,6 +5,9 @@ import { MESSAGES } from './flight-rules.ts';
 import {
 	buildImportPreview,
 	carrierReason,
+	fileSizeMessage,
+	MAX_IMPORT_FILE_BYTES,
+	previewSummary,
 	type ImportPreview,
 	type SavedFlightKey
 } from './import-preview.ts';
@@ -400,5 +403,45 @@ describe('the size of an import', () => {
 			flight('2099-06-01', `UA ${index + 1} SFO - ORD`)
 		);
 		expect(previewOf(file(...rows)).tooMany).toBe(false);
+	});
+});
+
+describe('the size of a file', () => {
+	it('is 5 MB at most', () => {
+		expect(MAX_IMPORT_FILE_BYTES).toBe(5 * 1024 * 1024);
+	});
+
+	it('lets a file of up to 5 MB be read', () => {
+		expect(fileSizeMessage(0)).toBeNull();
+		expect(fileSizeMessage(MAX_IMPORT_FILE_BYTES)).toBeNull();
+	});
+
+	it('refuses a larger file with a message, before it is read', () => {
+		const message = fileSizeMessage(MAX_IMPORT_FILE_BYTES + 1);
+		expect(message).toContain('larger than 5 MB');
+		expect(message).toMatch(/^[A-Z]/);
+	});
+});
+
+describe('previewSummary', () => {
+	it('gives the four counts in one sentence', () => {
+		const preview = previewOf(
+			file(
+				flight('2099-07-01', 'UA 1111 SFO - ORD'),
+				flight('2099-07-02', 'UA 2222 ORD - SFO'),
+				flight('2099-07-02', 'UA 2222 ORD - SFO'),
+				flight('2099-07-03', 'ZZ 3333 SFO - ORD'),
+				row('2099-07-04', 'Non-Air', 'A fictional seat purchase', '0.0', '60.0')
+			)
+		);
+		expect(previewSummary(preview)).toBe(
+			'Preview ready: 2 new flights, 1 duplicate, 1 bad row and 1 row of non-flight activity that earns PQP.'
+		);
+	});
+
+	it('counts an empty file as zero of each', () => {
+		expect(previewSummary(previewOf(file()))).toBe(
+			'Preview ready: 0 new flights, 0 duplicates, 0 bad rows and 0 rows of non-flight activity that earns PQP.'
+		);
 	});
 });
