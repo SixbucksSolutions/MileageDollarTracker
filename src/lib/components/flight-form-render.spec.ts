@@ -70,6 +70,22 @@ describe('the flight form', () => {
 		expect(html()).not.toMatch(/name="currency"/i);
 	});
 
+	it('lets the cabin, fare class and price be left blank, with "Not known" as the blank cabin', () => {
+		const body = html();
+		const tag = (name: string) =>
+			new RegExp(`<(?:input|select)\\b[^>]*name="${name}"[^>]*>`).exec(body)?.[0] ?? '';
+		for (const name of ['cabin', 'fareClass', 'priceCents']) {
+			expect(tag(name), name).not.toBe('');
+			expect(tag(name), name).not.toMatch(/\srequired/);
+		}
+		// The fields that stay required keep the attribute.
+		for (const name of ['departureDate', 'origin', 'destination', 'flightNumber', 'pqp']) {
+			expect(tag(name), name).toMatch(/\srequired/);
+		}
+		expect(body).toMatch(/<option value=""[^>]*selected[^>]*>Not known<\/option>/);
+		expect(body).not.toContain('Choose a cabin');
+	});
+
 	it('labels Price paid, then Currency, then PQP earned', () => {
 		const names = labels(html());
 		const at = names.indexOf('Price paid');
@@ -210,14 +226,14 @@ describe('the flight form writes through the API', () => {
 	});
 
 	it('shows each field’s error beside its field, and marks the field invalid', () => {
-		const body = html({ errors: { origin: 'Enter a three-letter airport code, such as AAA.' } });
+		const body = html({ errors: { origin: 'Enter a three-letter airport code, such as ORD.' } });
 		const input = /<input\b[^>]*name="origin"[^>]*>/.exec(body)?.[0] ?? '';
 		expect(input).toContain('aria-invalid="true"');
 		const describedBy = /aria-describedby="([^"]+)"/.exec(input)?.[1] ?? '';
 		const errorId = describedBy.split(' ').find((id) => id.endsWith('-origin-error'));
 		expect(errorId).toBeTruthy();
 		expect(body).toContain(
-			`<small id="${errorId}" class="error">Enter a three-letter airport code, such as AAA.</small>`
+			`<small id="${errorId}" class="error">Enter a three-letter airport code, such as ORD.</small>`
 		);
 		expect(body).toContain('Fix the fields marked below, then submit again.');
 		// A field with no error is not marked.

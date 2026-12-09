@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { flightPath, flightsPath, importsPath } from '#lib/api.ts';
 import { DEV_IDENTITY } from '#lib/server/dev-access.ts';
 import { setWorkerEnv } from '#lib/server/test-support/platform.ts';
 
@@ -68,12 +69,14 @@ describe('handle in hooks.server.ts', () => {
 	// Without a token, Cloudflare Access answers before the Worker does, so this is the second line.
 	// The hook's refusal is the same for the API as for a page: 403, plain text, nothing resolved.
 	it.each([
+		['GET', flightsPath()],
+		['POST', flightsPath()],
+		['GET', flightPath('0aa0aa0a-0aa0-4aa0-8aa0-0aa0aa0aa0aa')],
+		['PUT', flightPath('0aa0aa0a-0aa0-4aa0-8aa0-0aa0aa0aa0aa')],
+		['DELETE', flightPath('0aa0aa0a-0aa0-4aa0-8aa0-0aa0aa0aa0aa')],
+		['OPTIONS', flightsPath()],
+		['POST', importsPath()],
 		['GET', '/api/2026-12-09/flights'],
-		['POST', '/api/2026-12-09/flights'],
-		['GET', '/api/2026-12-09/flights/0aa0aa0a-0aa0-4aa0-8aa0-0aa0aa0aa0aa'],
-		['PUT', '/api/2026-12-09/flights/0aa0aa0a-0aa0-4aa0-8aa0-0aa0aa0aa0aa'],
-		['DELETE', '/api/2026-12-09/flights/0aa0aa0a-0aa0-4aa0-8aa0-0aa0aa0aa0aa'],
-		['OPTIONS', '/api/2026-12-09/flights'],
 		['GET', '/api/2025-01-01/flights']
 	])('refuses %s %s without a token, as it does a page', async (method, path) => {
 		setWorkerEnv(CONFIGURED);

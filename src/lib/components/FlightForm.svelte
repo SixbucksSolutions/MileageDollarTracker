@@ -4,9 +4,10 @@
 	// API with the `save` it is given, and goes on to the flight list when the write is made.
 	//
 	// The page shows the values it was given, as strings, and a failed submit leaves what the person
-	// typed in the fields. Each field's error shows beside the field, and a message that belongs to no
-	// field shows in an alert by the submit button. The submit button is disabled while a request is
-	// in flight.
+	// typed in the fields. The cabin, the fare class and the price can be left blank, and the cabin's
+	// blank choice is "Not known"; the API saves each blank one as null. Each field's error shows
+	// beside the field, and a message that belongs to no field shows in an alert by the submit
+	// button. The submit button is disabled while a request is in flight.
 	import { onMount, tick } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -102,7 +103,9 @@
 	const hints: Partial<Record<FlightFormField, string>> = {
 		departureDate: 'The date in the departure airport’s local time.',
 		flightNumber: 'A whole number from 1 to 9999.',
-		priceCents: 'In dollars and cents, such as 123.45.',
+		cabin: 'Optional.',
+		fareClass: 'Optional. One letter.',
+		priceCents: 'Optional. In dollars and cents, such as 123.45.',
 		flownMiles: 'Optional. A whole number above zero.'
 	};
 
@@ -244,11 +247,10 @@
 		<select
 			id="{id}-cabin"
 			name="cabin"
-			required
 			aria-invalid={errors.cabin ? 'true' : undefined}
 			aria-describedby={describedBy('cabin')}
 		>
-			<option value="" selected={values.cabin === ''}>Choose a cabin</option>
+			<option value="" selected={values.cabin === ''}>Not known</option>
 			{#each CABINS as cabin (cabin.value)}
 				<option value={cabin.value} selected={values.cabin === cabin.value}>{cabin.label}</option>
 			{/each}
@@ -263,7 +265,6 @@
 			name="fareClass"
 			class="code"
 			type="text"
-			required
 			maxlength="1"
 			pattern={characterPattern('letters', 1)}
 			title={titles.fareClass}
@@ -285,7 +286,6 @@
 			id="{id}-priceCents"
 			name="priceCents"
 			type="text"
-			required
 			inputmode="decimal"
 			pattern={characterPattern('decimal')}
 			title={titles.priceCents}

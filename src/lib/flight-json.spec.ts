@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { parseFlightForm } from './flight-form.ts';
 import { JSON_MESSAGES, MAX_UNKNOWN_FIELDS, parseFlightJson } from './flight-json.ts';
-import type { FlightField } from './flight-rules.ts';
+import { MESSAGES, type FlightField } from './flight-rules.ts';
 import { omit } from './server/test-support/api-request.ts';
 
-// Every value is fictional: made-up routes on dates far in the past or the future.
+// Every flight is fictional: real airport codes, which the rules require, on dates far in the future.
 const validJson = {
 	departureDate: '2199-11-30',
-	origin: 'ZZA',
-	destination: 'ZZB',
+	origin: 'ORD',
+	destination: 'DEN',
 	flightNumber: 4321,
 	cabin: 'premium_economy',
 	fareClass: 'Q',
@@ -21,8 +21,8 @@ const validJson = {
 // The same flight as the form sends it: text, dollars, and a checked box.
 const validForm: Record<string, string> = {
 	departureDate: '2199-11-30',
-	origin: 'ZZA',
-	destination: 'ZZB',
+	origin: 'ORD',
+	destination: 'DEN',
 	flightNumber: '4321',
 	cabin: 'premium_economy',
 	fareClass: 'Q',
@@ -60,10 +60,39 @@ describe('parseFlightJson', () => {
 		});
 	});
 
+	it('turns a missing or null cabin, fareClass and priceCents into null', () => {
+		const unknown = { ...validJson, cabin: null, fareClass: null, priceCents: null };
+		for (const body of [unknown, omit(omit(omit(validJson, 'cabin'), 'fareClass'), 'priceCents')]) {
+			expect(parseFlightJson(body)).toEqual({ ok: true, value: unknown });
+		}
+	});
+
+	it('keeps the rules for a cabin, fareClass or priceCents that is not null', () => {
+		expect(errorsOf({ ...validJson, cabin: '', fareClass: '' })).toEqual({
+			cabin: MESSAGES.cabin,
+			fareClass: MESSAGES.fareClass
+		});
+		expect(errorsOf({ ...validJson, cabin: 5, fareClass: false, priceCents: '' })).toEqual({
+			cabin: JSON_MESSAGES.notString,
+			fareClass: JSON_MESSAGES.notString,
+			priceCents: JSON_MESSAGES.notNumber
+		});
+		expect(errorsOf({ ...validJson, priceCents: -1 })).toEqual({
+			priceCents: MESSAGES.priceNegative
+		});
+	});
+
+	it('refuses an airport code that is not in the airport table', () => {
+		expect(errorsOf({ ...validJson, origin: 'ZZZ', destination: 'zzy' })).toEqual({
+			origin: MESSAGES.unknownAirport,
+			destination: MESSAGES.unknownAirport
+		});
+	});
+
 	it('trims and upper-cases codes, as the form does', () => {
 		const result = parseFlightJson({
 			...validJson,
-			origin: ' zza ',
+			origin: ' ord ',
 			fareClass: ' q ',
 			departureDate: ' 2199-11-30 ',
 			cabin: ' premium_economy '
@@ -143,14 +172,15 @@ describe('parseFlightJson', () => {
 		expect(errorsOf({ ...validJson, [field]: value })).toEqual({ [field]: message });
 	});
 
-	it.each(Object.keys(validJson).filter((field) => field !== 'flownMiles'))(
-		'refuses a missing %s',
-		(field) => {
-			const body: Record<string, unknown> = { ...validJson };
-			delete body[field];
-			expect(errorsOf(body)).toEqual({ [field]: JSON_MESSAGES.required });
-		}
-	);
+	it.each(
+		Object.keys(validJson).filter(
+			(field) => !['cabin', 'fareClass', 'priceCents', 'flownMiles'].includes(field)
+		)
+	)('refuses a missing %s', (field) => {
+		const body: Record<string, unknown> = { ...validJson };
+		delete body[field];
+		expect(errorsOf(body)).toEqual({ [field]: JSON_MESSAGES.required });
+	});
 
 	it('refuses a float where an integer goes', () => {
 		for (const field of ['flightNumber', 'priceCents', 'pqp', 'flownMiles']) {
@@ -186,27 +216,32 @@ const rows: Row[] = [
 	{ field: 'departureDate', form: '0999-12-31', json: '0999-12-31' },
 	{ field: 'departureDate', form: '2199-1-1', json: '2199-1-1' },
 	{ field: 'departureDate', form: '', json: '' },
-	{ field: 'origin', form: 'ZZA', json: 'ZZA' },
-	{ field: 'origin', form: ' zza ', json: ' zza ' },
+	{ field: 'origin', form: 'ORD', json: 'ORD' },
+	{ field: 'origin', form: ' ord ', json: ' ord ' },
 	{ field: 'origin', form: 'ZZ', json: 'ZZ' },
 	{ field: 'origin', form: 'ZZAA', json: 'ZZAA' },
 	{ field: 'origin', form: 'Z1A', json: 'Z1A' },
 	{ field: 'origin', form: 'ßßß', json: 'ßßß' },
+	{ field: 'origin', form: 'ZZZ', json: 'ZZZ' },
+	{ field: 'origin', form: 'zzz', json: 'zzz' },
+	{ field: 'origin', form: 'sfo', json: 'sfo' },
 	{ field: 'origin', form: '', json: '' },
-	{ field: 'destination', form: 'ZZA', json: 'ZZA' },
-	{ field: 'destination', form: 'zza', json: 'zza' },
+	{ field: 'destination', form: 'ORD', json: 'ORD' },
+	{ field: 'destination', form: 'ord', json: 'ord' },
 	{ field: 'destination', form: 'ZZ', json: 'ZZ' },
-	{ field: 'destination', form: 'ZZB', json: 'ZZB' },
+	{ field: 'destination', form: 'DEN', json: 'DEN' },
+	{ field: 'destination', form: 'ZZY', json: 'ZZY' },
 	{ field: 'cabin', form: 'economy', json: 'economy' },
 	{ field: 'cabin', form: ' first ', json: ' first ' },
 	{ field: 'cabin', form: 'Economy', json: 'Economy' },
 	{ field: 'cabin', form: 'steerage', json: 'steerage' },
-	{ field: 'cabin', form: '', json: '' },
+	{ field: 'cabin', form: '', json: null },
+	{ field: 'cabin', form: ' ', json: null },
 	{ field: 'fareClass', form: 'Q', json: 'Q' },
 	{ field: 'fareClass', form: ' q ', json: ' q ' },
 	{ field: 'fareClass', form: 'QQ', json: 'QQ' },
 	{ field: 'fareClass', form: '1', json: '1' },
-	{ field: 'fareClass', form: '', json: '' },
+	{ field: 'fareClass', form: '', json: null },
 	{ field: 'flightNumber', form: '1', json: 1 },
 	{ field: 'flightNumber', form: '9999', json: 9999 },
 	{ field: 'flightNumber', form: '10000', json: 10000 },
@@ -220,7 +255,7 @@ const rows: Row[] = [
 	{ field: 'priceCents', form: '90071992547409.91', json: 9007199254740991 },
 	{ field: 'priceCents', form: '90071992547409.92', json: 9007199254740992 },
 	{ field: 'priceCents', form: '99999999999999999', json: 1e19 },
-	{ field: 'priceCents', form: '', json: null, sameMessage: false },
+	{ field: 'priceCents', form: '', json: null },
 	{ field: 'pqp', form: '0', json: 0 },
 	{ field: 'pqp', form: '1,250', json: 1250 },
 	{ field: 'pqp', form: '-1', json: -1 },
@@ -263,8 +298,8 @@ describe('the form and the JSON API share their rules', () => {
 	});
 
 	it('refuses the same route in both, and keeps the same message', () => {
-		const form = parseFlightForm(formOf({ ...validForm, origin: 'ZZA', destination: 'zza' }));
-		const body = parseFlightJson({ ...validJson, origin: 'ZZA', destination: 'zza' });
+		const form = parseFlightForm(formOf({ ...validForm, origin: 'ORD', destination: 'ord' }));
+		const body = parseFlightJson({ ...validJson, origin: 'ORD', destination: 'ord' });
 		expect(form.ok || body.ok).toBe(false);
 		if (!form.ok && !body.ok) expect(body.errors).toEqual(form.errors);
 	});

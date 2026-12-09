@@ -11,7 +11,16 @@
 //   gives the same message on both paths.
 // - This file MUST stay usable from both the client and the server, so it MUST NOT import anything
 //   from `src/lib/server/`. The rules follow the flight contract of epic v0.02, which the
-//   database's CHECK constraints enforce as well.
+//   database's CHECK constraints enforce as well, as changed by API version `2026-12-10`: the
+//   cabin, the fare class and the price MAY be missing, and an airport MUST be in the airport
+//   table.
+// - Whether a value is missing is decided by the caller, because it depends on the input: the
+//   form reads a blank field as missing, and the API a missing or `null` one. A missing value is
+//   `null` here. A value that is not missing MUST pass its rule, so an empty JSON string is
+//   refused.
+// - An airport code is upper-cased before it is looked up, as it was before the lookup existed, so
+//   `ord` is accepted and saved as `ORD`. The table's lookup itself is exact.
+import { isKnownAirport } from './airports.ts';
 
 /** The cabins, in the order the form lists them, with the labels it shows. */
 export const CABINS = [
@@ -34,10 +43,12 @@ export interface FlightFields {
 	 * before the field existed has none, so a saved flight's value MAY be null.
 	 */
 	flightNumber: number | null;
-	cabin: Cabin;
-	fareClass: string;
-	/** Integer cents. */
-	priceCents: number;
+	/** Null when it is not known. */
+	cabin: Cabin | null;
+	/** One capital letter, or null when it is not known. */
+	fareClass: string | null;
+	/** Integer cents, or null when the price is not known. */
+	priceCents: number | null;
 	pqp: number;
 	pqf: boolean;
 	/** A whole number greater than zero, or null when it was left empty. */
@@ -55,7 +66,9 @@ export const MAX_SAFE = Number.MAX_SAFE_INTEGER;
 /** The messages of the rules, and the messages of the form's text syntax, which only it uses. */
 export const MESSAGES = {
 	departureDate: 'Enter a real date as YYYY-MM-DD, such as 2199-11-30.',
-	airport: 'Enter a three-letter airport code, such as AAA.',
+	airport: 'Enter a three-letter airport code, such as ORD.',
+	unknownAirport:
+		'This code is not in the airport list, which holds US airports with scheduled service.',
 	sameAirport: 'The destination is the same as the origin.',
 	flightNumberEmpty: 'Enter the flight number, a whole number from 1 to 9999.',
 	flightNumber: 'Enter the flight number as a whole number from 1 to 9999, with no leading zero.',
@@ -104,10 +117,14 @@ export function checkDepartureDate(raw: string): Check<string> {
 	return isRealDate(date) ? { value: date } : { error: MESSAGES.departureDate };
 }
 
-/** An airport code: three ASCII letters, upper-cased, surrounding spaces ignored. */
+/**
+ * An airport code: three ASCII letters, upper-cased, surrounding spaces ignored, that is the code
+ * of an airport in the airport table.
+ */
 export function checkAirport(raw: string): Check<string> {
 	const airport = code(raw);
-	return /^[A-Z]{3}$/.test(airport) ? { value: airport } : { error: MESSAGES.airport };
+	if (!/^[A-Z]{3}$/.test(airport)) return { error: MESSAGES.airport };
+	return isKnownAirport(airport) ? { value: airport } : { error: MESSAGES.unknownAirport };
 }
 
 /** The route: each code is an airport, and the destination is not the origin. */
@@ -135,24 +152,32 @@ export function checkFlightNumber(value: number | null): Check<number> {
 		: { error: MESSAGES.flightNumber };
 }
 
-/** The cabin: one of `CABINS`, surrounding spaces ignored. */
-export function checkCabin(raw: string): Check<Cabin> {
+/**
+ * The cabin: one of `CABINS`, surrounding spaces ignored. Null is a missing value, which is
+ * allowed.
+ */
+export function checkCabin(raw: string | null): Check<Cabin | null> {
+	if (raw === null) return { value: null };
 	const cabin = CABINS.find((c) => c.value === raw.trim())?.value;
 	return cabin === undefined ? { error: MESSAGES.cabin } : { value: cabin };
 }
 
-/** The fare class: one ASCII letter, upper-cased, surrounding spaces ignored. */
-export function checkFareClass(raw: string): Check<string> {
+/**
+ * The fare class: one ASCII letter, upper-cased, surrounding spaces ignored. Null is a missing
+ * value, which is allowed.
+ */
+export function checkFareClass(raw: string | null): Check<string | null> {
+	if (raw === null) return { value: null };
 	const fareClass = code(raw);
 	return /^[A-Z]$/.test(fareClass) ? { value: fareClass } : { error: MESSAGES.fareClass };
 }
 
 /**
  * The price in integer cents: zero or more, a whole number, and no larger than
- * `Number.MAX_SAFE_INTEGER`. Null is a missing value.
+ * `Number.MAX_SAFE_INTEGER`. Null is a missing value, which is allowed.
  */
-export function checkPriceCents(value: number | null): Check<number> {
-	if (value === null) return { error: MESSAGES.priceEmpty };
+export function checkPriceCents(value: number | null): Check<number | null> {
+	if (value === null) return { value: null };
 	if (value < 0) return { error: MESSAGES.priceNegative };
 	if (value > MAX_SAFE) return { error: MESSAGES.priceTooLarge };
 	if (!Number.isInteger(value)) return { error: MESSAGES.priceCentsWhole };
@@ -185,16 +210,16 @@ export function checkFlownMiles(value: number | null): Check<number | null> {
 
 /**
  * A flight's fields as a caller has read them, before any rule is applied. Text is whatever the
- * caller was given, a number or `null` is a value it could read as a number or found missing, and
- * `pqf` is already a boolean.
+ * caller was given, a number is a value it could read as a number, `null` is a value it found
+ * missing, and `pqf` is already a boolean.
  */
 export interface FlightCandidate {
 	departureDate: string;
 	origin: string;
 	destination: string;
 	flightNumber: number | null;
-	cabin: string;
-	fareClass: string;
+	cabin: string | null;
+	fareClass: string | null;
 	priceCents: number | null;
 	pqp: number | null;
 	pqf: boolean;

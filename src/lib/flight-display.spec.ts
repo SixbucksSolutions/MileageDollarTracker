@@ -104,11 +104,11 @@ describe('unknown cabin, fare class and price', () => {
 });
 
 describe('flightToFormValues', () => {
-	// All data here is fictional: a made-up route on a date far in the past.
+	// The flight is fictional: real airport codes, which the rules require, on a date far in the past.
 	const flight: FlightFormValue = {
 		departureDate: '1901-03-04',
-		origin: 'AAA',
-		destination: 'BBB',
+		origin: 'ORD',
+		destination: 'DEN',
 		flightNumber: 4321,
 		cabin: 'premium_economy',
 		fareClass: 'W',
@@ -150,24 +150,16 @@ describe('flightToFormValues', () => {
 		expect(values.flownMiles).toBe('');
 	});
 
-	it('shows an unknown cabin, fare class and price as empty, and the form still asks for them', () => {
-		const values = flightToFormValues({
-			...flight,
-			cabin: null,
-			fareClass: null,
-			priceCents: null
-		});
+	it('shows an unknown cabin, fare class and price as empty, and the form saves them as null', () => {
+		const unknown = { ...flight, cabin: null, fareClass: null, priceCents: null };
+		const values = flightToFormValues(unknown);
 		expect(values).toEqual({
 			...flightToFormValues(flight),
 			cabin: '',
 			fareClass: '',
 			priceCents: ''
 		});
-		const result = submit(values);
-		expect(result.ok).toBe(false);
-		if (!result.ok) {
-			expect(Object.keys(result.errors).sort()).toEqual(['cabin', 'fareClass', 'priceCents']);
-		}
+		expect(submit(values)).toEqual({ ok: true, value: unknown });
 	});
 
 	it('shows a zero price as 0.00, not as empty', () => {

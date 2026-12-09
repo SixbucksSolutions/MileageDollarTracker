@@ -8,6 +8,9 @@
 // value is acceptable are in `flight-rules.ts`, which the JSON API uses as well. A rule MUST NOT
 // be written here, because the form and the API would then drift apart.
 //
+// The cabin, the fare class and the price MAY be left blank, and a blank one is read as missing,
+// which `checkFlight` accepts and the API saves as null. The cabin's blank choice is "Not known".
+//
 // The airline and the currency are not fields of the form. They are `AIRLINE` and `CURRENCY` in
 // `deployment.ts`, the form shows each disabled, and `parseFlightForm` MUST NOT read either from the
 // submitted data.
@@ -86,6 +89,11 @@ function text(form: FormData, name: FlightFormField): string {
 
 type Parsed<T> = { value: T } | { error: string };
 
+/** A field's text, or null when it is blank, which the form reads as a missing value. */
+function blankAsMissing(value: string): string | null {
+	return value.trim() === '' ? null : value;
+}
+
 /**
  * Converts a price in dollars to integer cents with integer arithmetic only, never through a
  * float. It accepts an optional leading `$`, thousands commas in groups of three, and zero, one or
@@ -154,10 +162,13 @@ export function parseFlightForm(form: FormData): FlightFormResult {
 		else readErrors.flightNumber = MESSAGES.flightNumber;
 	}
 
+	// A blank price is a missing one, which is allowed.
 	let priceCents: number | null = null;
-	const price = parsePriceCents(values.priceCents);
-	if ('error' in price) readErrors.priceCents = price.error;
-	else priceCents = price.value;
+	if (values.priceCents.trim() !== '') {
+		const price = parsePriceCents(values.priceCents);
+		if ('error' in price) readErrors.priceCents = price.error;
+		else priceCents = price.value;
+	}
 
 	let pqp: number | null = null;
 	if (values.pqp.trim() !== '') {
@@ -178,8 +189,8 @@ export function parseFlightForm(form: FormData): FlightFormResult {
 		origin: values.origin,
 		destination: values.destination,
 		flightNumber,
-		cabin: values.cabin,
-		fareClass: values.fareClass,
+		cabin: blankAsMissing(values.cabin),
+		fareClass: blankAsMissing(values.fareClass),
 		priceCents,
 		pqp,
 		pqf: form.has('pqf'),
