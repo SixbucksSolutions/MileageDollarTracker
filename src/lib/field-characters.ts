@@ -151,10 +151,10 @@ export function sanitizeValue(
  * The index in `value` of the `.` to keep, or -1 when it has none.
  *
  * The text that came in ends at `caret` and is `value.length - previous.length` long, so removing
- * it from `value` MUST give `previous` back. When it does, the `.` that `previous` had is the one
- * to keep, at its old index or moved along by the length of the new text. When it does not, as
- * when a selection was replaced or `previous` is stale, the first `.` is kept. A stale `previous`
- * is therefore harmless.
+ * it from `value` is expected to give `previous` back. When it does, the `.` that `previous` had
+ * is the one to keep, at its old index or moved along by the length of the new text. When it does
+ * not, as when a selection was replaced or `previous` is stale, the first `.` is kept. A stale
+ * `previous` is therefore harmless.
  */
 function pointToKeep(value: string, previous: string, caret: number): number {
 	const old = previous.indexOf('.');
