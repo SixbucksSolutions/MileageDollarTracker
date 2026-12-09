@@ -289,12 +289,68 @@ describe('a flight', () => {
 				row('2099-01-01', 'Flight', 'ZZ 9999 AAA - BBB', '1', '"1,234"'),
 				row('2099-01-01', 'Flight', 'ZZ 9999 AAA - BBB', '1', '+500'),
 				row('2099-01-01', 'Flight', 'ZZ 9999 AAA - BBB', '1', '-500'),
-				row('2099-01-01', 'Flight', 'ZZ 9999 AAA - BBB', '1', '"1,234.5"')
+				row('2099-01-01', 'Flight', 'ZZ 9999 AAA - BBB', '1', '"1,234.0"')
 			].join('\n')
 		);
-		expect(rows.map((r) => (r.kind === 'flight' ? r.pqp : null))).toEqual([
-			1234, 500, -500, 1234.5
+		expect(rows.map((r) => (r.kind === 'flight' ? r.pqp : null))).toEqual([1234, 500, -500, 1234]);
+	});
+
+	it('is a bad row when a flight has a PQP with a fraction, and keeps the line', () => {
+		const rows = rowsOf(
+			[
+				HEADER,
+				row('2099-01-01', 'Airline', 'ZZ 9999 AAA - BBB', '1.0', '123.5'),
+				row('2099-01-01', 'Airline', 'ZZ 9999 AAA - BBB', '1.0', '"1,234.25"'),
+				row('2099-01-01', 'Airline', 'ZZ 9999 AAA - BBB', '1.0', '123.0')
+			].join('\n')
+		);
+		expect(rows).toMatchObject([
+			{ kind: 'bad', line: 2, reason: 'The PQP is not a whole number.' },
+			{ kind: 'bad', line: 3, reason: 'The PQP is not a whole number.' },
+			{ kind: 'flight', line: 4, pqp: 123 }
 		]);
+	});
+
+	it('is a bad row when a flight has a PQF with a fraction', () => {
+		const rows = rowsOf(
+			[HEADER, row('2099-01-01', 'Airline', 'ZZ 9999 AAA - BBB', '0.5', '5.0')].join('\n')
+		);
+		expect(rows).toMatchObject([{ kind: 'bad', reason: 'The PQF is not 0 or 1.' }]);
+	});
+
+	it('returns the carrier as written, with no mapping to another code', () => {
+		const rows = rowsOf(
+			[HEADER, row('2099-01-01', 'Airline', 'ZY 9999 AAA - BBB', '1.0', '5.0')].join('\n')
+		);
+		expect(rows).toMatchObject([{ kind: 'flight', carrier: 'ZY' }]);
+	});
+
+	it('is a bad row when the Activity Type is Airline and the Description is not a flight', () => {
+		const rows = rowsOf(
+			[
+				HEADER,
+				row('2099-01-01', 'Airline', 'A fictional purchase', '0.0', '50.0'),
+				row('2099-01-01', 'airline', 'A fictional purchase', '0.0', '0.0'),
+				row('2099-01-01', ' AIRLINE ', '', '0.0', '')
+			].join('\n')
+		);
+		expect(rows.map((r) => [r.kind, r.line])).toEqual([
+			['bad', 2],
+			['bad', 3],
+			['bad', 4]
+		]);
+	});
+
+	it('does not take Airline inside another Activity Type, nor Non-Air or Award, for a flight', () => {
+		const rows = rowsOf(
+			[
+				HEADER,
+				row('2099-01-01', 'Airline Partner', 'A fictional purchase', '0.0', '0.0'),
+				row('2099-01-01', 'Non-Air', 'A fictional purchase', '0.0', '0.0'),
+				row('2099-01-01', 'Award', 'A fictional purchase', '0.0', '0.0')
+			].join('\n')
+		);
+		expect(rows.map((r) => r.kind)).toEqual(['other', 'other', 'other']);
 	});
 
 	it('is a bad row when the Activity Type says flight and the Description is not one', () => {
@@ -466,6 +522,42 @@ describe('the header', () => {
 
 	it('lists the documented columns', () => {
 		expect(REQUIRED_COLUMNS.join(',')).toBe(HEADER);
+	});
+});
+
+describe('the real format, written with fictional values', () => {
+	// Activity Type is Airline, Non-Air or Award, PQF and PQP have one decimal place, and dates are
+	// YYYY-MM-DD.
+	it('reads a full row of each of the three kinds', () => {
+		const text = [
+			HEADER,
+			'2099-01-01,Airline,ZZ 9999 AAA - BBB,1.0,123.0,1000.0,1.0,0.0,1500',
+			'2099-01-02,Non-Air,A fictional purchase,0.0,45.0,0.0,0.0,0.0,0',
+			'2099-01-03,Award,A fictional award,0.0,0.0,0.0,0.0,0.0,250'
+		].join('\n');
+		expect(rowsOf(text)).toEqual([
+			{
+				kind: 'flight',
+				line: 2,
+				activityType: 'Airline',
+				date: '2099-01-01',
+				carrier: 'ZZ',
+				flightNumber: 9999,
+				origin: 'AAA',
+				destination: 'BBB',
+				pqp: 123,
+				pqf: 1
+			},
+			{
+				kind: 'pqp-activity',
+				line: 3,
+				activityType: 'Non-Air',
+				date: '2099-01-02',
+				description: 'A fictional purchase',
+				pqp: 45
+			},
+			{ kind: 'other', line: 4, activityType: 'Award', description: 'A fictional award' }
+		]);
 	});
 });
 

@@ -42,7 +42,9 @@
 //   slash date is read month first, as United's US site writes it. To accept another format, add one
 //   entry to DATE_FORMATS.
 // - PQP and PQF are numbers that MAY carry a sign (a plain or a Unicode minus), thousands commas in
-//   groups of three and decimals. A blank one is 0. PQF MUST be 0 or 1.
+//   groups of three and decimals. United writes them with one decimal place, such as `1.0`, `0.0`
+//   and `123.0`. A blank one is 0. A flight's PQF MUST be 0 or 1, and its PQP MUST be a whole
+//   number, because the flights table stores whole numbers. Another row's PQP MAY have a fraction.
 // - A bad row's reason is a sentence for a person and MUST NOT contain a value from the file, so
 //   that counts of reasons are safe to print.
 
@@ -60,11 +62,12 @@ export const REQUIRED_COLUMNS = [
 ] as const;
 
 /**
- * An Activity Type that United uses for a flight. A row that has it and whose Description is not
- * shaped like a flight is refused rather than called other activity. The real values are not known
- * yet, so this is a guess to adjust, never a reason to restructure.
+ * An Activity Type that United uses for a flight: `Airline` as the whole value, which every flight
+ * row of the real file has, or the word `flight` or `flights` anywhere in it. Case is ignored. A row
+ * that has one and whose Description is not shaped like a flight is refused rather than called
+ * other activity. The file's other values are `Non-Air` and `Award`.
  */
-export const FLIGHT_ACTIVITY_TYPE = /\bflights?\b/i;
+export const FLIGHT_ACTIVITY_TYPE = /^airline$|\bflights?\b/i;
 
 /** A flight row's Description: carrier, flight number, then origin and destination. */
 const FLIGHT_DESCRIPTION =
@@ -402,6 +405,10 @@ export function parseActivityCsv(text: string): ActivityParse {
 			}
 			if (pqp === null) {
 				bad('The PQP is not a number.');
+				continue;
+			}
+			if (!Number.isInteger(pqp)) {
+				bad('The PQP is not a whole number.');
 				continue;
 			}
 			const pqf = parseActivityNumber(cell('PQF'));
