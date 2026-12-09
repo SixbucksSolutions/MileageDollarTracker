@@ -44,6 +44,10 @@ numbers no longer match its version: #3 to #9 are v0.02 to v0.08, and #10 is v1.
   early"). Visual design, such as typefaces, colours and styling an error page, waits until after v1.0
   (Terry, 2026-12-09: "i have feelings on typefaces and such and all that will be tackled post-1.0"),
   and agents MUST NOT add it before then unless Terry asks. v0.08's phone layout is function, not looks.
+- **v1.0 is the minimum that works with Terry's real data; statistics and extras come after it**
+  (Terry, 2026-12-09: "We need MVP basic data in 1.0, cute stats and all is after it Works"). A
+  feature that is not needed to enter, keep and check his flights and his pace SHOULD be proposed for
+  after v1.0, in the README's After v1.0 section.
 - **An epic's stories MUST NOT be laid out until Terry says so for that epic.** The README's
   milestone table is the plan until then.
 - **A story's card title MUST start with its ID, `E<epic>-T<turn>-S<story>`**, such as
