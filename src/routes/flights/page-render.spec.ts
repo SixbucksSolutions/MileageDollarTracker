@@ -99,24 +99,35 @@ describe('the flight list', () => {
 		expect(actionsCell).toContain('stroke="currentColor"');
 	});
 
-	it('gives each row a Delete link after Edit, to its own confirmation page, named for the flight', () => {
+	it('gives each row a Delete button after the Edit link, named for the flight, with no href', () => {
 		const body = html([
 			flight,
 			{ ...flight, id: 8, departureDate: '1901-03-04', flightNumber: null },
 			{ ...flight, id: 9, flightNumber: 4322 }
 		]);
-		const links = [...body.matchAll(/<a\b[^>]*class="action"[^>]*>/g)].map((match) => match[0]);
-		// Each row has Edit, then Delete.
-		expect(links).toHaveLength(6);
-		expect(links[0]).toContain('title="Edit"');
-		expect(links[1]).toContain('href="/flights/7/delete"');
-		expect(links[1]).toContain('title="Delete"');
-		expect(links[1]).toContain('aria-label="Delete flight 1234 on 2199-11-30 from ZZA to ZZB"');
+		const buttons = [...body.matchAll(/<button\b[^>]*class="action"[^>]*>/g)].map((m) => m[0]);
+		expect(buttons).toHaveLength(3);
+		for (const button of buttons) {
+			expect(button).toContain('type="button"');
+			expect(button).toContain('title="Delete"');
+			expect(button).not.toContain('href');
+		}
+		expect(buttons[0]).toContain('aria-label="Delete flight 1234 on 2199-11-30 from ZZA to ZZB"');
 		// A flight with no number keeps the wording without one.
-		expect(links[3]).toContain('href="/flights/8/delete"');
-		expect(links[3]).toContain('aria-label="Delete the flight on 1901-03-04 from ZZA to ZZB"');
-		expect(links[5]).toContain('href="/flights/9/delete"');
-		expect(links[5]).toContain('aria-label="Delete flight 4322 on 2199-11-30 from ZZA to ZZB"');
+		expect(buttons[1]).toContain('aria-label="Delete the flight on 1901-03-04 from ZZA to ZZB"');
+		expect(buttons[2]).toContain('aria-label="Delete flight 4322 on 2199-11-30 from ZZA to ZZB"');
+		// The Edit link comes first in each row's cell, and only Edit is a link.
+		const cell = firstRow(body).at(-1) ?? '';
+		expect(cell.indexOf('title="Edit"')).toBeLessThan(cell.indexOf('title="Delete"'));
+		const links = [...body.matchAll(/<a\b[^>]*class="action"[^>]*>/g)].map((m) => m[0]);
+		expect(links).toHaveLength(3);
+		for (const link of links) expect(link).toContain('title="Edit"');
+	});
+
+	it('links to no delete page', () => {
+		const body = html([flight, { ...flight, id: 8 }]);
+		expect(body).not.toMatch(/href="[^"]*\/delete/);
+		expect(body).not.toContain('<form');
 	});
 
 	it('hides the Delete glyph from screen readers and draws it in the text colour', () => {

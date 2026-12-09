@@ -16,15 +16,12 @@
 	let { data }: PageProps = $props();
 
 	// The dialog's `open`, typed here because ESLint cannot see the types a `.svelte` file exports.
-	let dialog: { open(flight: Flight, from: HTMLElement | null): boolean } | undefined = $state();
+	let dialog: { open(flight: Flight, from: HTMLElement | null): void } | undefined = $state();
 
-	// With JavaScript, a plain click on a Delete link opens the dialog instead of following the link
-	// to the confirmation page. The click is left alone when a modifier key or another button asks
-	// for a new tab or window, and when the dialog cannot be opened.
-	function openDialog(event: MouseEvent & { currentTarget: HTMLAnchorElement }, flight: Flight) {
-		if (event.defaultPrevented || event.button !== 0) return;
-		if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-		if (dialog?.open(flight, event.currentTarget)) event.preventDefault();
+	// A click on a Delete button opens the dialog, which is the only way to delete a flight. It does
+	// nothing when the dialog is not ready.
+	function openDialog(event: MouseEvent & { currentTarget: HTMLButtonElement }, flight: Flight) {
+		dialog?.open(flight, event.currentTarget);
 	}
 </script>
 
@@ -92,9 +89,9 @@
 								<path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4Z" />
 							</svg>
 						</a>
-						<a
+						<button
+							type="button"
 							class="action"
-							href={resolve('/flights/[id]/delete', { id: String(flight.id) })}
 							title="Delete"
 							aria-label={`Delete ${describeFlight(flight)}`}
 							onclick={(event) => openDialog(event, flight)}
@@ -117,7 +114,7 @@
 								<path d="M10 11v6" />
 								<path d="M14 11v6" />
 							</svg>
-						</a>
+						</button>
 					</td>
 				</tr>
 			{/each}
@@ -145,6 +142,17 @@
 		min-height: 2.5rem;
 		color: inherit;
 		border-radius: 0.25rem;
+	}
+
+	/* A button starts with a border, a background, padding and its own font. Reset them, so that it
+	   looks like the Edit link beside it. */
+	button.action {
+		margin: 0;
+		padding: 0;
+		border: 0;
+		background: none;
+		font: inherit;
+		cursor: pointer;
 	}
 
 	.action:hover {

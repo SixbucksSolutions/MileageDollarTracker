@@ -1,5 +1,5 @@
 <script lang="ts">
-	// Edit one flight. The form posts without JavaScript, to `?/update`. This page offers no delete:
+	// Edit one flight. The form posts to `?/update`. This page offers no delete:
 	// a flight is deleted only from the flight list (Terry, 2026-12-09).
 	import { resolve } from '$app/paths';
 	import { APP_NAME } from '#lib/app-name.ts';

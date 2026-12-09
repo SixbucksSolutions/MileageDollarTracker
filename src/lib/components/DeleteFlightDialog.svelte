@@ -5,8 +5,8 @@
 	//
 	// It is a native `<dialog>` opened with `showModal()`, so the browser traps focus and Escape
 	// cancels it. Its `::backdrop` blurs and dims the page behind it. Cancel has focus first and
-	// closes the dialog with nothing deleted. The list's Delete link goes to a confirmation page
-	// when JavaScript is off, so the dialog is an addition and nothing depends on it.
+	// closes the dialog with nothing deleted. The list's Delete buttons open it, and it is the only
+	// way to delete a flight.
 	import { flushSync } from 'svelte';
 	import DeleteFlightConfirm from '#lib/components/DeleteFlightConfirm.svelte';
 	import type { Flight } from '#lib/server/flights.ts';
@@ -29,19 +29,17 @@
 	let opener: HTMLElement | null = null;
 
 	/**
-	 * Shows the dialog for `next` and returns true, or returns false and changes nothing when the
-	 * browser has no `showModal`, so that the caller follows the link instead. `from` is the element
-	 * that gets focus back when the dialog closes.
+	 * Shows the dialog for `next`, or changes nothing when the dialog is not ready or the browser has
+	 * no `showModal`. `from` is the element that gets focus back when the dialog closes.
 	 */
-	export function open(next: Flight, from: HTMLElement | null): boolean {
-		if (dialog === undefined || typeof dialog.showModal !== 'function') return false;
+	export function open(next: Flight, from: HTMLElement | null): void {
+		if (dialog === undefined || typeof dialog.showModal !== 'function') return;
 		opened = next;
 		// The dialog's contents MUST exist before it is shown, so that Cancel can take focus.
 		flushSync();
 		opener = from;
 		dialog.showModal();
 		cancelButton?.focus();
-		return true;
 	}
 
 	function closed() {
