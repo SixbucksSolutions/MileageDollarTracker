@@ -6,6 +6,7 @@ package-lock.json
 /.svelte-kit/
 /build/
 /.output/
+/src/lib/airports-data.ts
 
 # Miscellaneous
 /static/
