@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
 	characterPattern,
+	filterInsertion,
 	filterValue,
 	insertFiltered,
 	sanitizeValue,
@@ -166,6 +167,25 @@ describe('decimal', () => {
 	});
 });
 
+describe('filterInsertion', () => {
+	it('equals the text when the set keeps all of it, so that the browser may insert it', () => {
+		expect(filterInsertion('digits', field('12', 1), '345')).toBe('345');
+		expect(filterInsertion('letters', field('', 0), 'LAX')).toBe('LAX');
+		expect(filterInsertion('decimal', field('12', 2), '.5')).toBe('.5');
+	});
+
+	it('differs from the text when the set drops, capitalizes or limits a character', () => {
+		expect(filterInsertion('digits', field('', 0), '1a')).toBe('1');
+		expect(filterInsertion('letters', field('', 0), 'lax')).toBe('LAX');
+		expect(filterInsertion('decimal', field('1.5', 3), '.')).toBe('');
+		expect(filterInsertion('decimal', field('', 0), '1.2.3')).toBe('1.23');
+	});
+
+	it('does not apply maxlength', () => {
+		expect(filterInsertion('digits', field('1234', 4), '56')).toBe('56');
+	});
+});
+
 describe('filterValue', () => {
 	it('filters a whole value for each set', () => {
 		expect(filterValue('digits', 'a1,2.3')).toBe('123');
@@ -192,6 +212,21 @@ describe('sanitizeValue', () => {
 	it('keeps only the first point, and the caret after the right characters', () => {
 		expect(sanitizeValue('decimal', '1.2.3', 4)).toEqual(field('1.23', 3));
 		expect(sanitizeValue('decimal', '$1,234.50', 9)).toEqual(field('1234.50', 7));
+	});
+
+	it('keeps the point the field had, not the first one, when text with a point is dropped in', () => {
+		// 12.5 with 3.4 dropped at the start, the dropped text selected, so the caret is at 3.
+		expect(sanitizeValue('decimal', '3.412.5', 3, undefined, '12.5')).toEqual(field('3412.5', 2));
+		// The same drop at the end, and in the middle.
+		expect(sanitizeValue('decimal', '12.53.4', 7, undefined, '12.5')).toEqual(field('12.534', 6));
+		expect(sanitizeValue('decimal', '1.2.5', 4, undefined, '1.5')).toEqual(field('1.25', 3));
+		expect(sanitizeValue('decimal', '12.5', 3, undefined, '12.5')).toEqual(field('12.5', 3));
+	});
+
+	it('keeps the first point when the old one was replaced or there was none', () => {
+		expect(sanitizeValue('decimal', '2.2', 3, undefined, '1.5')).toEqual(field('2.2', 3));
+		expect(sanitizeValue('decimal', '1.2.3', 5, undefined, '12')).toEqual(field('1.23', 4));
+		expect(sanitizeValue('decimal', '1.2.3', 5)).toEqual(field('1.23', 4));
 	});
 
 	it('cuts to maxlength and keeps the caret inside the value', () => {

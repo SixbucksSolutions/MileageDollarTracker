@@ -104,13 +104,13 @@ describe('the flight form', () => {
 		}
 
 		const fields: [string, string, string | undefined][] = [
-			['flightNumber', '[0-9]*', 'numeric'],
+			['flightNumber', '[1-9][0-9]{0,3}', 'numeric'],
 			['origin', '[A-Za-z]{3}', undefined],
 			['destination', '[A-Za-z]{3}', undefined],
 			['fareClass', '[A-Za-z]{1}', undefined],
 			['priceCents', '[0-9]*\\.?[0-9]*', 'decimal'],
 			['pqp', '[0-9]*', 'numeric'],
-			['flownMiles', '[0-9]*', 'numeric']
+			['flownMiles', '[1-9][0-9]*', 'numeric']
 		];
 
 		it.each(fields)(
@@ -145,9 +145,21 @@ describe('the flight form', () => {
 			expect(matches('priceCents', '123.45')).toBe(true);
 			expect(matches('priceCents', '.5')).toBe(true);
 			expect(matches('pqp', '0')).toBe(true);
-			expect(matches('flownMiles', '')).toBe(true);
-			// The server also takes `$` and commas; the pattern does not, as the PR says.
+			expect(matches('flownMiles', '1500')).toBe(true);
+			// The server also takes `$` and thousands commas, but card 31 (E0.02-T07-S10) allows `0-9`
+			// and `.` only, so these patterns are deliberately stricter than the server for them.
 			expect(matches('priceCents', '$1,234.50')).toBe(false);
+			expect(matches('pqp', '1,250')).toBe(false);
+		});
+
+		it('matches the range the server takes for the flight number and the flown miles', () => {
+			const matches = (name: string, text: string) =>
+				new RegExp(`^(?:${attribute(input(name), 'pattern')})$`, 'v').test(text);
+			for (const bad of ['0', '0123', '10000', '12a'])
+				expect(matches('flightNumber', bad)).toBe(false);
+			for (const good of ['1', '9999']) expect(matches('flightNumber', good)).toBe(true);
+			for (const bad of ['0', '012']) expect(matches('flownMiles', bad)).toBe(false);
+			for (const good of ['1', '123456']) expect(matches('flownMiles', good)).toBe(true);
 		});
 	});
 });

@@ -4,7 +4,11 @@
 	// submit can fill the form in again, and shows each field's error beside the field.
 	import { AIRLINE, CURRENCY } from '#lib/deployment.ts';
 	import { allowCharacters } from '#lib/actions/allow-characters.ts';
-	import { characterPattern } from '#lib/field-characters.ts';
+	import {
+		characterPattern,
+		FLIGHT_NUMBER_PATTERN,
+		POSITIVE_WHOLE_PATTERN
+	} from '#lib/field-characters.ts';
 	import { CABINS } from '#lib/flight-form.ts';
 	import type { FlightFormErrors, FlightFormField, FlightFormValues } from '#lib/flight-form.ts';
 
@@ -142,7 +146,7 @@
 			required
 			maxlength="4"
 			inputmode="numeric"
-			pattern={characterPattern('digits')}
+			pattern={FLIGHT_NUMBER_PATTERN}
 			title={titles.flightNumber}
 			use:allowCharacters={'digits'}
 			autocomplete="off"
@@ -270,7 +274,7 @@
 			name="flownMiles"
 			type="text"
 			inputmode="numeric"
-			pattern={characterPattern('digits')}
+			pattern={POSITIVE_WHOLE_PATTERN}
 			title={titles.flownMiles}
 			use:allowCharacters={'digits'}
 			autocomplete="off"

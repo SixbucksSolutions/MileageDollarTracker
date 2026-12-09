@@ -43,8 +43,9 @@ interface Fire {
 	cancelable?: boolean;
 }
 
-function mount(set: CharacterSet) {
+function mount(set: CharacterSet, initial = '') {
 	const input = new FakeInput();
+	input.set(initial);
 	const action = allowCharacters(input as unknown as HTMLInputElement, set);
 	if (!action) throw new Error('The action returned nothing.');
 
@@ -59,9 +60,13 @@ function mount(set: CharacterSet) {
 		input.dispatchEvent(event);
 		if (!event.defaultPrevented) {
 			// What a browser does by default: insert the text, then fire `input`.
-			const text = fire.data ?? fire.pasted ?? '';
 			const start = input.selectionStart ?? 0;
 			const end = input.selectionEnd ?? 0;
+			let text = fire.data ?? fire.pasted ?? '';
+			// A browser cuts the insertion to `maxlength`.
+			if (input.maxLength >= 0) {
+				text = text.slice(0, Math.max(0, input.maxLength - (input.value.length - (end - start))));
+			}
 			input.set(input.value.slice(0, start) + text + input.value.slice(end), start + text.length);
 			input.dispatchEvent(
 				Object.assign(new Event('input'), { isComposing: fire.isComposing ?? false })
@@ -74,12 +79,47 @@ function mount(set: CharacterSet) {
 }
 
 describe('allowCharacters', () => {
-	it('takes a typed allowed character itself and tells listeners with an input event', () => {
+	it('leaves text that needs no filtering to the browser, which keeps undo', () => {
 		const { input, beforeInput } = mount('digits');
 		input.set('12', 1);
-		expect(beforeInput({ data: '9' })).toBe(true);
+		expect(beforeInput({ data: '9' })).toBe(false);
 		expect(input.shown).toBe('19|2');
+		// Only the browser's own `input` event; the action added none.
 		expect(input.inputs).toBe(1);
+	});
+
+	it('leaves a clean paste to the browser, which cuts it to maxlength', () => {
+		const { input, beforeInput } = mount('digits');
+		input.maxLength = 4;
+		input.set('12', 2);
+		expect(beforeInput({ inputType: 'insertFromPaste', pasted: '98765' })).toBe(false);
+		expect(input.shown).toBe('1298|');
+	});
+
+	it('leaves a point to the browser when the value has none, and takes a second one', () => {
+		const { input, beforeInput } = mount('decimal');
+		input.set('12', 2);
+		expect(beforeInput({ data: '.' })).toBe(false);
+		expect(input.shown).toBe('12.|');
+		expect(beforeInput({ data: '.' })).toBe(true);
+		expect(input.shown).toBe('12.|');
+	});
+
+	it('takes over an edit that needs filtering, and tells listeners with an input event', () => {
+		const { input, beforeInput } = mount('letters');
+		input.set('LA', 2);
+		expect(beforeInput({ data: 'x' })).toBe(true);
+		expect(input.shown).toBe('LAX|');
+		expect(input.inputs).toBe(1);
+	});
+
+	it('does not take over a replacement such as a keyboard suggestion', () => {
+		const { input, beforeInput } = mount('letters');
+		input.set('LA', 2);
+		// The action MUST NOT insert the suggestion at the caret, because on an input the browser
+		// gives no range for the word it replaces. The `input` listener cleans the result instead.
+		expect(beforeInput({ inputType: 'insertReplacementText', data: 'lax' })).toBe(false);
+		expect(input.shown).toBe('LALAX|');
 	});
 
 	it('cancels a typed refused character and changes nothing', () => {
@@ -109,11 +149,11 @@ describe('allowCharacters', () => {
 		expect(input.value).toBe('AB');
 	});
 
-	it('cuts a paste to the field’s maxlength', () => {
+	it('cuts a paste that needs filtering to the field’s maxlength', () => {
 		const { input, beforeInput } = mount('digits');
 		input.maxLength = 4;
 		input.set('12', 2);
-		beforeInput({ inputType: 'insertFromPaste', pasted: '98765' });
+		expect(beforeInput({ inputType: 'insertFromPaste', pasted: '9x8y765' })).toBe(true);
 		expect(input.shown).toBe('1298|');
 	});
 
@@ -163,6 +203,22 @@ describe('allowCharacters', () => {
 		input.dispatchEvent(new Event('input'));
 		expect(input.shown).toBe('1|2');
 		expect(input.inputs).toBe(2);
+	});
+
+	it('keeps the old point and puts the caret after a drop that was cleaned', () => {
+		const { input } = mount('decimal', '12.5');
+		// Chrome leaves the dropped text selected: here `3.4` dropped at the start.
+		input.set('3.412.5', 0, 3);
+		input.dispatchEvent(new Event('input'));
+		expect(input.value).toBe('3412.5');
+		expect(input.shown).toBe('34|12.5');
+	});
+
+	it('cleans text that was already in the field when the action started', () => {
+		const { input } = mount('digits', 'a12');
+		expect(input.value).toBe('12');
+		expect(input.inputs).toBe(1);
+		expect(mount('digits', '12').input.inputs).toBe(0);
 	});
 
 	it('stops listening when destroyed, and follows an updated set', () => {
