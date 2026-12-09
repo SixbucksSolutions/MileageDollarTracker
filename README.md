@@ -157,11 +157,13 @@ slash, and a 403 for a `POST`, `PUT`, `PATCH` or `DELETE` that has a form conten
 matching `Origin` header, such as a bare `curl -X DELETE`. The version is `API_VERSION` in
 `src/lib/api.ts`, and the form and the API check a flight with the same rules, in
 `src/lib/flight-rules.ts`. The pages write through it, with `fetch` at that version: adding sends a `POST`, saving an edit a `PUT` and the
-list dialog's Delete a `DELETE`, and a write does not reload the whole page, because it goes on to
-`/flights` with fresh data. A 400 shows each field's message beside the field and keeps what was typed. A
-network failure, a 404, a 413, a 415 or a 5xx shows a message on the page. The submit button, and the
-dialog's Delete, are disabled while a request is in flight. The pages' form actions are gone, so a
-`POST` to `/flights`, `/flights/new` or `/flights/<id>` is answered with 405, and the pages' `load`
+list dialog's Delete a `DELETE`, and no write reloads the whole page. An add or a save goes on to
+`/flights` with fresh data, and a delete stays on `/flights` and refreshes the list. A 400 shows each
+field's message beside the field and keeps what was typed. A network failure, a 404, a 413, a 415, a
+5xx, a redirect to a login or any other unexpected answer shows a message on the page. The submit
+button, and the dialog's Delete and Cancel, are disabled while a request is in flight. The pages'
+form actions are gone, so a `POST` to `/flights`, `/flights/new` or `/flights/<id>` is answered with
+405, which CI checks on a running server with `scripts/check-pages-405.js`, and the pages' `load`
 functions still read the database directly.
 
 ## Development

@@ -29,6 +29,9 @@ export type FlightFetch = (input: string, init?: RequestInit) => Promise<Respons
 export const CLIENT_MESSAGES = {
 	network:
 		'Could not reach the server, so the change may not have been made. Check the connection and try again. If the connection is fine, reload the page to sign in again.',
+	// An add that may have reached the server MUST NOT be sent again without a look at the list.
+	networkOnAdd:
+		'Could not reach the server, so the flight may already have been saved. Check the flight list before adding it again. If the connection is fine, reload the page to sign in again.',
 	refused: 'The server refused the request. Reload the page to sign in again.',
 	gone: 'This flight no longer exists. Go back to the flight list.',
 	goneOnDelete:
@@ -120,9 +123,18 @@ function fieldErrorsOf(errors: Record<string, string> | undefined): FlightFormEr
 	return kept;
 }
 
+/** True when the answer's `Content-Type` is `application/json`, with or without parameters. */
+function isJson(response: Response): boolean {
+	const type = response.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase();
+	return type === 'application/json';
+}
+
 /**
- * Turns an answer into a result. `success` is the one status that means the write was made: an
- * answer with any other 2xx status is not what the API sends, so it is shown as unexpected.
+ * Turns an answer into a result. `success` is the one status that means the write was made, and
+ * only an answer that looks like the API's counts: a 200 or 201 MUST be `application/json`, and
+ * none MUST have followed a redirect. A page of another kind, such as an Access login page that a
+ * redirect led to, is shown as unexpected, however its status reads. An answer that is a redirect
+ * the browser did not follow means the sign-in has ended.
  * `gone` says whether a 404 means the flight is missing, or that the app has the wrong address.
  */
 async function resultOf(
@@ -131,7 +143,14 @@ async function resultOf(
 	gone: string | null
 ): Promise<WriteResult> {
 	const { status } = response;
-	if (status === success) return { status: 'ok' };
+	if (response.type === 'opaqueredirect')
+		return { status: 'failed', message: CLIENT_MESSAGES.refused };
+	if (status === success) {
+		const looksLikeTheApi = !response.redirected && (success === 204 || isJson(response));
+		return looksLikeTheApi
+			? { status: 'ok' }
+			: { status: 'failed', message: CLIENT_MESSAGES.unexpected(status) };
+	}
 	if (status === 400) {
 		const problem = await readProblem(response);
 		const errors = fieldErrorsOf(problem?.errors);
@@ -157,27 +176,33 @@ async function send(
 	path: string,
 	init: RequestInit,
 	success: number,
-	gone: string | null
+	gone: string | null,
+	networkMessage: string = CLIENT_MESSAGES.network
 ): Promise<WriteResult> {
 	let response: Response;
 	try {
 		response = await fetchFn(path, init);
 	} catch {
-		return { status: 'failed', message: CLIENT_MESSAGES.network };
+		return { status: 'failed', message: networkMessage };
 	}
 	return resultOf(response, success, gone);
 }
 
 const JSON_HEADERS = { 'content-type': 'application/json', accept: 'application/json' };
 
+// A redirect is not followed, so that an expired Access session, which redirects to a login page
+// on another origin, is seen as a redirect and not as a failed `fetch` or a page of HTML.
+const REDIRECT = 'manual';
+
 /** Adds a flight: `POST` to the collection, which answers 201. */
 export function createFlight(fetchFn: FlightFetch, value: FlightFormValue): Promise<WriteResult> {
 	const init = {
 		method: 'POST',
 		headers: JSON_HEADERS,
+		redirect: REDIRECT,
 		body: JSON.stringify(toRequestBody(value))
-	};
-	return send(fetchFn, flightsPath(), init, 201, null);
+	} satisfies RequestInit;
+	return send(fetchFn, flightsPath(), init, 201, null, CLIENT_MESSAGES.networkOnAdd);
 }
 
 /** Replaces a flight's fields: `PUT` to the flight, which answers 200. */
@@ -186,13 +211,22 @@ export function updateFlight(
 	id: string,
 	value: FlightFormValue
 ): Promise<WriteResult> {
-	const init = { method: 'PUT', headers: JSON_HEADERS, body: JSON.stringify(toRequestBody(value)) };
+	const init = {
+		method: 'PUT',
+		headers: JSON_HEADERS,
+		redirect: REDIRECT,
+		body: JSON.stringify(toRequestBody(value))
+	} satisfies RequestInit;
 	return send(fetchFn, flightPath(id), init, 200, CLIENT_MESSAGES.gone);
 }
 
 /** Deletes a flight: `DELETE` to the flight, which answers 204 with no body. */
 export function deleteFlight(fetchFn: FlightFetch, id: string): Promise<WriteResult> {
-	const init = { method: 'DELETE', headers: { accept: 'application/json' } };
+	const init = {
+		method: 'DELETE',
+		headers: { accept: 'application/json' },
+		redirect: REDIRECT
+	} satisfies RequestInit;
 	return send(fetchFn, flightPath(id), init, 204, CLIENT_MESSAGES.goneOnDelete);
 }
 
@@ -314,4 +348,70 @@ export function createDeleteSubmitter(options: DeleteSubmitterOptions) {
 			return ran.ran ? ran.value : { status: 'ignored' };
 		}
 	};
+}
+
+/** The part of a `submit` event that `handleFlightSubmit` uses, so that a test can pass a fake. */
+export interface SubmitEventLike {
+	preventDefault(): void;
+}
+
+export interface FlightSubmitHandling {
+	/** The flight form's submitter, from `createFlightSubmitter`. */
+	submitter: { readonly busy: boolean; submit(form: FormData): Promise<SubmitOutcome> };
+	/** Reads the form's fields, or returns null when the form is not there. */
+	read: () => FormData | null;
+	/** Sets the errors shown beside the fields. */
+	setErrors: (errors: FlightFormErrors) => void;
+	/** Sets the message shown by the submit button, and an empty one clears it. */
+	setMessage: (message: string) => void;
+}
+
+/**
+ * What the flight form does when it is submitted. It MUST stop the browser's own submit on every
+ * path, so that nothing is ever posted natively. It clears the last attempt's errors and message
+ * unless a request is already in flight, and then shows what the outcome says: the errors beside
+ * their fields, or a message. It returns the outcome, so that the form can move focus.
+ */
+export async function handleFlightSubmit(
+	event: SubmitEventLike,
+	handling: FlightSubmitHandling
+): Promise<SubmitOutcome> {
+	event.preventDefault();
+	const form = handling.read();
+	if (form === null) return { status: 'ignored' };
+	// A second submit while one runs is ignored by the submitter, and it MUST NOT clear what the
+	// first one has shown.
+	if (!handling.submitter.busy) {
+		handling.setErrors({});
+		handling.setMessage('');
+	}
+	const outcome = await handling.submitter.submit(form);
+	if (outcome.status === 'invalid' || outcome.status === 'fieldErrors') {
+		handling.setErrors(outcome.errors);
+	} else if (outcome.status === 'message') {
+		handling.setMessage(outcome.message);
+	}
+	return outcome;
+}
+
+export interface DeleteHandling {
+	/** The flight the dialog shows, or undefined when it shows none. */
+	flightId: string | undefined;
+	/** The delete dialog's submitter, from `createDeleteSubmitter`. */
+	submitter: { readonly busy: boolean; submit(id: string): Promise<DeleteOutcome> };
+	/** Sets the message shown in the dialog, and an empty one clears it. */
+	setMessage: (message: string) => void;
+}
+
+/**
+ * What the delete dialog does when Delete is clicked: it clears the last message unless a request
+ * is already in flight, sends the delete for the flight it shows, and shows a message if the
+ * delete did not go through. It returns the outcome, so that the dialog can move focus.
+ */
+export async function handleDeleteClick(handling: DeleteHandling): Promise<DeleteOutcome> {
+	if (handling.flightId === undefined) return { status: 'ignored' };
+	if (!handling.submitter.busy) handling.setMessage('');
+	const outcome = await handling.submitter.submit(handling.flightId);
+	if (outcome.status === 'message') handling.setMessage(outcome.message);
+	return outcome;
 }

@@ -7,6 +7,8 @@ import {
 	createFlightSubmitter,
 	createGuard,
 	deleteFlight,
+	handleDeleteClick,
+	handleFlightSubmit,
 	toRequestBody,
 	updateFlight,
 	type FlightFetch,
@@ -49,6 +51,23 @@ function formData(overrides: Record<string, string | null> = {}): FormData {
 	const form = new FormData();
 	for (const [name, text] of Object.entries(fields)) if (text !== null) form.set(name, text);
 	return form;
+}
+
+/** The answer the API sends for a write that was made: JSON with a status such as 201 or 200. */
+function jsonAnswer(status: number): Response {
+	return new Response('{}', { status, headers: { 'content-type': 'application/json' } });
+}
+
+/** An answer with its `type`, `redirected` or both set, as a browser sets them. */
+function answerWith(
+	response: Response,
+	props: { type?: string; redirected?: boolean }
+): () => Promise<Response> {
+	for (const [name, value] of Object.entries(props)) {
+		Object.defineProperty(response, name, { value });
+	}
+	// A function, because the fake `fetch` clones a plain answer, and a clone has none of this.
+	return () => Promise.resolve(response);
 }
 
 function problem(status: number, extra: Record<string, unknown> = {}): Response {
@@ -114,7 +133,7 @@ describe('toRequestBody', () => {
 
 describe('createFlight', () => {
 	it('sends a POST of JSON to the flight collection at the API version', async () => {
-		const { fn, calls } = fakeFetch(new Response('{}', { status: 201 }));
+		const { fn, calls } = fakeFetch(jsonAnswer(201));
 		await createFlight(fn, value);
 
 		expect(calls).toHaveLength(1);
@@ -124,11 +143,12 @@ describe('createFlight', () => {
 			'content-type': 'application/json',
 			accept: 'application/json'
 		});
+		expect(calls[0].init?.redirect).toBe('manual');
 		expect(JSON.parse(calls[0].init?.body as string)).toEqual(value);
 	});
 
 	it('is ok on 201', async () => {
-		const { fn } = fakeFetch(new Response('{}', { status: 201 }));
+		const { fn } = fakeFetch(jsonAnswer(201));
 		expect(await createFlight(fn, value)).toEqual({ status: 'ok' });
 	});
 
@@ -204,29 +224,65 @@ describe('createFlight', () => {
 	});
 
 	it('does not take another success status for the write, because 201 is what the API sends', async () => {
-		const { fn } = fakeFetch(new Response('{}', { status: 200 }));
+		const { fn } = fakeFetch(jsonAnswer(200));
 		expect(await createFlight(fn, value)).toEqual({
 			status: 'failed',
 			message: CLIENT_MESSAGES.unexpected(200)
 		});
 	});
 
+	it('does not take a 201 that is not JSON, such as an HTML page, for a save', async () => {
+		const html = new Response('<html>Sign in</html>', {
+			status: 201,
+			headers: { 'content-type': 'text/html' }
+		});
+		expect(await createFlight(fakeFetch(html).fn, value)).toEqual({
+			status: 'failed',
+			message: CLIENT_MESSAGES.unexpected(201)
+		});
+		const none = new Response('{}', { status: 201 });
+		expect(await createFlight(fakeFetch(none).fn, value)).toMatchObject({ status: 'failed' });
+	});
+
+	it('does not take an answer that followed a redirect for a save', async () => {
+		const answer = answerWith(jsonAnswer(201), { redirected: true });
+		expect(await createFlight(fakeFetch(answer).fn, value)).toEqual({
+			status: 'failed',
+			message: CLIENT_MESSAGES.unexpected(201)
+		});
+	});
+
+	it('says to reload the page to sign in again when the answer is a redirect it did not follow', async () => {
+		const answer = answerWith(new Response(null, { status: 200 }), { type: 'opaqueredirect' });
+		expect(await createFlight(fakeFetch(answer).fn, value)).toEqual({
+			status: 'failed',
+			message: CLIENT_MESSAGES.refused
+		});
+		expect(CLIENT_MESSAGES.refused).toContain('Reload the page to sign in again');
+	});
+
+	it('tells an add that may have been saved to check the flight list before adding again', () => {
+		expect(CLIENT_MESSAGES.networkOnAdd).toContain('Check the flight list before adding it again');
+		expect(CLIENT_MESSAGES.network).not.toContain('flight list');
+	});
+
 	it('fails with a message, telling the person to reload to sign in again, when fetch throws', async () => {
 		const { fn } = fakeFetch(new TypeError('Failed to fetch'));
 		const result = await createFlight(fn, value);
-		expect(result).toEqual({ status: 'failed', message: CLIENT_MESSAGES.network });
-		expect(CLIENT_MESSAGES.network).toContain('reload the page to sign in again');
+		expect(result).toEqual({ status: 'failed', message: CLIENT_MESSAGES.networkOnAdd });
+		expect(CLIENT_MESSAGES.networkOnAdd).toContain('reload the page to sign in again');
 	});
 });
 
 describe('updateFlight', () => {
 	it('sends a PUT of JSON to the flight', async () => {
-		const { fn, calls } = fakeFetch(new Response('{}', { status: 200 }));
+		const { fn, calls } = fakeFetch(jsonAnswer(200));
 		expect(await updateFlight(fn, ID, value)).toEqual({ status: 'ok' });
 
 		expect(calls).toHaveLength(1);
 		expect(calls[0].input).toBe(`/api/${API_VERSION}/flights/${ID}`);
 		expect(calls[0].init?.method).toBe('PUT');
+		expect(calls[0].init?.redirect).toBe('manual');
 		expect(calls[0].init?.headers).toEqual({
 			'content-type': 'application/json',
 			accept: 'application/json'
@@ -235,7 +291,7 @@ describe('updateFlight', () => {
 	});
 
 	it('encodes the id in the path', async () => {
-		const { fn, calls } = fakeFetch(new Response('{}', { status: 200 }));
+		const { fn, calls } = fakeFetch(jsonAnswer(200));
 		await updateFlight(fn, 'a/b?c', value);
 		expect(calls[0].input).toBe(`/api/${API_VERSION}/flights/a%2Fb%3Fc`);
 	});
@@ -245,6 +301,33 @@ describe('updateFlight', () => {
 		expect(await updateFlight(fn, ID, value)).toEqual({
 			status: 'fieldErrors',
 			errors: { priceCents: 'Enter a price.' }
+		});
+	});
+
+	it('does not take a 200 that is not JSON, such as an HTML page, for a save', async () => {
+		const html = new Response('<html>Sign in</html>', {
+			status: 200,
+			headers: { 'content-type': 'text/html; charset=utf-8' }
+		});
+		expect(await updateFlight(fakeFetch(html).fn, ID, value)).toEqual({
+			status: 'failed',
+			message: CLIENT_MESSAGES.unexpected(200)
+		});
+	});
+
+	it('accepts JSON with a charset parameter', async () => {
+		const answer = new Response('{}', {
+			status: 200,
+			headers: { 'content-type': 'Application/JSON; charset=utf-8' }
+		});
+		expect(await updateFlight(fakeFetch(answer).fn, ID, value)).toEqual({ status: 'ok' });
+	});
+
+	it('says to reload the page to sign in again when the answer is a redirect it did not follow', async () => {
+		const answer = answerWith(new Response(null, { status: 200 }), { type: 'opaqueredirect' });
+		expect(await updateFlight(fakeFetch(answer).fn, ID, value)).toEqual({
+			status: 'failed',
+			message: CLIENT_MESSAGES.refused
 		});
 	});
 
@@ -282,6 +365,7 @@ describe('deleteFlight', () => {
 		expect(calls).toHaveLength(1);
 		expect(calls[0].input).toBe(`/api/${API_VERSION}/flights/${ID}`);
 		expect(calls[0].init?.method).toBe('DELETE');
+		expect(calls[0].init?.redirect).toBe('manual');
 		expect(calls[0].init?.body).toBeUndefined();
 		expect(calls[0].init?.headers).toEqual({ accept: 'application/json' });
 	});
@@ -303,8 +387,24 @@ describe('deleteFlight', () => {
 		expect(await deleteFlight(fn, ID)).toEqual({ status: 'failed', message });
 	});
 
+	it('does not take a 204 that followed a redirect for a delete', async () => {
+		const answer = answerWith(new Response(null, { status: 204 }), { redirected: true });
+		expect(await deleteFlight(fakeFetch(answer).fn, ID)).toEqual({
+			status: 'failed',
+			message: CLIENT_MESSAGES.unexpected(204)
+		});
+	});
+
+	it('says to reload the page to sign in again when the answer is a redirect it did not follow', async () => {
+		const answer = answerWith(new Response(null, { status: 200 }), { type: 'opaqueredirect' });
+		expect(await deleteFlight(fakeFetch(answer).fn, ID)).toEqual({
+			status: 'failed',
+			message: CLIENT_MESSAGES.refused
+		});
+	});
+
 	it('fails with a message on an answer that is not the 204 the API sends', async () => {
-		const { fn } = fakeFetch(new Response('{}', { status: 200 }));
+		const { fn } = fakeFetch(jsonAnswer(200));
 		expect(await deleteFlight(fn, ID)).toEqual({
 			status: 'failed',
 			message: CLIENT_MESSAGES.unexpected(200)
@@ -379,7 +479,7 @@ describe('the flight form’s submitter', () => {
 	}
 
 	it('refuses a form the browser-side check refuses, and sends nothing', async () => {
-		const { fn, calls } = fakeFetch(new Response('{}', { status: 201 }));
+		const { fn, calls } = fakeFetch(jsonAnswer(201));
 		const s = submitter((v) => createFlight(fn, v));
 		const outcome = await s.submit(formData({ origin: 'ZZ', priceCents: '12.345' }));
 		expect(outcome.status).toBe('invalid');
@@ -391,14 +491,14 @@ describe('the flight form’s submitter', () => {
 	});
 
 	it('refuses an empty form, and sends nothing', async () => {
-		const { fn, calls } = fakeFetch(new Response('{}', { status: 201 }));
+		const { fn, calls } = fakeFetch(jsonAnswer(201));
 		const s = submitter((v) => createFlight(fn, v));
 		expect((await s.submit(new FormData())).status).toBe('invalid');
 		expect(calls).toEqual([]);
 	});
 
 	it('sends the checked flight, goes on to the list and is done', async () => {
-		const { fn, calls } = fakeFetch(new Response('{}', { status: 201 }));
+		const { fn, calls } = fakeFetch(jsonAnswer(201));
 		let saved = 0;
 		const s = submitter(
 			(v) => createFlight(fn, v),
@@ -436,7 +536,7 @@ describe('the flight form’s submitter', () => {
 			status: 'fieldErrors',
 			errors: { origin: 'No such airport.' }
 		});
-		answer = new Response('{}', { status: 201 });
+		answer = jsonAnswer(201);
 		expect(await s.submit(formData())).toEqual({ status: 'done' });
 		expect(calls).toHaveLength(2);
 	});
@@ -447,12 +547,12 @@ describe('the flight form’s submitter', () => {
 		const fn: FlightFetch = (input, init) => {
 			calls.push([input, init]);
 			if (fail) return Promise.reject(new TypeError('Failed to fetch'));
-			return Promise.resolve(new Response('{}', { status: 201 }));
+			return Promise.resolve(jsonAnswer(201));
 		};
 		const s = submitter((v) => createFlight(fn, v));
 		expect(await s.submit(formData())).toEqual({
 			status: 'message',
-			message: CLIENT_MESSAGES.network
+			message: CLIENT_MESSAGES.networkOnAdd
 		});
 		expect(s.state.busy).toBe(false);
 		fail = false;
@@ -468,7 +568,7 @@ describe('the flight form’s submitter', () => {
 		const second = s.submit(formData());
 		expect(await second).toEqual({ status: 'ignored' });
 		expect(s.state.busy).toBe(true);
-		gate.resolve(new Response('{}', { status: 201 }));
+		gate.resolve(jsonAnswer(201));
 		expect(await first).toEqual({ status: 'done' });
 
 		expect(calls).toHaveLength(1);
@@ -476,7 +576,7 @@ describe('the flight form’s submitter', () => {
 	});
 
 	it('stays busy through the move to the list, so a click then sends nothing', async () => {
-		const { fn, calls } = fakeFetch(new Response('{}', { status: 201 }));
+		const { fn, calls } = fakeFetch(jsonAnswer(201));
 		const navigation = deferred();
 		const s = submitter(
 			(v) => createFlight(fn, v),
@@ -495,7 +595,7 @@ describe('the flight form’s submitter', () => {
 	});
 
 	it('shows a message, and is free again, when the move to the list fails', async () => {
-		const { fn } = fakeFetch(new Response('{}', { status: 201 }));
+		const { fn } = fakeFetch(jsonAnswer(201));
 		const s = submitter(
 			(v) => createFlight(fn, v),
 			() => Promise.reject(new Error('Navigation failed.'))
@@ -508,7 +608,7 @@ describe('the flight form’s submitter', () => {
 	});
 
 	it('saves an edit through updateFlight with a PUT', async () => {
-		const { fn, calls } = fakeFetch(new Response('{}', { status: 200 }));
+		const { fn, calls } = fakeFetch(jsonAnswer(200));
 		const s = submitter((v) => updateFlight(fn, ID, v));
 		expect(await s.submit(formData())).toEqual({ status: 'done' });
 		expect(calls[0].init?.method).toBe('PUT');
@@ -616,6 +716,170 @@ describe('the delete dialog’s submitter', () => {
 			status: 'message',
 			message: CLIENT_MESSAGES.deletedButStale
 		});
+	});
+});
+
+describe('handleFlightSubmit', () => {
+	/** A fake submit event that records each call to `preventDefault`. */
+	function fakeEvent() {
+		const event = {
+			prevented: 0,
+			preventDefault() {
+				event.prevented++;
+			}
+		};
+		return event;
+	}
+
+	/** The setters, recording every value they are called with. */
+	function setters() {
+		const errors: unknown[] = [];
+		const messages: string[] = [];
+		return {
+			errors,
+			messages,
+			setErrors: (next: unknown) => void errors.push(next),
+			setMessage: (next: string) => void messages.push(next)
+		};
+	}
+
+	function handling(
+		save: (v: FlightFormValue) => Promise<WriteResult>,
+		recorded = setters(),
+		read: () => FormData | null = () => formData()
+	) {
+		const submitter = createFlightSubmitter({ save, onSaved: () => Promise.resolve() });
+		return {
+			recorded,
+			submitter,
+			read,
+			setErrors: recorded.setErrors,
+			setMessage: recorded.setMessage
+		};
+	}
+
+	it('stops the native submit and clears the old errors and message when the save is ok', async () => {
+		const event = fakeEvent();
+		const h = handling(() => Promise.resolve({ status: 'ok' }));
+		expect(await handleFlightSubmit(event, h)).toEqual({ status: 'done' });
+		expect(event.prevented).toBe(1);
+		expect(h.recorded.errors).toEqual([{}]);
+		expect(h.recorded.messages).toEqual(['']);
+	});
+
+	it('stops the native submit and sets the errors when the browser-side check refuses', async () => {
+		const event = fakeEvent();
+		let saves = 0;
+		const h = handling(() => Promise.resolve((saves++, { status: 'ok' as const })));
+		const outcome = await handleFlightSubmit(event, {
+			...h,
+			read: () => formData({ origin: 'ZZ' })
+		});
+		expect(outcome.status).toBe('invalid');
+		expect(event.prevented).toBe(1);
+		expect(saves).toBe(0);
+		expect(h.recorded.errors).toHaveLength(2);
+		expect(Object.keys(h.recorded.errors[1] as object)).toEqual(['origin']);
+		expect(h.recorded.messages).toEqual(['']);
+	});
+
+	it('stops the native submit and sets the server’s field errors', async () => {
+		const event = fakeEvent();
+		const h = handling(() =>
+			Promise.resolve({ status: 'fieldErrors', errors: { origin: 'No such airport.' } })
+		);
+		expect((await handleFlightSubmit(event, h)).status).toBe('fieldErrors');
+		expect(event.prevented).toBe(1);
+		expect(h.recorded.errors).toEqual([{}, { origin: 'No such airport.' }]);
+		expect(h.recorded.messages).toEqual(['']);
+	});
+
+	it('stops the native submit and sets the message when the write fails', async () => {
+		const event = fakeEvent();
+		const h = handling(() => Promise.resolve({ status: 'failed', message: 'It failed.' }));
+		expect(await handleFlightSubmit(event, h)).toEqual({
+			status: 'message',
+			message: 'It failed.'
+		});
+		expect(event.prevented).toBe(1);
+		expect(h.recorded.errors).toEqual([{}]);
+		expect(h.recorded.messages).toEqual(['', 'It failed.']);
+	});
+
+	it('stops the native submit, and changes nothing shown, for a submit while one is in flight', async () => {
+		const gate = deferred<WriteResult>();
+		const first = fakeEvent();
+		const second = fakeEvent();
+		const h = handling(() => gate.promise);
+		const running = handleFlightSubmit(first, h);
+		await settle();
+		const ignored = await handleFlightSubmit(second, h);
+		expect(ignored).toEqual({ status: 'ignored' });
+		expect(second.prevented).toBe(1);
+		// Only the first submit cleared anything.
+		expect(h.recorded.errors).toEqual([{}]);
+		expect(h.recorded.messages).toEqual(['']);
+		gate.resolve({ status: 'ok' });
+		expect(await running).toEqual({ status: 'done' });
+	});
+
+	it('stops the native submit even when the form is not there', async () => {
+		const event = fakeEvent();
+		const h = handling(
+			() => Promise.resolve({ status: 'ok' }),
+			setters(),
+			() => null
+		);
+		expect(await handleFlightSubmit(event, h)).toEqual({ status: 'ignored' });
+		expect(event.prevented).toBe(1);
+		expect(h.recorded.errors).toEqual([]);
+		expect(h.recorded.messages).toEqual([]);
+	});
+});
+
+describe('handleDeleteClick', () => {
+	function setup(remove: (id: string) => Promise<WriteResult>) {
+		const messages: string[] = [];
+		const submitter = createDeleteSubmitter({ remove, onDeleted: () => Promise.resolve() });
+		return { messages, submitter, setMessage: (next: string) => void messages.push(next) };
+	}
+
+	it('sends the delete for the flight the dialog shows and clears the old message', async () => {
+		const ids: string[] = [];
+		const h = setup((id) => Promise.resolve((ids.push(id), { status: 'ok' as const })));
+		expect(await handleDeleteClick({ ...h, flightId: ID })).toEqual({ status: 'done' });
+		expect(ids).toEqual([ID]);
+		expect(h.messages).toEqual(['']);
+	});
+
+	it('sets the message when the delete fails', async () => {
+		const h = setup(() => Promise.resolve({ status: 'notFound', message: 'Gone.' }));
+		expect(await handleDeleteClick({ ...h, flightId: ID })).toEqual({
+			status: 'message',
+			message: 'Gone.'
+		});
+		expect(h.messages).toEqual(['', 'Gone.']);
+	});
+
+	it('does nothing when the dialog shows no flight', async () => {
+		let sent = 0;
+		const h = setup(() => Promise.resolve((sent++, { status: 'ok' as const })));
+		expect(await handleDeleteClick({ ...h, flightId: undefined })).toEqual({ status: 'ignored' });
+		expect(sent).toBe(0);
+		expect(h.messages).toEqual([]);
+	});
+
+	it('sends one request for a second click, and the second changes no message', async () => {
+		const gate = deferred<WriteResult>();
+		let sent = 0;
+		const h = setup(() => (sent++, gate.promise));
+		const first = handleDeleteClick({ ...h, flightId: ID });
+		await settle();
+		expect(await handleDeleteClick({ ...h, flightId: ID })).toEqual({ status: 'ignored' });
+		expect(h.messages).toEqual(['']);
+		gate.resolve({ status: 'ok' });
+		await first;
+		expect(sent).toBe(1);
 	});
 });
 

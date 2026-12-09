@@ -171,12 +171,11 @@ describe('the flight form writes through the API', () => {
 		return /<form\b[^>]*>/.exec(body)?.[0] ?? '';
 	}
 
-	it('has no method and no action, so nothing can post to a page', () => {
+	it('has method post and no action, so a native submit gets a 405 and never a GET with the flight in the address', () => {
 		const tag = formTag(html());
 		expect(tag).not.toBe('');
-		expect(tag).not.toMatch(/\smethod=/);
+		expect(tag).toMatch(/\smethod="post"/);
 		expect(tag).not.toMatch(/\saction=/);
-		expect(html()).not.toContain('method="POST"');
 		expect(html()).not.toContain('?/');
 	});
 

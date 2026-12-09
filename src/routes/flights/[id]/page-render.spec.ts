@@ -31,7 +31,7 @@ describe('the edit page', () => {
 		const body = html();
 		expect(body).toContain('<h1>Edit flight</h1>');
 		// The form writes through the API, so it has no action to post to.
-		expect(body).not.toMatch(/<form\b[^>]*\s(?:action|method)=/);
+		expect(body).not.toMatch(/<form\b[^>]*\saction=/);
 		expect(body).not.toContain('?/update');
 		expect(body).toContain('Save changes');
 		expect(body).toContain('href="/flights"');

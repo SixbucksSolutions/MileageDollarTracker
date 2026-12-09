@@ -1,6 +1,6 @@
 <script lang="ts">
-	// The flight form, shared by the add and edit pages. JavaScript is required: the form does not
-	// post. On submit it checks the fields in the browser, sends the flight through the API with the
+	// The flight form, shared by the add and edit pages. JavaScript is required: the form never
+	// submits natively. On submit it checks the fields in the browser, sends the flight through the API with the
 	// `save` it is given, and goes on to the flight list when the write is made.
 	//
 	// The page shows the values it was given, as strings, and a failed submit leaves what the person
@@ -17,7 +17,11 @@
 		FLIGHT_NUMBER_PATTERN,
 		POSITIVE_WHOLE_PATTERN
 	} from '#lib/field-characters.ts';
-	import { createFlightSubmitter, type WriteResult } from '#lib/flight-client.ts';
+	import {
+		createFlightSubmitter,
+		handleFlightSubmit,
+		type WriteResult
+	} from '#lib/flight-client.ts';
 	import { CABINS } from '#lib/flight-form.ts';
 	import type {
 		FlightFormErrors,
@@ -64,25 +68,25 @@
 		onBusyChange: (value) => (busy = value)
 	});
 
+	let submitButton: HTMLButtonElement | undefined = $state();
+
+	// The browser's constraint check has run before the submit event, so a pattern that fails never
+	// gets here. `handleFlightSubmit` stops the browser's own submit, so nothing is ever posted.
 	async function submit(event: SubmitEvent) {
-		// The browser's constraint check has run before this event, so a pattern that fails never
-		// gets here. Nothing is ever posted natively.
-		event.preventDefault();
-		if (form === undefined) return;
-		// A second submit while one runs is ignored by the submitter, and the outcome says so.
-		const wasBusy = submitter.busy;
-		if (!wasBusy) {
-			errors = {};
-			message = '';
-		}
-		const outcome = await submitter.submit(new FormData(form));
+		const outcome = await handleFlightSubmit(event, {
+			submitter,
+			read: () => (form === undefined ? null : new FormData(form)),
+			setErrors: (next) => (errors = next),
+			setMessage: (next) => (message = next)
+		});
+		// Focus is moved once the DOM has been updated: the button was disabled during the request, so
+		// focus fell away from it.
 		if (outcome.status === 'invalid' || outcome.status === 'fieldErrors') {
-			errors = outcome.errors;
-			// The first field with an error takes focus, once its `aria-invalid` is drawn.
 			await tick();
 			form?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
 		} else if (outcome.status === 'message') {
-			message = outcome.message;
+			await tick();
+			submitButton?.focus();
 		}
 	}
 
@@ -95,8 +99,9 @@
 		flownMiles: 'Optional. A whole number above zero.'
 	};
 
-	// Each field's `title` is the text a browser adds to its message when the `pattern` is not met,
-	// which is the only check a form has without JavaScript.
+	// Each field's `title` is the text a browser adds to its message when the `pattern` is not met.
+	// The browser checks every pattern before the submit event, so a value that fails one is never
+	// sent.
 	const titles = {
 		airport: 'Three letters, such as AAA.',
 		flightNumber: 'Digits only, a whole number from 1 to 9999.',
@@ -123,7 +128,8 @@
 	{/if}
 {/snippet}
 
-<form bind:this={form} onsubmit={submit}>
+<!-- The method is post, so that a native submit that got through would be answered with a 405 and not put the flight in the address. -->
+<form method="post" bind:this={form} onsubmit={submit}>
 	{#if Object.keys(errors).length > 0}
 		<p class="error" role="alert">Fix the fields marked below, then submit again.</p>
 	{/if}
@@ -350,7 +356,9 @@
 		{@render notes('flownMiles')}
 	</div>
 
-	<button type="submit" disabled={busy || !ready}>{busy ? 'Saving…' : submitLabel}</button>
+	<button type="submit" bind:this={submitButton} disabled={busy || !ready}>
+		{busy ? 'Saving…' : submitLabel}
+	</button>
 	{#if message}
 		<p class="error" role="alert">{message}</p>
 	{/if}
