@@ -1,0 +1,132 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { isActionFailure, isRedirect } from '@sveltejs/kit';
+import { emptyFlightFormValues } from '#lib/flight-form.ts';
+import { listFlights } from '#lib/server/flights.ts';
+import { startTestDb, type TestDb } from '#lib/server/test-support/miniflare-d1.ts';
+
+// The route reads its D1 binding from `cloudflare:workers`. Under Vitest the adapter's stand-in for
+// that module reads `globalThis.__sveltekit_cloudflare_platform` when it loads, so the platform is
+// set up before the route is imported. This relies on an adapter-cloudflare internal.
+// `vi.mock('cloudflare:workers')` does not reach it, because the adapter resolves the module to a
+// virtual one.
+const workerEnv = vi.hoisted(() => {
+	const env: { DB?: D1Database } = {};
+	(globalThis as Record<string, unknown>).__sveltekit_cloudflare_platform = { env };
+	return env;
+});
+
+// Every value is fictional: made-up routes on dates far in the past or the future.
+const validFields: Record<string, string> = {
+	departureDate: '2199-11-30',
+	origin: 'zza',
+	destination: 'ZZB',
+	operatingCarrier: 'zz',
+	marketingCarrier: 'ZZ',
+	cabin: 'premium_economy',
+	fareClass: 'q',
+	priceCents: '$1,234.50',
+	currency: 'EUR',
+	pqp: '678',
+	pqf: 'on',
+	flownMiles: '910'
+};
+
+let testDb: TestDb | undefined;
+
+beforeAll(async () => {
+	testDb = await startTestDb();
+	workerEnv.DB = testDb.db;
+});
+
+beforeEach(async () => {
+	await testDb?.reset();
+});
+
+afterAll(async () => {
+	await testDb?.dispose();
+});
+
+/** Calls the default action with a form post, as SvelteKit would after routing the request. */
+async function post(fields: Record<string, string>): Promise<unknown> {
+	const { actions } = await import('./+page.server.ts');
+	const body = new FormData();
+	for (const [name, value] of Object.entries(fields)) body.set(name, value);
+	const event = {
+		request: new Request('https://app.example.test/flights/new', { method: 'POST', body }),
+		url: new URL('https://app.example.test/flights/new'),
+		params: {},
+		locals: {}
+	};
+	const action = actions.default as (e: unknown) => Promise<unknown>;
+	return action(event);
+}
+
+describe('the add-flight page', () => {
+	it('is not prerendered', async () => {
+		const { prerender } = await import('./+page.server.ts');
+		expect(prerender).toBe(false);
+	});
+
+	it('starts with an empty form', async () => {
+		const { load } = await import('./+page.server.ts');
+		const data = (await (load as unknown as () => Promise<unknown>)()) as { values: unknown };
+		expect(data.values).toEqual(emptyFlightFormValues());
+	});
+
+	it('saves a valid flight and redirects to the list with a 303', async () => {
+		let thrown: unknown;
+		try {
+			await post(validFields);
+		} catch (error) {
+			thrown = error;
+		}
+
+		expect(isRedirect(thrown)).toBe(true);
+		expect(thrown).toMatchObject({ status: 303, location: '/flights' });
+
+		const saved = (await listFlights(testDb!.db)).map(({ id, ...fields }) => {
+			expect(Number.isInteger(id)).toBe(true);
+			return fields;
+		});
+		expect(saved).toEqual([
+			{
+				departureDate: '2199-11-30',
+				origin: 'ZZA',
+				destination: 'ZZB',
+				operatingCarrier: 'ZZ',
+				marketingCarrier: 'ZZ',
+				cabin: 'premium_economy',
+				fareClass: 'Q',
+				priceCents: 123450,
+				currency: 'EUR',
+				pqp: 678,
+				pqf: true,
+				flownMiles: 910
+			}
+		]);
+	});
+
+	it('returns a 400 failure with the errors and the submitted values, and saves nothing', async () => {
+		const submitted = { ...validFields, origin: 'ZZ', priceCents: '12.345', flownMiles: '0' };
+
+		const result = await post(submitted);
+
+		expect(isActionFailure(result)).toBe(true);
+		expect(result).toMatchObject({ status: 400 });
+		const { data } = result as {
+			data: { errors: Record<string, string>; values: Record<string, string> };
+		};
+		expect(Object.keys(data.errors).sort()).toEqual(['flownMiles', 'origin', 'priceCents']);
+		expect(data.values).toEqual(submitted);
+
+		expect(await listFlights(testDb!.db)).toEqual([]);
+	});
+
+	it('returns a 400 failure for an empty submission', async () => {
+		const result = await post({});
+
+		expect(isActionFailure(result)).toBe(true);
+		expect(result).toMatchObject({ status: 400 });
+		expect(await listFlights(testDb!.db)).toEqual([]);
+	});
+});
