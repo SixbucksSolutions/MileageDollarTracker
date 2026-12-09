@@ -30,8 +30,26 @@ function html(shown: Flight | null): string {
 describe('the delete dialog', () => {
 	it('is a native dialog, labelled by its heading, and closed until it is opened', () => {
 		const body = html(flight);
-		expect(body).toMatch(/<dialog aria-labelledby="delete-flight-title">/);
-		expect(body).toContain('<h2 id="delete-flight-title">Delete this flight?</h2>');
+		const titleId = /<dialog\b[^>]*aria-labelledby="([^"]+)"/.exec(body)?.[1] ?? '';
+		expect(titleId).not.toBe('');
+		expect(body).toContain(`<h2 id="${titleId}">Delete this flight?</h2>`);
+	});
+
+	it('is described by the warning and the flight details, since focus starts on Cancel', () => {
+		const body = html(flight);
+		const titleId = /<dialog\b[^>]*aria-labelledby="([^"]+)"/.exec(body)?.[1] ?? '';
+		const described = /<dialog\b[^>]*aria-describedby="([^"]+)"/.exec(body)?.[1] ?? '';
+		const [warningId, detailsId, ...rest] = described.split(' ');
+		expect(rest).toEqual([]);
+		expect(warningId).toBeTruthy();
+		expect(detailsId).toBeTruthy();
+		expect(body).toContain(`<p id="${warningId}">This cannot be undone.</p>`);
+		expect(body).toContain(`<dl id="${detailsId}">`);
+		// The three ids differ, and each is used once, so one dialog's ids cannot clash with another's.
+		expect(new Set([titleId, warningId, detailsId]).size).toBe(3);
+		for (const id of [titleId, warningId, detailsId]) {
+			expect(body.match(new RegExp(`id="${id}"`, 'g'))).toHaveLength(1);
+		}
 	});
 
 	it('names the flight: date, route, airline and flight number', () => {

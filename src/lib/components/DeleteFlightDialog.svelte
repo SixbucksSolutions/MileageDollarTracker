@@ -11,9 +11,18 @@
 	import DeleteFlightConfirm from '#lib/components/DeleteFlightConfirm.svelte';
 	import type { Flight } from '#lib/server/flights.ts';
 
-	// `flight` is what the dialog shows. `open` sets it, and a test MAY pass it to render a dialog
-	// that names a given flight.
-	let { flight = $bindable(null) }: { flight?: Flight | null } = $props();
+	// `open` sets the flight the dialog shows. `initial` is for a test that renders a dialog naming a
+	// given flight, and `open` overrides it.
+	let { flight: initial = null }: { flight?: Flight | null } = $props();
+
+	let opened: Flight | null = $state(null);
+	const flight = $derived(opened ?? initial);
+
+	// The ids MUST be unique per instance, so that a page with two dialogs keeps them apart.
+	const id = $props.id();
+	const titleId = `${id}-title`;
+	const warningId = `${id}-warning`;
+	const detailsId = `${id}-details`;
 
 	let dialog: HTMLDialogElement | undefined = $state();
 	let cancelButton: HTMLButtonElement | undefined = $state();
@@ -26,7 +35,7 @@
 	 */
 	export function open(next: Flight, from: HTMLElement | null): boolean {
 		if (dialog === undefined || typeof dialog.showModal !== 'function') return false;
-		flight = next;
+		opened = next;
 		// The dialog's contents MUST exist before it is shown, so that Cancel can take focus.
 		flushSync();
 		opener = from;
@@ -41,11 +50,17 @@
 	}
 </script>
 
-<dialog bind:this={dialog} aria-labelledby="delete-flight-title" onclose={closed}>
+<!-- Focus starts on Cancel, so the description MUST carry the warning and the flight's details. -->
+<dialog
+	bind:this={dialog}
+	aria-labelledby={titleId}
+	aria-describedby="{warningId} {detailsId}"
+	onclose={closed}
+>
 	{#if flight}
-		<h2 id="delete-flight-title">Delete this flight?</h2>
-		<p>This cannot be undone.</p>
-		<DeleteFlightConfirm {flight}>
+		<h2 id={titleId}>Delete this flight?</h2>
+		<p id={warningId}>This cannot be undone.</p>
+		<DeleteFlightConfirm {flight} {detailsId}>
 			{#snippet cancel()}
 				<button type="button" autofocus bind:this={cancelButton} onclick={() => dialog?.close()}>
 					Cancel

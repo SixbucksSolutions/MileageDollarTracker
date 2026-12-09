@@ -9,12 +9,14 @@
 	import { formatFlightNumber } from '#lib/flight-display.ts';
 	import type { Flight } from '#lib/server/flights.ts';
 
-	let { flight, cancel }: { flight: Flight; cancel: Snippet } = $props();
+	// `detailsId` is the id of the details list, for a dialog's `aria-describedby`.
+	let { flight, cancel, detailsId }: { flight: Flight; cancel: Snippet; detailsId?: string } =
+		$props();
 
 	const action = $derived(`${resolve('/flights/[id]', { id: String(flight.id) })}?/delete`);
 </script>
 
-<dl>
+<dl id={detailsId}>
 	<dt>Date</dt>
 	<dd>{flight.departureDate}</dd>
 	<dt>Route</dt>

@@ -125,7 +125,8 @@ describe('the confirmation page', () => {
 	it('has a form that posts confirm=yes to the edit route’s delete action', async () => {
 		const id = await createFlight(db, sample);
 		const { action, fields } = formFields(html(await getFlight(db, id)));
-		expect(action).toBe(`/flights/${id}?/delete`);
+		const resolved = new URL(action, `https://app.example.test/flights/${id}/delete`);
+		expect(resolved.pathname + resolved.search).toBe(`/flights/${id}?/delete`);
 		expect(fields).toEqual({ confirm: 'yes' });
 		expect(html(await getFlight(db, id))).toMatch(/<form method="POST"/);
 	});
@@ -141,7 +142,9 @@ describe('the confirmation page', () => {
 		const id = await createFlight(db, sample);
 		const other = await createFlight(db, { ...sample, origin: 'ZZE' });
 		const { action, fields } = formFields(html(await getFlight(db, id)));
-		const url = new URL(action, 'https://app.example.test');
+		// Production renders a relative action, which the browser resolves against the page's URL.
+		const url = new URL(action, `https://app.example.test/flights/${id}/delete`);
+		expect(url.pathname + url.search).toBe(`/flights/${id}?/delete`);
 		const body = new FormData();
 		for (const [name, value] of Object.entries(fields)) body.set(name, value);
 		const event = {
