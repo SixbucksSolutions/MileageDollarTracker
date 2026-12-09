@@ -103,8 +103,9 @@ Sign-in is part of v0.01 rather than an epic of its own, so that nothing is ever
 The SvelteKit app is scaffolded on a Worker with a placeholder page that reads the schema version
 from a D1 database, and the Worker checks the Cloudflare Access token on every request that reaches
 SvelteKit. Static files and prerendered pages are served before that check, as the Development
-section says. The Access application's AUD tag is not configured yet, so the built Worker refuses
-every request that reaches the check. The remote database and flights are not built yet.
+section says. The configuration carries the remote D1 database's id and the Access application's
+AUD tag, and every push to `main` migrates the remote database and deploys the Worker to its
+`workers.dev` URL, behind Access. Flights are not built yet.
 
 ## Development
 
@@ -116,6 +117,7 @@ version. Run `npm ci` once, then `npm run db:migrate:local` once, then:
 | Command | Does |
 |---|---|
 | `npm run db:migrate:local` | Applies the migrations in `migrations/` to the local D1 database |
+| `npm run db:migrate:remote` | Applies them to the remote D1 database; only the deploy workflow runs it, because only GitHub Actions holds the Cloudflare token |
 | `npm run dev` | Starts the dev server |
 | `npm run check` | Generates the Worker types and runs `svelte-check` |
 | `npm run lint` | Runs Prettier and ESLint |
@@ -128,10 +130,21 @@ starts `npm run preview` and requires the built Worker to answer 403 to a reques
 token, which proves the token check is live in the build. It also checks that the dev bypass below
 is in neither that build nor one made with `NODE_ENV=development`.
 
+Every push to `main`, and a manual dispatch of the Deploy workflow from `main`, runs
+[`deploy.yml`](.github/workflows/deploy.yml). It runs CI's checks by calling `ci.yml`, builds with
+`cf build`, applies the migrations to the remote D1 database, deploys that build with
+`cf deploy --prebuilt`, then checks that the Worker's `workers.dev` route is on with preview URLs
+off, and that the URL answers a request with no Access login by redirecting to Access. The
+Worker's own 403 fails the run too, because it means Access does not cover the hostname. Access
+answers before the Worker runs, so a green run shows that Access is in front of the route, not that
+the new code serves requests; that takes a signed-in browser. A migration reaches the remote database before the code that needs it, and a
+deploy can fail after it, so every migration MUST keep working with the code already deployed. Two
+deploys never run at once, and none is cancelled once it starts.
+
 The local D1 database lives in `.cloudflare/state/`, which `.gitignore` excludes, and
 `npm run db:migrate:local` is safe to run again. The database id is set only in `cloudflare.config.ts`,
-and `npm run db:migrate:local` reads it from there. It is an all-zero placeholder for local use until
-the remote database is provisioned, and then only that file changes.
+and `npm run db:migrate:local` and the deploy workflow read it from there. The local database is
+keyed on the same id as the remote one, but it is a separate copy that never touches the remote.
 
 Every migration after the first MUST insert its own row into `schema_version`, with the next version
 number, so that the page shows the version the database is really at.
