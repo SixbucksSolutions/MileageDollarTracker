@@ -2,8 +2,6 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { render } from 'svelte/server';
 import DeleteFlightDialog from './DeleteFlightDialog.svelte';
-import ConfirmPage from '../../routes/flights/[id]/delete/+page.svelte';
-import EditPage from '../../routes/flights/[id]/+page.svelte';
 import type { Flight } from '#lib/server/flights.ts';
 
 // Every value is fictional: made-up routes on dates far in the past or the future.
@@ -116,30 +114,6 @@ describe('every Delete button', () => {
 	it('is the shared red button in the list’s dialog', () => {
 		const body = clean(render(DeleteFlightDialog, { props: { flight } }).body);
 		expect(button.exec(body)?.[1]).toBe('Delete');
-	});
-
-	it('is the shared red button on the confirmation page', () => {
-		const props = { data: { flight }, params: { id: '7' }, form: null };
-		const body = clean(render(ConfirmPage, { props }).body);
-		expect(button.exec(body)?.[1]).toBe('Delete');
-	});
-
-	it('is the shared red button on the edit page', () => {
-		const values = {
-			departureDate: '2199-11-30',
-			origin: 'ZZA',
-			destination: 'ZZB',
-			flightNumber: '4321',
-			cabin: 'economy',
-			fareClass: 'Y',
-			priceCents: '100.00',
-			pqp: '100',
-			pqf: '',
-			flownMiles: ''
-		};
-		const props = { data: { values }, params: { id: '7' }, form: null };
-		const body = clean(render(EditPage, { props }).body);
-		expect(button.exec(body)?.[1]).toBe('Delete flight');
 	});
 
 	it('is styled only by the shared component', () => {

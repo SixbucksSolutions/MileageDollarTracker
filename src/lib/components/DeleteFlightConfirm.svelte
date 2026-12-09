@@ -1,9 +1,9 @@
 <script lang="ts">
-	// What both confirmations of a delete show: the flight's details and the form that deletes it.
-	// The confirmation page and the list's dialog each pass their own Cancel.
+	// What the list's delete dialog shows: the flight's details and the form that deletes it. The
+	// dialog passes its own Cancel.
 	//
 	// The form posts to the edit route's `delete` action, which needs `confirm=yes`. Seeing this
-	// form is the confirmation, so the field is hidden. The action works without JavaScript.
+	// form is the confirmation, so the field is hidden.
 	import type { Snippet } from 'svelte';
 	import { resolve } from '$app/paths';
 	import DeleteButton from '#lib/components/DeleteButton.svelte';

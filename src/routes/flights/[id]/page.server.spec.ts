@@ -228,21 +228,17 @@ describe('update action', () => {
 describe('delete action', () => {
 	it('answers 400 without the confirmation and deletes nothing', async () => {
 		const id = await createFlight(db, sample);
-		const result = (await runDelete(eventFor(String(id), {}))) as {
-			status: number;
-			data: { deleteError: string };
-		};
-		expect(result.status).toBe(400);
-		expect(result.data.deleteError).toMatch(/confirm/);
+		const e = await thrown(() => runDelete(eventFor(String(id), {})));
+		expect(isHttpError(e)).toBe(true);
+		expect(isHttpError(e) && e.status).toBe(400);
+		expect(isHttpError(e) && e.body.message).toBe('The delete was not confirmed.');
 		expect(await getFlight(db, id)).not.toBeNull();
 	});
 
 	it('answers 400 to a confirmation with any other value', async () => {
 		const id = await createFlight(db, sample);
-		const result = (await runDelete(eventFor(String(id), { confirm: 'no' }))) as {
-			status: number;
-		};
-		expect(result.status).toBe(400);
+		const e = await thrown(() => runDelete(eventFor(String(id), { confirm: 'no' })));
+		expect(isHttpError(e) && e.status).toBe(400);
 		expect(await getFlight(db, id)).not.toBeNull();
 	});
 

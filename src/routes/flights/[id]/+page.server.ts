@@ -1,13 +1,15 @@
-// The edit page for one flight, and its two actions, `update` and `delete`.
+// The edit page for one flight, and its two actions, `update` and `delete`. The page itself offers
+// no delete: a flight is deleted only from the flight list.
 //
 // RFC 2119 keywords; the capitals are load-bearing.
 //
 // This route MUST NOT be prerendered, because it reads personal data. SvelteKit forbids a `default`
-// action next to named ones, so the forms post to `?/update` and `?/delete`.
+// action next to named ones, so the edit form posts to `?/update` and the list dialog's form to
+// `?/delete`.
 //
-// The `delete` action has three callers: this page's delete form, which has a confirmation
-// checkbox, and the list's dialog and the `/flights/[id]/delete` page, whose forms send a hidden
-// `confirm=yes`. The server's check of `confirm` is what enforces the confirmation for all three.
+// The `delete` action has one caller: the list's dialog, whose form sends a hidden `confirm=yes`.
+// This page has no delete form. The server MUST still check `confirm` and every id, because a
+// request does not have to come from the dialog.
 import { env } from 'cloudflare:workers';
 import { error, fail, redirect } from '@sveltejs/kit';
 import { flightToFormValues, parseFlightForm } from '#lib/flight-form.ts';
@@ -42,11 +44,10 @@ export const actions: Actions = {
 		// A flight that is gone MUST be answered with 404 before the confirmation is checked.
 		if ((await getFlight(env.DB, id)) === null) error(404, 'Flight not found.');
 		const form = await request.formData();
-		// This page's checkbox is `required`, and the other two forms send a hidden `yes`, but the
-		// server MUST check it for all three, because a request does not have to come from a form.
-		if (form.get('confirm') !== 'yes') {
-			return fail(400, { deleteError: 'Tick the box to confirm, then delete the flight.' });
-		}
+		// The dialog sends a hidden `yes`, but the server MUST check it, because a request does not
+		// have to come from the dialog. No page shows a message for a refusal, so it is answered with
+		// an error, not with `fail` data that nothing would display.
+		if (form.get('confirm') !== 'yes') error(400, 'The delete was not confirmed.');
 		if (!(await deleteFlight(env.DB, id))) error(404, 'Flight not found.');
 		redirect(303, '/flights');
 	}

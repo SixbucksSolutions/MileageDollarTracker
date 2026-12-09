@@ -1,0 +1,17 @@
+import { describe, expect, it } from 'vitest';
+
+// The route modules, as paths. The keys are read at build time, so this lists the routes that exist.
+const modules = import.meta.glob('/src/routes/**/+{page,server}*.{ts,svelte}');
+const routes = Object.keys(modules).map((path) =>
+	path.replace('/src/routes', '').replace(/\/\+[^/]+$/, '')
+);
+
+describe('the routes', () => {
+	it('include the flight list, the add page and the edit page', () => {
+		expect(routes).toEqual(expect.arrayContaining(['/flights', '/flights/new', '/flights/[id]']));
+	});
+
+	it('have no delete route, so that /flights/<id>/delete answers 404', () => {
+		expect(routes.filter((route) => /delete/.test(route))).toEqual([]);
+	});
+});

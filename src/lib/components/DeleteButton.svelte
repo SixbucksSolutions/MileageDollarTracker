@@ -1,7 +1,6 @@
 <script lang="ts">
-	// The submit button of every delete form: the list's dialog, the confirmation page and the edit
-	// page. One component keeps the three identical, because a Svelte style block is scoped to its
-	// own component and so cannot be shared by copying a class name.
+	// The submit button of the dialog's delete form, which `DeleteFlightConfirm` renders inside the
+	// list's dialog. It is its own component so that `delete-button.spec.ts` can read its CSS.
 	//
 	// RFC 2119 keywords; the capitals are load-bearing.
 	//

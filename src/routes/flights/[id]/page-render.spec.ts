@@ -1,0 +1,50 @@
+import { describe, expect, it } from 'vitest';
+import { render } from 'svelte/server';
+import Page from './+page.svelte';
+import type { PageProps } from './$types';
+
+// Every value is fictional: made-up routes on dates far in the past or the future.
+const values = {
+	departureDate: '2199-11-30',
+	origin: 'ZZA',
+	destination: 'ZZB',
+	flightNumber: '4321',
+	cabin: 'economy',
+	fareClass: 'Y',
+	priceCents: '123.45',
+	pqp: '678',
+	pqf: '',
+	flownMiles: '910'
+};
+
+function html(form: PageProps['form'] = null): string {
+	const props = { data: { values }, params: { id: '7' }, form };
+	return render(Page, { props }).body;
+}
+
+describe('the edit page', () => {
+	it('shows the edit form and the link back to the flights', () => {
+		const body = html();
+		expect(body).toContain('<h1>Edit flight</h1>');
+		expect(body).toContain('action="?/update"');
+		expect(body).toContain('Save changes');
+		expect(body).toContain('href="/flights"');
+		expect(body).toContain('Back to flights');
+	});
+
+	it('offers no delete: no form, no action, no checkbox, no button, no link', () => {
+		const body = html();
+		expect(body).not.toMatch(/delete/i);
+		expect(body).not.toContain('?/delete');
+		expect(body).not.toContain('name="confirm"');
+		expect(body).not.toMatch(/<h2/);
+		expect(body.match(/<form\b/g)).toHaveLength(1);
+	});
+
+	it('offers no delete after a failed update either', () => {
+		const body = html({ errors: { origin: 'Enter three letters.' }, values });
+		expect(body).toContain('Enter three letters.');
+		expect(body).not.toMatch(/delete/i);
+		expect(body.match(/<form\b/g)).toHaveLength(1);
+	});
+});
