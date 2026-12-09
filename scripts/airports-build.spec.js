@@ -6,7 +6,7 @@ const HEADER =
 	'"id","ident","type","name","latitude_deg","longitude_deg","elevation_ft","continent","iso_country","iso_region","municipality","scheduled_service","icao_code","iata_code"';
 
 /**
- * @param {{ name?: string, lat?: string, lon?: string, country?: string, city?: string, service?: string, iata?: string }} row
+ * @param {{ name?: string, lat?: string, lon?: string, country?: string, city?: string, service?: string, iata?: string, type?: string }} row
  */
 function line({
 	name = 'Test Field',
@@ -15,9 +15,10 @@ function line({
 	country = 'US',
 	city = 'Testville',
 	service = 'yes',
-	iata = ''
+	iata = '',
+	type = 'large_airport'
 }) {
-	return `1,"X1","large_airport","${name.replaceAll('"', '""')}",${lat},${lon},10,"NA","${country}","US-ZZ","${city}","${service}",,"${iata}"`;
+	return `1,"X1","${type}","${name.replaceAll('"', '""')}",${lat},${lon},10,"NA","${country}","US-ZZ","${city}","${service}",,"${iata}"`;
 }
 
 /** @param {string[]} rows */
@@ -60,22 +61,17 @@ describe('parseCsv', () => {
 });
 
 describe('buildAirports', () => {
-	it('keeps an airport with a code, scheduled service and a country in the list', () => {
-		const rows = ['US', 'PR', 'GU', 'VI', 'AS', 'MP'].map((country, i) =>
+	it('keeps an airport with a code and scheduled service, in any country', () => {
+		const rows = ['US', 'PR', 'JP', 'FR', 'AU', 'BR'].map((country, i) =>
 			line({ country, iata: 'ZA' + 'ABCDEF'[i] })
 		);
 		const table = buildAirports(csv(...rows), []);
-		expect(table.map((a) => a.country)).toEqual(['US', 'PR', 'GU', 'VI', 'AS', 'MP']);
+		expect(table.map((a) => a.country)).toEqual(['US', 'PR', 'JP', 'FR', 'AU', 'BR']);
 	});
 
-	it('leaves out an airport with no code, no scheduled service or another country', () => {
+	it('leaves out an airport with no code or no scheduled service', () => {
 		const table = buildAirports(
-			csv(
-				line({ iata: '' }),
-				line({ iata: 'ZAA', service: 'no' }),
-				line({ iata: 'ZAB', country: 'CA' }),
-				line({ iata: 'ZAC' })
-			),
+			csv(line({ iata: '' }), line({ iata: 'ZAA', service: 'no' }), line({ iata: 'ZAC' })),
 			[]
 		);
 		expect(table.map((a) => a.code)).toEqual(['ZAC']);
@@ -101,7 +97,8 @@ describe('buildAirports', () => {
 				municipality: 'Faketown',
 				country: 'US',
 				latitude: 12.3457,
-				longitude: -98.7654
+				longitude: -98.7654,
+				size: 0
 			}
 		]);
 	});
@@ -114,7 +111,7 @@ describe('buildAirports', () => {
 		expect(table.map((a) => a.code)).toEqual(['ZAA', 'ZAB', 'ZAC']);
 	});
 
-	it('fills an extra in from the same file, though the filter leaves it out', () => {
+	it('fills an extra in from the same file, though it has no scheduled service', () => {
 		const table = buildAirports(
 			csv(
 				line({ iata: 'ZAA' }),
@@ -197,6 +194,36 @@ describe('buildAirports', () => {
 	});
 });
 
+describe('the size of an airport', () => {
+	it('is 0 for a large airport, 1 for a medium one and 2 for any other', () => {
+		const table = buildAirports(
+			csv(
+				line({ iata: 'ZAA', type: 'large_airport' }),
+				line({ iata: 'ZAB', type: 'medium_airport' }),
+				line({ iata: 'ZAC', type: 'small_airport' })
+			),
+			[]
+		);
+		expect(table.map((a) => a.size)).toEqual([0, 1, 2]);
+	});
+});
+
+describe('the type of an airport', () => {
+	it('puts a heliport and a seaplane base in size 2', () => {
+		const table = buildAirports(
+			csv(line({ iata: 'ZAA', type: 'heliport' }), line({ iata: 'ZAB', type: 'seaplane_base' })),
+			[]
+		);
+		expect(table.map((a) => a.size)).toEqual([2, 2]);
+	});
+
+	it('refuses a type it does not know, naming the line', () => {
+		expect(() =>
+			buildAirports(csv(line({ iata: 'ZAA' }), line({ iata: 'ZAB', type: 'moonbase' })), [])
+		).toThrow(/line 3, airport ZAB: The type "moonbase" is not one the build knows/);
+	});
+});
+
 describe('renderModule', () => {
 	it('writes one row to a line, with no trailing zeros and a final line end', () => {
 		const text = renderModule(
@@ -205,7 +232,7 @@ describe('renderModule', () => {
 				[]
 			)
 		);
-		expect(text).toContain('\t["ZAA", "Test Field", "Faketown", "US", 10.5, 0]\n');
+		expect(text).toContain('\t["ZAA", "Test Field", "Faketown", "US", 10.5, 0, 0]\n');
 		expect(text.endsWith('];\n')).toBe(true);
 	});
 });

@@ -22,7 +22,8 @@ import {
 	type FlightFields
 } from './flight-rules.ts';
 
-export { CABINS, isRealDate, type Cabin } from './flight-rules.ts';
+export { isRealDate } from './flight-rules.ts';
+export { CABINS, formatCents, type Cabin } from './flight-format.ts';
 
 /**
  * A flight's fields as the contract defines them, without the `id` a saved flight also has. A form
@@ -56,18 +57,6 @@ export function emptyFlightFormValues(): FlightFormValues {
 		pqf: '',
 		flownMiles: ''
 	};
-}
-
-/**
- * Formats integer cents as dollars and cents, such as `123.45`, with integer arithmetic only. It
- * throws a `RangeError` for a value that is not a non-negative safe integer.
- */
-export function formatCents(cents: number): string {
-	if (!Number.isSafeInteger(cents) || cents < 0) {
-		throw new RangeError('Cents is not a non-negative safe integer.');
-	}
-	const big = BigInt(cents);
-	return `${big / 100n}.${String(big % 100n).padStart(2, '0')}`;
 }
 
 // A whole number: `0`, or digits with no leading zero. Thousands commas are optional, and when

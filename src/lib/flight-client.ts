@@ -18,9 +18,13 @@
 // - This file MUST stay usable from both the client and the server, so it MUST NOT import anything
 //   from `src/lib/server/`.
 import { flightPath, flightsPath } from './api.ts';
-import { EDITABLE_FIELDS } from './flight-json.ts';
-import { parseFlightForm } from './flight-form.ts';
-import type { FlightFormErrors, FlightFormField, FlightFormValue } from './flight-form.ts';
+import { EDITABLE_FIELDS } from './flight-format.ts';
+import type {
+	FlightFormErrors,
+	FlightFormField,
+	FlightFormResult,
+	FlightFormValue
+} from './flight-form.ts';
 
 /** The part of `fetch` this file uses, so that a test can pass a fake one. */
 export type FlightFetch = (input: string, init?: RequestInit) => Promise<Response>;
@@ -275,6 +279,11 @@ export type SubmitOutcome =
 	| { status: 'done' };
 
 export interface FlightSubmitterOptions {
+	/**
+	 * Reads and checks the form: `parseFlightForm`. The page passes it, so that this file does not
+	 * import the form's rules, which carry the airport table, and the flight list stays free of it.
+	 */
+	parse: (form: FormData) => FlightFormResult;
 	/** Sends the flight, with the page's `fetch`: `createFlight` or `updateFlight`. */
 	save: (value: FlightFormValue) => Promise<WriteResult>;
 	/** Goes on to the flight list after a save. It is awaited while the guard is still set. */
@@ -295,7 +304,7 @@ export function createFlightSubmitter(options: FlightSubmitterOptions) {
 		},
 		async submit(form: FormData): Promise<SubmitOutcome> {
 			const ran = await guard.run(async (): Promise<SubmitOutcome> => {
-				const parsed = parseFlightForm(form);
+				const parsed = options.parse(form);
 				if (!parsed.ok) return { status: 'invalid', errors: parsed.errors };
 				const result = await options.save(parsed.value);
 				if (result.status === 'fieldErrors') return result;

@@ -9,8 +9,8 @@
 // migration 0005 on, and each MUST then be shown blank, in the list and on the edit form.
 
 import { CURRENCY } from '#lib/deployment.ts';
-import { CABINS, formatCents } from '#lib/flight-form.ts';
-import type { Cabin, FlightFormValues } from '#lib/flight-form.ts';
+import { CABINS, formatCents, type Cabin } from '#lib/flight-format.ts';
+import type { FlightFormValues } from '#lib/flight-form.ts';
 import type { FlightFields } from '#lib/flight-rules.ts';
 
 /**

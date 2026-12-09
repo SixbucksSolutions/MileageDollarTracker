@@ -142,7 +142,7 @@ describe(`PUT ${flightsPath()}/<id>`, () => {
 		);
 		expect(problem.errors).toEqual({
 			destination:
-				'This code is not in the airport list, which holds US airports with scheduled service.'
+				'This code is not in the airport list, which holds airports with scheduled service.'
 		});
 		expect(await getFlight(db, id)).toEqual({ ...sample, id, airline: 'UA', currency: 'USD' });
 	});

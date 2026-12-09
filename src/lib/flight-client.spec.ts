@@ -484,7 +484,12 @@ describe('the flight form’s submitter', () => {
 		onSaved: () => Promise<void> = () => Promise.resolve()
 	) {
 		const busy: boolean[] = [];
-		const made = createFlightSubmitter({ save, onSaved, onBusyChange: (b) => busy.push(b) });
+		const made = createFlightSubmitter({
+			parse: parseFlightForm,
+			save,
+			onSaved,
+			onBusyChange: (b) => busy.push(b)
+		});
 		return { submit: (form: FormData) => made.submit(form), busy, state: made };
 	}
 
@@ -758,7 +763,11 @@ describe('handleFlightSubmit', () => {
 		recorded = setters(),
 		read: () => FormData | null = () => formData()
 	) {
-		const submitter = createFlightSubmitter({ save, onSaved: () => Promise.resolve() });
+		const submitter = createFlightSubmitter({
+			parse: parseFlightForm,
+			save,
+			onSaved: () => Promise.resolve()
+		});
 		return {
 			recorded,
 			submitter,

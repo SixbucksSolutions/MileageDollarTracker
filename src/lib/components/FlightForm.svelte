@@ -24,7 +24,7 @@
 		handleFlightSubmit,
 		type WriteResult
 	} from '#lib/flight-client.ts';
-	import { CABINS } from '#lib/flight-form.ts';
+	import { CABINS, parseFlightForm } from '#lib/flight-form.ts';
 	import type {
 		FlightFormErrors,
 		FlightFormField,
@@ -71,6 +71,7 @@
 	let form: HTMLFormElement | undefined = $state();
 
 	const submitter = createFlightSubmitter({
+		parse: parseFlightForm,
 		save: (value) => save(value),
 		// The list is read again, so that it shows the flight that was just written.
 		onSaved: () => goto(resolve('/flights'), { invalidateAll: true }),

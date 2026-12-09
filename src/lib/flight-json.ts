@@ -16,21 +16,10 @@
 //   field MUST be refused.
 // - This file MUST stay usable from both the client and the server, so it MUST NOT import anything
 //   from `src/lib/server/`.
+import { EDITABLE_FIELDS } from './flight-format.ts';
 import { checkFlight, type FlightErrors, type FlightFields } from './flight-rules.ts';
 
-/** The editable fields, which are the only keys a body MAY carry besides the read-only ones. */
-export const EDITABLE_FIELDS = [
-	'departureDate',
-	'origin',
-	'destination',
-	'flightNumber',
-	'cabin',
-	'fareClass',
-	'priceCents',
-	'pqp',
-	'pqf',
-	'flownMiles'
-] as const;
+export { EDITABLE_FIELDS };
 
 /** The fields of a flight that the server writes, so a body's value for one is ignored. */
 export const READ_ONLY_FIELDS = ['id', 'airline', 'currency'] as const;

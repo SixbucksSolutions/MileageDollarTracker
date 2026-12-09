@@ -26,7 +26,7 @@
 	// on an ancestor.
 	//
 	// This component MUST NOT be imported from a layout, so that only the routes that use it carry
-	// the airport table, about 19 KB gzipped.
+	// the airport table, about 120 KB gzipped.
 	import { tick } from 'svelte';
 	import { allowCharacters } from '#lib/actions/allow-characters.ts';
 	import { DEFAULT_SEARCH_LIMIT, searchAirports } from '#lib/airports.ts';

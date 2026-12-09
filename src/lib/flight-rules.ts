@@ -21,16 +21,9 @@
 // - An airport code is upper-cased before it is looked up, as it was before the lookup existed, so
 //   `ord` is accepted and saved as `ORD`. The table's lookup itself is exact.
 import { isKnownAirport } from './airports.ts';
+import { CABINS, type Cabin } from './flight-format.ts';
 
-/** The cabins, in the order the form lists them, with the labels it shows. */
-export const CABINS = [
-	{ value: 'economy', label: 'Economy' },
-	{ value: 'premium_economy', label: 'Premium economy' },
-	{ value: 'business', label: 'Business' },
-	{ value: 'first', label: 'First' }
-] as const;
-
-export type Cabin = (typeof CABINS)[number]['value'];
+export { CABINS, type Cabin };
 
 /** A flight's editable fields as the contract defines them, without the `id` a saved flight has. */
 export interface FlightFields {
@@ -68,7 +61,7 @@ export const MESSAGES = {
 	departureDate: 'Enter a real date as YYYY-MM-DD, such as 2199-11-30.',
 	airport: 'Enter a three-letter airport code, such as ORD.',
 	unknownAirport:
-		'This code is not in the airport list, which holds US airports with scheduled service.',
+		'This code is not in the airport list, which holds airports with scheduled service.',
 	sameAirport: 'The destination is the same as the origin.',
 	flightNumberEmpty: 'Enter the flight number, a whole number from 1 to 9999.',
 	flightNumber: 'Enter the flight number as a whole number from 1 to 9999, with no leading zero.',
