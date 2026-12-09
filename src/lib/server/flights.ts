@@ -23,7 +23,7 @@ export type FlightInput = {
 	cabin: Cabin;
 	/** The fare class, one capital letter. */
 	fareClass: string;
-	/** The price paid in the smallest unit of `currency`, as a whole number of cents. */
+	/** The price paid in hundredths of the currency unit, as a whole number. */
 	priceCents: number;
 	/** The ISO 4217 currency code, three capital letters. */
 	currency: string;

@@ -1,6 +1,7 @@
 <script lang="ts">
 	// Edit and delete one flight. Both forms post without JavaScript: the edit form to `?/update`
 	// and the delete form, which needs a ticked confirmation box, to `?/delete`.
+	import { resolve } from '$app/paths';
 	import { APP_NAME } from '#lib/app-name.ts';
 	import FlightForm from '#lib/components/FlightForm.svelte';
 	import type { PageProps } from './$types';
@@ -12,16 +13,10 @@
 </script>
 
 <svelte:head>
-	<title>Edit flight | {APP_NAME}</title>
+	<title>Edit flight – {APP_NAME}</title>
 </svelte:head>
 
-<!--
-	The plain href is used because `/flights` does not exist on this branch, so `resolve()` cannot
-	type its route yet. The app has no base path, which makes a plain link correct. `resolve()`
-	becomes possible once the list page exists.
--->
-<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
-<p><a href="/flights">Back to flights</a></p>
+<p><a href={resolve('/flights')}>Back to flights</a></p>
 
 <h1>Edit flight</h1>
 
