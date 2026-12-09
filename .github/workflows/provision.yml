@@ -1,0 +1,321 @@
+# Provisions the Cloudflare resources that the app needs before its first deploy.
+#
+# RFC 2119 keywords; the capitals are load-bearing.
+#
+# What it does, idempotently, so that running it again converges and never duplicates:
+#   1. Looks up the D1 database "mileage-dollar-tracker" and creates it only when it is absent.
+#   2. Looks up the account's workers.dev subdomain, which gives the Worker's hostname
+#      "mileage-dollar-tracker.<subdomain>.workers.dev".
+#   3. Checks that ACCESS_TEAM_DOMAIN is the account's Zero Trust team domain.
+#   4. Finds the one Google identity provider in Zero Trust.
+#   5. Creates or updates a reusable Access policy: Allow, with one Emails rule from
+#      ACCESS_ALLOWED_EMAIL.
+#   6. Creates or updates a self-hosted Access application for that hostname, with the policy
+#      attached and Google as the only login.
+#   7. Writes the database id and the Access AUD tag to the job summary. Neither is a secret.
+#
+# Inputs, all of which MUST be set before the first run:
+#   secrets.CLOUDFLARE_API_TOKEN   Secret. Needs the permissions listed below.
+#   secrets.ACCESS_ALLOWED_EMAIL   Secret. The one Google account that may sign in.
+#   vars.CLOUDFLARE_ACCOUNT_ID     Repository variable, as AGENTS.md says. Not a secret.
+#   vars.ACCESS_TEAM_DOMAIN        Repository variable. Not a secret. The Zero Trust team domain,
+#                                  such as "example.cloudflareaccess.com".
+#
+# The two repository variables, and the Worker's workers.dev hostname, are not secrets and appear
+# in the run's log, which is public. GitHub prints a step's env block before its script runs, so
+# masking a variable cannot hide it. A value that MUST stay out of the log MUST be a secret.
+#
+# The token MUST be an account-owned API token with at least these permissions, named as
+# Cloudflare's token page names them:
+#   Workers > Metadata Read-only, or a higher Workers level, which includes it
+#   D1 > Write
+#   Access: Apps and Policies > Write
+#   Access: Organizations, Identity Providers, and Groups > Read
+# The project's one token also deploys the Worker, so it holds Workers > Admin, which creating a
+# Worker needs, and Account Settings > Read.
+#
+# Every API call below was checked on 2026-12-09 against Cloudflare's API reference.
+# Paths are relative to /client/v4/accounts/{account_id}.
+# The pages are under https://developers.cloudflare.com/api/.
+#   GET  /d1/database?name=              d1/methods/list/
+#   POST /d1/database                    d1/methods/create/
+#   GET  /workers/subdomain              workers/subdomains/methods/get/
+#   GET  /access/organizations           zero-trust/organization/methods/get/
+#   GET  /access/identity_providers      zero-trust/identity-providers/methods/list/
+#   GET  /access/policies                zero-trust/access/policies/methods/list/
+#   POST /access/policies                zero-trust/access/policies/methods/create/
+#   PUT  /access/policies/{policy_id}    zero-trust/access/policies/methods/update/
+#   GET  /access/apps                    zero-trust/access/applications/methods/list/
+#   POST /access/apps                    zero-trust/access/applications/methods/create/
+#   PUT  /access/apps/{app_id}           zero-trust/access/applications/methods/update/
+#
+# Rules this workflow MUST keep, from AGENTS.md:
+#   - It MUST run only by manual dispatch. It MUST NOT run on pull_request or
+#     pull_request_target, because the repository is public and takes pull requests from forks.
+#   - It MUST use only curl and jq against the Cloudflare API.
+#   - It MUST NOT print a secret. The allowed email is masked, secrets reach the script only
+#     through env, and a failed call prints only the API's error messages, never a request body.
+#   - The worker name below MUST match the "name" in the app's Cloudflare configuration.
+
+name: Provision Cloudflare
+
+on:
+  workflow_dispatch:
+    inputs:
+      d1_location_hint:
+        description: >-
+          Where to place a new D1 database. It applies only when the database is created and
+          cannot be changed later. "default" lets Cloudflare pick the closest region.
+        type: choice
+        default: default
+        options:
+          - default
+          - wnam
+          - enam
+          - weur
+          - eeur
+          - apac
+          - oc
+
+permissions: {}
+
+# One run at a time, and never cancel a run partway through its changes.
+concurrency:
+  group: provision-cloudflare
+  cancel-in-progress: false
+
+jobs:
+  provision:
+    name: Provision
+    # This only stops a run started from another branch by mistake. A dispatch from another
+    # branch runs that branch's copy of this file, which can remove the check, so it is not a
+    # boundary against anyone who can push a branch.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Provision the D1 database and the Access application
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          ACCESS_ALLOWED_EMAIL: ${{ secrets.ACCESS_ALLOWED_EMAIL }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          ACCESS_TEAM_DOMAIN: ${{ vars.ACCESS_TEAM_DOMAIN }}
+          D1_LOCATION_HINT: ${{ inputs.d1_location_hint }}
+          WORKER_NAME: mileage-dollar-tracker
+          D1_NAME: mileage-dollar-tracker
+          ACCESS_APP_NAME: Mileage Dollar Tracker
+          ACCESS_POLICY_NAME: Mileage Dollar Tracker owner
+          ACCESS_SESSION_DURATION: 24h
+        run: |
+          set -euo pipefail
+          shopt -s inherit_errexit
+
+          fail() {
+            echo "Error: $*" >&2
+            exit 1
+          }
+
+          # GitHub already masks secrets. Masking the email again also covers a copy that the API
+          # returns in a different case or format.
+          if [ -n "${ACCESS_ALLOWED_EMAIL:-}" ]; then
+            echo "::add-mask::${ACCESS_ALLOWED_EMAIL}"
+          fi
+
+          echo "::group::Check the inputs"
+          for name in CLOUDFLARE_API_TOKEN ACCESS_ALLOWED_EMAIL CLOUDFLARE_ACCOUNT_ID ACCESS_TEAM_DOMAIN; do
+            [ -n "${!name:-}" ] || fail "${name} is not set. Add it as a repository secret or variable, as the workflow header says."
+          done
+          [[ $CLOUDFLARE_ACCOUNT_ID =~ ^[0-9a-f]{32}$ ]] || fail "CLOUDFLARE_ACCOUNT_ID is not a 32-character hex account id."
+          [[ $ACCESS_ALLOWED_EMAIL =~ ^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$ ]] || fail "ACCESS_ALLOWED_EMAIL is not a single email address."
+          team_domain=${ACCESS_TEAM_DOMAIN#https://}
+          team_domain=${team_domain%/}
+          team_domain=${team_domain,,}
+          [[ $team_domain =~ ^[a-z0-9][a-z0-9-]*\.cloudflareaccess\.com$ ]] || fail "ACCESS_TEAM_DOMAIN is not a name like example.cloudflareaccess.com."
+          echo "The inputs are present and well formed."
+          echo "::endgroup::"
+
+          api="https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}"
+          auth_header=$(mktemp)
+          response=$(mktemp)
+          trap 'rm -f "$auth_header" "$response"' EXIT
+          # The token goes to curl in a header file, so it is never in a command line.
+          printf 'Authorization: Bearer %s\n' "$CLOUDFLARE_API_TOKEN" > "$auth_header"
+          # No child process needs the token in its environment after this.
+          unset CLOUDFLARE_API_TOKEN
+
+          # Usage: cf METHOD PATH [JSON_BODY]
+          # Prints the "result" of a successful call.
+          # A failure prints only the HTTP status and the API's error messages, then exits.
+          # The request body is never printed.
+          cf() {
+            local method=$1 path=$2 body=${3-} status
+            local -a args=(
+              --silent --show-error --max-time 60
+              --output "$response" --write-out '%{http_code}'
+              --request "$method" --header "@${auth_header}" --header 'Accept: application/json'
+            )
+            if [ -n "$body" ]; then
+              status=$(printf '%s' "$body" | curl "${args[@]}" --header 'Content-Type: application/json' --data-binary @- "${api}${path}") || fail "curl failed for ${method} ${path}."
+            else
+              status=$(curl "${args[@]}" "${api}${path}") || fail "curl failed for ${method} ${path}."
+            fi
+            if ! jq -e . "$response" > /dev/null 2>&1; then
+              fail "${method} ${path} returned HTTP ${status} with a body that is not JSON."
+            fi
+            if [[ ! $status =~ ^2 ]] || [ "$(jq -r '.success // false' "$response")" != "true" ]; then
+              echo "Error: ${method} ${path} failed with HTTP ${status}." >&2
+              jq -r '(.errors // [])[] | "Cloudflare error \(.code): \(.message)"' "$response" >&2
+              exit 1
+            fi
+            # A list that spans more pages than one could hide a match and lead to a duplicate.
+            if [ "$(jq -r '.result_info.total_pages // 1' "$response")" != "1" ]; then
+              fail "${method} ${path} returned more than one page of results, which this workflow does not read."
+            fi
+            jq -c '.result' "$response"
+          }
+
+          # Usage: one_or_none JSON_ARRAY LABEL
+          # Prints the single element, prints nothing for an empty array, and fails on more than one.
+          one_or_none() {
+            local count
+            count=$(jq 'length' <<< "$1")
+            if [ "$count" -gt 1 ]; then
+              fail "Found ${count} entries for ${2}, so it is not clear which one to use. Remove the extras first."
+            fi
+            jq -c '.[0] // empty' <<< "$1"
+          }
+
+          echo "::group::D1 database"
+          databases=$(cf GET "/d1/database?name=${D1_NAME}")
+          # The name filter is a search, so keep only an exact match.
+          matches=$(jq -c --arg n "$D1_NAME" '[.[] | select(.name == $n)]' <<< "$databases" 2> /dev/null) || fail "The D1 database list has an unexpected shape."
+          existing=$(one_or_none "$matches" "the D1 database ${D1_NAME}")
+          if [ -n "$existing" ]; then
+            d1_action=Found
+            echo "The D1 database ${D1_NAME} already exists."
+          else
+            d1_action=Created
+            if [ "$D1_LOCATION_HINT" != "default" ] && [ -n "$D1_LOCATION_HINT" ]; then
+              body=$(jq -nc --arg n "$D1_NAME" --arg h "$D1_LOCATION_HINT" '{name: $n, primary_location_hint: $h}')
+            else
+              body=$(jq -nc --arg n "$D1_NAME" '{name: $n}')
+            fi
+            existing=$(cf POST "/d1/database" "$body")
+            echo "Created the D1 database ${D1_NAME}."
+          fi
+          d1_id=$(jq -r '.uuid // empty' <<< "$existing")
+          [[ $d1_id =~ ^[0-9a-f-]{36}$ ]] || fail "The D1 database has no usable id in the API response."
+          echo "::endgroup::"
+
+          echo "::group::Worker hostname"
+          subdomain=$(cf GET "/workers/subdomain" | jq -r '.subdomain // empty')
+          [[ $subdomain =~ ^[a-z0-9][a-z0-9-]*$ ]] || fail "The workers.dev subdomain in the API response is empty or malformed."
+          host="${WORKER_NAME}.${subdomain}.workers.dev"
+          echo "The Worker's hostname is ${host}."
+          echo "::endgroup::"
+
+          echo "::group::Zero Trust organization"
+          org_domain=$(cf GET "/access/organizations" | jq -r '(.auth_domain // "") | ascii_downcase')
+          [ "$org_domain" = "$team_domain" ] || fail "ACCESS_TEAM_DOMAIN does not match the account's Zero Trust team domain."
+          echo "ACCESS_TEAM_DOMAIN matches the account's Zero Trust team domain."
+          echo "::endgroup::"
+
+          echo "::group::Google identity provider"
+          providers=$(cf GET "/access/identity_providers?per_page=1000")
+          # Only the "google" type admits a personal Google account. "google-apps" is Google
+          # Workspace, which admits only that Workspace's users, so it is not used.
+          google=$(jq -c '[.[] | select(.type == "google")]' <<< "$providers" 2> /dev/null) || fail "The identity provider list has an unexpected shape."
+          google_count=$(jq 'length' <<< "$google")
+          if [ "$google_count" -eq 0 ]; then
+            fail "No Google identity provider is configured in Zero Trust. Add one under Settings, Authentication, Login methods first."
+          fi
+          if [ "$google_count" -gt 1 ]; then
+            fail "Found ${google_count} Google identity providers, so it is not clear which one to use. Remove the extras first."
+          fi
+          idp_id=$(jq -r '.[0].id // empty' <<< "$google")
+          [ -n "$idp_id" ] || fail "The Google identity provider has no id in the API response."
+          echo "Found one Google identity provider."
+          echo "::endgroup::"
+
+          echo "::group::Access policy"
+          policies=$(cf GET "/access/policies?per_page=1000")
+          matches=$(jq -c --arg n "$ACCESS_POLICY_NAME" '[.[] | select(.name == $n)]' <<< "$policies" 2> /dev/null) || fail "The Access policy list has an unexpected shape."
+          existing=$(one_or_none "$matches" "the Access policy ${ACCESS_POLICY_NAME}")
+          body=$(jq -nc \
+            --arg name "$ACCESS_POLICY_NAME" \
+            --arg duration "$ACCESS_SESSION_DURATION" \
+            '{name: $name, decision: "allow", include: [{email: {email: $ENV.ACCESS_ALLOWED_EMAIL}}], session_duration: $duration}')
+          if [ -n "$existing" ]; then
+            policy_id=$(jq -r '.id // empty' <<< "$existing")
+            [ -n "$policy_id" ] || fail "The existing Access policy has no id in the API response."
+            policy_action=Updated
+            result=$(cf PUT "/access/policies/${policy_id}" "$body")
+            echo "Updated the Access policy ${ACCESS_POLICY_NAME}."
+          else
+            policy_action=Created
+            result=$(cf POST "/access/policies" "$body")
+            echo "Created the Access policy ${ACCESS_POLICY_NAME}."
+          fi
+          policy_id=$(jq -r '.id // empty' <<< "$result")
+          [ -n "$policy_id" ] || fail "The Access policy has no id in the API response."
+          echo "::endgroup::"
+
+          echo "::group::Access application"
+          apps=$(cf GET "/access/apps?per_page=1000")
+          matches=$(jq -c --arg n "$ACCESS_APP_NAME" --arg h "$host" '[.[] | select(.name == $n or .domain == $h)]' <<< "$apps" 2> /dev/null) || fail "The Access application list has an unexpected shape."
+          existing=$(one_or_none "$matches" "the Access application ${ACCESS_APP_NAME}")
+          # A PUT replaces the whole application, so every setting is stated here.
+          # Google is the only login, and users skip the login picker.
+          body=$(jq -nc \
+            --arg name "$ACCESS_APP_NAME" \
+            --arg host "$host" \
+            --arg idp "$idp_id" \
+            --arg policy "$policy_id" \
+            --arg duration "$ACCESS_SESSION_DURATION" \
+            '{
+              type: "self_hosted",
+              name: $name,
+              domain: $host,
+              destinations: [{type: "public", uri: $host}],
+              allowed_idps: [$idp],
+              auto_redirect_to_identity: true,
+              app_launcher_visible: false,
+              session_duration: $duration,
+              policies: [{id: $policy, precedence: 1}]
+            }')
+          if [ -n "$existing" ]; then
+            app_id=$(jq -r '.id // empty' <<< "$existing")
+            [ -n "$app_id" ] || fail "The existing Access application has no id in the API response."
+            app_action=Updated
+            result=$(cf PUT "/access/apps/${app_id}" "$body")
+            echo "Updated the Access application ${ACCESS_APP_NAME}."
+          else
+            app_action=Created
+            result=$(cf POST "/access/apps" "$body")
+            echo "Created the Access application ${ACCESS_APP_NAME}."
+          fi
+          aud=$(jq -r '.aud // empty' <<< "$result")
+          [[ $aud =~ ^[0-9a-f]{64}$ ]] || fail "The Access application has no usable AUD tag in the API response."
+          # Confirm that the stored application has the settings that the call asked for.
+          jq -e --arg idp "$idp_id" --arg policy "$policy_id" --arg host "$host" '
+            .domain == $host
+            and .allowed_idps == [$idp]
+            and .auto_redirect_to_identity == true
+            and ([.policies[]?.id] | index($policy) != null)
+          ' <<< "$result" > /dev/null || fail "The Access application the API returned does not have the settings that were sent."
+          echo "The Access application has the expected hostname, login and policy."
+          echo "::endgroup::"
+
+          {
+            echo "## Cloudflare provisioning"
+            echo
+            echo "| Item | Value | Result |"
+            echo "| --- | --- | --- |"
+            echo "| D1 database id | \`${d1_id}\` | ${d1_action} |"
+            echo "| Access AUD tag | \`${aud}\` | ${app_action} |"
+            echo "| Access policy | ${ACCESS_POLICY_NAME} | ${policy_action} |"
+            echo
+            echo "None of these values is a secret. The Worker's configuration needs the database id, and the Worker needs the AUD tag to check the Access token."
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "Wrote the database id and the AUD tag to the job summary."
