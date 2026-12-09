@@ -63,6 +63,10 @@ numbers no longer match its version: #3 to #9 are v0.02 to v0.08, and #10 is v1.
   An agent that has checked a card's "Done when" MUST leave it in Ready For Review with a comment
   saying what it checked, and MUST NOT try to get around a refusal. A refused move SHOULD be checked
   against the policy before anyone concludes what the rule is.
+- **Terry approves an epic at a time, not a story at a time** (Terry, 2026-12-09: "i approve an
+  epic at a time"). Story cards wait in Ready For Review until the epic's card reaches Ready For
+  Review, and Terry then moves the epic and its stories to Completed together. Agents SHOULD NOT
+  ask him to complete a single story.
 - **Work SHOULD map to a card.** A change with no card SHOULD say why in its PR.
 
 ## Privacy: the repository is public
@@ -109,8 +113,8 @@ numbers no longer match its version: #3 to #9 are v0.02 to v0.08, and #10 is v1.
   account and so the bot, are exempt: they MAY push straight to `main` and MAY merge past a
   failing check. The bot SHOULD NOT merge a PR whose `CI` has not passed, and when it does, it
   MUST say why in the PR.
-- **The architect squash-merges a PR as soon as its review passes, and Terry then approves the story's
-  card** by moving it to Completed (Terry, 2026-12-09). Only the architect MAY merge; a dev lead or
+- **The architect squash-merges a PR as soon as its review passes** (Terry, 2026-12-09), and the
+  story's card waits in Ready For Review for Terry's approval of the whole epic. Only the architect MAY merge; a dev lead or
   subagent MUST NOT. The architect MUST NOT merge a PR that has changed since its review, and MUST
   delete the PR's dev branch as part of the merge (`gh pr merge <n> --squash --delete-branch`).
 - **Git is a superset of memory.** A fact an agent keeps in its private memory MUST also be recorded
