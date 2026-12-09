@@ -188,6 +188,19 @@ describe('allowCharacters', () => {
 		expect(input.shown).toBe('789|12.56');
 	});
 
+	it('gives a drop the value of a paste, and refuses a digit a keyboard inserted between decimals', () => {
+		const { input } = mount('decimal', '12.5');
+		// Chrome leaves the dropped text selected: here `678` dropped right after the point.
+		input.set('12.6785', 3, 6);
+		input.dispatchEvent(new Event('input'));
+		expect(input.shown).toBe('12.6|5');
+		// A keyboard whose insertText cannot be cancelled typed 6 between the 4 and the 5.
+		const second = mount('decimal', '12.45').input;
+		second.set('12.465', 5);
+		second.dispatchEvent(new Event('input'));
+		expect(second.shown).toBe('12.4|5');
+	});
+
 	it('trims a value of three decimals that was in the field when the action started', () => {
 		const { input } = mount('decimal', '123.4533');
 		expect(input.value).toBe('123.45');

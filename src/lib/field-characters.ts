@@ -33,7 +33,7 @@ export function characterPattern(set: CharacterSet, exactly?: number): string {
 		case 'digits':
 			return '[0-9]*';
 		case 'decimal':
-			return `[0-9]*\\.?[0-9]{0,${DECIMAL_PLACES}}`;
+			return `[0-9]*(?:\\.[0-9]{1,${DECIMAL_PLACES}})?`;
 		case 'letters':
 			return exactly === undefined ? '[A-Za-z]*' : `[A-Za-z]{${exactly}}`;
 	}
@@ -157,13 +157,16 @@ export function insertFiltered(
  * changed the field without a chance to cancel it. The caret stays after the same kept characters
  * it followed before; `caret` is the caret in `value`, and `maxLength` is as for `insertFiltered`.
  *
- * `previous` is the last value the field held while it was clean. For `decimal`, a `.` that was in
- * it and is still there, when `caret` is the end of the text that came in, is the point that stays;
- * otherwise the first `.` stays. So 12.5 with 3.4 dropped at the start becomes 3412.5, not 3.4125.
+ * `previous` is the last value the field held while it was clean. The text that came in ends at
+ * `caret` and is `value.length - previous.length` long, so removing it from `value` is expected to
+ * give `previous` back. When it does, the edit is cleaned exactly as `insertFiltered` would have
+ * made it had it been a paste at that point, so a drop and a keyboard that cannot be cancelled
+ * behave as a paste does: 12.5 with 3.4 dropped at the start becomes 3412.5, not 3.4125, and 12.5
+ * with 678 put right after the point becomes 12.65, because the 5 that was there keeps its place.
  *
- * For `decimal` only the first `DECIMAL_PLACES` digits after the point that stays are kept, so the
- * digits nearest the point stay: 12.5 with 678 dropped at the end becomes 12.56. Every digit before
- * the point stays. The caret follows the characters before it that were kept.
+ * When it does not, as with autofill, a replaced selection or a stale `previous`, the whole value is
+ * cleaned: for `decimal`, the first `.` stays and the first `DECIMAL_PLACES` digits after it, and
+ * every digit before it. The caret follows the characters before it that were kept.
  */
 export function sanitizeValue(
 	set: CharacterSet,
@@ -172,7 +175,21 @@ export function sanitizeValue(
 	maxLength?: number,
 	previous = ''
 ): FieldEdit {
-	const point = set === 'decimal' ? pointToKeep(value, previous, caret) : -1;
+	const start = insertionStart(value, previous, caret);
+	if (start >= 0) {
+		const edit = insertFiltered(
+			set,
+			{ value: previous, selectionStart: start, selectionEnd: start },
+			value.slice(start, caret),
+			maxLength
+		);
+		return {
+			value: edit.value,
+			selectionStart: edit.selectionStart,
+			selectionEnd: edit.selectionEnd
+		};
+	}
+	const point = set === 'decimal' ? value.indexOf('.') : -1;
 	let clean = '';
 	let keptBeforeCaret = 0;
 	let decimals = 0;
@@ -190,23 +207,15 @@ export function sanitizeValue(
 }
 
 /**
- * The index in `value` of the `.` to keep, or -1 when it has none.
- *
- * The text that came in ends at `caret` and is `value.length - previous.length` long, so removing
- * it from `value` is expected to give `previous` back. When it does, the `.` that `previous` had
- * is the one to keep, at its old index or moved along by the length of the new text. When it does
- * not, as when a selection was replaced or `previous` is stale, the first `.` is kept. A stale
- * `previous` is therefore harmless.
+ * The index in `previous` where the text that ends at `caret` in `value` went in, or -1 when
+ * removing that text from `value` does not give `previous` back.
  */
-function pointToKeep(value: string, previous: string, caret: number): number {
-	const old = previous.indexOf('.');
-	if (old < 0) return value.indexOf('.');
-	const delta = value.length - previous.length;
-	const start = caret - delta;
-	if (delta < 0 || start < 0 || value.slice(0, start) + value.slice(caret) !== previous) {
-		return value.indexOf('.');
+function insertionStart(value: string, previous: string, caret: number): number {
+	const start = caret - (value.length - previous.length);
+	if (start < 0 || start > caret || value.slice(0, start) + value.slice(caret) !== previous) {
+		return -1;
 	}
-	return old < start ? old : old + delta;
+	return start;
 }
 
 /** The patterns of the two fields whose range is narrower than their characters. */
