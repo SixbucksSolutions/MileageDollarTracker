@@ -6,13 +6,14 @@
 //
 // It sends requests with no Access cookie or token to "/" and to one other path, without
 // following redirects. Each MUST be answered by a redirect to the Access team domain in
-// cloudflare.config.ts, or refused by the Worker's own token check, which passes with a warning
-// because Access did not answer. Any 2xx answer, a body that carries the app's page, or any other
-// refusal fails the check: an edge block, such as Browser Integrity Check's error 1010, proves
-// nothing about what a browser gets. A 404, a listed 5xx or no answer is retried until the
-// deadline, because a new Worker's route can take a minute to go live; any other answer fails at
-// once. .github/workflows/deploy.yml runs this after
-// a deploy. scripts/deploy-access-verdict.js holds the rules for each answer.
+// cloudflare.config.ts. Any 2xx answer, a body that carries the app's page, or a refusal other
+// than the Worker's own fails the check at once: an edge block, such as Browser Integrity Check's
+// error 1010, proves nothing about what a browser gets. The Worker's own 403 means the request
+// reached the Worker, so Access does not cover the hostname; it is retried until the deadline in
+// case Access lags a new route, and then fails. A 404, a listed 5xx or no answer is retried the
+// same way, because a new Worker's route can take a minute to go live; any other answer fails at
+// once. .github/workflows/deploy.yml runs this after a deploy, and
+// scripts/deploy-access-verdict.js holds the rules for each answer.
 import { PAGE_MARKS, judge } from './deploy-access-verdict.js';
 
 const PATHS = ['/', '/deploy-check-path'];
@@ -77,10 +78,6 @@ for (const path of PATHS) {
 		const { verdict, reason } = judge(result, { origin, teamDomain });
 		if (verdict === 'pass') {
 			console.log(`${url} answered a request with no Access login with ${reason}.`);
-			break;
-		}
-		if (verdict === 'warn') {
-			console.log(`::warning::${url} answered a request with no Access login with ${reason}.`);
 			break;
 		}
 		if (verdict === 'fail' || Date.now() - started > DEADLINE_MS) {

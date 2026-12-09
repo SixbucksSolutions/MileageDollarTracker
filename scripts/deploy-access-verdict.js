@@ -12,13 +12,13 @@ export const PAGE_MARKS = ['data-sveltekit-preload-data', '__sveltekit_'];
 const RETRY_STATUSES = new Set([404, 500, 502, 503, 504, 520, 521, 522, 523, 524, 530]);
 
 /**
- * Returns { verdict, reason }, where verdict is "pass", "warn", "fail" or "retry".
- * "warn" is a pass in which the Worker itself refused the request, so Access did not redirect it.
+ * Returns { verdict, reason }, where verdict is "pass", "fail" or "retry".
+ * Only an https redirect to the Access team domain passes.
  *
  * @param {{ status: number, location: string | null, contentType?: string | null, body: string, error?: string }} result
  *   The answer; status 0 means the request itself failed.
  * @param {{ origin: string, teamDomain: string }} expected
- * @returns {{ verdict: 'pass' | 'warn' | 'fail' | 'retry', reason: string }}
+ * @returns {{ verdict: 'pass' | 'fail' | 'retry', reason: string }}
  */
 export function judge(result, { origin, teamDomain }) {
 	if (PAGE_MARKS.some((mark) => result.body.includes(mark))) {
@@ -46,9 +46,12 @@ export function judge(result, { origin, teamDomain }) {
 		};
 	}
 	if (isWorkerRefusal(result)) {
+		// The request reached the Worker, so Access is not in front of this hostname. The Worker
+		// still refused it, so it is retried until the deadline in case Access lags a new route,
+		// and then it fails.
 		return {
-			verdict: 'warn',
-			reason: `status 403 from the Worker's own token check, with no redirect to Access, so Access may not cover this hostname`
+			verdict: 'retry',
+			reason: `status 403 from the Worker's own token check with no redirect to Access, so Access does not cover this hostname`
 		};
 	}
 	if (result.status === 401 || result.status === 403) {

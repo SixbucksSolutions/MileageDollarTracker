@@ -134,10 +134,10 @@ Every push to `main`, and a manual dispatch of the Deploy workflow from `main`, 
 [`deploy.yml`](.github/workflows/deploy.yml). It runs CI's checks by calling `ci.yml`, builds with
 `cf build`, applies the migrations to the remote D1 database, deploys that build with
 `cf deploy --prebuilt`, then checks that the Worker's `workers.dev` route is on with preview URLs
-off, and that the URL answers a request with no Access login by redirecting to Access or by the
-Worker's own refusal, never with the app's page. Access answers before the Worker runs, so a green
-run shows that Access is in front of the route, not that the new code serves requests; that takes
-a signed-in browser. A migration reaches the remote database before the code that needs it, and a
+off, and that the URL answers a request with no Access login by redirecting to Access. The
+Worker's own 403 fails the run too, because it means Access does not cover the hostname. Access
+answers before the Worker runs, so a green run shows that Access is in front of the route, not that
+the new code serves requests; that takes a signed-in browser. A migration reaches the remote database before the code that needs it, and a
 deploy can fail after it, so every migration MUST keep working with the code already deployed. Two
 deploys never run at once, and none is cancelled once it starts.
 

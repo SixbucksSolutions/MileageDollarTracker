@@ -51,8 +51,10 @@ describe('judge', () => {
 		expect(judge(answer(302, login, 'Mileage Dollar Tracker'), EXPECTED).verdict).toBe('pass');
 	});
 
-	it("warns on the Worker's own refusal", () => {
-		expect(judge(WORKER_REFUSAL, EXPECTED).verdict).toBe('warn');
+	it("retries the Worker's own refusal, naming Access as the cause", () => {
+		const { verdict, reason } = judge(WORKER_REFUSAL, EXPECTED);
+		expect(verdict).toBe('retry');
+		expect(reason).toContain('Access does not cover this hostname');
 	});
 
 	it.each([

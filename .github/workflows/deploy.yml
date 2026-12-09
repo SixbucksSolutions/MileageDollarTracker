@@ -18,8 +18,8 @@
 #      e. Reads the Worker back from the API and requires its workers.dev route to be on, at the
 #         expected URL, and its preview URLs to be off, because Access covers only that hostname.
 #      f. Requires the workers.dev URL to answer a request with no Access login by redirecting to
-#         the Access team domain, or by the Worker's own refusal, and never with the app's page
-#         (scripts/check-deploy-access.js). The run fails otherwise.
+#         the Access team domain (scripts/check-deploy-access.js). The run fails otherwise,
+#         including on the Worker's own 403, which means Access does not cover the hostname.
 #
 # A pass in e and f shows that the route is live and Access is in front of it. Access answers
 # before the Worker runs, so f alone does not show that the new code serves requests; that needs
