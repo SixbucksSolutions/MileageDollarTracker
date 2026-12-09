@@ -141,7 +141,8 @@ The airport table (card #41) is committed as `src/lib/airports-data.ts`: 698 air
 code and scheduled service, from OurAirports' public-domain data, and `src/lib/airports.ts` looks a
 code up and searches the table. The form and the API refuse an origin or destination that is not
 in it (#44). The airport input (card #45), `src/lib/components/AirportInput.svelte`, suggests
-airports from that table as a code is typed, but no page uses it yet; the flight form will (#46).
+airports from that table as a code is typed, and the add and edit pages use it for Origin and
+Destination (#46).
 
 v0.01, Skeleton and sign-in, was demonstrated on 2026-12-09: Terry signed in with Google and
 the deployed page showed schema version 1.

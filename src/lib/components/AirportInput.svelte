@@ -1,7 +1,6 @@
 <script lang="ts">
 	// A labelled airport field that suggests airports as the person types. It holds only the
-	// three-letter code, in `value`, and is not used by any page yet: the flight form takes it up in
-	// card #46.
+	// three-letter code, in `value`. The flight form uses it for Origin and Destination (card #46).
 	//
 	// RFC 2119 keywords; the capitals are load-bearing.
 	//

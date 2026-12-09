@@ -12,6 +12,7 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { AIRLINE, CURRENCY } from '#lib/deployment.ts';
+	import AirportInput from '#lib/components/AirportInput.svelte';
 	import { allowCharacters } from '#lib/actions/allow-characters.ts';
 	import {
 		characterPattern,
@@ -100,6 +101,13 @@
 
 	const id = $props.id();
 
+	// The two airport fields hold their codes here, so that what was typed stays in them when a
+	// save fails. The airport input names each one in the form's data, and a chosen suggestion sends
+	// its code the way typing it does. Each follows `values`, so a page reused for another flight
+	// shows that flight's codes, and a binding writes what the person types over it until then.
+	let origin = $derived(values.origin);
+	let destination = $derived(values.destination);
+
 	const hints: Partial<Record<FlightFormField, string>> = {
 		departureDate: 'The date in the departure airport’s local time.',
 		flightNumber: 'A whole number from 1 to 9999.',
@@ -113,7 +121,6 @@
 	// The browser checks every pattern before the submit event, so a value that fails one is never
 	// sent.
 	const titles = {
-		airport: 'Three letters, such as AAA.',
 		flightNumber: 'Digits only, a whole number from 1 to 9999.',
 		fareClass: 'One letter, such as Y.',
 		priceCents: 'Digits, and if there is a point, one or two digits after it, such as 123.45.',
@@ -161,51 +168,27 @@
 		{@render notes('departureDate')}
 	</div>
 
-	<div class="field">
-		<label for="{id}-origin">Origin airport</label>
-		<input
-			id="{id}-origin"
-			name="origin"
-			type="text"
-			class="code"
-			required
-			maxlength="3"
-			pattern={characterPattern('letters', 3)}
-			title={titles.airport}
-			use:allowCharacters={'letters'}
-			autocomplete="off"
-			autocapitalize="characters"
-			spellcheck="false"
-			placeholder="AAA"
-			value={values.origin}
-			aria-invalid={errors.origin ? 'true' : undefined}
-			aria-describedby={describedBy('origin')}
-		/>
-		{@render notes('origin')}
-	</div>
+	<AirportInput
+		id="{id}-origin"
+		name="origin"
+		label="Origin airport"
+		bind:value={origin}
+		required
+		error={errors.origin}
+		hint={hints.origin}
+		placeholder="AAA"
+	/>
 
-	<div class="field">
-		<label for="{id}-destination">Destination airport</label>
-		<input
-			id="{id}-destination"
-			name="destination"
-			type="text"
-			class="code"
-			required
-			maxlength="3"
-			pattern={characterPattern('letters', 3)}
-			title={titles.airport}
-			use:allowCharacters={'letters'}
-			autocomplete="off"
-			autocapitalize="characters"
-			spellcheck="false"
-			placeholder="BBB"
-			value={values.destination}
-			aria-invalid={errors.destination ? 'true' : undefined}
-			aria-describedby={describedBy('destination')}
-		/>
-		{@render notes('destination')}
-	</div>
+	<AirportInput
+		id="{id}-destination"
+		name="destination"
+		label="Destination airport"
+		bind:value={destination}
+		required
+		error={errors.destination}
+		hint={hints.destination}
+		placeholder="BBB"
+	/>
 
 	<div class="field">
 		<label for="{id}-airline">Airline</label>
@@ -397,8 +380,8 @@
 		color: #b00020;
 	}
 
-	/* The server upper-cases an airport code and the fare class, so those fields show capitals as
-	   they are typed, and what the person sees is what is saved. This changes how the text is drawn, not the value it holds. */
+	/* The server upper-cases the fare class, so that field shows a capital as it is typed, and what
+	   the person sees is what is saved. This changes how the text is drawn, not the value it holds. */
 	.code {
 		text-transform: uppercase;
 	}
