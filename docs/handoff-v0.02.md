@@ -81,7 +81,11 @@ holds secrets `CLOUDFLARE_API_TOKEN` and `ACCESS_ALLOWED_EMAIL` and variables
   `PQD`, `Miles`. It has no price, carrier, cabin, fare class or flown-miles column, and `Miles`
   is award miles, so v0.03 MUST settle where those fields come from. Terry has dollar amounts for
   some flights but not all (2026-12-09), so price paid has to become optional: today
-  `price_cents` is `NOT NULL` and the form requires it.
+  `price_cents` is `NOT NULL` and the form requires it. A flight row's `Description` is
+  `<marketing carrier> <flight number> <origin> - <destination>`, such as the fictional
+  `ZZ 9999 AAA - BBB`, so an import gets the marketing carrier, flight number and route but no
+  operating carrier, cabin or fare class. Those MUST become optional too, or be entered by hand
+  after the import, and a `flight_number` column SHOULD be added for the duplicate check.
 - **The Google OAuth consent screen's publishing status was never confirmed.** It mattered only for
   the demo's second account, and the demo passed.
 
