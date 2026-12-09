@@ -37,11 +37,12 @@ holds the detail, which is checked against United's own page before it is entere
 |---|---|
 | Date | Departure date; it decides which qualification year the flight counts toward |
 | Route | Origin and destination airports |
-| Operating and marketing carrier | United, a Star Alliance partner or another partner |
+| Airline | Always `UA`, a deployment setting: Terry's status is with United, and another airline would be a code change. United Express flights are `UA` |
+| Flight number | From 1 to 9999, shown after the airline, such as `UA 1234` |
 | Cabin and fare class | For example `Y`, `K` or `J` |
-| Price paid | The fare share that earns PQP |
+| Price paid | The base airfare, without taxes or fees: the fare share that earns PQP. A ticket with several flights has its airfare split across them |
 | PQP earned | As posted to the MileagePlus account |
-| PQF | Whether it counted as a Premier qualifying flight |
+| PQF | Whether it counted as a Premier qualifying flight; from 2027 activity on, United no longer counts PQF |
 | Flown miles | Distance flown, for the dollars-per-mile comparison |
 
 ## Privacy
