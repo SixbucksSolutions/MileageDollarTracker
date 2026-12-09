@@ -88,7 +88,7 @@ interface ImportProblem extends Problem {
 }
 
 const UNKNOWN_AIRPORT =
-	'This code is not in the airport list, which holds US airports with scheduled service.';
+	'This code is not in the airport list, which holds airports with scheduled service.';
 
 describe(`POST ${importsPath()}`, () => {
 	it('answers 201 with the saved flights, with their ids, in the order sent', async () => {

@@ -60,13 +60,20 @@ function startsAWord(text: string, needle: string): boolean {
 	return false;
 }
 
-type Folded = { airport: Airport; code: string; municipality: string; name: string };
+type Folded = {
+	airport: Airport;
+	code: string;
+	municipality: string;
+	name: string;
+	size: number;
+};
 
 let folded: Folded[] | undefined;
 
 function foldedTable(): Folded[] {
-	folded ??= AIRPORTS.map((airport) => ({
+	folded ??= AIRPORTS.map((airport, i) => ({
 		airport,
+		size: AIRPORT_ROWS[i][6],
 		code: airport.code.toLowerCase(),
 		municipality: fold(airport.municipality),
 		name: fold(airport.name)
@@ -81,7 +88,9 @@ function foldedTable(): Folded[] {
  * 2. Airports whose municipality has a word starting with the query.
  * 3. Airports whose name has a word starting with the query.
  *
- * An airport appears once, in the first group it fits, and each group is in code order. The query
+ * An airport appears once, in the first group it fits, and each group lists large airports, then
+ * medium ones, then the rest, each in code order, so that `chi` offers Chicago's airports before a
+ * small field elsewhere. The query
  * MAY be several words, such as `new y`, which then has to start a word and carry on from there.
  * A blank query, one with no letter or digit (such as `-` or `/`), or a limit under 1 gives
  * nothing; a limit is cut to a whole number. The airports in the result are the table's own, frozen.
@@ -91,11 +100,15 @@ export function searchAirports(query: string, limit: number = DEFAULT_SEARCH_LIM
 	const max = Math.floor(limit);
 	if (!/[\p{L}\p{N}]/u.test(needle) || !(max >= 1)) return [];
 
-	const groups: Airport[][] = [[], [], []];
+	const groups: Folded[][] = [[], [], []];
 	for (const entry of foldedTable()) {
-		if (entry.code.startsWith(needle)) groups[0].push(entry.airport);
-		else if (startsAWord(entry.municipality, needle)) groups[1].push(entry.airport);
-		else if (startsAWord(entry.name, needle)) groups[2].push(entry.airport);
+		if (entry.code.startsWith(needle)) groups[0].push(entry);
+		else if (startsAWord(entry.municipality, needle)) groups[1].push(entry);
+		else if (startsAWord(entry.name, needle)) groups[2].push(entry);
 	}
-	return groups.flat().slice(0, max);
+	// The sort is stable, so each size stays in code order.
+	return groups
+		.flatMap((group) => group.toSorted((a, b) => a.size - b.size))
+		.slice(0, max)
+		.map((entry) => entry.airport);
 }

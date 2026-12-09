@@ -163,7 +163,7 @@ describe('airports', () => {
 		expect(value.destination).toBe('DEN');
 	});
 
-	it.each(['ZZZ', 'zzz', 'AAA', 'QQQ'])('rejects %j, which is not in the airport table', (code) => {
+	it.each(['ZZZ', 'zzz', 'QQQ', 'XXX'])('rejects %j, which is not in the airport table', (code) => {
 		expect(errorsOf({ origin: code }).origin).toBe(MESSAGES.unknownAirport);
 		expect(errorsOf({ destination: code }).destination).toBe(MESSAGES.unknownAirport);
 	});

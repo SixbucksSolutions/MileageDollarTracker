@@ -68,7 +68,7 @@ export const MESSAGES = {
 	departureDate: 'Enter a real date as YYYY-MM-DD, such as 2199-11-30.',
 	airport: 'Enter a three-letter airport code, such as ORD.',
 	unknownAirport:
-		'This code is not in the airport list, which holds US airports with scheduled service.',
+		'This code is not in the airport list, which holds airports with scheduled service.',
 	sameAirport: 'The destination is the same as the origin.',
 	flightNumberEmpty: 'Enter the flight number, a whole number from 1 to 9999.',
 	flightNumber: 'Enter the flight number as a whole number from 1 to 9999, with no leading zero.',

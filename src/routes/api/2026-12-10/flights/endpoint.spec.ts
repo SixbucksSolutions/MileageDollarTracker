@@ -253,7 +253,7 @@ describe(`POST ${flightsPath()}`, () => {
 			400
 		);
 		const message =
-			'This code is not in the airport list, which holds US airports with scheduled service.';
+			'This code is not in the airport list, which holds airports with scheduled service.';
 		expect(problem.errors).toEqual({ origin: message, destination: message });
 		expect(await listFlights(db)).toEqual([]);
 	});

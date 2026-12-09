@@ -143,8 +143,7 @@ describe('the pages’ client against the API', () => {
 		expect(result).toEqual({
 			status: 'fieldErrors',
 			errors: {
-				origin:
-					'This code is not in the airport list, which holds US airports with scheduled service.'
+				origin: 'This code is not in the airport list, which holds airports with scheduled service.'
 			}
 		});
 		expect(await listFlights(db)).toEqual([]);

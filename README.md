@@ -104,7 +104,7 @@ Sign-in is part of v0.01 rather than an epic of its own, so that nothing is ever
 |---|---|---|
 | v0.01 Skeleton and sign-in | The SvelteKit app on one Worker with Cloudflare's `cf` CLI, type checking, linting, tests and CI, a D1 database bound to it, Cloudflare Access with Google login allowing only Terry's account, the Worker's check of the Access token on every route, and one deployed page behind that sign-in | Terry signs in with Google and the page loads from its `workers.dev` URL; another Google account is refused; a request without the token is refused; CI passes on a pull request |
 | v0.02 Flights | The flight table in D1 and pages to add, edit, delete and list flights with every field in "Data per flight" | Terry enters a flight, reloads, edits it and deletes it |
-| v0.03 History import | An airport table of US airports with scheduled service, from OurAirports' public-domain data, committed to the repo (Terry, 2026-12-09: "We can even keep airports to domestic US for 1.0"), which the flight form autocompletes from and the server and API check every code against (Terry, 2026-12-09), then CSV import of past flights from a local file, with a preview, validation and a duplicate check before anything is saved | Terry imports his past flights and sees them listed, with duplicates and bad rows reported, not saved |
+| v0.03 History import | An airport table of every airport worldwide with scheduled service, from OurAirports' public-domain data, committed to the repo (Terry, 2026-12-09, widened from the US so that no committed list points at his airports), which the flight form autocompletes from and the server and API check every code against (Terry, 2026-12-09), then CSV import of past flights from a local file, with a preview, validation and a duplicate check before anything is saved | Terry imports his past flights and sees them listed, with duplicates and bad rows reported, not saved |
 | v0.04 Flown miles | Each flight's flown miles, worked out from v0.03's airport table | The flight list shows every flight's flown miles without Terry typing them |
 | v0.05 Qualification years | Each qualification year's Silver thresholds entered by hand, flights grouped by the year they count toward, and each year's totals against its thresholds | Terry enters 2026's thresholds and sees how he made Silver for 2027, and by how much |
 | v0.06 Pace and projection | A straight-line pace as of the later of today and the latest entered flight's date: the share of each target reached against the share of the year gone by then, so that a quiet stretch with no later flight booked shows the gap growing day by day, while a quiet stretch before a booked flight does not, because the booked flight moves the date forward with its PQP (Terry, 2026-12-09; he often books 6 to 10 months ahead), the date the target is reached if that rate holds, and the shortfall at December 31 if it is not (Terry, 2026-12-09: "based on latest entered flight, you'll be at 10% of SIlver at 8% of the year. If you sustain that rate, you'll hit silver in Nov"). Slope estimates and statistics wait until after v1.0 | Partway through a year, the page says something like "10% of Silver at 8% of the year; at this rate, Silver in November" |
@@ -137,7 +137,7 @@ section says. The configuration carries the remote D1 database's id and the Acce
 AUD tag, and every push to `main` migrates the remote database and deploys the Worker to its
 `workers.dev` URL, behind Access.
 
-The airport table (card #41) is committed as `src/lib/airports-data.ts`: 698 airports in the US and its territories with an IATA
+The airport table (card #41) is committed as `src/lib/airports-data.ts`: 4,134 airports worldwide with an IATA
 code and scheduled service, from OurAirports' public-domain data, and `src/lib/airports.ts` looks a
 code up and searches the table. The form and the API refuse an origin or destination that is not
 in it (#44). The airport input (card #45), `src/lib/components/AirportInput.svelte`, suggests
@@ -276,10 +276,9 @@ RFC 2119 keywords; the capitals are load-bearing.
 The table in [`src/lib/airports-data.ts`](src/lib/airports-data.ts) comes from
 [OurAirports](https://ourairports.com/data/)' `airports.csv`, which its author released into the
 public domain, so it MAY be committed and used freely. It holds every airport with a three-letter
-IATA code, `scheduled_service` of `yes` and an `iso_country` of `US`, `PR`, `GU`, `VI`, `AS` or
-`MP` (the US and the territories United serves as domestic), plus any airport named in
-[`scripts/airport-extras.json`](scripts/airport-extras.json): 698 airports on 2026-12-09, about 19 KB
-gzipped. Each has its code, name, municipality, country, and latitude and longitude cut to 4 decimal
+IATA code and a `scheduled_service` of `yes`, in every country, plus any airport named in
+[`scripts/airport-extras.json`](scripts/airport-extras.json): 4,134 airports on 2026-12-09, about 110 KB
+gzipped (the data file gzips to 122,132 bytes). Each has its code, name, municipality, country, a size (large, medium or other, which the search uses to list the busy airports first), and latitude and longitude cut to 4 decimal
 places (about 11 metres). The table is bundled with the code, and the app MUST NOT read it from the
 network at run time. `src/lib/airports.ts` serves it to the client and the Worker alike.
 
@@ -295,7 +294,7 @@ be committed. To rebuild from a file already downloaded, run `npm run airports:b
 path). The script MUST fail, and write nothing, on a duplicate code or a row it cannot read, and the
 same input gives the same file byte for byte, sorted by code.
 
-**To add an airport the filter leaves out**, such as an international airport a real flight used,
+**To add an airport the filter leaves out**, such as one without scheduled service that a real flight used,
 add its three-capital-letter code to `scripts/airport-extras.json`, a JSON array that starts empty,
 and run the script. It fills in the details from the same `airports.csv`, and it fails if the code is
 not in that file or the filter already includes it. Adding a code is a pull request.

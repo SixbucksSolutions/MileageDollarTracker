@@ -10,7 +10,6 @@ import { AIRPORT_ROWS } from './airports-data.ts';
 import extraFile from '../../scripts/airport-extras.json';
 
 const extraCodes: string[] = extraFile;
-const DOMESTIC = ['US', 'PR', 'GU', 'VI', 'AS', 'MP'];
 
 describe('the committed airport table', () => {
 	it('has no duplicate code', () => {
@@ -27,12 +26,10 @@ describe('the committed airport table', () => {
 		expect(codes).toEqual([...codes].sort());
 	});
 
-	it('gives every airport a name, a known country and a place on the earth', () => {
+	it('gives every airport a name, a country of two capital letters and a place on the earth', () => {
 		for (const [code, name, , country, latitude, longitude] of AIRPORT_ROWS) {
 			expect(name, code).not.toBe('');
-			// An airport from the extras file MAY be in any country, so it only has to have a code.
-			if (extraCodes.includes(code)) expect(country, code).toMatch(/^[A-Z]{2}$/);
-			else expect(DOMESTIC, code).toContain(country);
+			expect(country, code).toMatch(/^[A-Z]{2}$/);
 			expect(Math.abs(latitude), code).toBeLessThanOrEqual(90);
 			expect(Math.abs(longitude), code).toBeLessThanOrEqual(180);
 		}
@@ -44,9 +41,37 @@ describe('the committed airport table', () => {
 	});
 
 	it('holds the airports a flight is most likely to use', () => {
-		for (const code of ['LAX', 'JFK', 'ORD', 'SFO', 'DEN', 'IAD', 'SJU', 'GUM']) {
+		for (const code of [
+			'LAX',
+			'JFK',
+			'ORD',
+			'SFO',
+			'DEN',
+			'IAD',
+			'SJU',
+			'GUM',
+			'NRT',
+			'CDG',
+			'SYD',
+			'GRU',
+			'JNB'
+		]) {
 			expect(isKnownAirport(code), code).toBe(true);
 		}
+	});
+});
+
+describe('the table worldwide', () => {
+	it('holds airports in countries outside the US', () => {
+		expect(airportByCode('NRT')?.country).toBe('JP');
+		expect(airportByCode('CDG')?.country).toBe('FR');
+		expect(airportByCode('SYD')?.country).toBe('AU');
+		expect(airportByCode('GRU')?.country).toBe('BR');
+		expect(airportByCode('JNB')?.country).toBe('ZA');
+	});
+
+	it('is far bigger than the US list was', () => {
+		expect(AIRPORTS.length).toBeGreaterThan(3000);
 	});
 });
 
@@ -121,9 +146,10 @@ describe('airportByCode', () => {
 function group(code: string, query: string): number | null {
 	const airport = airportByCode(code);
 	if (!airport) throw new Error(`${code} is not in the table.`);
+	const fold = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 	const q = query.toLowerCase();
 	if (airport.code.toLowerCase().startsWith(q)) return 0;
-	const startsWord = (text: string) => new RegExp(`(^|[^\\p{L}\\p{N}])${q}`, 'iu').test(text);
+	const startsWord = (text: string) => new RegExp(`(^|[^\\p{L}\\p{N}])${q}`, 'u').test(fold(text));
 	if (startsWord(airport.municipality)) return 1;
 	if (startsWord(airport.name)) return 2;
 	return null;
@@ -144,12 +170,27 @@ describe('searchAirports', () => {
 		expect(new Set(groups)).toEqual(new Set([0, 1, 2]));
 	});
 
-	it('keeps each group in code order', () => {
+	it('keeps each group in order of size, large airports first, then in code order', () => {
+		const size = new Map(AIRPORT_ROWS.map((row) => [row[0], row[6]]));
 		const results = searchAirports('la', AIRPORTS.length);
 		for (const g of [0, 1, 2]) {
 			const codes = results.filter((a) => group(a.code, 'la') === g).map((a) => a.code);
-			expect(codes, `group ${g}`).toEqual([...codes].sort());
+			const expected = [...codes].sort(
+				(x, y) => (size.get(x) ?? 0) - (size.get(y) ?? 0) || (x < y ? -1 : 1)
+			);
+			expect(codes, `group ${g}`).toEqual(expected);
 		}
+	});
+
+	it('offers the large airports of Chicago, and SFO before the small fields, within the default limit', () => {
+		expect(searchAirports('chi').map((a) => a.code)).toEqual(
+			expect.arrayContaining(['MDW', 'ORD'])
+		);
+		expect(
+			searchAirports('sf')
+				.map((a) => a.code)
+				.indexOf('SFO')
+		).toBeLessThan(3);
 	});
 
 	it('finds every airport that fits and none that does not', () => {
@@ -176,6 +217,12 @@ describe('searchAirports', () => {
 	it('ignores case, and spaces around the query', () => {
 		expect(searchAirports('  LoS AnGeLeS ')).toEqual(searchAirports('los angeles'));
 		expect(searchAirports('los angeles').map((a) => a.code)).toContain('LAX');
+	});
+
+	it('offers SFO for sf, and sensible airports for chi and new y', () => {
+		expect(searchAirports('sf').map((a) => a.code)).toContain('SFO');
+		expect(searchAirports('chi', 100).map((a) => a.code)).toContain('ORD');
+		expect(searchAirports('new y', 100).map((a) => a.code)).toContain('JFK');
 	});
 
 	it('takes a query of several words, which has to start a word', () => {
