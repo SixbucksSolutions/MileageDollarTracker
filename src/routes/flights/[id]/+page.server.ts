@@ -8,7 +8,7 @@
 //   a test checks that this file exports none.
 import { env } from 'cloudflare:workers';
 import { error } from '@sveltejs/kit';
-import { flightToFormValues } from '#lib/flight-form.ts';
+import { flightToFormValues } from '#lib/flight-display.ts';
 import { parseFlightId } from '#lib/server/flight-id.ts';
 import { getFlight } from '#lib/server/flights.ts';
 import type { PageServerLoad } from './$types';

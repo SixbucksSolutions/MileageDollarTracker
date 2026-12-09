@@ -2,11 +2,14 @@ import { describe, expect, it } from 'vitest';
 import {
 	cabinLabel,
 	describeFlight,
+	flightToFormValues,
 	formatCount,
+	formatFareClass,
 	formatFlightNumber,
 	formatFlownMiles,
 	formatPrice
 } from './flight-display.ts';
+import { parseFlightForm, type FlightFormValue } from './flight-form.ts';
 
 describe('formatPrice', () => {
 	it('shows US dollars with a dollar sign and no code', () => {
@@ -84,5 +87,90 @@ describe('describeFlight', () => {
 		expect(describeFlight({ ...flight, flightNumber: null })).toBe(
 			'the flight on 2199-11-30 from ZZA to ZZB'
 		);
+	});
+});
+
+describe('unknown cabin, fare class and price', () => {
+	it('shows each as blank', () => {
+		expect(cabinLabel(null)).toBe('');
+		expect(formatFareClass(null)).toBe('');
+		expect(formatPrice(null, 'USD')).toBe('');
+		expect(formatPrice(null, 'EUR')).toBe('');
+	});
+
+	it('shows a known fare class as stored', () => {
+		expect(formatFareClass('Y')).toBe('Y');
+	});
+});
+
+describe('flightToFormValues', () => {
+	// All data here is fictional: a made-up route on a date far in the past.
+	const flight: FlightFormValue = {
+		departureDate: '1901-03-04',
+		origin: 'AAA',
+		destination: 'BBB',
+		flightNumber: 4321,
+		cabin: 'premium_economy',
+		fareClass: 'W',
+		priceCents: 100000,
+		pqp: 1200,
+		pqf: true,
+		flownMiles: 5000
+	};
+
+	/** Submits the values as the form would: every field that is not empty. */
+	function submit(values: Record<string, string>) {
+		const form = new FormData();
+		for (const [name, value] of Object.entries(values)) if (value !== '') form.set(name, value);
+		return parseFlightForm(form);
+	}
+
+	it('turns a saved flight into the form text and back into the same flight', () => {
+		const values = flightToFormValues(flight);
+		expect(values.flightNumber).toBe('4321');
+		expect(values.cabin).toBe('premium_economy');
+		expect(values.fareClass).toBe('W');
+		expect(values.priceCents).toBe('1000.00');
+		expect(values.pqf).toBe('on');
+		expect(values.flownMiles).toBe('5000');
+		expect(submit(values)).toEqual({ ok: true, value: flight });
+	});
+
+	it('shows an empty flight number for an old row that has none', () => {
+		const values = flightToFormValues({ ...flight, flightNumber: null });
+		expect(values.flightNumber).toBe('');
+		const result = submit(values);
+		expect(result.ok).toBe(false);
+		if (!result.ok) expect(Object.keys(result.errors)).toEqual(['flightNumber']);
+	});
+
+	it('shows no flown miles and an unchecked PQF for a flight without them', () => {
+		const values = flightToFormValues({ ...flight, pqf: false, flownMiles: null });
+		expect(values.pqf).toBe('');
+		expect(values.flownMiles).toBe('');
+	});
+
+	it('shows an unknown cabin, fare class and price as empty, and the form still asks for them', () => {
+		const values = flightToFormValues({
+			...flight,
+			cabin: null,
+			fareClass: null,
+			priceCents: null
+		});
+		expect(values).toEqual({
+			...flightToFormValues(flight),
+			cabin: '',
+			fareClass: '',
+			priceCents: ''
+		});
+		const result = submit(values);
+		expect(result.ok).toBe(false);
+		if (!result.ok) {
+			expect(Object.keys(result.errors).sort()).toEqual(['cabin', 'fareClass', 'priceCents']);
+		}
+	});
+
+	it('shows a zero price as 0.00, not as empty', () => {
+		expect(flightToFormValues({ ...flight, priceCents: 0 }).priceCents).toBe('0.00');
 	});
 });

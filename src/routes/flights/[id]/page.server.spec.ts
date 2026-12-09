@@ -113,6 +113,28 @@ describe('load', () => {
 		expect(data.values.flightNumber).toBe('');
 	});
 
+	it('shows an unknown cabin, fare class and price as empty, and every other field as saved', async () => {
+		const id = await createFlight(db, {
+			...sample,
+			cabin: null,
+			fareClass: null,
+			priceCents: null
+		});
+		const data = (await runLoad(eventFor(id))) as { values: Record<string, string> };
+		expect(data.values).toEqual({
+			departureDate: '2199-11-30',
+			origin: 'ZZA',
+			destination: 'ZZB',
+			flightNumber: '4321',
+			cabin: '',
+			fareClass: '',
+			priceCents: '',
+			pqp: '678',
+			pqf: 'on',
+			flownMiles: '910'
+		});
+	});
+
 	it.each(badIds)('answers 404 to the id %j', async (id) => {
 		await createFlight(db, sample);
 		await expectNotFound(() => runLoad(eventFor(id)));

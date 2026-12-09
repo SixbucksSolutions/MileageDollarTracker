@@ -145,6 +145,9 @@ version 2, and the app lists flights at `/flights`, adds them at `/flights/new`,
 `/flights/<uuid>`, and deletes them only from the list, through a confirmation dialog. Every write goes
 through the JSON API below, and JavaScript is required. A flight's id is a lower-case UUIDv4 (migration `0004`, schema
 version 4, added 2026-12-09), and a route answers 404 to any other id, an old integer one included.
+Migration `0005`, at schema version 5, rebuilds the table with the UUID as its primary key and no
+integer id, and makes the cabin, fare class and price nullable. The list and the edit page show an
+unknown one as blank, and the form and the API still require all three.
 
 The JSON API of version `2026-12-09` serves the flights at `/api/2026-12-09/flights` (`GET` and
 `POST`) and `/api/2026-12-09/flights/<id>` (`GET`, `PUT` and `DELETE`). Its errors are
