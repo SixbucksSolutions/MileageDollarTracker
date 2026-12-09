@@ -89,6 +89,11 @@ holds secrets `CLOUDFLARE_API_TOKEN` and `ACCESS_ALLOWED_EMAIL` and variables
   that day, during the v0.02 demo, he had v0.02 add the flight number and fix the airline at `UA`
   as a deployment constant (#28), so v0.03 no longer needs carrier fields. Epic card #4 holds the
   current plan.
+- **A flight's id is a UUIDv4, not an integer** (Terry, 2026-12-09: "Flight ID should be a UUIDv4
+  not integer"). Because a migration MUST keep working with the code already deployed, v0.02's #33
+  adds a unique `uuid` column beside the integer key and moves every URL and query to it. The table
+  rebuild in v0.03's first story SHOULD then make the UUID the primary key and drop the integer
+  `id`.
 - **United's web activity page has more detail than the CSV, but only back to about July 2026**
   (Terry, 2026-12-09). Each flight's detail adds the fare class (`E Class`, `T Class`), a ticket
   number shared by the segments of one ticket, and the miles earned. It still has no operating
