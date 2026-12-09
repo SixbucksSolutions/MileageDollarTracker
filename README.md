@@ -277,10 +277,13 @@ The table in [`src/lib/airports-data.ts`](src/lib/airports-data.ts) comes from
 [OurAirports](https://ourairports.com/data/)' `airports.csv`, which its author released into the
 public domain, so it MAY be committed and used freely. It holds every airport with a three-letter
 IATA code and a `scheduled_service` of `yes`, in every country, plus any airport named in
-[`scripts/airport-extras.json`](scripts/airport-extras.json): 4,134 airports on 2026-12-09, about 110 KB
-gzipped (the data file gzips to 122,132 bytes). Each has its code, name, municipality, country, a size (large, medium or other, which the search uses to list the busy airports first), and latitude and longitude cut to 4 decimal
+[`scripts/airport-extras.json`](scripts/airport-extras.json): 4,134 airports on 2026-12-09, about
+120 KB gzipped. Each has its code, name, municipality, country, a size (large, medium or other,
+which the search uses to list the busy airports first), and latitude and longitude cut to 4 decimal
 places (about 11 metres). The table is bundled with the code, and the app MUST NOT read it from the
-network at run time. `src/lib/airports.ts` serves it to the client and the Worker alike.
+network at run time. `src/lib/airports.ts` serves it to the client and the Worker alike. The build
+puts it in a chunk of its own, and only the pages that use it load that chunk: the flight list does
+not.
 
 **To update the table**, an agent MUST run the script, review the diff, and send it as a pull request,
 and a deploy then carries it:

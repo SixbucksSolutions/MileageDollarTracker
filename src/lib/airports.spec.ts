@@ -170,10 +170,10 @@ describe('searchAirports', () => {
 		expect(new Set(groups)).toEqual(new Set([0, 1, 2]));
 	});
 
-	it('keeps each group in order of size, large airports first, then in code order', () => {
+	it('keeps the municipality and name groups in order of size, large airports first, then in code order', () => {
 		const size = new Map(AIRPORT_ROWS.map((row) => [row[0], row[6]]));
 		const results = searchAirports('la', AIRPORTS.length);
-		for (const g of [0, 1, 2]) {
+		for (const g of [1, 2]) {
 			const codes = results.filter((a) => group(a.code, 'la') === g).map((a) => a.code);
 			const expected = [...codes].sort(
 				(x, y) => (size.get(x) ?? 0) - (size.get(y) ?? 0) || (x < y ? -1 : 1)
@@ -182,15 +182,12 @@ describe('searchAirports', () => {
 		}
 	});
 
-	it('offers the large airports of Chicago, and SFO before the small fields, within the default limit', () => {
+	it('offers the large airports of Chicago, SFO first for sf and LAX first for la', () => {
 		expect(searchAirports('chi').map((a) => a.code)).toEqual(
 			expect.arrayContaining(['MDW', 'ORD'])
 		);
-		expect(
-			searchAirports('sf')
-				.map((a) => a.code)
-				.indexOf('SFO')
-		).toBeLessThan(3);
+		expect(searchAirports('sf')[0].code).toBe('SFO');
+		expect(searchAirports('la')[0].code).toBe('LAX');
 	});
 
 	it('finds every airport that fits and none that does not', () => {
@@ -219,16 +216,11 @@ describe('searchAirports', () => {
 		expect(searchAirports('los angeles').map((a) => a.code)).toContain('LAX');
 	});
 
-	it('offers SFO for sf, and sensible airports for chi and new y', () => {
-		expect(searchAirports('sf').map((a) => a.code)).toContain('SFO');
-		expect(searchAirports('chi', 100).map((a) => a.code)).toContain('ORD');
-		expect(searchAirports('new y', 100).map((a) => a.code)).toContain('JFK');
-	});
-
 	it('takes a query of several words, which has to start a word', () => {
 		const codes = searchAirports('new y', AIRPORTS.length).map((a) => a.code);
 		expect(codes).toContain('JFK');
 		expect(codes).toContain('LGA');
+		expect(searchAirports('new y')[0].code).toBe('JFK');
 		expect(searchAirports('ew york')).toEqual([]);
 	});
 

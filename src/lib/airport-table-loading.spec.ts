@@ -1,0 +1,51 @@
+// Guards that the flight list does not load the airport table, which is large. The list page and
+// everything it imports statically MUST NOT reach `airports.ts`. A source check, because a build
+// is too slow for a unit test; the README says to confirm it in the build output as well.
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { describe, expect, it } from 'vitest';
+
+const ROOT = resolve(import.meta.dirname, '../..');
+
+/** The files a file imports with a static, non-type `import` or `export ... from`. */
+function staticImports(file: string): string[] {
+	const text = readFileSync(file, 'utf8');
+	const found: string[] = [];
+	const pattern = /^\s*(?:import|export)\s+(type\s+)?([^;]*?)\s+from\s+'([^']+)'/gms;
+	for (const [, typeOnly, , spec] of text.matchAll(pattern)) {
+		if (typeOnly) continue;
+		const path = spec.startsWith('#lib/')
+			? resolve(ROOT, 'src/lib', spec.slice('#lib/'.length))
+			: spec.startsWith('.')
+				? resolve(dirname(file), spec)
+				: null;
+		if (path && existsSync(path)) found.push(path);
+	}
+	return found;
+}
+
+/** Every file reached from `start` by static imports within the project. */
+function reach(start: string): Set<string> {
+	const seen = new Set<string>();
+	const todo = [start];
+	while (todo.length > 0) {
+		const file = todo.pop() as string;
+		if (seen.has(file)) continue;
+		seen.add(file);
+		if (/\.(ts|svelte)$/.test(file)) todo.push(...staticImports(file));
+	}
+	return seen;
+}
+
+describe('the flight list', () => {
+	it('reaches airports.ts from the form pages, so this check can find it', () => {
+		const reached = reach(resolve(ROOT, 'src/routes/flights/new/+page.svelte'));
+		expect(reached.has(resolve(ROOT, 'src/lib/airports.ts'))).toBe(true);
+	});
+
+	it('does not reach airports.ts or the airport table', () => {
+		const reached = reach(resolve(ROOT, 'src/routes/flights/+page.svelte'));
+		expect(reached.has(resolve(ROOT, 'src/lib/airports.ts'))).toBe(false);
+		expect(reached.has(resolve(ROOT, 'src/lib/airports-data.ts'))).toBe(false);
+	});
+});

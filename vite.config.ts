@@ -6,7 +6,13 @@ export default defineConfig({
 	build: {
 		// ECMAScript 2025, so that nothing is down-levelled. src/app.html refuses a browser without it.
 		// Vite's cssTarget follows this target, so CSS is not prefixed or lowered for older browsers.
-		target: 'es2025'
+		target: 'es2025',
+		rolldownOptions: {
+			output: {
+				// The airport table in a chunk of its own, so that its file name changes only when the data does.
+				codeSplitting: { groups: [{ name: 'airports-data', test: /src\/lib\/airports-data\.ts$/ }] }
+			}
+		}
 	},
 	// Vite's dev and preview servers send CORS headers by default, which the deployed Worker does not.
 	// The API sends none, so Vite's are turned off here and `npm run dev` answers as the Worker does.

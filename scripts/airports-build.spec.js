@@ -208,6 +208,22 @@ describe('the size of an airport', () => {
 	});
 });
 
+describe('the type of an airport', () => {
+	it('puts a heliport and a seaplane base in size 2', () => {
+		const table = buildAirports(
+			csv(line({ iata: 'ZAA', type: 'heliport' }), line({ iata: 'ZAB', type: 'seaplane_base' })),
+			[]
+		);
+		expect(table.map((a) => a.size)).toEqual([2, 2]);
+	});
+
+	it('refuses a type it does not know, naming the line', () => {
+		expect(() =>
+			buildAirports(csv(line({ iata: 'ZAA' }), line({ iata: 'ZAB', type: 'moonbase' })), [])
+		).toThrow(/line 3, airport ZAB: The type "moonbase" is not one the build knows/);
+	});
+});
+
 describe('renderModule', () => {
 	it('writes one row to a line, with no trailing zeros and a final line end', () => {
 		const text = renderModule(

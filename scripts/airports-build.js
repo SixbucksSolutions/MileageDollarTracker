@@ -25,10 +25,18 @@ const COLUMNS = [
 
 const CODE = /^[A-Z]{3}$/;
 
-/** The size of an airport by its OurAirports type. */
+/**
+ * The size of an airport by its OurAirports type. Every type OurAirports has MUST be listed, and an
+ * unknown one makes the build throw, so that a new type is decided on and not quietly put last.
+ */
 const SIZES = new Map([
 	['large_airport', 0],
-	['medium_airport', 1]
+	['medium_airport', 1],
+	['small_airport', 2],
+	['heliport', 2],
+	['seaplane_base', 2],
+	['balloonport', 2],
+	['closed', 2]
 ]);
 
 /**
@@ -144,6 +152,16 @@ function coordinate(text, what, limit) {
 }
 
 /**
+ * @param {string} type
+ * @returns {number}
+ */
+function sizeOf(type) {
+	const size = SIZES.get(type);
+	if (size === undefined) throw new Error(`The type "${type}" is not one the build knows.`);
+	return size;
+}
+
+/**
  * @param {string[]} cells
  * @param {Map<string, number>} index
  * @param {number} line
@@ -159,7 +177,7 @@ function readAirport(cells, index, line) {
 		return {
 			code,
 			name,
-			size: SIZES.get(cell('type')) ?? 2,
+			size: sizeOf(cell('type')),
 			municipality: cell('municipality'),
 			country: cell('iso_country'),
 			latitude: coordinate(cell('latitude_deg'), 'The latitude', 90),

@@ -18,8 +18,7 @@
 // - This file MUST stay usable from both the client and the server, so it MUST NOT import anything
 //   from `src/lib/server/`.
 import { flightPath, flightsPath } from './api.ts';
-import { EDITABLE_FIELDS } from './flight-json.ts';
-import { parseFlightForm } from './flight-form.ts';
+import { EDITABLE_FIELDS } from './flight-format.ts';
 import type { FlightFormErrors, FlightFormField, FlightFormValue } from './flight-form.ts';
 
 /** The part of `fetch` this file uses, so that a test can pass a fake one. */
@@ -295,6 +294,9 @@ export function createFlightSubmitter(options: FlightSubmitterOptions) {
 		},
 		async submit(form: FormData): Promise<SubmitOutcome> {
 			const ran = await guard.run(async (): Promise<SubmitOutcome> => {
+				// Loaded here, so that the flight list, which deletes but never submits a form, does not
+				// load the airport table that the form's rules carry.
+				const { parseFlightForm } = await import('./flight-form.ts');
 				const parsed = parseFlightForm(form);
 				if (!parsed.ok) return { status: 'invalid', errors: parsed.errors };
 				const result = await options.save(parsed.value);

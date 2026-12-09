@@ -61,6 +61,8 @@ function startsAWord(text: string, needle: string): boolean {
 }
 
 type Folded = {
+	/** The first letters of the municipality's words, so that `san francisco` gives `sf`. */
+	initials: string;
 	airport: Airport;
 	code: string;
 	municipality: string;
@@ -74,6 +76,10 @@ function foldedTable(): Folded[] {
 	folded ??= AIRPORTS.map((airport, i) => ({
 		airport,
 		size: AIRPORT_ROWS[i][6],
+		initials: fold(airport.municipality)
+			.split(/[^\p{L}\p{N}]+/u)
+			.map((word) => word.charAt(0))
+			.join(''),
 		code: airport.code.toLowerCase(),
 		municipality: fold(airport.municipality),
 		name: fold(airport.name)
@@ -107,8 +113,16 @@ export function searchAirports(query: string, limit: number = DEFAULT_SEARCH_LIM
 		else if (startsAWord(entry.name, needle)) groups[2].push(entry);
 	}
 	// The sort is stable, so each size stays in code order.
+	// A match on the code is ordered by size, then by whether the query is the initials of the
+	// municipality, so that `sf` offers San Francisco's airport before the other `SF` codes. The
+	// sort is stable, so the rest stays in code order.
+	groups[0].sort(
+		(a, b) =>
+			a.size - b.size ||
+			Number(b.initials.startsWith(needle)) - Number(a.initials.startsWith(needle))
+	);
 	return groups
-		.flatMap((group) => group.toSorted((a, b) => a.size - b.size))
+		.flatMap((group, i) => (i === 0 ? group : group.toSorted((a, b) => a.size - b.size)))
 		.slice(0, max)
 		.map((entry) => entry.airport);
 }
