@@ -3,6 +3,7 @@
 	// and the delete form, which needs a ticked confirmation box, to `?/delete`.
 	import { resolve } from '$app/paths';
 	import { APP_NAME } from '#lib/app-name.ts';
+	import DeleteButton from '#lib/components/DeleteButton.svelte';
 	import FlightForm from '#lib/components/FlightForm.svelte';
 	import type { PageProps } from './$types';
 
@@ -51,7 +52,7 @@
 			Yes, delete this flight. This cannot be undone.
 		</label>
 	</p>
-	<button type="submit">Delete flight</button>
+	<DeleteButton>Delete flight</DeleteButton>
 </form>
 
 <style>

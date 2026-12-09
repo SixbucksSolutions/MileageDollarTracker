@@ -5,10 +5,11 @@
 // Every query MUST use bound parameters, and a value MUST NOT be interpolated into SQL. Money is
 // integer cents, and nothing here converts it to a float.
 //
-// The airline is a constant of the deployment, not an input. Both carrier columns stay in the table,
-// and every write puts `AIRLINE` in both, whatever the caller supplies.
+// The airline and the currency are constants of the deployment, not inputs. Both carrier columns and
+// the currency column stay in the table, and every write puts `AIRLINE` in both carrier columns and
+// `CURRENCY` in the currency column, whatever the caller supplies.
 
-import { AIRLINE } from '#lib/deployment.ts';
+import { AIRLINE, CURRENCY } from '#lib/deployment.ts';
 
 /** The cabins the `flights.cabin` column accepts. */
 export type Cabin = 'economy' | 'premium_economy' | 'business' | 'first';
@@ -31,8 +32,6 @@ export type FlightInput = {
 	fareClass: string;
 	/** The price paid in hundredths of the currency unit, as a whole number. */
 	priceCents: number;
-	/** The ISO 4217 currency code, three capital letters. */
-	currency: string;
 	/** The PQP posted for the flight, a whole number. */
 	pqp: number;
 	/** Whether the flight counted as a Premier qualifying flight. */
@@ -42,10 +41,11 @@ export type FlightInput = {
 };
 
 /**
- * A stored flight: its input fields, the id the database assigned and the airline as stored, which
- * is read from `operating_carrier`.
+ * A stored flight: its input fields, the id the database assigned, the airline as stored, which is
+ * read from `operating_carrier`, and the currency as stored. A row saved before the currency became
+ * a constant MAY hold a code other than `CURRENCY`.
  */
-export type Flight = FlightInput & { id: number; airline: string };
+export type Flight = FlightInput & { id: number; airline: string; currency: string };
 
 type FlightRow = {
 	id: number;
@@ -88,7 +88,8 @@ function toFlight(row: FlightRow): Flight {
 /**
  * The values of a flight's input in the column order of `writeColumns`, ready to bind.
  *
- * The airline is `AIRLINE` for both carrier columns, whatever the input holds. D1 throws when it is
+ * The airline is `AIRLINE` for both carrier columns and the currency is `CURRENCY`, whatever the
+ * input holds, so that a caller cannot choose either. D1 throws when it is
  * asked to bind `undefined`, so `flightNumber` and `flownMiles` are turned into null here, in case a
  * caller leaves one out.
  */
@@ -103,7 +104,7 @@ function toParams(input: FlightInput): (string | number | null)[] {
 		input.cabin,
 		input.fareClass,
 		input.priceCents,
-		input.currency,
+		CURRENCY,
 		input.pqp,
 		input.pqf ? 1 : 0,
 		input.flownMiles ?? null

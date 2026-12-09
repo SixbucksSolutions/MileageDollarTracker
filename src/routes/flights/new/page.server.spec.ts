@@ -14,6 +14,7 @@ const validFields: Record<string, string> = {
 	cabin: 'premium_economy',
 	fareClass: 'q',
 	priceCents: '$1,234.50',
+	// The form has no currency field, so the server MUST ignore one that a request carries.
 	currency: 'EUR',
 	pqp: '678',
 	pqf: 'on',
@@ -88,7 +89,7 @@ describe('the add-flight page', () => {
 				cabin: 'premium_economy',
 				fareClass: 'Q',
 				priceCents: 123450,
-				currency: 'EUR',
+				currency: 'USD',
 				pqp: 678,
 				pqf: true,
 				flownMiles: 910
@@ -104,6 +105,12 @@ describe('the add-flight page', () => {
 			.prepare('SELECT operating_carrier, marketing_carrier FROM flights')
 			.all();
 		expect(rows.results).toEqual([{ operating_carrier: 'UA', marketing_carrier: 'UA' }]);
+	});
+
+	it('writes USD whatever currency the request carries', async () => {
+		await expect(post({ ...validFields, currency: 'GBP' })).rejects.toMatchObject({ status: 303 });
+		const rows = await testDb!.db.prepare('SELECT currency FROM flights').all();
+		expect(rows.results).toEqual([{ currency: 'USD' }]);
 	});
 
 	it('refuses a missing flight number and saves nothing', async () => {
@@ -128,7 +135,8 @@ describe('the add-flight page', () => {
 			data: { errors: Record<string, string>; values: Record<string, string> };
 		};
 		expect(Object.keys(data.errors).sort()).toEqual(['flownMiles', 'origin', 'priceCents']);
-		expect(data.values).toEqual(submitted);
+		// The form has no currency field, so the values it hands back leave the currency out.
+		expect(data.values).toEqual({ ...submitted, currency: undefined });
 
 		expect(await listFlights(testDb!.db)).toEqual([]);
 	});

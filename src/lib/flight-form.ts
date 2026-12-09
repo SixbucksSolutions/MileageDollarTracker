@@ -6,8 +6,9 @@
 // from `src/lib/server/`. The field names and rules follow the flight contract of epic v0.02, which
 // the database's CHECK constraints enforce as well.
 //
-// The airline is not a field of the form. It is `AIRLINE` in `deployment.ts`, the form shows it
-// disabled, and `parseFlightForm` MUST NOT read an airline from the submitted data.
+// The airline and the currency are not fields of the form. They are `AIRLINE` and `CURRENCY` in
+// `deployment.ts`, the form shows each disabled, and `parseFlightForm` MUST NOT read either from the
+// submitted data.
 
 /** The cabins, in the order the form lists them, with the labels it shows. */
 export const CABINS = [
@@ -34,7 +35,6 @@ export interface FlightFormValue {
 	fareClass: string;
 	/** Integer cents. */
 	priceCents: number;
-	currency: string;
 	pqp: number;
 	pqf: boolean;
 	/** A whole number greater than zero, or null when it was left empty. */
@@ -53,10 +53,7 @@ export type FlightFormResult =
 	| { ok: true; value: FlightFormValue }
 	| { ok: false; errors: FlightFormErrors; values: FlightFormValues };
 
-/** The currency a flight has when the field is left empty. */
-export const DEFAULT_CURRENCY = 'USD';
-
-/** The text for a form that has not been filled in: every field empty, except the currency. */
+/** The text for a form that has not been filled in: every field empty. */
 export function emptyFlightFormValues(): FlightFormValues {
 	return {
 		departureDate: '',
@@ -66,7 +63,6 @@ export function emptyFlightFormValues(): FlightFormValues {
 		cabin: '',
 		fareClass: '',
 		priceCents: '',
-		currency: DEFAULT_CURRENCY,
 		pqp: '',
 		pqf: '',
 		flownMiles: ''
@@ -86,7 +82,6 @@ export function flightToFormValues(flight: FlightFormValue): FlightFormValues {
 		cabin: flight.cabin,
 		fareClass: flight.fareClass,
 		priceCents: formatCents(flight.priceCents),
-		currency: flight.currency,
 		pqp: String(flight.pqp),
 		pqf: flight.pqf ? 'on' : '',
 		flownMiles: flight.flownMiles === null ? '' : String(flight.flownMiles)
@@ -131,7 +126,6 @@ const MESSAGES = {
 	priceDecimals: 'Enter at most two decimal places, such as 123.45.',
 	priceNegative: 'Enter a price of zero or more.',
 	priceTooLarge: 'The price is too large.',
-	currency: 'Enter a three-letter currency code, such as USD.',
 	pqpEmpty: 'Enter the PQP earned, as a whole number. Use 0 if none.',
 	pqp: 'Enter PQP as a whole number of zero or more, such as 1250.',
 	pqpTooLarge: 'The PQP is too large.',
@@ -216,7 +210,6 @@ export function parseFlightForm(form: FormData): FlightFormResult {
 		cabin: text(form, 'cabin'),
 		fareClass: text(form, 'fareClass'),
 		priceCents: text(form, 'priceCents'),
-		currency: text(form, 'currency'),
 		pqp: text(form, 'pqp'),
 		pqf: form.has('pqf') ? 'on' : '',
 		flownMiles: text(form, 'flownMiles')
@@ -250,9 +243,6 @@ export function parseFlightForm(form: FormData): FlightFormResult {
 
 	const price = parsePriceCents(values.priceCents);
 	if ('error' in price) errors.priceCents = price.error;
-
-	const currency = code(values.currency) || DEFAULT_CURRENCY;
-	if (!/^[A-Z]{3}$/.test(currency)) errors.currency = MESSAGES.currency;
 
 	let pqp = 0;
 	if (values.pqp.trim() === '') {
@@ -293,7 +283,6 @@ export function parseFlightForm(form: FormData): FlightFormResult {
 			cabin,
 			fareClass,
 			priceCents: price.value,
-			currency,
 			pqp,
 			pqf: form.has('pqf'),
 			flownMiles

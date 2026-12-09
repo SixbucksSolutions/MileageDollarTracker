@@ -2,7 +2,7 @@
 	// The flight form, shared by the add and edit pages. It is a plain HTML form that posts
 	// without JavaScript. The page shows the values it was given, as strings, so that a failed
 	// submit can fill the form in again, and shows each field's error beside the field.
-	import { AIRLINE } from '#lib/deployment.ts';
+	import { AIRLINE, CURRENCY } from '#lib/deployment.ts';
 	import { CABINS } from '#lib/flight-form.ts';
 	import type { FlightFormErrors, FlightFormField, FlightFormValues } from '#lib/flight-form.ts';
 
@@ -67,6 +67,7 @@
 			id="{id}-origin"
 			name="origin"
 			type="text"
+			class="airport"
 			required
 			maxlength="3"
 			autocomplete="off"
@@ -86,6 +87,7 @@
 			id="{id}-destination"
 			name="destination"
 			type="text"
+			class="airport"
 			required
 			maxlength="3"
 			autocomplete="off"
@@ -187,20 +189,15 @@
 
 	<div class="field">
 		<label for="{id}-currency">Currency</label>
+		<!-- No name, so that nothing is submitted even if someone removes `disabled`. -->
 		<input
 			id="{id}-currency"
-			name="currency"
 			type="text"
-			maxlength="3"
-			autocomplete="off"
-			autocapitalize="characters"
-			spellcheck="false"
-			placeholder="USD"
-			value={values.currency}
-			aria-invalid={errors.currency ? 'true' : undefined}
-			aria-describedby={describedBy('currency')}
+			value={CURRENCY}
+			disabled
+			aria-describedby="{id}-currency-hint"
 		/>
-		{@render notes('currency')}
+		<small id="{id}-currency-hint" class="hint">Fixed for this deployment.</small>
 	</div>
 
 	<div class="field">
@@ -274,6 +271,12 @@
 
 	.error {
 		color: #b00020;
+	}
+
+	/* The server upper-cases a code, so the field shows capitals as they are typed, and what the
+	   person sees is what is saved. This changes how the text is drawn, not the value it holds. */
+	.airport {
+		text-transform: uppercase;
 	}
 
 	[aria-invalid='true'] {

@@ -18,7 +18,6 @@ const sample: FlightInput = {
 	cabin: 'premium_economy',
 	fareClass: 'Q',
 	priceCents: 12345,
-	currency: 'EUR',
 	pqp: 678,
 	pqf: true,
 	flownMiles: 910
@@ -54,21 +53,27 @@ describe('the migrations', () => {
 describe('createFlight and getFlight', () => {
 	it('round-trips every field', async () => {
 		const id = await createFlight(db, sample);
-		expect(await getFlight(db, id)).toEqual({ id, airline: 'UA', ...sample });
+		expect(await getFlight(db, id)).toEqual({ id, airline: 'UA', currency: 'USD', ...sample });
 	});
 
 	it('round-trips a false pqf, a null flownMiles and every cabin', async () => {
 		for (const cabin of ['economy', 'premium_economy', 'business', 'first'] as const) {
 			const input = { ...sample, cabin, pqf: false, flownMiles: null };
 			const id = await createFlight(db, input);
-			expect(await getFlight(db, id)).toEqual({ id, airline: 'UA', ...input });
+			expect(await getFlight(db, id)).toEqual({ id, airline: 'UA', currency: 'USD', ...input });
 		}
 	});
 
 	it('stores a flownMiles left undefined as null', async () => {
 		const input = { ...sample, flownMiles: undefined } as unknown as FlightInput;
 		const id = await createFlight(db, input);
-		expect(await getFlight(db, id)).toEqual({ id, airline: 'UA', ...sample, flownMiles: null });
+		expect(await getFlight(db, id)).toEqual({
+			id,
+			airline: 'UA',
+			currency: 'USD',
+			...sample,
+			flownMiles: null
+		});
 	});
 
 	it('round-trips a null flightNumber, and stores one left undefined as null', async () => {
@@ -76,6 +81,7 @@ describe('createFlight and getFlight', () => {
 		expect(await getFlight(db, nullId)).toEqual({
 			id: nullId,
 			airline: 'UA',
+			currency: 'USD',
 			...sample,
 			flightNumber: null
 		});
@@ -109,6 +115,25 @@ describe('createFlight and getFlight', () => {
 			expect(row).toEqual({ operating_carrier: 'UA', marketing_carrier: 'UA' });
 			expect((await getFlight(db, id))?.airline).toBe('UA');
 		}
+	});
+
+	it('writes USD to the currency column, whatever the input carries', async () => {
+		const sneaky = { ...sample, currency: 'EUR' } as unknown as FlightInput;
+		const createdId = await createFlight(db, sneaky);
+		const updatedId = await createFlight(db, sample);
+		await updateFlight(db, updatedId, sneaky);
+		for (const id of [createdId, updatedId]) {
+			const row = await db.prepare('SELECT currency FROM flights WHERE id = ?').bind(id).first();
+			expect(row).toEqual({ currency: 'USD' });
+			expect((await getFlight(db, id))?.currency).toBe('USD');
+		}
+	});
+
+	it('reads the currency of a row saved before the currency was a constant', async () => {
+		const id = await createFlight(db, sample);
+		await db.prepare("UPDATE flights SET currency = 'EUR' WHERE id = ?").bind(id).run();
+		expect((await getFlight(db, id))?.currency).toBe('EUR');
+		expect((await listFlights(db))[0].currency).toBe('EUR');
 	});
 
 	it('reads the airline from the operating_carrier column', async () => {
@@ -150,7 +175,6 @@ describe('bound parameters', () => {
 		cabin: 'business',
 		fareClass: 'W',
 		priceCents: 7391357,
-		currency: 'QXL',
 		pqp: 4242424,
 		pqf: true,
 		flownMiles: 8686868
@@ -160,7 +184,6 @@ describe('bound parameters', () => {
 		marker.departureDate,
 		marker.origin,
 		marker.destination,
-		marker.currency,
 		marker.priceCents,
 		marker.pqp,
 		marker.flownMiles,
@@ -238,13 +261,12 @@ describe('updateFlight', () => {
 			cabin: 'first',
 			fareClass: 'F',
 			priceCents: 0,
-			currency: 'USD',
 			pqp: 0,
 			pqf: false,
 			flownMiles: null
 		};
 		expect(await updateFlight(db, id, changed)).toBe(true);
-		expect(await getFlight(db, id)).toEqual({ id, airline: 'UA', ...changed });
+		expect(await getFlight(db, id)).toEqual({ id, airline: 'UA', currency: 'USD', ...changed });
 	});
 
 	it('changes updated_at and leaves created_at alone', async () => {
@@ -279,7 +301,7 @@ describe('updateFlight', () => {
 	it('throws when the new values break a constraint, and keeps the old row', async () => {
 		const id = await createFlight(db, sample);
 		await expect(updateFlight(db, id, { ...sample, destination: sample.origin })).rejects.toThrow();
-		expect(await getFlight(db, id)).toEqual({ id, airline: 'UA', ...sample });
+		expect(await getFlight(db, id)).toEqual({ id, airline: 'UA', currency: 'USD', ...sample });
 	});
 });
 
@@ -303,7 +325,7 @@ describe('deleteFlight', () => {
 describe('the flights table constraints', () => {
 	// The raw row still has both carrier columns, which the app fills with the airline constant.
 	type RawRow = Partial<
-		Record<keyof FlightInput | 'operatingCarrier' | 'marketingCarrier', unknown>
+		Record<keyof FlightInput | 'operatingCarrier' | 'marketingCarrier' | 'currency', unknown>
 	>;
 
 	const rejected: [string, RawRow][] = [
@@ -353,6 +375,7 @@ describe('the flights table constraints', () => {
 			...sample,
 			operatingCarrier: 'UA',
 			marketingCarrier: 'UA',
+			currency: 'USD',
 			pqf: 1,
 			...overrides
 		} as Record<string, string | number | null>;

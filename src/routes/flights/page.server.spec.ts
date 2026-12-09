@@ -12,7 +12,6 @@ const older: FlightInput = {
 	cabin: 'economy',
 	fareClass: 'Y',
 	priceCents: 10000,
-	currency: 'USD',
 	pqp: 100,
 	pqf: false,
 	flownMiles: null
@@ -24,7 +23,6 @@ const newer: FlightInput = {
 	destination: 'ZZD',
 	flightNumber: null,
 	cabin: 'business',
-	currency: 'EUR',
 	pqf: true,
 	flownMiles: 910
 };
@@ -73,8 +71,8 @@ describe('the flight list page', () => {
 		const { flights } = await callLoad();
 
 		expect(flights).toEqual([
-			{ id: newerId, airline: 'UA', ...newer },
-			{ id: olderId, airline: 'UA', ...older }
+			{ id: newerId, airline: 'UA', currency: 'USD', ...newer },
+			{ id: olderId, airline: 'UA', currency: 'USD', ...older }
 		]);
 	});
 });

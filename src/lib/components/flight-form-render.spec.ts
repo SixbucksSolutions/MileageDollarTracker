@@ -1,7 +1,8 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { render } from 'svelte/server';
 import FlightForm from './FlightForm.svelte';
-import { AIRLINE } from '#lib/deployment.ts';
+import { AIRLINE, CURRENCY } from '#lib/deployment.ts';
 import { emptyFlightFormValues } from '#lib/flight-form.ts';
 
 function html(): string {
@@ -49,5 +50,46 @@ describe('the flight form', () => {
 		const input = /<input\b[^>]*name="flightNumber"[^>]*>/.exec(html())?.[0] ?? '';
 		expect(input).toContain('maxlength="4"');
 		expect(input).toContain('inputmode="numeric"');
+	});
+
+	it('shows the deployment currency in a disabled input that has no name', () => {
+		const body = html();
+		const input = /<input\b[^>]*id="[^"]*-currency"[^>]*>/.exec(body)?.[0] ?? '';
+		expect(CURRENCY).toBe('USD');
+		expect(input).not.toBe('');
+		expect(input).toContain('disabled');
+		expect(input).toContain('value="USD"');
+		expect(input).not.toMatch(/\sname=/);
+		expect(input).toContain('aria-describedby=');
+		expect(body).toContain('Fixed for this deployment.');
+	});
+
+	it('has no field that could submit a currency', () => {
+		expect(html()).not.toMatch(/name="currency"/i);
+	});
+
+	it('labels Price paid, then Currency, then PQP earned', () => {
+		const names = labels(html());
+		const at = names.indexOf('Price paid');
+		expect(names.slice(at, at + 3)).toEqual(['Price paid', 'Currency', 'PQP earned']);
+	});
+
+	it('shows the airport codes in capitals as they are typed', () => {
+		const body = html();
+		for (const name of ['origin', 'destination']) {
+			const input = new RegExp('<input\\b[^>]*name="' + name + '"[^>]*>').exec(body)?.[0] ?? '';
+			expect(input).toContain('class="airport"');
+		}
+		// The class is drawn in capitals by this component's own style, which Svelte scopes to it.
+		const source = readFileSync(new URL('./FlightForm.svelte', import.meta.url), 'utf8');
+		expect(source).toMatch(/\.airport\s*\{[^}]*text-transform:\s*uppercase;/);
+	});
+
+	it('does not capitalize the fields that are not airport codes', () => {
+		const body = html();
+		for (const name of ['flightNumber', 'priceCents', 'pqp', 'flownMiles']) {
+			const input = new RegExp('<input\\b[^>]*name="' + name + '"[^>]*>').exec(body)?.[0] ?? '';
+			expect(input).not.toContain('airport');
+		}
 	});
 });
