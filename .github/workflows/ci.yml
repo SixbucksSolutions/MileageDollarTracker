@@ -3,7 +3,8 @@
 # RFC 2119 keywords; the capitals are load-bearing.
 #
 # Steps: install with the Node version in .nvmrc, then check, lint, test, test again unisolated
-# and build, then a check that the dev bypass is not in the build, then a smoke test of the built Worker under
+# and build, then a check that the dev bypass is not in the build, then a check that the built client
+# has no down-levelled syntax (vite.config.ts builds for ES2025), then a smoke test of the built Worker under
 # "npm run preview", then a NODE_ENV=development build and the same bypass check on it. "npm run dev" runs server code in Node, but
 # "npm run preview" runs the build in workerd, as Cloudflare does, so only the smoke test catches
 # code that works in Node and fails on Workers.
@@ -69,6 +70,8 @@ jobs:
       - run: npm run build
       - name: Check the dev bypass is not in the build
         run: node scripts/check-no-dev-bypass.js
+      - name: Check the built client has no down-levelled syntax
+        run: node scripts/check-es2025-build.js
 
       - name: Smoke test the built Worker under npm run preview
         env:
