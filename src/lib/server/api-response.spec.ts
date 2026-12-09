@@ -47,6 +47,21 @@ describe('problem', () => {
 		});
 	});
 
+	it('adds extension members after the standard ones, and never replaces a standard one', async () => {
+		const response = problem(409, 'Duplicates.', {
+			extensions: { duplicates: [{ index: 1 }], status: 200, detail: 'Fine.', type: 'x' }
+		});
+		const body = await response.json<Record<string, unknown>>();
+		expect(body).toEqual({
+			type: 'about:blank',
+			title: 'Conflict',
+			status: 409,
+			detail: 'Duplicates.',
+			duplicates: [{ index: 1 }]
+		});
+		expect(Object.keys(body)).toEqual(['type', 'title', 'status', 'detail', 'duplicates']);
+	});
+
 	it('keeps a field named __proto__ as an ordinary key of errors', async () => {
 		const response = problem(400, 'Bad.', {
 			errors: Object.fromEntries([['__proto__', 'This field is not part of a flight.']])
@@ -226,6 +241,20 @@ describe('readJson', () => {
 		it('answers 413 when Content-Length lies about a large body', async () => {
 			const result = await readJson(sized(MAX_BODY_BYTES * 3, { 'content-length': '10' }));
 			expect(!result.ok && result.response.status).toBe(413);
+		});
+
+		it('takes a larger limit from the endpoint, such as the bulk import', async () => {
+			const limit = MAX_BODY_BYTES * 4;
+			expect(await readJson(sized(limit), limit)).toEqual({ ok: true, body: [] });
+			const over = await readJson(sized(limit + 1), limit);
+			expect(!over.ok && over.response.status).toBe(413);
+			const declared = await readJson(sized(10, { 'content-length': String(limit + 1) }), limit);
+			expect(!declared.ok && declared.response.status).toBe(413);
+			if (!over.ok) {
+				expect((await over.response.json<{ detail: string }>()).detail).toBe(
+					`The body is larger than ${limit} bytes.`
+				);
+			}
 		});
 
 		it('reads a body of exactly the limit that declares its Content-Length', async () => {

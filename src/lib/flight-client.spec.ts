@@ -22,8 +22,8 @@ const ID = '3f2b8c1e-9d4a-4e7b-8a6c-0b1d2e3f4a5b';
 
 const value: FlightFormValue = {
 	departureDate: '2199-11-30',
-	origin: 'ZZA',
-	destination: 'ZZB',
+	origin: 'ORD',
+	destination: 'DEN',
 	flightNumber: 4321,
 	cabin: 'premium_economy',
 	fareClass: 'Q',
@@ -37,8 +37,8 @@ const value: FlightFormValue = {
 function formData(overrides: Record<string, string | null> = {}): FormData {
 	const fields: Record<string, string | null> = {
 		departureDate: '2199-11-30',
-		origin: 'zza',
-		destination: 'ZZB',
+		origin: 'ord',
+		destination: 'DEN',
 		flightNumber: '4321',
 		cabin: 'premium_economy',
 		fareClass: 'q',
@@ -115,7 +115,8 @@ describe('toRequestBody', () => {
 		['no PQF', { pqf: null }],
 		['zero PQP and a price with no cents', { pqp: '0', priceCents: '12' }],
 		['the lowest flight number', { flightNumber: '1' }],
-		['the highest flight number', { flightNumber: '9999' }]
+		['the highest flight number', { flightNumber: '9999' }],
+		['no cabin, fare class or price', { cabin: '', fareClass: '', priceCents: '' }]
 	])('is accepted by the API’s JSON parser with %s', (_name, overrides) => {
 		const parsed = parseFlightForm(formData(overrides));
 		if (!parsed.ok) throw new Error('The form was refused.');
@@ -128,6 +129,15 @@ describe('toRequestBody', () => {
 		expect(body.priceCents).toBe(123450);
 		expect(body.pqf).toBe(true);
 		expect(toRequestBody({ ...value, flownMiles: null })).toHaveProperty('flownMiles', null);
+	});
+
+	it('sends an unknown cabin, fare class and price as null', () => {
+		const unknown = { ...value, cabin: null, fareClass: null, priceCents: null };
+		expect(JSON.parse(JSON.stringify(toRequestBody(unknown)))).toMatchObject({
+			cabin: null,
+			fareClass: null,
+			priceCents: null
+		});
 	});
 });
 
@@ -155,12 +165,12 @@ describe('createFlight', () => {
 	it('gives the server’s message for each field on a 400, and drops a key that is no field', async () => {
 		const { fn } = fakeFetch(
 			problem(400, {
-				errors: { origin: 'Enter a three-letter airport code, such as AAA.', surprise: 'Hm.' }
+				errors: { origin: 'Enter a three-letter airport code, such as ORD.', surprise: 'Hm.' }
 			})
 		);
 		expect(await createFlight(fn, value)).toEqual({
 			status: 'fieldErrors',
-			errors: { origin: 'Enter a three-letter airport code, such as AAA.' }
+			errors: { origin: 'Enter a three-letter airport code, such as ORD.' }
 		});
 	});
 

@@ -2,7 +2,9 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import {
 	createFlight,
 	deleteFlight,
+	findSavedDuplicates,
 	getFlight,
+	importFlights,
 	listFlights,
 	updateFlight,
 	type FlightInput
@@ -684,5 +686,87 @@ describe('the flights table constraints', () => {
 				)
 				.run()
 		).rejects.toThrow(/NOT NULL/);
+	});
+});
+
+describe('importFlights and findSavedDuplicates', () => {
+	// Fictional flights on one date and route, numbered from 1.
+	const numbered = (count: number): FlightInput[] =>
+		Array.from({ length: count }, (_, i) => ({ ...sample, flightNumber: i + 1 }));
+
+	it('saves every flight and returns them in the order given, with every field', async () => {
+		const inputs: FlightInput[] = [
+			{ ...sample, flightNumber: 2, cabin: null, fareClass: null, priceCents: null },
+			{
+				...sample,
+				flightNumber: 1,
+				pqf: false,
+				flownMiles: null,
+				priceCents: Number.MAX_SAFE_INTEGER
+			},
+			{ ...sample, flightNumber: 3, departureDate: '1901-03-04', cabin: 'first', priceCents: 0 }
+		];
+		const result = await importFlights(db, inputs);
+		if (!result.ok) throw new Error('The import was refused.');
+		expect(result.flights).toHaveLength(3);
+		result.flights.forEach((flight, i) => {
+			expect(flight.id).toMatch(uuidV4);
+			expect(flight).toEqual({ ...inputs[i], id: flight.id, airline: 'UA', currency: 'USD' });
+		});
+		for (const flight of result.flights) expect(await getFlight(db, flight.id)).toEqual(flight);
+	});
+
+	it('does nothing for no flights', async () => {
+		expect(await importFlights(db, [])).toEqual({ ok: true, flights: [] });
+		expect(await findSavedDuplicates(db, [])).toEqual([]);
+		expect(await listFlights(db)).toEqual([]);
+	});
+
+	it('finds each flight that repeats a saved one, naming the earliest saved', async () => {
+		const first = await createFlight(db, { ...sample, flightNumber: 2, pqp: 1 });
+		const later = await createFlight(db, { ...sample, flightNumber: 2, pqp: 2 });
+		// `created_at` has a resolution of one second, so the second one is moved a day later.
+		await db
+			.prepare("UPDATE flights SET created_at = datetime(created_at, '+1 day') WHERE uuid = ?")
+			.bind(later)
+			.run();
+		// A saved flight with no number repeats nothing.
+		await createFlight(db, { ...sample, flightNumber: null });
+		// The airline is not compared, and the price and the cabin do not count.
+		const found = await findSavedDuplicates(db, [
+			...numbered(3),
+			{ ...sample, flightNumber: 2, cabin: null, priceCents: null }
+		]);
+		expect(found).toEqual([
+			{ index: 1, savedId: first },
+			{ index: 3, savedId: first }
+		]);
+	});
+
+	it('saves none when a flight was saved after the caller checked, and names it', async () => {
+		// The caller's check found nothing, and then another request saved one of the flights.
+		const inputs = numbered(5);
+		expect(await findSavedDuplicates(db, inputs)).toEqual([]);
+		const savedId = await createFlight(db, inputs[3]);
+		expect(await importFlights(db, inputs)).toEqual({
+			ok: false,
+			duplicates: [{ index: 3, savedId }]
+		});
+		expect((await listFlights(db)).map((flight) => flight.id)).toEqual([savedId]);
+	});
+
+	it('throws the database’s error, and saves none, when a row breaks a constraint', async () => {
+		const inputs = numbered(3);
+		inputs[2] = { ...inputs[2], origin: 'zz' };
+		await expect(importFlights(db, inputs)).rejects.toThrow(/CHECK constraint failed/);
+		expect(await listFlights(db)).toEqual([]);
+	});
+
+	it('saves a thousand flights in one import', async () => {
+		const result = await importFlights(db, numbered(1000));
+		expect(result.ok && result.flights.map((flight) => flight.flightNumber)).toEqual(
+			numbered(1000).map((input) => input.flightNumber)
+		);
+		expect(await listFlights(db)).toHaveLength(1000);
 	});
 });

@@ -7,15 +7,19 @@
 //   MUST keep answering until nothing calls it. A deployed version's contract MUST NOT change in a
 //   way that breaks a caller. A backwards-compatible change, such as a new optional field, keeps
 //   the date.
-// - `API_VERSION` is the one place the date is written in code. A caller, such as a page, MUST
-//   build a path with the functions here and MUST NOT spell the date out.
-// - The one exception is the name of the folder `src/routes/api/2026-12-09/`, which SvelteKit reads
-//   as the route. A test checks that it equals `API_VERSION`.
+// - The app serves one version. `2026-12-09` was retired when `2026-12-10` replaced it, because the
+//   app's own pages were its only caller (Terry, 2026-12-09), and it answers 404 like any other
+//   version the app does not serve.
+// - `API_VERSION` is the one place the date is written in code. A caller, such as a page or a
+//   test, MUST build a path with the functions here and MUST NOT spell the date out.
+// - The one exception is the name of the folder under `src/routes/api/`, which SvelteKit reads as
+//   the route. A test checks that it equals `API_VERSION`, so a new date is this constant and a
+//   rename of that folder.
 // - This file MUST stay usable from both the client and the server, so it MUST NOT import anything
 //   from `src/lib/server/`.
 
 /** The version of the API this app serves, which is the date its contract was set. */
-export const API_VERSION = '2026-12-09';
+export const API_VERSION = '2026-12-10';
 
 /** The path every call of this version starts with. */
 export const API_BASE = `/api/${API_VERSION}`;
@@ -23,6 +27,11 @@ export const API_BASE = `/api/${API_VERSION}`;
 /** The path of the flight collection: `GET` lists, `POST` creates. */
 export function flightsPath(): string {
 	return `${API_BASE}/flights`;
+}
+
+/** The path of the bulk import: `POST` saves a list of flights, all or none. */
+export function importsPath(): string {
+	return `${flightsPath()}/imports`;
 }
 
 /** The path of one flight: `GET` reads, `PUT` replaces, `DELETE` deletes. */

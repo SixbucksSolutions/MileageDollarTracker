@@ -1,4 +1,5 @@
-// The flight collection of API version 2026-12-09: `GET` lists every flight and `POST` creates one.
+// The flight collection of the current API version: `GET` lists every flight and `POST` creates
+// one. A `POST` does not check for a duplicate; the bulk import does.
 //
 // RFC 2119 keywords; the capitals are load-bearing.
 //

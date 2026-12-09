@@ -67,8 +67,8 @@ describe('the edit page', () => {
 		expect(field('priceCents')).toMatch(/value=""/);
 		expect(body).not.toContain('value="Y"');
 		expect(body).not.toContain('value="123.45"');
-		// The cabin's empty choice is the selected one.
-		expect(body).toMatch(/<option value=""[^>]*selected[^>]*>Choose a cabin<\/option>/);
+		// The cabin's empty choice, "Not known", is the selected one.
+		expect(body).toMatch(/<option value=""[^>]*selected[^>]*>Not known<\/option>/);
 		expect(body).not.toMatch(/<option value="economy"[^>]*selected/);
 		// Every other field keeps its saved value.
 		expect(body).toContain('value="ZZA"');

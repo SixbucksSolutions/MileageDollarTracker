@@ -1,7 +1,7 @@
 import { readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import '#lib/server/test-support/platform.ts';
-import { API_BASE, API_VERSION, flightPath, flightsPath } from '#lib/api.ts';
+import { API_BASE, API_VERSION, flightPath, flightsPath, importsPath } from '#lib/api.ts';
 import { apiEvent, corsHeaders, expectProblem } from '#lib/server/test-support/api-request.ts';
 
 // Every module that serves a path under /api/. The keys are read at build time, so this lists the
@@ -20,6 +20,14 @@ describe('API_VERSION', () => {
 		expect(flightsPath()).toBe(`/api/${API_VERSION}/flights`);
 		expect(flightPath('abc')).toBe(`/api/${API_VERSION}/flights/abc`);
 		expect(flightPath('a/b?c')).toBe(`/api/${API_VERSION}/flights/a%2Fb%3Fc`);
+		expect(importsPath()).toBe(`/api/${API_VERSION}/flights/imports`);
+	});
+
+	it('is the only version folder, so that a retired version is not served', () => {
+		const folders = readdirSync(new URL('./', import.meta.url), { withFileTypes: true })
+			.filter((entry) => entry.isDirectory() && /^\d{4}-\d{2}-\d{2}$/.test(entry.name))
+			.map((entry) => entry.name);
+		expect(folders).toEqual([API_VERSION]);
 	});
 
 	it('names the folder of the routes, so that the two cannot drift', () => {
@@ -29,14 +37,16 @@ describe('API_VERSION', () => {
 		expect(folders).toContain(API_VERSION);
 		expect(paths).toContain(`/src/routes/api/${API_VERSION}/flights/+server.ts`);
 		expect(paths).toContain(`/src/routes/api/${API_VERSION}/flights/[id]/+server.ts`);
+		expect(paths).toContain(`/src/routes/api/${API_VERSION}/flights/imports/+server.ts`);
 	});
 });
 
 describe('every endpoint under /api/', () => {
-	it('lists the flight endpoints and the catch-all, and nothing else', () => {
+	it('lists the flight endpoints, the import and the catch-all, and nothing else', () => {
 		expect(paths).toEqual([
-			'/src/routes/api/2026-12-09/flights/+server.ts',
-			'/src/routes/api/2026-12-09/flights/[id]/+server.ts',
+			`/src/routes/api/${API_VERSION}/flights/+server.ts`,
+			`/src/routes/api/${API_VERSION}/flights/[id]/+server.ts`,
+			`/src/routes/api/${API_VERSION}/flights/imports/+server.ts`,
 			'/src/routes/api/[...rest]/+server.ts'
 		]);
 	});
@@ -78,6 +88,12 @@ describe('the catch-all under /api/', () => {
 
 	it.each([
 		['an unknown version', '/api/2025-01-01/flights', '2025-01-01/flights'],
+		['the retired version 2026-12-09', '/api/2026-12-09/flights', '2026-12-09/flights'],
+		[
+			'the retired version’s import',
+			'/api/2026-12-09/flights/imports',
+			'2026-12-09/flights/imports'
+		],
 		['a version in the future', '/api/2999-12-31/flights/x', '2999-12-31/flights/x'],
 		['a path with no version', '/api/flights', 'flights'],
 		['the API root', '/api/', '']

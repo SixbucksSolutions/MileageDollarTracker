@@ -211,3 +211,121 @@ export async function deleteFlight(db: D1Database, id: string): Promise<boolean>
 	const result = await db.prepare('DELETE FROM flights WHERE uuid = ?').bind(id).run();
 	return result.meta.changes > 0;
 }
+
+/**
+ * A flight of an import that is already saved: its index in the import, and the id of the saved
+ * flight it repeats. A saved flight that has no flight number repeats nothing.
+ */
+export type SavedDuplicate = { index: number; savedId: string };
+
+// The columns that make two flights the same flight. The airline is the deployment's constant, so
+// it is not among them.
+const duplicateColumns = ['departure_date', 'flight_number', 'origin', 'destination'];
+
+/**
+ * The flights as one JSON array, which a statement reads with `json_each` as a single bound
+ * parameter, so that the number of flights does not count against D1's limit of bound parameters
+ * per statement. Each element's keys are the column names, and `pqf` is 1 or 0.
+ */
+function rowsJson(inputs: readonly FlightInput[], ids: readonly string[] = []): string {
+	return JSON.stringify(
+		inputs.map((input, index) => {
+			const values = toParams(input);
+			const row: Record<string, string | number | null> = { uuid: ids[index] ?? null };
+			writeColumns.forEach((column, at) => (row[column] = values[at]));
+			return row;
+		})
+	);
+}
+
+/** True when the flight in the JSON element `j` has the same key as the saved flight `f`. */
+const sameFlight = duplicateColumns
+	.map((column) => `f.${column} = json_extract(j.value, '$.${column}')`)
+	.join(' AND ');
+
+/**
+ * Finds the flights of an import that are already saved: those whose departure date, flight
+ * number, origin and destination equal a saved flight's. It returns one entry for each such
+ * flight, in the import's order, naming the earliest saved flight it repeats. It reads the table
+ * once, whatever the number of flights. Throws when the database fails.
+ */
+export async function findSavedDuplicates(
+	db: D1Database,
+	inputs: readonly FlightInput[]
+): Promise<SavedDuplicate[]> {
+	if (inputs.length === 0) return [];
+	const { results } = await db
+		.prepare(
+			`SELECT CAST(j.key AS INTEGER) AS idx, f.uuid AS uuid FROM json_each(?1) AS j ` +
+				`JOIN flights AS f ON ${sameFlight} ORDER BY idx, f.created_at, f.uuid`
+		)
+		.bind(rowsJson(inputs))
+		.all<{ idx: number; uuid: string }>();
+	const found: SavedDuplicate[] = [];
+	for (const { idx, uuid } of results) {
+		if (found.at(-1)?.index !== idx) found.push({ index: idx, savedId: uuid });
+	}
+	return found;
+}
+
+/** What an import came to: every flight saved, or none because some were already saved. */
+export type ImportResult =
+	{ ok: true; flights: Flight[] } | { ok: false; duplicates: SavedDuplicate[] };
+
+/**
+ * Saves every flight of an import, each under a fresh `crypto.randomUUID()`, or none of them, and
+ * returns the saved flights in the order given.
+ *
+ * The caller MUST have checked every flight and refused one that repeats another of the same
+ * import, and SHOULD have refused the import if `findSavedDuplicates` found any. That check and
+ * this write are separate requests, so a flight saved in between would not be seen by it. The
+ * insert therefore checks again, as it writes: a row that repeats a saved flight gets a null uuid,
+ * which the table's NOT NULL refuses, and D1 then rolls back the whole batch. The insert and the
+ * read that follows it are one D1 batch, which D1 runs as one transaction, so no other write can
+ * land between the check and the insert, and a failure saves nothing. When the insert fails, this
+ * function looks for the duplicates again and returns them, and if it finds none, it throws the
+ * database's error.
+ *
+ * It sends two statements, each with one bound parameter, whatever the number of flights.
+ */
+export async function importFlights(
+	db: D1Database,
+	inputs: readonly FlightInput[]
+): Promise<ImportResult> {
+	if (inputs.length === 0) return { ok: true, flights: [] };
+	const ids = inputs.map(() => crypto.randomUUID());
+	const insertColumns = ['uuid', ...writeColumns];
+	const guardedUuid =
+		`CASE WHEN EXISTS (SELECT 1 FROM flights AS f WHERE ${sameFlight}) ` +
+		`THEN NULL ELSE json_extract(j.value, '$.uuid') END`;
+	const selected = [
+		guardedUuid,
+		...writeColumns.map((column) => `json_extract(j.value, '$.${column}')`)
+	];
+	const insert = db
+		.prepare(
+			`INSERT INTO flights (${insertColumns.join(', ')}) ` +
+				`SELECT ${selected.join(', ')} FROM json_each(?1) AS j ORDER BY j.key`
+		)
+		.bind(rowsJson(inputs, ids));
+	const read = db
+		.prepare(`SELECT ${columns} FROM flights WHERE uuid IN (SELECT value FROM json_each(?1))`)
+		.bind(JSON.stringify(ids));
+
+	let rows: FlightRow[];
+	try {
+		const [, readResult] = await db.batch<FlightRow>([insert, read]);
+		rows = readResult.results;
+	} catch (error) {
+		const duplicates = await findSavedDuplicates(db, inputs);
+		if (duplicates.length > 0) return { ok: false, duplicates };
+		throw error;
+	}
+
+	const byId = new Map(rows.map((row) => [row.uuid, toFlight(row)]));
+	const flights = ids.map((id) => byId.get(id));
+	if (flights.some((flight) => flight === undefined)) {
+		throw new Error('A flight that was just imported cannot be read.');
+	}
+	return { ok: true, flights: flights as Flight[] };
+}
