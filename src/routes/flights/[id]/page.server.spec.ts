@@ -1,0 +1,245 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { isHttpError, isRedirect } from '@sveltejs/kit';
+import { createFlight, getFlight, type FlightInput } from '#lib/server/flights.ts';
+import { startTestDb, type TestDb } from '#lib/server/test-support/miniflare-d1.ts';
+
+// The route reads D1 as `env.DB` from `cloudflare:workers`. Under Vitest that import resolves to the
+// adapter's virtual module, which `vi.mock` does not replace, so the test gives that module the
+// platform it reads from `globalThis` when it is first imported, filled with a real test database.
+const workerEnv = vi.hoisted(() => {
+	const env: { DB?: D1Database } = {};
+	(globalThis as Record<string, unknown>).__sveltekit_cloudflare_platform = { env };
+	return env;
+});
+
+// The route is imported after the platform is in place.
+const { actions, load } = await import('./+page.server.ts');
+
+// Every value is fictional: made-up routes on dates far in the past or the future.
+const sample: FlightInput = {
+	departureDate: '2199-11-30',
+	origin: 'ZZA',
+	destination: 'ZZB',
+	operatingCarrier: 'ZQ',
+	marketingCarrier: 'Z9',
+	cabin: 'premium_economy',
+	fareClass: 'Q',
+	priceCents: 12345,
+	currency: 'EUR',
+	pqp: 678,
+	pqf: true,
+	flownMiles: 910
+};
+
+/** The form fields of a valid edit, different from `sample` in several fields. */
+const validEdit: Record<string, string> = {
+	departureDate: '1901-03-04',
+	origin: 'ZZC',
+	destination: 'ZZD',
+	operatingCarrier: 'ZX',
+	marketingCarrier: 'ZY',
+	cabin: 'business',
+	fareClass: 'J',
+	priceCents: '2,000.50',
+	currency: 'USD',
+	pqp: '1500',
+	pqf: 'on',
+	flownMiles: '2222'
+};
+
+let testDb: TestDb | undefined;
+let db: D1Database;
+
+beforeAll(async () => {
+	testDb = await startTestDb();
+	db = testDb.db;
+	workerEnv.DB = db;
+});
+
+beforeEach(async () => {
+	await testDb?.reset();
+});
+
+afterAll(async () => {
+	await testDb?.dispose();
+});
+
+function formOf(fields: Record<string, string>): FormData {
+	const form = new FormData();
+	for (const [name, value] of Object.entries(fields)) form.set(name, value);
+	return form;
+}
+
+/** A minimal event: only what the route reads, cast to what the handler's type asks for. */
+function eventFor(id: string, fields?: Record<string, string>) {
+	const url = new URL(`https://app.example.test/flights/${id}`);
+	return {
+		params: { id },
+		url,
+		locals: {},
+		request:
+			fields === undefined
+				? new Request(url)
+				: new Request(url, { method: 'POST', body: formOf(fields) })
+	};
+}
+
+type Event = ReturnType<typeof eventFor>;
+type LoadEvent = Parameters<typeof load>[0];
+type ActionEvent = Parameters<typeof actions.update>[0];
+
+const runLoad = (event: Event) => load(event as unknown as LoadEvent);
+const runUpdate = (event: Event) => actions.update(event as unknown as ActionEvent);
+const runDelete = (event: Event) => actions.delete(event as unknown as ActionEvent);
+
+/** Runs a handler that is expected to throw, and returns what it threw. */
+async function thrown(run: () => unknown): Promise<unknown> {
+	try {
+		await run();
+	} catch (e) {
+		return e;
+	}
+	throw new Error('The handler did not throw.');
+}
+
+async function expectNotFound(run: () => unknown) {
+	const e = await thrown(run);
+	expect(isHttpError(e)).toBe(true);
+	expect(isHttpError(e) && e.status).toBe(404);
+}
+
+async function expectRedirectToFlights(run: () => unknown) {
+	const e = await thrown(run);
+	expect(isRedirect(e)).toBe(true);
+	expect(isRedirect(e) && e.status).toBe(303);
+	expect(isRedirect(e) && e.location).toBe('/flights');
+}
+
+const badIds = ['1.5', '0', '-1', 'abc', '1e3', '01', '+1', ' 1', '1 ', '', '9007199254740992'];
+
+describe('load', () => {
+	it('returns the saved flight as the form’s text', async () => {
+		const id = await createFlight(db, sample);
+		const data = await runLoad(eventFor(String(id)));
+		expect(data).toEqual({
+			values: {
+				departureDate: '2199-11-30',
+				origin: 'ZZA',
+				destination: 'ZZB',
+				operatingCarrier: 'ZQ',
+				marketingCarrier: 'Z9',
+				cabin: 'premium_economy',
+				fareClass: 'Q',
+				priceCents: '123.45',
+				currency: 'EUR',
+				pqp: '678',
+				pqf: 'on',
+				flownMiles: '910'
+			}
+		});
+	});
+
+	it.each(badIds)('answers 404 to the id %j', async (id) => {
+		await createFlight(db, sample);
+		await expectNotFound(() => runLoad(eventFor(id)));
+	});
+
+	it('answers 404 to an id that is not saved', async () => {
+		await expectNotFound(() => runLoad(eventFor('999')));
+	});
+});
+
+describe('update action', () => {
+	it('saves a valid submission and redirects 303 to /flights', async () => {
+		const id = await createFlight(db, sample);
+		await expectRedirectToFlights(() => runUpdate(eventFor(String(id), validEdit)));
+		expect(await getFlight(db, id)).toEqual({
+			id,
+			departureDate: '1901-03-04',
+			origin: 'ZZC',
+			destination: 'ZZD',
+			operatingCarrier: 'ZX',
+			marketingCarrier: 'ZY',
+			cabin: 'business',
+			fareClass: 'J',
+			priceCents: 200050,
+			currency: 'USD',
+			pqp: 1500,
+			pqf: true,
+			flownMiles: 2222
+		});
+	});
+
+	it('answers 400 with the errors and the submitted values, and changes nothing', async () => {
+		const id = await createFlight(db, sample);
+		const before = await getFlight(db, id);
+		const bad = { ...validEdit, origin: 'Z', priceCents: 'abc', pqf: '' };
+		const result = (await runUpdate(eventFor(String(id), bad))) as {
+			status: number;
+			data: { errors: Record<string, string>; values: Record<string, string> };
+		};
+		expect(result.status).toBe(400);
+		expect(Object.keys(result.data.errors).sort()).toEqual(['origin', 'priceCents']);
+		expect(result.data.values.origin).toBe('Z');
+		expect(result.data.values.priceCents).toBe('abc');
+		expect(result.data.values.destination).toBe('ZZD');
+		expect(await getFlight(db, id)).toEqual(before);
+	});
+
+	it.each(badIds)('answers 404 to the id %j', async (id) => {
+		const saved = await createFlight(db, sample);
+		await expectNotFound(() => runUpdate(eventFor(id, validEdit)));
+		expect((await getFlight(db, saved))?.origin).toBe('ZZA');
+	});
+
+	it('answers 404 to a valid submission for an id that is not saved', async () => {
+		await expectNotFound(() => runUpdate(eventFor('999', validEdit)));
+	});
+
+	it('answers 404, not 400, to a bad submission for an id that is not saved', async () => {
+		await expectNotFound(() => runUpdate(eventFor('999', { ...validEdit, origin: 'Z' })));
+	});
+});
+
+describe('delete action', () => {
+	it('answers 400 without the confirmation and deletes nothing', async () => {
+		const id = await createFlight(db, sample);
+		const result = (await runDelete(eventFor(String(id), {}))) as {
+			status: number;
+			data: { deleteError: string };
+		};
+		expect(result.status).toBe(400);
+		expect(result.data.deleteError).toMatch(/confirm/);
+		expect(await getFlight(db, id)).not.toBeNull();
+	});
+
+	it('answers 400 to a confirmation with any other value', async () => {
+		const id = await createFlight(db, sample);
+		const result = (await runDelete(eventFor(String(id), { confirm: 'no' }))) as {
+			status: number;
+		};
+		expect(result.status).toBe(400);
+		expect(await getFlight(db, id)).not.toBeNull();
+	});
+
+	it('deletes with the confirmation and redirects 303 to /flights', async () => {
+		const id = await createFlight(db, sample);
+		const other = await createFlight(db, { ...sample, origin: 'ZZE' });
+		await expectRedirectToFlights(() => runDelete(eventFor(String(id), { confirm: 'yes' })));
+		expect(await getFlight(db, id)).toBeNull();
+		expect(await getFlight(db, other)).not.toBeNull();
+	});
+
+	it('answers 404 to an id that is not saved, and to a second delete', async () => {
+		const id = await createFlight(db, sample);
+		await expectRedirectToFlights(() => runDelete(eventFor(String(id), { confirm: 'yes' })));
+		await expectNotFound(() => runDelete(eventFor(String(id), { confirm: 'yes' })));
+		await expectNotFound(() => runDelete(eventFor('999', { confirm: 'yes' })));
+	});
+
+	it.each(badIds)('answers 404 to the id %j', async (id) => {
+		const saved = await createFlight(db, sample);
+		await expectNotFound(() => runDelete(eventFor(id, { confirm: 'yes' })));
+		expect(await getFlight(db, saved)).not.toBeNull();
+	});
+});
