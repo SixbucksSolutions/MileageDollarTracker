@@ -74,6 +74,9 @@ holds secrets `CLOUDFLARE_API_TOKEN` and `ACCESS_ALLOWED_EMAIL` and variables
   workflow changes are checked by YAML parsing, review and their first real run.
 - **GitHub's API does not serve a job summary.** A value an agent needs from a workflow run MUST
   also go to the run's log.
+- **Terry's United activity CSV, going back to 2021, is on the laptop and the keeper can reach it**
+  (Terry, 2026-12-09). It is v0.03's input. When v0.03 starts, the architect SHOULD ask the keeper
+  for its header row first, and the file itself MUST go only into `data/`.
 - **The Google OAuth consent screen's publishing status was never confirmed.** It mattered only for
   the demo's second account, and the demo passed.
 
