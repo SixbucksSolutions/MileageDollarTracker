@@ -87,6 +87,12 @@ holds secrets `CLOUDFLARE_API_TOKEN` and `ACCESS_ALLOWED_EMAIL` and variables
   operating carrier, cabin or fare class. Terry decided on 2026-12-09, on the architect's
   recommendation, that v0.03's first story MUST add a `flight_number` column and make those three
   and the price optional, and that v0.02 stays as laid out. Epic card #4 records it.
+- **United's web activity page has more detail than the CSV, but only back to about July 2026**
+  (Terry, 2026-12-09). Each flight's detail adds the fare class (`E Class`, `T Class`), a ticket
+  number shared by the segments of one ticket, and the miles earned. It still has no operating
+  carrier or price. A ticket number is an account detail and MUST NOT be committed. The page also
+  lists non-flight activity that earns PQP with PQF 0, such as an Economy Plus purchase, so
+  v0.05's yearly totals MUST count it; epic card #6 records that.
 - **The Google OAuth consent screen's publishing status was never confirmed.** It mattered only for
   the demo's second account, and the demo passed.
 
