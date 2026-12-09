@@ -145,7 +145,9 @@ airports from that table as a code is typed, but no page uses it yet; the flight
 
 The parser for United's activity CSV (card #43) is `src/lib/activity-csv.ts`, a pure function of the
 file's text, for the browser. Nothing uses it yet; the import page will (#47). It was built against
-the documented format and fictional rows, and has not yet been run on the real file.
+the documented format and has been run over the real file on the host, which it read with no bad
+row. The real format is a double-quoted header and double-quoted fields, `YYYY-MM-DD` dates and
+numbers with one decimal place, and a format difference MUST be fixed in the parser's constants.
 `node scripts/activity-counts.js <file>` runs it over a file and prints only counts, and `--types`
 adds the file's Activity Type values, which MUST NOT be pasted anywhere.
 

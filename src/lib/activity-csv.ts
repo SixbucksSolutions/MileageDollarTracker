@@ -6,9 +6,11 @@
 //   know about airports, the airline constant, the database, Node or the DOM. Whether an airport is
 //   in the table, whether the carrier is the deployment's airline and whether a flight is a
 //   duplicate belong to the import page.
-// - It was written against the documented format and a fictional file, not yet against the real
-//   one. What the real file does differently MUST be fixed here, in the constants and the small
-//   functions named below, without restructuring.
+// - It was written against the documented format, and has been run over the real file on the
+//   host, which it reads with no bad row. The real format is a double-quoted header and
+//   double-quoted fields, `YYYY-MM-DD` dates and numbers with one decimal place. What a later file
+//   does differently MUST be fixed here, in the constants and the small functions named below,
+//   without restructuring.
 //
 // The file
 //
@@ -25,15 +27,18 @@
 //
 // A row's kind, decided in this order
 //
-// 1. A Description that has the shape of a flight, `<carrier> <number> <origin> - <destination>`,
-//    makes a flight, whatever the Activity Type says. Extra spaces are ignored, the carrier is two
-//    characters (letters, or a letter and a digit), the flight number is 1 to 4 digits and is
-//    returned as an integer, and each airport is three letters. Carrier and airports are returned
-//    in capitals. A flight needs a readable date, PQP and PQF, or it is a bad row.
-// 2. A row that is not a flight and whose Activity Type matches FLIGHT_ACTIVITY_TYPE is a bad row,
-//    because United calls it a flight and its Description cannot be read as one.
-// 3. A row that is not a flight and whose PQP is not 0 is non-flight activity that earns PQP. It
-//    needs a readable date and PQP.
+// 1. A row whose Activity Type matches FLIGHT_ACTIVITY_TYPE and whose Description has the shape of
+//    a flight, `<carrier> <number> <origin> - <destination>`, is a flight. Extra spaces are
+//    ignored, the carrier is two characters (letters, or a letter and a digit), the flight number
+//    is 1 to 4 digits and is returned as an integer, and each airport is three letters. Carrier
+//    and airports are returned in capitals. A flight needs a readable date, PQP and PQF, or it is
+//    a bad row.
+// 2. A row whose Activity Type matches FLIGHT_ACTIVITY_TYPE and whose Description is not a flight
+//    is a bad row, because United calls it a flight and its Description cannot be read as one.
+// 3. A row under any other Activity Type, a blank one included, is never a flight and is never
+//    refused for its Description, however much the Description looks like a flight: a seat
+//    purchase or an award redemption MAY be described by its flight. If its PQP is not 0 it is
+//    non-flight activity that earns PQP, which needs a readable date and PQP.
 // 4. Every other row is other activity. A PQP that is not a number makes a bad row at step 3.
 //
 // The values
@@ -116,7 +121,7 @@ type DateFormat = {
 export const DATE_FORMATS: readonly DateFormat[] = [
 	{
 		name: 'YYYY-MM-DD, with an optional time after it',
-		pattern: /^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T ]\d.*)?$/,
+		pattern: /^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T ]\d{1,2}:\d{2}(?::\d{2})?)?$/,
 		read: (m) => [Number(m[1]), Number(m[2]), Number(m[3])]
 	},
 	{
@@ -172,7 +177,7 @@ export function parseActivityDate(text: string): string | null {
 
 /** A PQP or PQF cell as a number, 0 for a blank one, or `null` when it is not a number. */
 export function parseActivityNumber(text: string): number | null {
-	const trimmed = text.trim().replace('−', '-');
+	const trimmed = text.trim().replaceAll('\u2212', '-');
 	if (trimmed === '') return 0;
 	if (!NUMBER.test(trimmed)) return null;
 	const value = Number(trimmed.replaceAll(',', ''));
@@ -253,7 +258,7 @@ type RawRecord = {
  * rest of that line is dropped. An unclosed quote takes the rest of the text.
  */
 function splitRecords(text: string): RawRecord[] {
-	const source = text.startsWith('﻿') ? text.slice(1) : text;
+	const source = text.startsWith('\uFEFF') ? text.slice(1) : text;
 	const records: RawRecord[] = [];
 	let fields: string[] = [];
 	let field = '';
@@ -397,7 +402,9 @@ export function parseActivityCsv(text: string): ActivityParse {
 		const pqpText = cell('PQP');
 		const pqp = parseActivityNumber(pqpText);
 
-		if (flight) {
+		const flightType = activityType !== null && FLIGHT_ACTIVITY_TYPE.test(activityType);
+
+		if (flight && flightType) {
 			const date = parseActivityDate(cell('Transaction Date'));
 			if (date === null) {
 				bad('The Transaction Date is not a date in a known format.');
@@ -440,7 +447,7 @@ export function parseActivityCsv(text: string): ActivityParse {
 			continue;
 		}
 
-		if (activityType !== null && FLIGHT_ACTIVITY_TYPE.test(activityType)) {
+		if (flightType) {
 			bad('The activity is a flight, but its Description is not a carrier, a number and a route.');
 			continue;
 		}

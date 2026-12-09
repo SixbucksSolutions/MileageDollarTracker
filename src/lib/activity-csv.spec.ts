@@ -174,15 +174,56 @@ describe('non-flight activity that earns PQP', () => {
 });
 
 describe('a flight', () => {
-	it('is recognised by its Description first, whatever the Activity Type says', () => {
+	it('needs a flight Activity Type as well as a flight Description', () => {
 		const rows = rowsOf(
 			[
 				HEADER,
-				row('2099-01-01', 'Something nobody has seen', 'ZZ 9999 AAA - BBB', '1', '500'),
-				row('2099-01-01', '', 'ZZ 9999 AAA - BBB', '1', '500')
+				row('2099-01-01', 'Airline', 'ZZ 9999 AAA - BBB', '1.0', '500.0'),
+				row('2099-01-01', 'Flight', 'ZZ 9999 AAA - BBB', '1', '500')
 			].join('\n')
 		);
 		expect(rows.map((r) => r.kind)).toEqual(['flight', 'flight']);
+	});
+
+	it('is non-flight PQP activity, not a flight, under another Activity Type, whatever the Description', () => {
+		const rows = rowsOf(
+			[
+				HEADER,
+				row('2099-01-01', 'Non-Air', 'ZZ 9999 AAA - BBB', '0.0', '50.0'),
+				row('2099-01-02', 'Award', 'ZZ 9999 AAA - BBB', '0.0', '50.0'),
+				row('2099-01-03', '', 'ZZ 9999 AAA - BBB', '1.0', '500.0'),
+				row('2099-01-04', 'Something nobody has seen', 'ZZ 9999 AAA - BBB', '1', '500')
+			].join('\n')
+		);
+		expect(rows).toMatchObject([
+			{ kind: 'pqp-activity', line: 2, activityType: 'Non-Air', description: 'ZZ 9999 AAA - BBB' },
+			{ kind: 'pqp-activity', line: 3, activityType: 'Award' },
+			{ kind: 'pqp-activity', line: 4, activityType: '', pqp: 500 },
+			{ kind: 'pqp-activity', line: 5 }
+		]);
+	});
+
+	it('is other activity, not a flight, under another Activity Type when its PQP is 0 or blank', () => {
+		const rows = rowsOf(
+			[
+				HEADER,
+				row('2099-01-01', 'Award', 'ZZ 9999 AAA - BBB', '0.0', '0.0'),
+				row('2099-01-02', 'Non-Air', 'ZZ 9999 AAA - BBB', '0.0', ''),
+				row('2099-01-03', '', 'ZZ 9999 AAA - BBB', '', '0')
+			].join('\n')
+		);
+		expect(rows.map((r) => r.kind)).toEqual(['other', 'other', 'other']);
+	});
+
+	it('is a bad row under another Activity Type only for an unreadable date or PQP', () => {
+		const rows = rowsOf(
+			[
+				HEADER,
+				row('nope', 'Non-Air', 'ZZ 9999 AAA - BBB', '0.0', '50.0'),
+				row('2099-01-01', 'Award', 'ZZ 9999 AAA - BBB', '0.0', 'x')
+			].join('\n')
+		);
+		expect(rows.map((r) => r.kind)).toEqual(['bad', 'bad']);
 	});
 
 	it('ignores extra white space and lower case, and returns capitals', () => {
@@ -368,6 +409,7 @@ describe('dates', () => {
 			['2099-1-2', '2099-01-02'],
 			['2099-01-02T10:30:00', '2099-01-02'],
 			['2099-01-02 10:30', '2099-01-02'],
+			['2099-01-02 9:05:07', '2099-01-02'],
 			['2099/01/02', '2099-01-02'],
 			['1/2/2099', '2099-01-02'],
 			['01/02/2099', '2099-01-02'],
@@ -399,6 +441,9 @@ describe('dates', () => {
 			'Foo 2, 2099',
 			'Ma 2, 2099',
 			'99-01-02',
+			'2099-01-02 junk',
+			'2099-01-02T10',
+			'2099-01-02 10:30 junk',
 			'',
 			'tomorrow'
 		];
@@ -487,7 +532,7 @@ describe('the header', () => {
 	it('refuses an empty file, and one of only blank lines', () => {
 		expect(refusal('')).toMatch(/^The file has no header row\./);
 		expect(refusal('\n\r\n\n')).toMatch(/^The file has no header row\./);
-		expect(refusal('﻿')).toMatch(/^The file has no header row\./);
+		expect(refusal('\uFEFF')).toMatch(/^The file has no header row\./);
 	});
 
 	it('refuses a header that cannot be read', () => {
@@ -526,14 +571,36 @@ describe('the header', () => {
 });
 
 describe('the real format, written with fictional values', () => {
-	// Activity Type is Airline, Non-Air or Award, PQF and PQP have one decimal place, and dates are
-	// YYYY-MM-DD.
+	// Every field, the header included, is in double quotes. Activity Type is Airline, Non-Air or
+	// Award, PQF and PQP have one decimal place, and dates are YYYY-MM-DD.
+	const quoted = (...fields: string[]) => fields.map((field) => `"${field}"`).join(',');
+
 	it('reads a full row of each of the three kinds', () => {
 		const text = [
-			HEADER,
-			'2099-01-01,Airline,ZZ 9999 AAA - BBB,1.0,123.0,1000.0,1.0,0.0,1500',
-			'2099-01-02,Non-Air,A fictional purchase,0.0,45.0,0.0,0.0,0.0,0',
-			'2099-01-03,Award,A fictional award,0.0,0.0,0.0,0.0,0.0,250'
+			quoted(...REQUIRED_COLUMNS),
+			quoted(
+				'2099-01-01',
+				'Airline',
+				'ZZ 9999 AAA - BBB',
+				'1.0',
+				'123.0',
+				'1000.0',
+				'1.0',
+				'0.0',
+				'1500'
+			),
+			quoted(
+				'2099-01-02',
+				'Non-Air',
+				'A fictional purchase',
+				'0.0',
+				'45.0',
+				'0.0',
+				'0.0',
+				'0.0',
+				'0'
+			),
+			quoted('2099-01-03', 'Award', 'A fictional award', '0.0', '0.0', '0.0', '0.0', '0.0', '250')
 		].join('\n');
 		expect(rowsOf(text)).toEqual([
 			{
@@ -576,7 +643,7 @@ describe('the file', () => {
 	});
 
 	it('reads a byte-order mark', () => {
-		expect(rowsOf('﻿' + body.join('\n'))).toEqual(rowsOf(body.join('\n')));
+		expect(rowsOf('\uFEFF' + body.join('\n'))).toEqual(rowsOf(body.join('\n')));
 	});
 
 	it('ignores a trailing blank line, one or several, in either line ending', () => {
@@ -600,7 +667,7 @@ describe('the file', () => {
 		expect(rowsOf(HEADER)).toEqual([]);
 		expect(rowsOf(HEADER + '\n')).toEqual([]);
 		expect(rowsOf(HEADER + '\r\n')).toEqual([]);
-		expect(rowsOf('﻿' + HEADER + '\r\n')).toEqual([]);
+		expect(rowsOf('\uFEFF' + HEADER + '\r\n')).toEqual([]);
 	});
 
 	it('reads the last row without a line ending', () => {

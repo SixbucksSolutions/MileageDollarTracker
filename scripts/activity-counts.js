@@ -8,6 +8,8 @@
 //
 // - The default output MUST NOT print any value from the file: only counts, line numbers and the
 //   parser's reasons, which hold no value from the file.
+// - The exit code is 0 when the file was parsed, bad rows included, 1 for a usage or read error and
+//   2 when the file is refused.
 // - `--types` prints the Activity Type values with their counts. They are the file's content, so the
 //   output of that flag MUST NOT be pasted into a card, a commit, a PR or a message.
 import { readFile } from 'node:fs/promises';
