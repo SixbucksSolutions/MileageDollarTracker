@@ -54,9 +54,9 @@ numbers no longer match its version: #3 to #9 are v0.02 to v0.08, and #10 is v1.
 - **Agents SHOULD make heavy use of subagents**, at whatever model and effort suits each piece of
   work, and an epic's report SHOULD give the peak number of subagents running at once in each turn
   (Terry, 2026-12-09).
-- **Only Terry moves a card to Completed.** The board refuses that move from an agent (HTTP 403), so
-  an agent that has checked a card's "Done when" MUST leave it in Ready For Review with a comment
-  saying what it checked.
+- **Only Terry moves a card into Completed or out of Needs Terry.** The board refuses both moves from
+  an agent (HTTP 403). An agent that has checked a card's "Done when" MUST leave the card where it
+  is, with a comment saying what it checked, and MUST NOT try to get around the refusal.
 - **Work SHOULD map to a card.** A change with no card SHOULD say why in its PR.
 
 ## Privacy: the repository is public
