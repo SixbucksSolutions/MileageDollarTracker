@@ -4,6 +4,38 @@
 		<meta charset="utf-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
 		<meta name="text-scale" content="scale" />
+		<!--
+			Refuses a browser that lacks ECMAScript 2025 (README, Stack table). RFC 2119 keywords; the
+			capitals are load-bearing. This script MUST stay before SvelteKit's head placeholder and before
+			the body, so it runs before the app's own script. It MUST be plain ES5 syntax, because it has
+			to run in the browsers that it refuses. It MUST NOT carry personal data. The app sets no Content
+			Security Policy; if it ever does, this script MUST be allowed by hash, not by unsafe-inline.
+			On a failed check, the script writes the notice and then an open plaintext element, which makes
+			the parser read the rest of the document as text, so no later script, including SvelteKit's
+			start script, ever runs. src/app-es2025-check.spec.ts reads this script from this file.
+		-->
+		<script>
+			function mdtSupportsEcmaScript2025(scope) {
+				try {
+					return (
+						typeof scope.Promise.try === 'function' &&
+						typeof scope.Iterator.prototype.map === 'function' &&
+						typeof scope.Set.prototype.union === 'function' &&
+						typeof scope.RegExp.escape === 'function'
+					);
+				} catch (error) {
+					return false;
+				}
+			}
+
+			if (typeof globalThis === 'undefined' || !mdtSupportsEcmaScript2025(globalThis)) {
+				document.write(
+					'<p role="alert" style="margin:0;padding:0.75rem 1rem;border:2px solid #8b0000;background:#fff0f0;color:#5c0000;font-weight:bold">' +
+						'This app needs a current version of Chrome, or iOS 27.2 or later on an iPhone or iPad. Update your browser and reload the page.' +
+						'</p><plaintext hidden>'
+				);
+			}
+		</script>
 		%sveltekit.head%
 	</head>
 	<body data-sveltekit-preload-data="hover">

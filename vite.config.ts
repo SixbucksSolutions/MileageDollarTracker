@@ -3,6 +3,10 @@ import adapter from '@sveltejs/adapter-cloudflare';
 import { sveltekit } from '@sveltejs/kit/vite';
 
 export default defineConfig({
+	build: {
+		// ECMAScript 2025, so that nothing is down-levelled. src/app.html refuses a browser without it.
+		target: 'es2025'
+	},
 	plugins: [
 		sveltekit({
 			compilerOptions: {
