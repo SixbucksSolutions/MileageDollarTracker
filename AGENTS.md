@@ -90,8 +90,9 @@ numbers no longer match its version: #3 to #9 are v0.02 to v0.08, and #10 is v1.
 - **A file in `static/`, a built asset and a prerendered page MUST NOT carry personal data.** They
   are served before the Worker's token check runs, so only Access protects them. A route that
   reads personal data MUST NOT be prerendered.
-- **A dev-only bypass of the token check MUST be keyed on SvelteKit's `dev` from
-  `$app/environment`, never on `import.meta.env.DEV` or `NODE_ENV`**, and CI MUST fail if the
+- **A dev-only bypass of the token check MUST be keyed on SvelteKit's `dev` from `$app/env`**
+  (`$app/environment` is deprecated in SvelteKit 3.5), **never on `import.meta.env.DEV` or
+  `NODE_ENV`**, and CI MUST fail if the
   built Worker contains it. `import.meta.env.DEV` follows `NODE_ENV`, so a build with
   `NODE_ENV=development` would ship the bypass (found in review of S05, 2026-12-09).
 
