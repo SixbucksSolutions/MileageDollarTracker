@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { MARKS, findDownlevelling } from './downlevel-helpers.js';
+import {
+	MARKS,
+	NATIVE_SYNTAX,
+	findDownlevelling,
+	findMissingNativeSyntax
+} from './downlevel-helpers.js';
 
 // Fixtures with a known helper, so that the scanner is shown to find something. The first is the
 // minified class-field helper that a build with an older target produced from this project's own
@@ -36,5 +41,31 @@ describe('the down-levelling scanner', () => {
 			const hit = Object.values(FIXTURES).some((text) => mark.pattern.test(text));
 			expect(hit, `No fixture matches the mark for ${mark.name}.`).toBe(true);
 		}
+	});
+});
+
+describe('the native syntax control', () => {
+	const NATIVE = 'var o=a?.b;n??=t();class A{#a=1;get a(){return this.#a}}';
+	// What an older target produces: the same code with each construct lowered inline.
+	const LOWERED = 'var o=a==null?void 0:a.b;n??(n=t());class A{constructor(){_a.set(this,1)}}';
+
+	it('passes on code that has all of the native syntax', () => {
+		expect(findMissingNativeSyntax(NATIVE)).toEqual([]);
+	});
+
+	it('fails on code that has none of it, and names each missing construct', () => {
+		expect(findMissingNativeSyntax(LOWERED)).toEqual(NATIVE_SYNTAX.map((syntax) => syntax.name));
+	});
+
+	it.each([
+		['optional chaining', 'n??=t();this.#a'],
+		['logical nullish assignment', 'a?.b;this.#a'],
+		['private field access', 'a?.b;n??=t()']
+	])('names %s when only it is missing', (name, text) => {
+		expect(findMissingNativeSyntax(text)).toEqual([name]);
+	});
+
+	it('does not take a conditional expression for optional chaining', () => {
+		expect(findMissingNativeSyntax('a?.5:1;n??=t();this.#a')).toEqual(['optional chaining']);
 	});
 });

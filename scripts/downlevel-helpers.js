@@ -8,6 +8,11 @@
 // the helpers' directives and error messages, and the shape of the class-field helper, and also for
 // the helpers' own names, which survive when a build is not minified.
 //
+// Oxc lowers some syntax inline, with no helper function, so the marks cannot see it. For that,
+// NATIVE_SYNTAX lists syntax that a build for ES2025 keeps and an older target removes, and the
+// scan MUST fail unless the built client contains every one of them. "==null?void 0:" MUST NOT be
+// added as a mark, because the clean ES2025 build contains it once.
+//
 // The list MUST NOT match code that ES2025 output legitimately contains. A mark that does, such as
 // a bare "writable:!0" descriptor, which Svelte's own proxy code has, MUST NOT be added.
 // scripts/downlevel-helpers.spec.js proves that each mark finds something and that clean code is not flagged.
@@ -37,4 +42,22 @@ export const MARKS = [
  */
 export function findDownlevelling(text) {
 	return MARKS.filter((mark) => mark.pattern.test(text)).map((mark) => mark.name);
+}
+
+// Syntax that the built client keeps at ES2025 and loses at an older target: optional chaining is
+// gone at es2018, "??=" at es2020 and a private field read at es2021. A "?." followed by a digit is a
+// conditional expression, not optional chaining.
+export const NATIVE_SYNTAX = [
+	{ name: 'optional chaining', pattern: /\?\.[A-Za-z_$([]/ },
+	{ name: 'logical nullish assignment', pattern: /\?\?=/ },
+	{ name: 'private field access', pattern: /this\.#/ }
+];
+
+/**
+ * Returns the names of the native syntax that the text lacks, empty when it has all of it.
+ * @param {string} text
+ * @returns {string[]}
+ */
+export function findMissingNativeSyntax(text) {
+	return NATIVE_SYNTAX.filter((syntax) => !syntax.pattern.test(text)).map((syntax) => syntax.name);
 }

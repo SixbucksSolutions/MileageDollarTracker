@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { createContext, runInContext } from 'node:vm';
+import { parse } from 'acorn';
 import { describe, expect, it } from 'vitest';
 
 // The check is the inline script in src/app.html. These tests read it from there and run it in a
@@ -41,8 +42,9 @@ describe('the ECMAScript 2025 check in src/app.html', () => {
 	});
 
 	it('is plain ES5 syntax, so that the browsers it refuses can run it', () => {
-		const modern = /=>|\bconst\b|\blet\b|`|\bclass\b|\basync\b|\.\.\.|\?\.|\?\?/;
-		expect(script).not.toMatch(modern);
+		expect(() => parse(script, { ecmaVersion: 5 })).not.toThrow();
+		// The parser can refuse what it is meant to refuse, so the test is not vacuous.
+		expect(() => parse('const a = () => 1;', { ecmaVersion: 5 })).toThrow();
 	});
 
 	it('carries no personal data and no network call', () => {
@@ -88,7 +90,7 @@ describe('the ECMAScript 2025 check in src/app.html', () => {
 		expect(writes[0]).toContain(NOTICE);
 	});
 
-	it('uses the same wording as the noscript notice in tone: a bold alert paragraph', () => {
+	it("uses the noscript notice's alert styling", () => {
 		const layout = readFileSync(new URL('./routes/+layout.svelte', import.meta.url), 'utf8');
 		expect(layout).toContain('<p class="notice" role="alert">');
 		const colors = ['#8b0000', '#fff0f0', '#5c0000'];

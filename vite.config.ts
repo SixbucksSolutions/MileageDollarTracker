@@ -5,6 +5,7 @@ import { sveltekit } from '@sveltejs/kit/vite';
 export default defineConfig({
 	build: {
 		// ECMAScript 2025, so that nothing is down-levelled. src/app.html refuses a browser without it.
+		// Vite's cssTarget follows this target, so CSS is not prefixed or lowered for older browsers.
 		target: 'es2025'
 	},
 	plugins: [
