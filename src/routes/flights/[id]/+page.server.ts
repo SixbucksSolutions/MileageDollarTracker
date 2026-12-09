@@ -19,5 +19,6 @@ export const load: PageServerLoad = async ({ params }) => {
 	const id = parseFlightId(params.id);
 	const flight = await getFlight(env.DB, id);
 	if (flight === null) error(404, 'Flight not found.');
-	return { values: flightToFormValues(flight) };
+	// The stored currency, which `getFlight` reads as `CURRENCY` when it is null. Saving keeps it.
+	return { values: flightToFormValues(flight), currency: flight.currency };
 };

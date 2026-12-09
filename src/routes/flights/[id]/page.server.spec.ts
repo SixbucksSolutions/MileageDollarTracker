@@ -103,8 +103,17 @@ describe('load', () => {
 				pqp: '678',
 				pqf: 'on',
 				flownMiles: '910'
-			}
+			},
+			currency: 'USD'
 		});
+	});
+
+	it('returns the flight’s own stored currency, and USD for a null one', async () => {
+		const id = await createFlight(db, sample);
+		await db.prepare("UPDATE flights SET currency = 'EUR' WHERE uuid = ?").bind(id).run();
+		expect(await runLoad(eventFor(id))).toMatchObject({ currency: 'EUR' });
+		await db.prepare('UPDATE flights SET currency = NULL WHERE uuid = ?').bind(id).run();
+		expect(await runLoad(eventFor(id))).toMatchObject({ currency: 'USD' });
 	});
 
 	it('shows an empty flight number for a flight saved without one, so that the form asks for it', async () => {

@@ -21,9 +21,11 @@ afterAll(async () => {
 	await testDb?.dispose();
 });
 
-// The statements the v0.02 code issues, word for word as `src/lib/server/flights.ts` builds them on
-// `main` before this migration. That code is still deployed while the deploy workflow migrates the
-// database, so it MUST keep working against the rebuilt table.
+// The statements the v0.02 code issues, word for word as `src/lib/server/flights.ts` at commit
+// 0f4cbab builds them, captured by running that file's five functions against a database that
+// records each SQL text. `git show 0f4cbab:src/lib/server/flights.ts` shows the source to check
+// them against. That code is still deployed while the deploy workflow migrates the database, so it
+// MUST keep working against the rebuilt table.
 const v002 = {
 	list: 'SELECT uuid, departure_date, origin, destination, operating_carrier, flight_number, cabin, fare_class, price_cents, currency, pqp, pqf, flown_miles FROM flights ORDER BY departure_date DESC, created_at DESC, uuid',
 	get: 'SELECT uuid, departure_date, origin, destination, operating_carrier, flight_number, cabin, fare_class, price_cents, currency, pqp, pqf, flown_miles FROM flights WHERE uuid = ?',
