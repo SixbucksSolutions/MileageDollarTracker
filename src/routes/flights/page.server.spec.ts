@@ -93,7 +93,11 @@ describe('the flight list page', () => {
 			);
 		}
 
-		const props = { data, params: {}, form: null };
+		const props = {
+			data: { ...data, schema: { ok: true as const, version: 4 } },
+			params: {},
+			form: null
+		};
 		const body = render(Page, { props }).body;
 		// Every flight address is `/flights/new` or `/flights/<uuid>`, and none is an integer.
 		const addresses = [...body.matchAll(/\/flights\/([^"?#\s]*)/g)].map((match) => match[1]);
