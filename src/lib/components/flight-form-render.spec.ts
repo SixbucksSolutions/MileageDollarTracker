@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { render } from 'svelte/server';
 import FlightForm from './FlightForm.svelte';
 import { AIRLINE, CURRENCY } from '#lib/deployment.ts';
-import { emptyFlightFormValues, type FlightFormErrors } from '#lib/flight-form.ts';
+import { searchAirports } from '#lib/airports.ts';
+import { emptyFlightFormValues, parseFlightForm, type FlightFormErrors } from '#lib/flight-form.ts';
 
 const save = () => Promise.resolve({ status: 'ok' as const });
 
@@ -238,5 +239,69 @@ describe('the flight form writes through the API', () => {
 		expect(body).toContain('Fix the fields marked below, then submit again.');
 		// A field with no error is not marked.
 		expect(/<input\b[^>]*name="destination"[^>]*>/.exec(body)?.[0]).not.toContain('aria-invalid');
+	});
+});
+
+describe('the flight form’s airport fields', () => {
+	const tag = (body: string, name: string) =>
+		new RegExp('<input\\b[^>]*name="' + name + '"[^>]*>').exec(body)?.[0] ?? '';
+
+	it.each([
+		['origin', 'Origin airport'],
+		['destination', 'Destination airport']
+	])('renders %s as an airport input, a combobox named by its label', (name, label) => {
+		const body = html();
+		const input = tag(body, name);
+		expect(input).toMatch(/\srole="combobox"/);
+		expect(input).toMatch(/\saria-autocomplete="list"/);
+		expect(input).toMatch(/\srequired/);
+		const id = /\sid="([^"]+)"/.exec(input)?.[1] ?? '';
+		expect(id).toMatch(new RegExp(`-${name}$`));
+		expect(body).toContain(`<label for="${id}">${label}</label>`);
+		// The listbox the combobox controls is in the page.
+		expect(input).toContain(`aria-controls="${id}-listbox"`);
+		expect(body).toContain(`id="${id}-listbox"`);
+	});
+
+	it('shows what was typed in each field when a save has failed', () => {
+		const props = {
+			values: { ...emptyFlightFormValues(), origin: 'sf', destination: 'LAX' },
+			submitLabel: 'Add flight',
+			save,
+			errors: { origin: 'Enter a three-letter airport code, such as ORD.' }
+		};
+		const body = render(FlightForm, { props }).body;
+		expect(tag(body, 'origin')).toContain('value="sf"');
+		expect(tag(body, 'destination')).toContain('value="LAX"');
+	});
+
+	it('wires an error to its field with the id the form’s notes use', () => {
+		const body = html({ errors: { destination: 'That is not an airport the table has.' } });
+		const input = tag(body, 'destination');
+		expect(input).toContain('aria-invalid="true"');
+		const errorId = /aria-describedby="([^"]+)"/.exec(input)?.[1]?.split(' ').pop() ?? '';
+		expect(errorId).toMatch(/-destination-error$/);
+		expect(body).toContain(
+			`<small id="${errorId}" class="error">That is not an airport the table has.</small>`
+		);
+		expect(tag(body, 'origin')).not.toContain('aria-invalid');
+	});
+
+	it('sends a chosen airport’s code, because the form reads each input by its name', () => {
+		// A suggestion fills its input with the code, and the form's data holds it under the input's name.
+		const airport = searchAirports('SF').find((match) => match.code === 'SFO');
+		expect(airport).toBeDefined();
+		const data = new FormData();
+		data.set('departureDate', '2099-01-01');
+		data.set('flightNumber', '9999');
+		data.set('origin', airport?.code ?? '');
+		data.set('destination', 'ORD');
+		data.set('pqp', '0');
+		const result = parseFlightForm(data);
+		expect(result.ok).toBe(true);
+		if (result.ok) {
+			expect(result.value.origin).toBe('SFO');
+			expect(result.value.destination).toBe('ORD');
+		}
 	});
 });
