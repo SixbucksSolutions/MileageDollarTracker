@@ -221,7 +221,8 @@ The years API (card #56) serves `GET /api/2026-12-11/years`, every activity year
 a PQP activity row or an entry in the thresholds file, newest first, and `GET
 /api/2026-12-11/years/<yyyy>` for one year; both are read-only, so any other method is a 405 with
 `Allow`, and a year that is not four digits, or has none of the three, is a 404. A year is
-`{ "activityYear", "asOf", "thresholds", "totals", "tiers", "flownTiers" }`. A booked flight is a
+`{ "activityYear", "asOf", "thresholds", "totals", "tiers", "flownTiers", "pace" }`; `pace`, below,
+was added under the same date, because a new field breaks no caller. A booked flight is a
 saved flight whose departure date is after today, and a flight dated today is flown; today is the
 date in UTC on the Worker's clock, given as `asOf`, and an activity row is never booked, so one
 dated after today counts as it is. No time zone is configured, so on a US evening, when UTC's date
@@ -238,6 +239,36 @@ them, and `flownTiers` the standing on flown flights and activity alone; each ti
 met }`, where `difference` is the total less the threshold. PQP is a JSON number of PQP, as the PQP
 activity resource gives it, converted from exact tenths. `src/lib/server/years.ts` reads the rows
 and calls `yearReport` and `yearReports` in `src/lib/year-standing.ts`, and the years page below uses it too.
+
+The pace (card #65) is `yearPace` in `src/lib/pace.ts`, a pure function of one year's report and the
+latest departure date of a flight in that year, flown or booked, which `yearReport` gives as the
+report's `pace`. Its date is the later of today, the report's `asOf`, and that flight's date, and
+the share of the year gone is that date's day of the year, January 1 being day 1, over 365 or 366.
+It is null for a year with no thresholds, a year whose December 31 is before today, and a year not
+yet started with no flight in it. Silver and Gold are each paced against their PQP-only threshold
+with the headline PQP, `totals.all`: a tier is `met` when its headline standing is met by either
+path, `pqpReached` when its PQP is reached but its United-operated flights are short, `noPqp` at 0
+PQP or less, and otherwise `projected`, on the straight line from January 1, to a year-end total of
+PQP x days in the year / days gone. A projection gives the day the threshold is reached, if it is by
+December 31, or else the shortfall then, and is on pace only at 120% of the threshold or more
+(Terry, 2026-12-10). The combined PQP and PQF path counts only toward `met`, and United-operated
+flights are counted, not paced. Each rounding leans toward behind: the share of the threshold rounds
+down to a whole percent, the share of the year up, the year-end total down to a whole PQP, so that
+the shortfall rounds up, and the day the threshold is reached up. All of it is integer arithmetic on
+tenths, so a projection exactly at 120%, or reaching the threshold exactly on December 31, is exact.
+In the years API, `pace` is null or
+`{ "date", "basis", "dayOfYear", "daysInYear", "percentOfYear", "tiers" }`, where `basis` is `today`
+or `latestFlight` (`today` when the two dates are the same) and `percentOfYear` is rounded up. Each
+tier, Silver then Gold, is
+`{ "tier", "name", "state", "path", "pqp", "threshold", "unitedFlights", "projection" }`: `state`
+is one of the four above, `path` the headline standing's path, `pqp` the headline PQP, `threshold`
+the PQP-only threshold, `unitedFlights` is `{ "count", "required", "needed" }`, and `projection` is
+null unless `state` is `projected`, when it is
+`{ "percentOfThreshold", "yearEnd", "onPace", "reachDate", "reachMonth", "shortfall" }`.
+`reachDate` is `YYYY-MM-DD` and `reachMonth` 1 to 12, both null when the threshold is not reached
+by December 31, and `shortfall` is null when it is. A page SHOULD show these as they are rather than
+recompute them; the exact shares, where one is wanted, are `pqp` over `threshold` and `dayOfYear`
+over `daysInYear`.
 
 The years page (card #57) is `/years`, linked as Years in the main navigation, and lists each year
 newest first under a heading such as `2026 activity, for 2027 status`. Its load calls

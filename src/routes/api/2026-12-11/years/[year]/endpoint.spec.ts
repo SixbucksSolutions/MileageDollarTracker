@@ -110,7 +110,8 @@ describe(`GET ${yearsPath()}/<year>`, () => {
 				all: { pqp: 1500, pqf: 0, unitedFlights: 3 }
 			},
 			tiers: [],
-			flownTiers: []
+			flownTiers: [],
+			pace: null
 		});
 		const other = await (await call(GET, '2100')).json<Record<string, unknown>>();
 		expect(other).toMatchObject({
@@ -160,6 +161,41 @@ describe(`GET ${yearsPath()}/<year>`, () => {
 			const required = ENTRY.tiers[tier.tier as keyof typeof ENTRY.tiers].pqp;
 			expect(tier).toMatchObject({ met: false, pqp: { required, difference: -required } });
 		}
+	});
+
+	it('answers the current year with a pace, and a finished one with none', async () => {
+		if (ENTRY === undefined) throw new Error('The thresholds file has no year.');
+		// Today is a day in the entry's year, and the year has no rows, so its PQP is 0.
+		vi.setSystemTime(new Date(`${ENTRY.activityYear}-01-01T12:00:00Z`));
+		const body = await (
+			await call(GET, String(ENTRY.activityYear))
+		).json<{
+			pace: {
+				date: string;
+				basis: string;
+				tiers: { tier: string; state: string; threshold: number; projection: unknown }[];
+			} | null;
+		}>();
+		expect(body.pace).toMatchObject({ date: `${ENTRY.activityYear}-01-01`, basis: 'today' });
+		expect(
+			body.pace?.tiers.map(({ tier, state, threshold, projection }) => ({
+				tier,
+				state,
+				threshold,
+				projection
+			}))
+		).toEqual(
+			TIERS.map((tier) => ({
+				tier: tier.id,
+				state: 'noPqp',
+				threshold: ENTRY.tiers[tier.id].pqp,
+				projection: null
+			}))
+		);
+
+		vi.setSystemTime(new Date(`${ENTRY.activityYear + 1}-01-01T12:00:00Z`));
+		const after = await (await call(GET, String(ENTRY.activityYear))).json<{ pace: unknown }>();
+		expect(after.pace).toBeNull();
 	});
 
 	it('answers 404 as problem JSON for a year with nothing', async () => {

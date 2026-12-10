@@ -77,10 +77,15 @@ describe(`GET ${yearsPath()}`, () => {
 		expect(response.headers.get('cache-control')).toBe('no-store');
 		expect(corsHeaders(response)).toEqual([]);
 
-		const body =
-			await response.json<
-				{ activityYear: number; asOf: string; thresholds: unknown; totals: unknown }[]
-			>();
+		const body = await response.json<
+			{
+				activityYear: number;
+				asOf: string;
+				thresholds: unknown;
+				totals: unknown;
+				pace: unknown;
+			}[]
+		>();
 		const expected = [...new Set([2100, 2099, 2098, ...ENTRY_YEARS])].sort((a, b) => b - a);
 		expect(body.map((year) => year.activityYear)).toEqual(expected);
 		expect(body.every((year) => year.asOf === '2099-06-15')).toBe(true);
@@ -93,6 +98,9 @@ describe(`GET ${yearsPath()}`, () => {
 			booked: { pqp: 300, flights: 1 }
 		});
 		expect(byYear(2098)?.totals).toMatchObject({ activity: { pqp: 12.5, rows: 1 } });
+		// Every year has a pace field. Each entry's year is over by 2099, and 2098 to 2100 have no
+		// thresholds, so each is null; the pace itself is tested in src/lib/server/years.spec.ts.
+		expect(body.every((year) => 'pace' in year && year.pace === null)).toBe(true);
 	});
 
 	it('lists only the years with an entry when there is no data', async () => {
