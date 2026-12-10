@@ -167,6 +167,14 @@ then opens `/flights`. A 400 or 409 saves nothing and names the rows by line. Im
 file again saves nothing, because every flight shows as a duplicate. The logic is in
 `src/lib/import-preview.ts` and `src/lib/import-client.ts`.
 
+The qualification-year thresholds (card #51) are in `src/lib/qualification-years.json`, with one
+entry per activity year, as "The qualification-year thresholds" below says; it holds no year yet.
+`src/lib/qualification-years.ts` checks it whenever it is imported, `vite.config.ts` included, and
+holds the tiers, Silver then Gold. `src/lib/year-standing.ts` groups flights and PQP activity by
+calendar year and works out each year's totals, with PQP in whole tenths, and its standing in each
+tier: met or not, by which path, and by how much each threshold is exceeded or short. No page or API
+route uses them yet.
+
 v0.01, Skeleton and sign-in, was demonstrated on 2026-12-09: Terry signed in with Google and
 the deployed page showed schema version 1.
 
@@ -303,6 +311,29 @@ same input gives the same file byte for byte, sorted by code.
 add its three-capital-letter code to `scripts/airport-extras.json`, a JSON array that starts empty,
 and run the script. It fills in the details from the same `airports.csv`, and it fails if the code is
 not in that file or the filter already includes it. Adding a code is a pull request.
+
+### The qualification-year thresholds
+
+RFC 2119 keywords; the capitals are load-bearing.
+
+Each activity year's Silver and Gold thresholds are in
+[`src/lib/qualification-years.json`](src/lib/qualification-years.json), and a threshold MUST NOT be
+written in code. Each entry names the activity year, the status year it earns, which MUST be the
+next one, United's page the values came from as an `https:` URL, the date they were checked
+against it, and for every tier its PQP threshold in whole PQP, the minimum number of flights
+operated by United or United Express, and, for a year that has one, the combined path of a lower
+PQP and a PQF threshold. A year with no combined path MUST leave `combined` out.
+[`src/lib/qualification-years.ts`](src/lib/qualification-years.ts) documents the format.
+
+**To add or change a year**, an agent MUST take the values from United's own page, set the source
+and the checked date, and send the change as a pull request; a deploy then carries it. The file is
+checked whenever `vite.config.ts` loads, so `npm run dev`, `npm test` and `npm run build` fail on a
+duplicate year, a missing, negative or fractional threshold, a tier that is not in `TIERS`, a field
+the format does not have, a combined path's PQP that is not below the tier's PQP, or a missing
+source, with a message naming the year and the field.
+
+**To add a tier**, such as Platinum, an agent MUST add it to `TIERS` in
+`src/lib/qualification-years.ts` and give its thresholds for every year in the file.
 
 ## License
 
