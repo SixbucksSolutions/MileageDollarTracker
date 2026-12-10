@@ -9,9 +9,10 @@ import type { YearReport } from '#lib/year-standing.ts';
 const page = await import('./+page.server.ts');
 
 // Every row is fictional: real airport codes, which the flights table needs, on dates far in the
-// future. The thresholds file is the app's own, and has no entry for 2099, 2100 or 2101, so the
-// years below have totals and no standing; the rendering of a standing is tested with injected
-// thresholds in `page-render.spec.ts` and `years-display.spec.ts`.
+// future. The load reads the app's own thresholds file, which another spec MAY replace, so these
+// tests check only what does not depend on it: the years listed, their totals and today. The
+// standings and the wording are tested with fictional thresholds in `page-render.spec.ts` and
+// `years-display.spec.ts`, and no spec here mocks the thresholds module.
 
 function flight(departureDate: string, pqp: number, pqf: boolean): FlightInput {
 	return {
@@ -75,7 +76,6 @@ describe('the years page load', () => {
 		expect(years.map((report) => report.year)).toEqual(
 			[...years.map((report) => report.year)].sort((a, b) => b - a)
 		);
-		expect(years.every((report) => report.thresholds !== null)).toBe(true);
 	});
 
 	it('lists each year with a flight or activity row, newest first, beside the file’s own', async () => {
@@ -93,7 +93,7 @@ describe('the years page load', () => {
 		expect(listed).toEqual([...listed].sort((a, b) => b - a));
 	});
 
-	it('gives each year’s totals in tenths, with no standing for a year with no thresholds', async () => {
+	it('gives each year’s totals in tenths', async () => {
 		await createFlight(db, flight('2099-03-01', 600, true));
 		await createPqpActivity(db, {
 			activityDate: '2099-04-01',
@@ -102,8 +102,6 @@ describe('the years page load', () => {
 			pqf: false
 		});
 		const report = (await loadAt('2100-01-01T00:00:00Z')).find((each) => each.year === 2099);
-		expect(report?.thresholds).toBeNull();
-		expect(report?.tiers).toEqual([]);
 		expect(report?.totals.flights.pqpTenths).toBe(6000);
 		expect(report?.totals.activity.pqpTenths).toBe(125);
 		expect(report?.totals.all.pqpTenths).toBe(6125);
