@@ -137,8 +137,10 @@
 		{/if}
 
 		<p class="buttons">
+			<!-- svelte-ignore a11y_autofocus -->
 			<button
 				type="button"
+				autofocus
 				bind:this={cancelButton}
 				disabled={busy}
 				onclick={() => dialog?.close()}

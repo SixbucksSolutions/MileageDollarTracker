@@ -197,7 +197,7 @@ MUST NOT be 0. The PQF is 0 or 1, and 1 only for a partner flight that earned on
 row are in `src/lib/pqp-activity-rules.ts`, with the conversions to and from tenths, and
 `src/lib/server/pqp-activity.ts` lists, reads, adds, edits and deletes rows and saves an import's
 rows all or nothing, in a D1 batch that MAY hold the import's flights too. The API's PQP activity
-resources below use it (card #52), and no page does yet.
+resources below use it (card #52), and so do the PQP activity pages below (card #54).
 
 The PQP activity pages (card #54) list, add, edit and delete the rows of that table, for PQP that
 the activity file does not hold, or not yet, such as starter PQP (Terry, 2026-12-10). `/activity`
@@ -207,8 +207,8 @@ dialog, as a flight is. The main navigation has an Activity link beside Flights.
 the flight pages in every way that matters: each write is a `fetch` to the PQP activity resources
 of the JSON API, with no form action, so a `POST` to any of them is answered with 405, which
 `scripts/check-pages-405.js` checks; a 400 shows each field's message beside the field and keeps
-what was typed; a network failure, a 404, a redirect to a login or any other unexpected answer
-shows a message; and the submit button and the dialog's buttons are disabled while a request is in
+what was typed; a network failure, a 404, a 413, a 415, a 5xx, a redirect to a login or any other
+unexpected answer shows a message; and the submit button and the dialog's buttons are disabled while a request is in
 flight. The PQP is typed in PQP, such as `250`, `1,250.5` or `-12.5`, with at most one decimal
 place and not 0, and the form turns the PQF checkbox into 0 or 1. The list shows PQP with thousands
 separators, a decimal place only when it has one and a minus sign for a negative value, and the PQF

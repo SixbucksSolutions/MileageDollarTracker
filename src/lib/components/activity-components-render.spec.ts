@@ -140,7 +140,7 @@ describe('the activity delete dialog', () => {
 
 	it('has a Cancel button and a Delete button, and no message until a delete fails', () => {
 		const body = dialogHtml(row);
-		expect(body).toMatch(/<button type="button"[^>]*>\s*Cancel\s*<\/button>/);
+		expect(body).toMatch(/<button type="button" autofocus[^>]*>\s*Cancel\s*<\/button>/);
 		expect(body).toMatch(
 			/<button type="button" class="delete"[^>]*>(?:<!---->)?Delete(?:<!---->)?<\/button>/
 		);

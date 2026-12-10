@@ -18,6 +18,7 @@ export interface SavedActivityFields {
 	pqf: boolean;
 }
 
+// A local copy of `flight-display.ts`'s helper, so that the activity pages import no flight code.
 // Puts a comma between each group of three digits in a string of digits.
 function groupDigits(digits: string): string {
 	return digits.replace(/\B(?=(\d{3})+$)/g, ',');
@@ -46,7 +47,10 @@ export function pqpToInputText(tenths: number): string {
 	return formatPqp(tenths).replaceAll(',', '');
 }
 
-/** The PQF as the list shows it, as the flight list does. */
+/**
+ * The PQF as the list shows it, as the flight list does. It is a local copy, so that the activity
+ * pages import no flight code.
+ */
 export function formatActivityPqf(pqf: boolean): string {
 	return pqf ? 'Yes' : 'No';
 }
