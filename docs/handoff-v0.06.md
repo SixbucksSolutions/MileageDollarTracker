@@ -10,9 +10,8 @@ RFC 2119 keywords; the capitals are load-bearing.
 
 ## Where things stand
 
-- **v0.05, Qualification years, is finished and waits for Terry's approval.** Epic #6 and every
-  story are in Ready For Review: #50 to #58, #21, #59, #60, #61 and #64. Only Terry moves them to
-  Completed, together. The dev lead's epic report and its addendum are comments on #6, with the
+- **v0.05, Qualification years, is done and closed.** Terry approved it on 2026-12-10 and moved
+  epic #6 and every story to Completed: #50 to #58, #21, #59, #60, #61 and #64. The dev lead's epic report and its addendum are comments on #6, with the
   peak subagents per turn: T01 2, T02 2, T03 4, T04 2, T06 1.
 - **Terry's demo passed on the deployed app on 2026-12-10.** His 2025 and 2026 totals of PQP and
   PQF on `/years` match his MileagePlus account exactly, and Silver for 2027 shows as met. A second
