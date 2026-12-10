@@ -3,7 +3,8 @@ import { render } from 'svelte/server';
 import { setWorkerEnv } from '#lib/server/test-support/platform.ts';
 import { createFlight, type FlightInput } from '#lib/server/flights.ts';
 import { startTestDb, type TestDb } from '#lib/server/test-support/miniflare-d1.ts';
-import type { SavedFlightKey } from '#lib/import-preview.ts';
+import { createPqpActivity } from '#lib/server/pqp-activity.ts';
+import type { SavedActivityKey, SavedFlightKey } from '#lib/import-preview.ts';
 import Page from './+page.svelte';
 
 // Every value is fictional: made-up flights on dates far in the past or the future.
@@ -46,7 +47,9 @@ afterAll(async () => {
 	await testDb?.dispose();
 });
 
-async function callLoad(): Promise<{ saved: SavedFlightKey[] }> {
+type LoadData = { saved: SavedFlightKey[]; savedActivity: SavedActivityKey[] };
+
+async function callLoad(): Promise<LoadData> {
 	const { load } = await import('./+page.server.ts');
 	const event = {
 		request: new Request('https://app.example.test/flights/import'),
@@ -54,9 +57,7 @@ async function callLoad(): Promise<{ saved: SavedFlightKey[] }> {
 		params: {},
 		locals: {}
 	};
-	return (await load(event as unknown as Parameters<typeof load>[0])) as {
-		saved: SavedFlightKey[];
-	};
+	return (await load(event as unknown as Parameters<typeof load>[0])) as LoadData;
 }
 
 describe('the import page’s load', () => {
@@ -71,7 +72,7 @@ describe('the import page’s load', () => {
 	});
 
 	it('gives no saved flights from an empty database', async () => {
-		expect(await callLoad()).toEqual({ saved: [] });
+		expect(await callLoad()).toEqual({ saved: [], savedActivity: [] });
 	});
 
 	it('gives every saved flight, with only the fields the duplicate check needs', async () => {
@@ -93,6 +94,39 @@ describe('the import page’s load', () => {
 					origin: 'ORD',
 					destination: 'DEN'
 				}
+			],
+			savedActivity: []
+		});
+	});
+
+	it('gives every saved PQP activity row, with only the fields the duplicate check needs', async () => {
+		const id = await createPqpActivity(testDb!.db, {
+			activityDate: '2199-11-30',
+			description: 'Fictional seat purchase',
+			pqpTenths: 605,
+			pqf: false
+		});
+		const partnerId = await createPqpActivity(testDb!.db, {
+			activityDate: '1901-03-04',
+			description: 'ZZ 4321 NRT - CDG',
+			pqpTenths: 2500,
+			pqf: true
+		});
+		expect(await callLoad()).toEqual({
+			saved: [],
+			savedActivity: [
+				{
+					id,
+					activityDate: '2199-11-30',
+					description: 'Fictional seat purchase',
+					pqpTenths: 605
+				},
+				{
+					id: partnerId,
+					activityDate: '1901-03-04',
+					description: 'ZZ 4321 NRT - CDG',
+					pqpTenths: 2500
+				}
 			]
 		});
 	});
@@ -101,7 +135,7 @@ describe('the import page’s load', () => {
 describe('the import page before a file is chosen', () => {
 	const body = render(Page, {
 		props: {
-			data: { saved: [], schema: { ok: true as const, version: 5 } },
+			data: { saved: [], savedActivity: [], schema: { ok: true as const, version: 5 } },
 			params: {},
 			form: null
 		}

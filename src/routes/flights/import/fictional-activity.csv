@@ -1,0 +1,4 @@
+"Transaction Date","Activity Type","Description","PQF","PQP","PQM","PQS","PQD","Miles"
+"2099-01-01","Airline","UA 9999 SFO - ORD","1.0","500.0","0.0","0.0","0.0","0.0"
+"2099-01-02","Airline","ZZ 9998 NRT - CDG","1.0","250.0","0.0","0.0","0.0","0.0"
+"2099-01-03","Non-Air","Fictional seat purchase","0.0","60.0","0.0","0.0","0.0","0.0"

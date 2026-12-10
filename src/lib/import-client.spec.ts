@@ -1,19 +1,21 @@
 import { describe, expect, it } from 'vitest';
 import { API_VERSION } from './api.ts';
 import { CLIENT_MESSAGES, type FlightFetch } from './flight-client.ts';
-import { IMPORT_MESSAGES, MAX_IMPORT_FLIGHTS } from './flight-import.ts';
+import { IMPORT_MESSAGES, MAX_IMPORT_ITEMS } from './flight-import.ts';
 import { MESSAGES } from './flight-rules.ts';
 import {
 	createImportSubmitter,
 	IMPORT_CLIENT_MESSAGES,
 	MAX_NAMED_LINES,
 	saveImport,
+	type ImportItems,
 	type ImportResult
 } from './import-client.ts';
-import type { PreviewFlight } from './import-preview.ts';
+import type { PreviewActivity, PreviewFlight } from './import-preview.ts';
+import { PQP_ACTIVITY_MESSAGES } from './pqp-activity-rules.ts';
 
 // Every value is fictional: real airport codes, which the API requires, with made-up flight numbers
-// on dates in 2099.
+// on dates in 2099, and made-up activity descriptions.
 
 /** A new flight of the preview, on the given line of the file. */
 function entry(line: number, flightNumber: number): PreviewFlight {
@@ -37,6 +39,33 @@ function entry(line: number, flightNumber: number): PreviewFlight {
 }
 
 const flights = [entry(2, 9999), entry(5, 9998), entry(9, 9997)];
+
+/** The flights alone, as Save sends a file with no new activity. */
+const items: ImportItems = { flights, activity: [] };
+
+/** A new activity row of the preview, on the given line of the file. */
+function activityEntry(
+	line: number,
+	pqpTenths: number,
+	partnerCarrier: string | null = null
+): PreviewActivity {
+	return {
+		line,
+		partnerCarrier,
+		activity: {
+			activityDate: '2099-01-04',
+			description: partnerCarrier ? `${partnerCarrier} 9990 NRT - CDG` : 'Fictional seat purchase',
+			pqpTenths,
+			pqf: partnerCarrier !== null
+		}
+	};
+}
+
+/** Flights and activity rows together. */
+const mixed: ImportItems = {
+	flights: [entry(2, 9999)],
+	activity: [activityEntry(3, 605), activityEntry(4, 1200, 'Q9')]
+};
 
 function jsonAnswer(status: number, body: unknown = { flights: [] }): Response {
 	return new Response(JSON.stringify(body), {
@@ -84,7 +113,7 @@ function deferred<T = void>() {
 describe('saveImport', () => {
 	it('sends one POST of JSON to the bulk import, with every flight and nothing else', async () => {
 		const { fn, calls } = fakeFetch(jsonAnswer(201));
-		await saveImport(fn, flights);
+		await saveImport(fn, items);
 
 		expect(calls).toHaveLength(1);
 		expect(calls[0].input).toBe(`/api/${API_VERSION}/flights/imports`);
@@ -95,18 +124,75 @@ describe('saveImport', () => {
 		});
 		expect(calls[0].init?.redirect).toBe('manual');
 		expect(JSON.parse(calls[0].init?.body as string)).toEqual({
-			flights: flights.map((item) => item.flight)
+			flights: flights.map((item) => item.flight),
+			activity: []
+		});
+	});
+
+	it('sends the activity rows beside the flights, with PQP in PQP and PQF as 0 or 1', async () => {
+		const { fn, calls } = fakeFetch(jsonAnswer(201));
+		expect(await saveImport(fn, mixed)).toEqual({ status: 'ok' });
+		expect(JSON.parse(calls[0].init?.body as string)).toEqual({
+			flights: [mixed.flights[0].flight],
+			activity: [
+				{
+					activityDate: '2099-01-04',
+					description: 'Fictional seat purchase',
+					pqp: 60.5,
+					pqf: 0
+				},
+				{ activityDate: '2099-01-04', description: 'Q9 9990 NRT - CDG', pqp: 120, pqf: 1 }
+			]
+		});
+	});
+
+	it('names refused activity rows by their lines on a 400, after the flights', async () => {
+		const { fn } = fakeFetch(
+			problem(400, {
+				detail: IMPORT_MESSAGES.invalidItems,
+				invalid: [{ index: 0, detail: 'Bad.', errors: { origin: MESSAGES.unknownAirport } }],
+				invalidActivity: [
+					{ index: 1, detail: 'Bad.', errors: { pqp: PQP_ACTIVITY_MESSAGES.pqpZero } },
+					{ index: 5, detail: 'Send the PQP activity as a JSON object.', errors: {} }
+				]
+			})
+		);
+		expect(await saveImport(fn, mixed)).toEqual({
+			status: 'failed',
+			message: IMPORT_CLIENT_MESSAGES.invalid(
+				`Line 2: Origin: ${MESSAGES.unknownAirport} Line 4: PQP: ${PQP_ACTIVITY_MESSAGES.pqpZero} A PQP activity row: Send the PQP activity as a JSON object.`
+			)
+		});
+	});
+
+	it('names duplicate activity rows by their lines on a 409, saying what each repeats', async () => {
+		const { fn } = fakeFetch(
+			problem(409, {
+				detail: IMPORT_MESSAGES.duplicateItems,
+				duplicates: [],
+				activityDuplicates: [
+					{ index: 0, savedId: '3f2b8c1e-9d4a-4e7b-8a6c-0b1d2e3f4a5b' },
+					{ index: 1, duplicateOf: 0 },
+					{ index: 1, duplicateOf: 9 }
+				]
+			})
+		);
+		expect(await saveImport(fn, mixed)).toEqual({
+			status: 'failed',
+			message: IMPORT_CLIENT_MESSAGES.duplicates(
+				'Line 3 is already saved. Line 4 repeats line 3. Line 4 repeats another PQP activity row of the file.'
+			)
 		});
 	});
 
 	it('is ok on a 201 of JSON', async () => {
 		const { fn } = fakeFetch(jsonAnswer(201));
-		expect(await saveImport(fn, flights)).toEqual({ status: 'ok' });
+		expect(await saveImport(fn, items)).toEqual({ status: 'ok' });
 	});
 
 	it('is not ok on a 201 that is not JSON, such as a login page', async () => {
 		const { fn } = fakeFetch(new Response('<html></html>', { status: 201 }));
-		expect(await saveImport(fn, flights)).toEqual({
+		expect(await saveImport(fn, items)).toEqual({
 			status: 'failed',
 			message: CLIENT_MESSAGES.unexpected(201)
 		});
@@ -114,7 +200,7 @@ describe('saveImport', () => {
 
 	it('is not ok on a 201 that followed a redirect', async () => {
 		const { fn } = fakeFetch(answerWith(jsonAnswer(201), { redirected: true }));
-		expect(await saveImport(fn, flights)).toEqual({
+		expect(await saveImport(fn, items)).toEqual({
 			status: 'failed',
 			message: CLIENT_MESSAGES.unexpected(201)
 		});
@@ -124,7 +210,7 @@ describe('saveImport', () => {
 		const { fn } = fakeFetch(
 			answerWith(new Response(null, { status: 200 }), { type: 'opaqueredirect' })
 		);
-		expect(await saveImport(fn, flights)).toEqual({
+		expect(await saveImport(fn, items)).toEqual({
 			status: 'failed',
 			message: CLIENT_MESSAGES.refused
 		});
@@ -148,7 +234,7 @@ describe('saveImport', () => {
 				]
 			})
 		);
-		expect(await saveImport(fn, flights)).toEqual({
+		expect(await saveImport(fn, items)).toEqual({
 			status: 'failed',
 			message: IMPORT_CLIENT_MESSAGES.invalid(
 				`Line 2: Origin: ${MESSAGES.unknownAirport} Line 9: PQP: ${MESSAGES.pqp} Destination: ${MESSAGES.sameAirport}`
@@ -166,7 +252,7 @@ describe('saveImport', () => {
 				]
 			})
 		);
-		expect(await saveImport(fn, flights)).toEqual({
+		expect(await saveImport(fn, items)).toEqual({
 			status: 'failed',
 			message: IMPORT_CLIENT_MESSAGES.invalid(
 				'Line 5: Send the flight as a JSON object. A flight: surprise: Hm.'
@@ -176,7 +262,7 @@ describe('saveImport', () => {
 
 	it('shows the server’s detail on a 400 that lists no flight', async () => {
 		const { fn } = fakeFetch(problem(400, { detail: 'The import is not valid.', errors: {} }));
-		expect(await saveImport(fn, flights)).toEqual({
+		expect(await saveImport(fn, items)).toEqual({
 			status: 'failed',
 			message: CLIENT_MESSAGES.badRequest('The import is not valid.')
 		});
@@ -184,7 +270,7 @@ describe('saveImport', () => {
 
 	it('fails with a message on a 400 that is not problem JSON', async () => {
 		const { fn } = fakeFetch(new Response('Bad.', { status: 400 }));
-		expect(await saveImport(fn, flights)).toEqual({
+		expect(await saveImport(fn, items)).toEqual({
 			status: 'failed',
 			message: CLIENT_MESSAGES.badRequest(undefined)
 		});
@@ -197,7 +283,7 @@ describe('saveImport', () => {
 				headers: { 'content-type': 'application/problem+json' }
 			})
 		);
-		expect(await saveImport(fn, flights)).toEqual({
+		expect(await saveImport(fn, items)).toEqual({
 			status: 'failed',
 			message: CLIENT_MESSAGES.badRequest(undefined)
 		});
@@ -214,7 +300,7 @@ describe('saveImport', () => {
 				]
 			})
 		);
-		expect(await saveImport(fn, flights)).toEqual({
+		expect(await saveImport(fn, items)).toEqual({
 			status: 'failed',
 			message: IMPORT_CLIENT_MESSAGES.duplicates(
 				'Line 2 is already saved. Line 9 repeats line 5. Line 5 repeats another flight of the file.'
@@ -224,7 +310,7 @@ describe('saveImport', () => {
 
 	it('shows the detail on a 409 that lists no duplicate', async () => {
 		const { fn } = fakeFetch(problem(409, { detail: 'Conflict.' }));
-		expect(await saveImport(fn, flights)).toEqual({
+		expect(await saveImport(fn, items)).toEqual({
 			status: 'failed',
 			message: CLIENT_MESSAGES.badRequest('Conflict.')
 		});
@@ -239,7 +325,7 @@ describe('saveImport', () => {
 				duplicates: many.map((_, index) => ({ index, savedId: `saved-${index}` }))
 			})
 		);
-		const result = await saveImport(fn, many);
+		const result = await saveImport(fn, { flights: many, activity: [] });
 		if (result.status !== 'failed') throw new Error('The save was not refused.');
 		expect(result.message).toContain(`Line ${MAX_NAMED_LINES + 1} is already saved.`);
 		expect(result.message).not.toContain(`Line ${MAX_NAMED_LINES + 2} is already saved.`);
@@ -248,14 +334,14 @@ describe('saveImport', () => {
 
 	it('says the import is too large on a 413', async () => {
 		const { fn } = fakeFetch(problem(413));
-		const result = await saveImport(fn, flights);
+		const result = await saveImport(fn, items);
 		expect(result).toEqual({ status: 'failed', message: IMPORT_CLIENT_MESSAGES.tooLarge });
-		expect(IMPORT_CLIENT_MESSAGES.tooLarge).toContain(String(MAX_IMPORT_FLIGHTS));
+		expect(IMPORT_CLIENT_MESSAGES.tooLarge).toContain(String(MAX_IMPORT_ITEMS));
 	});
 
 	it('says the flights may be saved, and how to check, when the network fails', async () => {
 		const { fn } = fakeFetch(new TypeError('Failed to fetch'));
-		expect(await saveImport(fn, flights)).toEqual({
+		expect(await saveImport(fn, items)).toEqual({
 			status: 'failed',
 			message: IMPORT_CLIENT_MESSAGES.network
 		});
@@ -273,13 +359,13 @@ describe('saveImport', () => {
 		[418, CLIENT_MESSAGES.unexpected(418)]
 	])('fails with a message on a %i', async (status, message) => {
 		const { fn } = fakeFetch(problem(status));
-		expect(await saveImport(fn, flights)).toEqual({ status: 'failed', message });
+		expect(await saveImport(fn, items)).toEqual({ status: 'failed', message });
 	});
 });
 
 describe('createImportSubmitter', () => {
 	it('sends the flights and goes on to the list', async () => {
-		const sent: (readonly PreviewFlight[])[] = [];
+		const sent: ImportItems[] = [];
 		let opened = 0;
 		const submitter = createImportSubmitter({
 			save: (items) => {
@@ -291,8 +377,8 @@ describe('createImportSubmitter', () => {
 				return Promise.resolve();
 			}
 		});
-		expect(await submitter.submit(flights)).toEqual({ status: 'done' });
-		expect(sent).toEqual([flights]);
+		expect(await submitter.submit(items)).toEqual({ status: 'done' });
+		expect(sent).toEqual([items]);
 		expect(opened).toBe(1);
 	});
 
@@ -305,8 +391,22 @@ describe('createImportSubmitter', () => {
 			},
 			onSaved: () => Promise.resolve()
 		});
-		expect(await submitter.submit([])).toEqual({ status: 'ignored' });
+		expect(await submitter.submit({ flights: [], activity: [] })).toEqual({ status: 'ignored' });
 		expect(calls).toBe(0);
+	});
+
+	it('sends activity alone, so that a file whose flights are all saved can save its activity', async () => {
+		const sent: ImportItems[] = [];
+		const submitter = createImportSubmitter({
+			save: (value) => {
+				sent.push(value);
+				return Promise.resolve({ status: 'ok' });
+			},
+			onSaved: () => Promise.resolve()
+		});
+		const activityOnly = { flights: [], activity: mixed.activity };
+		expect(await submitter.submit(activityOnly)).toEqual({ status: 'done' });
+		expect(sent).toEqual([activityOnly]);
 	});
 
 	it('shows the message of a save that failed, and does not go on to the list', async () => {
@@ -318,7 +418,7 @@ describe('createImportSubmitter', () => {
 				return Promise.resolve();
 			}
 		});
-		expect(await submitter.submit(flights)).toEqual({ status: 'message', message: 'Refused.' });
+		expect(await submitter.submit(items)).toEqual({ status: 'message', message: 'Refused.' });
 		expect(opened).toBe(0);
 	});
 
@@ -332,13 +432,13 @@ describe('createImportSubmitter', () => {
 			onSaved: () => Promise.reject(new Error('No navigation.'))
 		});
 		expect(submitter.saved).toBe(false);
-		expect(await submitter.submit(flights)).toEqual({
+		expect(await submitter.submit(items)).toEqual({
 			status: 'saved',
 			message: IMPORT_CLIENT_MESSAGES.saved
 		});
 		expect(submitter.saved).toBe(true);
 		expect(submitter.busy).toBe(false);
-		expect(await submitter.submit(flights)).toEqual({ status: 'ignored' });
+		expect(await submitter.submit(items)).toEqual({ status: 'ignored' });
 		expect(calls).toBe(1);
 	});
 
@@ -347,7 +447,7 @@ describe('createImportSubmitter', () => {
 			save: () => Promise.resolve({ status: 'failed', message: 'Refused.' }),
 			onSaved: () => Promise.resolve()
 		});
-		await submitter.submit(flights);
+		await submitter.submit(items);
 		expect(submitter.saved).toBe(false);
 	});
 
@@ -365,16 +465,16 @@ describe('createImportSubmitter', () => {
 			onBusyChange: (value) => busy.push(value)
 		});
 
-		const first = submitter.submit(flights);
+		const first = submitter.submit(items);
 		expect(submitter.busy).toBe(true);
-		expect(await submitter.submit(flights)).toEqual({ status: 'ignored' });
+		expect(await submitter.submit(items)).toEqual({ status: 'ignored' });
 
 		answer.resolve({ status: 'ok' });
 		await Promise.resolve();
 		await Promise.resolve();
 		// The answer is in, but the list has not opened, so a click still does nothing.
 		expect(submitter.busy).toBe(true);
-		expect(await submitter.submit(flights)).toEqual({ status: 'ignored' });
+		expect(await submitter.submit(items)).toEqual({ status: 'ignored' });
 
 		navigation.resolve();
 		expect(await first).toEqual({ status: 'done' });
@@ -388,8 +488,8 @@ describe('createImportSubmitter', () => {
 			save: () => Promise.resolve({ status: 'failed', message: 'Refused.' }),
 			onSaved: () => Promise.resolve()
 		});
-		await submitter.submit(flights);
+		await submitter.submit(items);
 		expect(submitter.busy).toBe(false);
-		expect(await submitter.submit(flights)).toEqual({ status: 'message', message: 'Refused.' });
+		expect(await submitter.submit(items)).toEqual({ status: 'message', message: 'Refused.' });
 	});
 });

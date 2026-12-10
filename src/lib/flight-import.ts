@@ -1,70 +1,99 @@
-// Reads the body of a bulk import, `POST .../flights/imports`, and finds the flights in it that
-// repeat one another.
+// Reads the body of a bulk import, `POST .../flights/imports`, and finds the flights and the PQP
+// activity rows in it that repeat one another.
 //
 // RFC 2119 keywords; the capitals are load-bearing.
 //
-// - The body is `{ "flights": [ ... ] }`, and each flight is read by `parseFlightJson`, exactly as
-//   a `POST` of one flight is, so the two cannot drift apart. Any other key of the body MUST be
-//   refused.
-// - An import is all or nothing: one flight that fails refuses the whole import, and the answer
-//   names every flight that failed, by its index in `flights`, with its field errors.
+// - The body is `{ "flights": [ ... ], "activity": [ ... ] }`. Each flight is read by
+//   `parseFlightJson`, exactly as a `POST` of one flight is, and each activity row by
+//   `parsePqpActivityJson`, exactly as a `POST` of one row is, so that neither can drift apart. Any
+//   other key of the body MUST be refused.
+// - `flights` is required and MAY be empty. `activity` is optional, and a missing or `null` one is
+//   an empty list, so that a body that was valid before `activity` existed still is. Together they
+//   MUST hold at least one item and at most `MAX_IMPORT_ITEMS`.
+// - An import is all or nothing: one item that fails refuses the whole import, and the answer
+//   names every item that failed, by its index in its own list, with its field errors.
 // - Two flights are the same flight when their departure date, flight number, origin and
 //   destination are equal, after each is read into its canonical form. The airline is the
 //   deployment's constant, so it is not compared.
+// - Two activity rows are the same row when their date, description and PQP are equal, after each
+//   is read into its canonical form: the description trimmed and the PQP in tenths. The PQF is not
+//   compared.
 // - This file MUST stay usable from both the client and the server, so that the import page can
-//   apply the same limits and the same duplicate key before it sends anything. It MUST NOT import
+//   apply the same limits and the same duplicate keys before it sends anything. It MUST NOT import
 //   anything from `src/lib/server/`.
 import { JSON_MESSAGES, MAX_UNKNOWN_FIELDS, parseFlightJson } from './flight-json.ts';
 import type { FlightFields } from './flight-rules.ts';
+import { parsePqpActivityJson } from './pqp-activity-json.ts';
+import { pqpFromTenths, type PqpActivityFields } from './pqp-activity-rules.ts';
 
 /**
- * The most flights one import holds. Terry's history is a few hundred flights, so it fits in one
- * import with room to spare.
+ * The most items, flights and activity rows together, that one import holds. Terry's history is a
+ * few hundred items, so it fits in one import with room to spare.
  */
-export const MAX_IMPORT_FLIGHTS = 1000;
+export const MAX_IMPORT_ITEMS = 1000;
 
 /**
- * The most bytes of an import's body the API reads, 1 MiB. A flight's JSON is under 300 bytes, so
- * `MAX_IMPORT_FLIGHTS` flights fit with room for whitespace and read-only fields.
+ * The most bytes of an import's body the API reads, 1 MiB. A flight's JSON and an activity row's
+ * JSON are each under 1 KiB, even with a description of 200 characters, so `MAX_IMPORT_ITEMS`
+ * items fit.
  */
 export const MAX_IMPORT_BODY_BYTES = 1024 * 1024;
 
 /** The messages for a body that is not an import. */
 export const IMPORT_MESSAGES = {
-	notObject: 'Send the import as a JSON object with a "flights" array.',
+	notObject:
+		'Send the import as a JSON object with a "flights" array and an optional "activity" array.',
 	notArray: 'Send the flights as a JSON array.',
-	empty: 'Send at least one flight.',
-	tooMany: `An import holds at most ${MAX_IMPORT_FLIGHTS} flights.`,
+	activityNotArray: 'Send the PQP activity as a JSON array.',
+	empty: 'Send at least one flight or PQP activity row.',
+	tooMany: `An import holds at most ${MAX_IMPORT_ITEMS} flights and PQP activity rows in all.`,
 	unknown: 'This field is not part of an import.',
 	invalidFlights: 'Some flights are not valid, so none was saved.',
+	invalidItems: 'Some flights or PQP activity rows are not valid, so nothing was saved.',
 	duplicates:
-		'Some flights are already saved or repeat another flight in the import, so none was saved.'
+		'Some flights are already saved or repeat another flight in the import, so none was saved.',
+	duplicateItems:
+		'Some flights or PQP activity rows are already saved or repeat another in the import, so nothing was saved.'
 } as const;
 
 /** A flight that passed every rule, as `parseFlightJson` returns it. */
 export type ImportFlight = FlightFields & { flightNumber: number };
 
-/** A flight of the import that failed: its index in `flights`, and why. */
-export interface InvalidImportFlight {
+/** An item of the import that failed: its index in its own list, and why. */
+export interface InvalidImportItem {
 	index: number;
-	/** A sentence for the whole flight. */
+	/** A sentence for the whole item. */
 	detail: string;
-	/** One message per field that failed, keyed by the name the flight used. */
+	/** One message per field that failed, keyed by the name the item used. */
 	errors: Record<string, string>;
 }
 
 export type ImportJsonResult =
-	| { ok: true; flights: ImportFlight[] }
+	| { ok: true; flights: ImportFlight[]; activity: PqpActivityFields[] }
 	/** The body is not an import: `errors` is keyed by the body's own keys. */
 	| { ok: false; status: 400; detail: string; errors: Record<string, string> }
-	/** Some flights failed, and each is listed. */
-	| { ok: false; status: 400; detail: string; invalid: InvalidImportFlight[] }
-	/** The import holds more than `MAX_IMPORT_FLIGHTS` flights. */
+	/** Some items failed. Each is listed under its own list's name, which is empty when none did. */
+	| {
+			ok: false;
+			status: 400;
+			detail: string;
+			invalid: InvalidImportItem[];
+			invalidActivity: InvalidImportItem[];
+	  }
+	/** The import holds more than `MAX_IMPORT_ITEMS` items. */
 	| { ok: false; status: 413; detail: string };
 
+/** The value of a key of the body, or undefined when the body has none or it is `null`. */
+function member(body: object, key: string): unknown {
+	const value: unknown = Object.hasOwn(body, key)
+		? (body as Record<string, unknown>)[key]
+		: undefined;
+	return value === null ? undefined : value;
+}
+
 /**
- * Reads a parsed JSON body as an import. It checks the body's shape and the number of flights
- * before it reads any flight, and then reads every flight and reports every one that failed.
+ * Reads a parsed JSON body as an import. It checks the body's shape and the number of items before
+ * it reads any item, and then reads every item and reports every one that failed.
  */
 export function parseImportJson(body: unknown): ImportJsonResult {
 	if (typeof body !== 'object' || body === null || Array.isArray(body)) {
@@ -75,16 +104,23 @@ export function parseImportJson(body: unknown): ImportJsonResult {
 	const errors = new Map<string, string>();
 	let unknownCount = 0;
 	for (const key of Object.keys(body)) {
-		if (key === 'flights') continue;
+		if (key === 'flights' || key === 'activity') continue;
 		if (unknownCount++ < MAX_UNKNOWN_FIELDS) errors.set(key, IMPORT_MESSAGES.unknown);
 	}
-	const flights: unknown = Object.hasOwn(body, 'flights')
-		? (body as Record<string, unknown>).flights
-		: undefined;
-	if (flights === undefined || flights === null) errors.set('flights', JSON_MESSAGES.required);
+	const flights = member(body, 'flights');
+	const activity = member(body, 'activity') ?? [];
+	if (flights === undefined) errors.set('flights', JSON_MESSAGES.required);
 	else if (!Array.isArray(flights)) errors.set('flights', IMPORT_MESSAGES.notArray);
-	else if (flights.length === 0) errors.set('flights', IMPORT_MESSAGES.empty);
-	if (errors.size > 0 || !Array.isArray(flights)) {
+	if (!Array.isArray(activity)) errors.set('activity', IMPORT_MESSAGES.activityNotArray);
+	if (
+		Array.isArray(flights) &&
+		Array.isArray(activity) &&
+		flights.length === 0 &&
+		activity.length === 0
+	) {
+		errors.set('flights', IMPORT_MESSAGES.empty);
+	}
+	if (errors.size > 0 || !Array.isArray(flights) || !Array.isArray(activity)) {
 		return {
 			ok: false,
 			status: 400,
@@ -93,21 +129,40 @@ export function parseImportJson(body: unknown): ImportJsonResult {
 		};
 	}
 
-	if (flights.length > MAX_IMPORT_FLIGHTS) {
+	if (flights.length + activity.length > MAX_IMPORT_ITEMS) {
 		return { ok: false, status: 413, detail: IMPORT_MESSAGES.tooMany };
 	}
 
-	const valid: ImportFlight[] = [];
-	const invalid: InvalidImportFlight[] = [];
+	const validFlights: ImportFlight[] = [];
+	const invalid: InvalidImportItem[] = [];
 	flights.forEach((flight: unknown, index) => {
 		const parsed = parseFlightJson(flight);
-		if (parsed.ok) valid.push(parsed.value);
+		if (parsed.ok) validFlights.push(parsed.value);
 		else invalid.push({ index, detail: parsed.detail, errors: parsed.errors });
 	});
-	if (invalid.length > 0) {
-		return { ok: false, status: 400, detail: IMPORT_MESSAGES.invalidFlights, invalid };
+	const validActivity: PqpActivityFields[] = [];
+	const invalidActivity: InvalidImportItem[] = [];
+	activity.forEach((row: unknown, index) => {
+		const parsed = parsePqpActivityJson(row);
+		if (parsed.ok) validActivity.push(parsed.value);
+		else invalidActivity.push({ index, detail: parsed.detail, errors: parsed.errors });
+	});
+	if (invalid.length > 0 || invalidActivity.length > 0) {
+		const detail =
+			invalidActivity.length === 0 ? IMPORT_MESSAGES.invalidFlights : IMPORT_MESSAGES.invalidItems;
+		return { ok: false, status: 400, detail, invalid, invalidActivity };
 	}
-	return { ok: true, flights: valid };
+	return { ok: true, flights: validFlights, activity: validActivity };
+}
+
+/** An activity row as the import's body carries it: PQP as a number of PQP, and PQF as 0 or 1. */
+export function importActivityJson(activity: PqpActivityFields) {
+	return {
+		activityDate: activity.activityDate,
+		description: activity.description,
+		pqp: pqpFromTenths(activity.pqpTenths),
+		pqf: activity.pqf ? 1 : 0
+	};
 }
 
 /** The key that makes two flights the same flight: date, flight number, origin and destination. */
@@ -120,10 +175,35 @@ export function duplicateKey(flight: {
 	return [flight.departureDate, flight.flightNumber, flight.origin, flight.destination].join(' ');
 }
 
-/** A flight of an import that repeats an earlier one: its index, and the earlier one's index. */
-export interface RepeatedImportFlight {
+/**
+ * The key that makes two activity rows the same row: date, PQP in tenths and description. The
+ * description is last because it is the only one that MAY hold a space, so no two rows that differ
+ * share a key.
+ */
+export function activityDuplicateKey(activity: {
+	activityDate: string;
+	description: string;
+	pqpTenths: number;
+}): string {
+	return [activity.activityDate, activity.pqpTenths, activity.description].join(' ');
+}
+
+/** An item of an import that repeats an earlier one of its list: its index, and the earlier one's. */
+export interface RepeatedImportItem {
 	index: number;
 	duplicateOf: number;
+}
+
+function repeatsBy<T>(items: readonly T[], key: (item: T) => string): RepeatedImportItem[] {
+	const first = new Map<string, number>();
+	const repeats: RepeatedImportItem[] = [];
+	items.forEach((item, index) => {
+		const itemKey = key(item);
+		const earlier = first.get(itemKey);
+		if (earlier === undefined) first.set(itemKey, index);
+		else repeats.push({ index, duplicateOf: earlier });
+	});
+	return repeats;
 }
 
 /**
@@ -132,14 +212,13 @@ export interface RepeatedImportFlight {
  */
 export function findRepeats(
 	flights: readonly Parameters<typeof duplicateKey>[0][]
-): RepeatedImportFlight[] {
-	const first = new Map<string, number>();
-	const repeats: RepeatedImportFlight[] = [];
-	flights.forEach((flight, index) => {
-		const key = duplicateKey(flight);
-		const earlier = first.get(key);
-		if (earlier === undefined) first.set(key, index);
-		else repeats.push({ index, duplicateOf: earlier });
-	});
-	return repeats;
+): RepeatedImportItem[] {
+	return repeatsBy(flights, duplicateKey);
+}
+
+/** Finds every activity row that repeats an earlier row of the same list, as `findRepeats` does. */
+export function findActivityRepeats(
+	activity: readonly Parameters<typeof activityDuplicateKey>[0][]
+): RepeatedImportItem[] {
+	return repeatsBy(activity, activityDuplicateKey);
 }

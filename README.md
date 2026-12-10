@@ -165,7 +165,25 @@ extended by PR) is read as `UA` with its flight number as written, and the previ
 sends every new flight to the bulk import, with cabin, fare class, price and flown miles left blank,
 then opens `/flights`. A 400 or 409 saves nothing and names the rows by line. Importing the same
 file again saves nothing, because every flight shows as a duplicate. The logic is in
-`src/lib/import-preview.ts` and `src/lib/import-client.ts`.
+`src/lib/import-preview.ts` and `src/lib/import-client.ts`. Card #55 changed what it does with
+activity, as the next paragraph says.
+
+The import saves PQP activity (card #55). The preview now has five groups: new flights, duplicate
+flights, new PQP activity, duplicate PQP activity and bad rows. A non-flight row that earns PQP is a
+new PQP activity row with the file's date, description and PQP, and a PQF of 0. A flight of a carrier
+that is neither `UA` nor a United Express carrier is a partner flight: it is a new PQP activity row
+with the file's date, PQP and PQF, and a description built from its carrier, flight number and
+route, such as `ZZ 9998 NRT - CDG`, so that a later file that spaces the route differently gives
+the same description. The preview says that a partner flight is not a flight operated by `UA` or
+United Express, and it is never saved as a flight. A partner flight that earns neither PQP nor PQF
+is other activity, and one that earns a PQF and no PQP is a bad row, because an activity row's PQP
+is never 0. An activity row is a duplicate when its date, description and PQP equal a saved row's
+or an earlier row's of the file; the PQF is not compared. The page's load gives every saved
+activity row's id, date, description and PQP for that check. Save is offered when anything is new,
+flights or activity, so importing a file whose flights are already saved saves its activity, and
+importing it again saves nothing. `src/routes/flights/import/fictional-activity.csv` is a
+fictional file with one new flight, one partner flight and one non-flight row, for checking this on
+the deployed app.
 
 The qualification-year thresholds (card #51) are in `src/lib/qualification-years.json`, with one
 entry per activity year, as "The qualification-year thresholds" below says. It holds 2026 activity,
@@ -201,7 +219,7 @@ resources below use it (card #52), and no page does yet.
 
 The JSON API of version `2026-12-11` serves the flights at `/api/2026-12-11/flights` (`GET` and
 `POST`) and `/api/2026-12-11/flights/<id>` (`GET`, `PUT` and `DELETE`), a bulk import at
-`/api/2026-12-11/flights/imports` (`POST`), and PQP activity at `/api/2026-12-11/pqp-activity`
+`/api/2026-12-11/flights/imports` (`POST`), which saves flights and PQP activity, and PQP activity at `/api/2026-12-11/pqp-activity`
 (`GET` and `POST`) and `/api/2026-12-11/pqp-activity/<id>` (`GET`, `PUT` and `DELETE`). Version
 `2026-12-11` was set on 2026-12-10 for the PQP activity resources (card #52), and every flight
 resource keeps the contract it had under `2026-12-10`. Versions `2026-12-09` and `2026-12-10` are
@@ -226,8 +244,15 @@ import takes `{ "flights": [ ... ] }`, each flight as a `POST` takes it, and sav
 one D1 batch or none: a 400 lists each invalid flight's index and field errors under `invalid`, and
 a 409 lists under `duplicates` each flight with the same departure date, flight number, origin and
 destination as a saved flight (`savedId`) or an earlier flight of the body (`duplicateOf`). A 201
-answers `{ "flights": [ ... ] }`, with their ids, in the order sent. An import holds at most 1,000
-flights, and more is a 413. A single `POST` does not check for duplicates. Errors are
+answers `{ "flights": [ ... ] }`, with their ids, in the order sent. The import also takes an
+optional `"activity"` array of PQP activity rows, each as a `POST` to `.../pqp-activity` takes it,
+and saves them in the same D1 batch as the flights (card #55). A body without it is read as before,
+so the API keeps its date. `flights` can then be empty, and a body with no item at all is a 400.
+A 400 lists each invalid row's index and field errors under `invalidActivity`, and a 409 lists under
+`activityDuplicates` each row with the same date, description and PQP as a saved row (`savedId`) or
+an earlier row of the body (`duplicateOf`), beside the flights' `invalid` and `duplicates`. A 201
+answers `"activity"` beside `"flights"`, each in the order sent. An import holds at most 1,000
+flights and activity rows in all, and more is a 413. A single `POST` does not check for duplicates. Errors are
 `application/problem+json`, a `POST` or `PUT` whose body is not `application/json` is answered with
 415, a body of more than 64 KiB, or 1 MiB for an import, with 413, any other method with 405 and an
 `Allow` header, and any other path under `/api/`, an unserved version included, with 404. It sends

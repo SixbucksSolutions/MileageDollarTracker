@@ -287,12 +287,22 @@ export type ImportResult =
  * database's error.
  *
  * It sends two statements, each with one bound parameter, whatever the number of flights.
+ *
+ * `extra` are statements of the same import that MUST be saved with the flights or not at all,
+ * such as its PQP activity rows from `preparePqpActivityImport`. They run in the same batch, after
+ * the insert and before the read, so that a failure of any of them saves nothing. With no flights,
+ * the batch holds only them. A failure that is not a duplicate flight is thrown, and the caller
+ * looks for its own cause, such as a duplicate activity row.
  */
 export async function importFlights(
 	db: D1Database,
-	inputs: readonly FlightInput[]
+	inputs: readonly FlightInput[],
+	extra: readonly D1PreparedStatement[] = []
 ): Promise<ImportResult> {
-	if (inputs.length === 0) return { ok: true, flights: [] };
+	if (inputs.length === 0) {
+		if (extra.length > 0) await db.batch([...extra]);
+		return { ok: true, flights: [] };
+	}
 	const ids = inputs.map(() => crypto.randomUUID());
 	const insertColumns = ['uuid', ...writeColumns];
 	const guardedUuid =
@@ -314,8 +324,8 @@ export async function importFlights(
 
 	let rows: FlightRow[];
 	try {
-		const [, readResult] = await db.batch<FlightRow>([insert, read]);
-		rows = readResult.results;
+		const results = await db.batch<FlightRow>([insert, ...extra, read]);
+		rows = results[results.length - 1].results;
 	} catch (error) {
 		const duplicates = await findSavedDuplicates(db, inputs);
 		if (duplicates.length > 0) return { ok: false, duplicates };
