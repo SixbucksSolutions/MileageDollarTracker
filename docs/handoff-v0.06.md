@@ -41,6 +41,9 @@ supersedes the rest of the file wherever they differ.
 
 ## Added during v0.06, 2026-12-10
 
+- **Terry approved v0.06 on 2026-12-10** and moved epic #7 and stories #65 to #70 to Completed.
+  [handoff-v0.08.md](handoff-v0.08.md) holds the state after it.
+
 - **Every code story is merged and deployed:** #65 (PR #50, 4525321), #66 (PR #51, da49613), #67
   (PR #52, d7462c1), #69 (PR #53, 1096e51) and #70 (PR #54, 597283c). Each is in Ready For Review,
   and the dev lead's epic report and its addendum are comments on #7. Terry passed #68's steps 1
