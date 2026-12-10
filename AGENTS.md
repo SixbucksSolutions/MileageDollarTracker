@@ -88,9 +88,17 @@ version number v0.04 is not reused, and v0.05 to v1.0 keep their numbers.
 - **Secrets MUST NOT be committed:** Cloudflare API tokens, Access service-token secrets,
   `.dev.vars` and `.env` files. Configuration that needs one SHOULD read it from
   the environment or a Worker secret.
-- **The Cloudflare API token MUST live only in the repository's GitHub Actions secret
-  `CLOUDFLARE_API_TOKEN`** (Terry, 2026-12-09). Terry creates it and sets the secret himself; an
-  agent MUST NOT ask for its value, and it MUST NOT be stored on the agentspace host or the laptop.
+- **The Cloudflare API token MUST live only in the secret `CLOUDFLARE_API_TOKEN` of the GitHub
+  environment `production`, which is limited to `main`** (Terry, 2026-12-09; moved from a
+  repository secret to the environment on 2026-12-10, card #21). Terry creates it and sets the
+  secret himself; an agent MUST NOT ask for its value, and it MUST NOT be stored on the agentspace
+  host or the laptop. Until card #60 deletes them, repository copies of the token and of
+  `ACCESS_ALLOWED_EMAIL` still exist, and no workflow reads them.
+- **Every job that reads `CLOUDFLARE_API_TOKEN` or `ACCESS_ALLOWED_EMAIL` MUST name
+  `environment: production`**, so that GitHub gives the secrets only to a run from `main`, and
+  no other job SHOULD name it. `ci.yml` MUST NOT read either secret. A workflow's own
+  `github.ref` check stays, but it is not the boundary, because a branch carries its own copy of
+  every workflow.
   The account id is not secret and SHOULD be the repository variable `CLOUDFLARE_ACCOUNT_ID`.
 - **Anything that needs the token, such as a deploy, a D1 migration or a change to Access, MUST run
   in GitHub Actions.** A workflow that uses it MUST run only on a push to `main` or a manual

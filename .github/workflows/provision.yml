@@ -16,11 +16,18 @@
 #      secret.
 #
 # Inputs, all of which MUST be set before the first run:
-#   secrets.CLOUDFLARE_API_TOKEN   Secret. Needs the permissions listed below.
-#   secrets.ACCESS_ALLOWED_EMAIL   Secret. The one Google account that may sign in.
+#   secrets.CLOUDFLARE_API_TOKEN   Secret of the "production" environment, which is limited to
+#                                  main. Needs the permissions listed below.
+#   secrets.ACCESS_ALLOWED_EMAIL   Secret of the "production" environment. The one Google account
+#                                  that may sign in.
 #   vars.CLOUDFLARE_ACCOUNT_ID     Repository variable, as AGENTS.md says. Not a secret.
 #   vars.ACCESS_TEAM_DOMAIN        Repository variable. Not a secret. The Zero Trust team domain,
 #                                  such as "example.cloudflareaccess.com".
+#
+# The provision job names "environment: production", so that GitHub gives both secrets only to a
+# run from main. The "if" check on the job is a second guard, not the boundary: a branch carries
+# its own copy of this file, which can drop the check, but it cannot make the environment release
+# its secrets to a branch.
 #
 # The two repository variables, and the Worker's workers.dev hostname, are not secrets and appear
 # in the run's log, which is public. GitHub prints a step's env block before its script runs, so
@@ -92,6 +99,8 @@ jobs:
     # branch runs that branch's copy of this file, which can remove the check, so it is not a
     # boundary against anyone who can push a branch.
     if: github.ref == 'refs/heads/main'
+    # Both secrets belong to this environment, which is limited to main. The job MUST name it.
+    environment: production
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -125,7 +134,7 @@ jobs:
 
           echo "::group::Check the inputs"
           for name in CLOUDFLARE_API_TOKEN ACCESS_ALLOWED_EMAIL CLOUDFLARE_ACCOUNT_ID ACCESS_TEAM_DOMAIN; do
-            [ -n "${!name:-}" ] || fail "${name} is not set. Add it as a repository secret or variable, as the workflow header says."
+            [ -n "${!name:-}" ] || fail "${name} is not set. Add it as a secret of the production environment or as a repository variable, as the workflow header says."
           done
           [[ $CLOUDFLARE_ACCOUNT_ID =~ ^[0-9a-f]{32}$ ]] || fail "CLOUDFLARE_ACCOUNT_ID is not a 32-character hex account id."
           [[ $ACCESS_ALLOWED_EMAIL =~ ^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$ ]] || fail "ACCESS_ALLOWED_EMAIL is not a single email address."
