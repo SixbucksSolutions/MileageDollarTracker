@@ -1,0 +1,120 @@
+# Architect handoff: v0.03 done, v0.04 next
+
+Written by the architect on 2026-12-10 at the close of v0.03, for the architect session that works
+v0.04. [AGENTS.md](../AGENTS.md) holds the rules and [README.md](../README.md) the plan; this file
+holds the state and the working knowledge that neither records. [handoff-v0.03.md](handoff-v0.03.md)
+and [handoff-v0.02.md](handoff-v0.02.md) still hold earlier working knowledge, and SHOULD be read
+with this one.
+
+RFC 2119 keywords; the capitals are load-bearing.
+
+## Where things stand
+
+- **v0.03, History import, is done and waits on Terry's approval.** Epic #4 and stories #41 to #49
+  are in Ready For Review, each with a comment saying what was checked, and the dev lead's epic
+  report is a comment on #4. Terry imported his real history on the deployed app on 2026-12-10, and
+  a second import of the same file saved nothing. If #4 is not yet in Completed, the architect
+  SHOULD remind him once, and MUST NOT move it.
+- **`main` is at the commit that adds this file**, with no open PRs. Schema version 5. The API's
+  date is `2026-12-10`; `2026-12-09` is retired and answers 404.
+- **The v0.03 dev lead is archived**, and its worktree removed. The host has only `main` checked
+  out, and its disk was 42% full on 2026-12-10.
+- **v0.04, Flown miles, is epic card #5**, in Backlog. Terry asked on 2026-12-10 to work it. Its
+  card was brought in line with the README's milestone row on 2026-12-10: flown miles only.
+- **Card #21** (Cloudflare secrets in a GitHub Environment) is still in Backlog outside any epic.
+- **Card #40** and the README's "After v1.0" table hold every idea Terry has moved past v1.0,
+  including the flight ratios that left v0.04.
+
+## What v0.03 built
+
+| Piece | Where |
+|---|---|
+| Flights table rebuilt: UUID primary key; cabin, fare class and price nullable; carrier and currency columns kept, nullable with defaults | `migrations/0005_flights_rebuild.sql` |
+| Airport table: 4,134 airports worldwide with an IATA code and scheduled service, with latitude and longitude to 4 places, and a size used by search | `src/lib/airports-data.ts`, built by `scripts/build-airports.js` and `scripts/airports-build.js`; looked up by `src/lib/airports.ts` |
+| The table in its own client chunk, about 119 KB gzipped, loaded by the add, edit and import pages and not by `/flights` | `vite.config.ts`, `src/lib/flight-format.ts`, enforced by `src/lib/airport-table-loading.spec.ts` |
+| Airport autocomplete, an ARIA combobox | `src/lib/components/AirportInput.svelte`, `src/lib/airport-combobox.ts` |
+| API `2026-12-10`: nullable cabin, fare class and price; every airport checked against the table; bulk import, all or nothing, 409 on duplicates | `src/routes/api/2026-12-10/`, `src/lib/flight-import.ts` |
+| United activity CSV parser, pure, for the browser | `src/lib/activity-csv.ts`; `scripts/activity-counts.js` prints counts only |
+| Import page with a preview of new flights, duplicates, bad rows and non-flight PQP rows | `src/routes/flights/import/`, `src/lib/import-preview.ts`, `src/lib/import-client.ts` |
+| United Express operating carriers read as `UA` | `src/lib/united-express.ts` |
+
+## Decisions Terry made during v0.03 that bind v0.04
+
+All on 2026-12-09 unless dated otherwise.
+
+- **The airport table is worldwide**, so that no committed list points at the airports he has flown
+  through. Its coordinates are what v0.04 works flown miles out from.
+- **Cabin is never inferred from fare class**, because there are almost always exceptions.
+- **United Express carriers `OO`, `YV`, `YX`, `C5`, `G7` and `ZW` are read as `UA`**, with the
+  flight number kept as the file gives it.
+- **No DOM test library for now.** Adding jsdom was refused in auto mode, and Terry said not for
+  now. Component behaviour is tested through pure modules such as `airport-combobox.ts`.
+- **Non-flight activity that earns PQP is reported by the import and not saved.** How it is stored
+  is decided with v0.05 (#6), where it counts toward a year's PQP.
+- **v1.0 is the minimum that works with his real data**, and flight ratios wait until after it.
+
+## How v0.03 was run, which worked
+
+- **One dev lead for the epic at Opus/high**, each story through a subagent in its own worktree,
+  an Opus/high review of every PR, and a second review whenever the fixes added logic. Peak
+  subagents at once: T01 3, T02 2, T03 1, T04 1.
+- **Stories started as soon as their own entry requirements were met**, so turns overlapped.
+- **A story that needed Terry's real file ran over it on the host, counts only**, before its PR was
+  merged. No real value went into a PR, card or message.
+- **Terry added a story mid-epic (#49) when a privacy problem appeared**, rather than committing his
+  airport codes in an extras file.
+
+## Working knowledge for the next architect
+
+Everything under this heading in the earlier handoffs still holds. These are new:
+
+- **Fictional flights MUST use airports that are in the table**, because the form and the API now
+  refuse any other code. Use real large airports on dates far in the future, such as `SFO` to `ORD`
+  on `2099-01-01`. A code that MUST NOT resolve, such as in an example `Description`, SHOULD be
+  `ZZZ` or `QQQ`, which no airport has; `AAA`, `BBB`, `CCC` and `YYY` are real airports. Foreign
+  airports in tests SHOULD be `NRT`, `CDG`, `SYD`, `GRU` or `JNB`, which are not in Terry's history.
+- **`/flights` MUST NOT load the airport table.** Anything the list shows that needs it, flown miles
+  included, SHOULD be worked out on the server or stored, not computed in the list page's browser
+  code. `airport-table-loading.spec.ts` fails if the table reaches the list.
+- **A dev lead's brief MUST name the epic's last story, Terry's demo included.** The v0.03 dev lead
+  moved epic #4 to Ready For Review while #48 was still in Needs Terry, because its brief named the
+  last story it held.
+- **A brief SHOULD name the `Co-Authored-By` trailer for each model.** Sonnet subagents signed
+  commits as Opus because the shared brief said to, and the squash message corrected it.
+- **Remove a merged story's worktree promptly.** Each worktree with `node_modules` is about 470 MB,
+  and the root disk filled once in v0.03 and broke an `npm ci`.
+- **A CI or deploy watch SHOULD tolerate a `gh` API 502** and keep watching.
+- **Board lanes, by id**, for `localswim card move`: Backlog `ca0f8c39-c82f-407f-8a4e-bc83c7c7e4f7`,
+  Ready For Work `d6101f7d-9278-41c5-9dd2-365d48e45b3d`, In Progress
+  `d59cda59-8268-4d5d-b621-3934588b9e61`, Blocked `57d04af9-c3a7-4553-a6fb-30cb4d23064c`, Needs Terry
+  `99593bff-d939-4fda-9121-0232c4c19959`, Ready For Review `a8575122-5fa6-4dc4-b6e5-1da00fcd33e4`.
+  A card's description is replaced with `localswim card description <board> <ticket> <file>`.
+- **The keeper releases the host and leases at a stopping point and brings them back to resume.**
+  Before a stop, record where things stand in the current handoff and the README, committed and
+  pushed, then ask the keeper by cross-session message, quoting Terry.
+- **`data/united-activity.csv` on the host is Terry's real activity CSV**, and
+  `data/booked-2027.csv` his booked 2027 trips for v0.07. Both are gitignored.
+
+## Starting v0.04
+
+When Terry says to lay it out, these are the questions the first turn SHOULD settle with him:
+
+- **Whether flown miles are needed for v1.0 at all.** Silver is reached on PQP and PQF, and the only
+  use the README gives flown miles is the dollars-per-mile ratio, which moved after v1.0. AGENTS.md
+  says a feature not needed to enter, keep and check his flights and pace SHOULD be proposed for
+  after v1.0. The architect SHOULD put this to him first; if he moves it, v0.04 is skipped and v0.05
+  is next.
+- **What "flown miles" means:** the great-circle distance between the two airports' coordinates in
+  statute miles, rounded to a whole mile, is the usual measure and the likely answer. United's own
+  segment miles can differ by a few miles, and the activity CSV's `Miles` column is award miles, not
+  distance.
+- **Stored or worked out on read.** The `flown_miles` column and the form's Flown miles field already
+  exist, nullable. Working it out on read needs no migration and is always current; storing it lets
+  Terry override a value but needs a backfill of the imported flights. Either way the list MUST NOT
+  load the airport table in the browser.
+- **Whether a typed value still wins**, and whether the form's field stays, goes read-only or goes.
+  Removing a field from the API's body or making it read-only changes the `2026-12-10` contract, so
+  the layout MUST say whether that needs a new date. Filling a value that was null does not.
+- **Clean-ups that could ride along:** the migration that drops the `operating_carrier`,
+  `marketing_carrier` and `currency` columns kept by 0005 for the deploy window. It is not needed for
+  v1.0 and MAY wait.
