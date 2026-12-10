@@ -23,6 +23,22 @@
 					"unitedFlights": 4
 				}
 			}
+		},
+		{
+			"activityYear": 2027,
+			"statusYear": 2028,
+			"source": "https://www.united.com/en/us/fly/mileageplus/whats-new.html",
+			"checked": "2026-12-06",
+			"tiers": {
+				"silver": {
+					"pqp": 6000,
+					"unitedFlights": 4
+				},
+				"gold": {
+					"pqp": 12000,
+					"unitedFlights": 4
+				}
+			}
 		}
 	]
 }
