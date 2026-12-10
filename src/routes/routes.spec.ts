@@ -17,6 +17,12 @@ describe('the routes', () => {
 		);
 	});
 
+	it('include the activity list, the add page and the edit page', () => {
+		expect(routes).toEqual(
+			expect.arrayContaining(['/activity', '/activity/new', '/activity/[id]'])
+		);
+	});
+
 	it('have no delete route, so that /flights/<id>/delete answers 404', () => {
 		expect(routes.filter((route) => /delete/.test(route))).toEqual([]);
 	});

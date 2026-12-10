@@ -22,6 +22,12 @@
 	>
 		Flights
 	</a>
+	<a
+		href={resolve('/activity')}
+		aria-current={page.url.pathname === '/activity' ? 'page' : undefined}
+	>
+		Activity
+	</a>
 </nav>
 
 <main>

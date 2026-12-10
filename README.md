@@ -199,6 +199,23 @@ row are in `src/lib/pqp-activity-rules.ts`, with the conversions to and from ten
 rows all or nothing, in a D1 batch that MAY hold the import's flights too. The API's PQP activity
 resources below use it (card #52), and no page does yet.
 
+The PQP activity pages (card #54) list, add, edit and delete the rows of that table, for PQP that
+the activity file does not hold, or not yet, such as starter PQP (Terry, 2026-12-10). `/activity`
+lists every row newest date first with its date, description, PQP and PQF, `/activity/new` adds
+one, `/activity/<uuid>` edits one, and a row is deleted only from the list, through a confirmation
+dialog, as a flight is. The main navigation has an Activity link beside Flights. The pages follow
+the flight pages in every way that matters: each write is a `fetch` to the PQP activity resources
+of the JSON API, with no form action, so a `POST` to any of them is answered with 405, which
+`scripts/check-pages-405.js` checks; a 400 shows each field's message beside the field and keeps
+what was typed; a network failure, a 404, a redirect to a login or any other unexpected answer
+shows a message; and the submit button and the dialog's buttons are disabled while a request is in
+flight. The PQP is typed in PQP, such as `250`, `1,250.5` or `-12.5`, with at most one decimal
+place and not 0, and the form turns the PQF checkbox into 0 or 1. The list shows PQP with thousands
+separators, a decimal place only when it has one and a minus sign for a negative value, and the PQF
+as Yes or No. The pages do not load the airport table, which `src/lib/airport-table-loading.spec.ts`
+checks. The logic is in `src/lib/activity-client.ts`, `src/lib/activity-form.ts` and
+`src/lib/activity-display.ts`, and the form and the dialog are in `src/lib/components/`.
+
 The JSON API of version `2026-12-11` serves the flights at `/api/2026-12-11/flights` (`GET` and
 `POST`) and `/api/2026-12-11/flights/<id>` (`GET`, `PUT` and `DELETE`), a bulk import at
 `/api/2026-12-11/flights/imports` (`POST`), and PQP activity at `/api/2026-12-11/pqp-activity`

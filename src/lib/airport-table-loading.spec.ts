@@ -53,6 +53,34 @@ describe('the flight list', () => {
 	});
 });
 
+describe('the PQP activity pages', () => {
+	const pages = [
+		'src/routes/activity/+page.svelte',
+		'src/routes/activity/new/+page.svelte',
+		'src/routes/activity/[id]/+page.svelte'
+	];
+
+	it('reach the activity form, so this check follows the pages’ imports', () => {
+		const reached = reach(resolve(ROOT, 'src/routes/activity/new/+page.svelte'));
+		expect(reached.has(resolve(ROOT, 'src/lib/components/ActivityForm.svelte'))).toBe(true);
+		expect(reached.has(resolve(ROOT, 'src/lib/activity-form.ts'))).toBe(true);
+	});
+
+	it.each(pages)('do not reach airports.ts or the airport table from %s', (page) => {
+		const reached = reach(resolve(ROOT, page));
+		expect(reached.has(resolve(ROOT, 'src/lib/airports.ts'))).toBe(false);
+		expect(reached.has(resolve(ROOT, 'src/lib/airports-data.ts'))).toBe(false);
+	});
+
+	it('do not reach the flight form or the flight rules, which import the table', () => {
+		for (const page of pages) {
+			const reached = reach(resolve(ROOT, page));
+			expect(reached.has(resolve(ROOT, 'src/lib/flight-form.ts'))).toBe(false);
+			expect(reached.has(resolve(ROOT, 'src/lib/flight-rules.ts'))).toBe(false);
+		}
+	});
+});
+
 describe('the PQP activity rules', () => {
 	it('do not reach airports.ts, so that a page that checks an activity row does not load it', () => {
 		const reached = reach(resolve(ROOT, 'src/lib/pqp-activity-rules.ts'));
