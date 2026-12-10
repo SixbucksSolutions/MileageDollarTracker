@@ -4,18 +4,21 @@
 	import { page, updated } from '$app/state';
 	import NewVersionNotice from '#lib/components/NewVersionNotice.svelte';
 	import favicon from '#lib/assets/favicon.svg';
-	import { followInFull } from '#lib/new-version.ts';
+	import { onBeforeNavigate } from '#lib/new-version.ts';
 	import type { LayoutProps } from './$types';
 
 	let { children, data }: LayoutProps = $props();
 
 	// SvelteKit goes to a full page load by itself only when a page fails to load, so once a newer
-	// version is out, every link followed loads it in full.
-	beforeNavigate((navigation) => {
-		followInFull(updated.current, navigation, (href) => {
-			location.href = href;
-		});
-	});
+	// version is out, every link followed loads it in full. See src/lib/new-version.ts.
+	beforeNavigate(
+		onBeforeNavigate(
+			() => updated.current,
+			(href) => {
+				location.href = href;
+			}
+		)
+	);
 </script>
 
 <svelte:head>
@@ -26,9 +29,7 @@
 	<p class="notice" role="alert">This app needs JavaScript. Turn it on and reload the page.</p>
 </noscript>
 
-{#if updated.current}
-	<NewVersionNotice />
-{/if}
+<NewVersionNotice show={updated.current} />
 
 <nav aria-label="Main">
 	<a href={resolve('/pace')} aria-current={page.url.pathname === '/pace' ? 'page' : undefined}>
