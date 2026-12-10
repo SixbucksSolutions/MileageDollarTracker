@@ -25,6 +25,12 @@ describe('the layout', () => {
 		expect(notice).toContain('role="alert"');
 	});
 
+	it('shows no newer-version notice while SvelteKit has seen no newer version', () => {
+		// On the server `updated.current` is always false. The notice itself is tested in
+		// src/lib/components/new-version-notice.spec.ts.
+		expect(html()).not.toContain('role="status"');
+	});
+
 	it('still shows the page inside the main element', () => {
 		expect(html()).toMatch(/<main>[\s\S]*<p>Page content<\/p>[\s\S]*<\/main>/);
 	});

@@ -509,6 +509,18 @@ does not cover static files (`static/`, `/_app/immutable/*`, `/_app/version.json
 pages, which the Worker serves before SvelteKit runs. In production, Access in front of the Worker
 covers them.
 
+**After a deploy** (card #70), a tab opened before it moves to the new version without losing what
+it holds. Each build has a new version name, SvelteKit's default of a timestamp taken when the
+build runs, and `/_app/version.json` holds only that name and no personal data. An open tab checks
+that file every five minutes (`version.pollInterval` in `vite.config.ts`, from
+`VERSION_POLL_INTERVAL_MS` in `src/lib/new-version.ts`; this project has no `svelte.config.js`),
+when it regains focus and whenever a response carries a different version. Once a newer version is
+known, the layout shows a notice with a Reload button, and every link followed loads the new version
+as a full page load. SvelteKit falls back to a full page load by itself only when a page fails to
+load, so the layout's `beforeNavigate` does it for every link. A tab that is open and idle MUST NOT
+reload by itself, because it may hold an import preview or an unsaved form. The API's date does not
+change for an additive change, so a save from an old tab still works after a deploy.
+
 ### The airport table
 
 RFC 2119 keywords; the capitals are load-bearing.
