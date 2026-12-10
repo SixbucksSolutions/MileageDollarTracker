@@ -9,11 +9,12 @@
 // - Every query MUST use bound parameters, and a value MUST NOT be interpolated into SQL.
 // - Today is the date in UTC, `todayUtc()`, which is the Worker's own clock with no configuration.
 //   A flight's date is United's, local to its departure airport, and no single time zone matches
-//   every airport, so a configured zone would be no more right for every flight. UTC's date runs
-//   ahead of the date in the Americas in the evening, so a flight there can count as flown a few
-//   hours before it departs; that moves it only between the second standing's flown and booked
-//   totals, never in the headline, which counts both. A caller, such as a test, MAY pass its own
-//   today, and every function here takes one.
+//   every airport, so a configured zone would be no more right for every flight. The cost: on a US
+//   evening, UTC's date is already tomorrow, so a flight dated tomorrow counts as flown a few hours
+//   early. That moves it only between the flown and booked totals and the flown standing, never
+//   the headline, which counts both. v0.06's pace MAY choose a configured zone or the browser's
+//   date; no zone is configured here (the architect, 2026-12-10). A caller, such as a test, MAY
+//   pass its own today, and every function here takes one.
 // - `yearReportJson` is the API's JSON of a year, the contract of API version `2026-12-11`: a field
 //   MUST NOT be renamed, removed or given another type under that date. PQP is a JSON number of
 //   PQP with at most one decimal place, converted from the exact tenths by `pqpFromTenths`, as the

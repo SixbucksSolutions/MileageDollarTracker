@@ -183,7 +183,10 @@ a PQP activity row or an entry in the thresholds file, newest first, and `GET
 `{ "activityYear", "asOf", "thresholds", "totals", "tiers", "flownTiers" }`. A booked flight is a
 saved flight whose departure date is after today, and a flight dated today is flown; today is the
 date in UTC on the Worker's clock, given as `asOf`, and an activity row is never booked, so one
-dated after today counts as it is. `thresholds` is `{ statusYear, source, checked }` from the file,
+dated after today counts as it is. No time zone is configured, so on a US evening, when UTC's date
+is already tomorrow, a flight dated tomorrow counts as flown a few hours early; that moves it only
+between the flown and booked totals and the flown standing, never the headline, which counts both.
+v0.06's pace MAY choose a configured zone or the browser's date (the architect, 2026-12-10). `thresholds` is `{ statusYear, source, checked }` from the file,
 or null when it has no entry for the year, and then `tiers` and `flownTiers` are empty. `totals`
 gives `flown` and `booked` flights apart and `flights`, their sum, each
 `{ pqp, pqf, flights, unitedFlights }`, then `activity` (`{ pqp, pqf, rows }`), and the two sums the

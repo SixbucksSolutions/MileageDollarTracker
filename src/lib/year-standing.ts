@@ -15,7 +15,10 @@
 //   year of its date. `groupByYear` is the only place that decides this.
 // - Every saved flight is United or United Express, because the import refuses or reroutes any
 //   other carrier, so a United-operated flight is any of the year's flights that earned PQP or PQF.
-//   A partner flight is PQP activity, not a flight, and does not count toward the minimum.
+//   An award flight that earns PQP is counted too, by Terry's choice on 2026-12-10, even though
+//   United's terms (qualify.html) say "Members must fly at least four paid flight segments operated
+//   by United or United Express® during a calendar year to qualify for any Premier status." His
+//   reason: he takes far more paid flights than award flights. A partner flight is PQP activity, not a flight, and does not count toward the minimum.
 // - A tier is met when the year has its minimum of United-operated flights and meets either path:
 //   the PQP threshold alone, or the combined path's lower PQP and its PQF, where the year has one.
 // - A booked flight is a saved flight whose departure date is after today, and a flown flight is
