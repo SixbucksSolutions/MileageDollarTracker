@@ -1,7 +1,7 @@
 # AGENTS.md
 
 Rules for every agent working on Mileage Dollar Tracker. [README.md](README.md) states what the
-project is for, the stack and the nine epics; this file states how the work is done.
+project is for, the stack and the epics; this file states how the work is done.
 
 RFC 2119 keywords; the capitals are load-bearing.
 
@@ -30,9 +30,11 @@ RFC 2119 keywords; the capitals are load-bearing.
 ## The board
 
 The project's localswim board is **MileageDollarTracker** (id
-`1b4fa946-1b22-493d-8927-df805bb07f22`). Its nine epics, v0.01 to v1.0, are cards #1 and #3 to
-#10. Card #2, the old v0.02 Sign-in epic, is archived because it was merged into v0.01, so a card's
-numbers no longer match its version: #3 to #9 are v0.02 to v0.08, and #10 is v1.0.
+`1b4fa946-1b22-493d-8927-df805bb07f22`). Its epics, v0.01 to v1.0, are cards #1 and #3 to #10.
+Card #2, the old v0.02 Sign-in epic, is archived because it was merged into v0.01, so a card's
+numbers no longer match its version: #3 to #9 are v0.02 to v0.08, and #10 is v1.0. Card #5, v0.04
+Flown miles, is archived too, because Terry moved flown miles after v1.0 on 2026-12-10; the
+version number v0.04 is not reused, and v0.05 to v1.0 keep their numbers.
 
 - **On the agentspace host, agents SHOULD use the `localswim` CLI** for the board, after loading its
   credentials with `set -a; . ~/.config/localswim/bot.env; set +a`. That file MUST NOT be committed.

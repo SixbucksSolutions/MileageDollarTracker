@@ -8,6 +8,30 @@ with this one.
 
 RFC 2119 keywords; the capitals are load-bearing.
 
+## v0.04 moved after v1.0, 2026-12-10
+
+Terry said go on v0.04 on 2026-12-10, and the first question put to him was whether flown miles are
+needed before v1.0. He moved them after v1.0, on the architect's recommendation: 2027's Silver and
+Gold are earned on PQP and United-operated flights, and flown miles feed only dollars per mile, a
+flight ratio that is already after v1.0. This section supersedes the rest of the file wherever they
+differ.
+
+- **No v0.04 stories were laid out and no dev lead was started.** Epic card #5 is archived with a
+  comment saying so, as #2 was. The version number v0.04 is not reused, and v0.05 to v1.0 keep
+  their numbers and cards.
+- **The README records the move** in the milestone table, the "Data per flight" table and the After
+  v1.0 section, which now lists Flown miles beside Flight ratios.
+- **Flown miles stay as they are:** the nullable `flown_miles` column and the form's optional
+  Flown miles field, typed by hand. The import leaves them blank. Nothing before v1.0 SHOULD change
+  them.
+- **v0.05, Qualification years, epic card #6, is next.** Its stories MUST NOT be laid out until
+  Terry says so for v0.05. Before laying it out, the architect SHOULD compare card #6 with the
+  README's milestone row, and SHOULD decide with Terry how the non-flight activity that earns PQP,
+  which the import reports and does not save, is stored and counted.
+- **The "Starting v0.04" questions below are OBE**, overtaken by the move, except the migration that
+  drops the `operating_carrier`, `marketing_carrier` and `currency` columns, which MAY ride along
+  with any later epic's migration.
+
 ## Where things stand
 
 - **v0.03, History import, is done and closed.** Terry imported his real history on the deployed
