@@ -26,8 +26,9 @@ The answer has to read at a glance on a phone, so that it prompts a booking earl
 pace that looks well short is the cue to book a trip months ahead (Terry, 2026-12-09: "Want a quick
 glance to motivate me to book fun flights in advance").
 
-Thresholds change from year to year, so each qualification year has its own Silver requirements.
-They are entered per year rather than built into the code.
+Thresholds change from year to year, so each qualification year has its own Silver and Gold
+requirements. They are kept per year in a committed JSON config file, each with United's page as its
+source, rather than written into the code (Terry, 2026-12-10).
 
 The first target is **Silver for 2028, earned by 2027 activity**, the first year under the new rules,
 and Gold for 2028 is the goal Terry would rather reach (2026-12-09), so the app tracks both.
@@ -106,7 +107,7 @@ Sign-in is part of v0.01 rather than an epic of its own, so that nothing is ever
 | v0.02 Flights | The flight table in D1 and pages to add, edit, delete and list flights with every field in "Data per flight" | Terry enters a flight, reloads, edits it and deletes it |
 | v0.03 History import | An airport table of every airport worldwide with scheduled service, from OurAirports' public-domain data, committed to the repo (Terry, 2026-12-09, widened from the US so that no committed list points at his airports), which the flight form autocompletes from and the server and API check every code against (Terry, 2026-12-09), then CSV import of past flights from a local file, with a preview, validation and a duplicate check before anything is saved | Terry imports his past flights and sees them listed, with duplicates and bad rows reported, not saved |
 | v0.04 Flown miles | Moved after v1.0 on 2026-12-10, so no epic delivers it before then; the version number is not reused | None |
-| v0.05 Qualification years | Each qualification year's Silver thresholds entered by hand, flights grouped by the year they count toward, and each year's totals against its thresholds | Terry enters 2026's thresholds and sees how he made Silver for 2027, and by how much |
+| v0.05 Qualification years | Each qualification year's Silver and Gold thresholds in a committed JSON config file; PQP from anything but a United flight, such as purchases, card spend, starter PQP and partner flights, kept as PQP activity that the import saves and Terry can enter by hand; flights and activity grouped by the year they count toward; and each year's totals against its thresholds, on a page and through the API | Terry re-imports his activity file and sees how he made Silver for 2027, and by how much |
 | v0.06 Pace and projection | A straight-line pace as of the later of today and the latest entered flight's date: the share of each target reached against the share of the year gone by then, so that a quiet stretch with no later flight booked shows the gap growing day by day, while a quiet stretch before a booked flight does not, because the booked flight moves the date forward with its PQP (Terry, 2026-12-09; he often books 6 to 10 months ahead), the date the target is reached if that rate holds, and the shortfall at December 31 if it is not (Terry, 2026-12-09: "based on latest entered flight, you'll be at 10% of SIlver at 8% of the year. If you sustain that rate, you'll hit silver in Nov"). Slope estimates and statistics wait until after v1.0 | Partway through a year, the page says something like "10% of Silver at 8% of the year; at this rate, Silver in November" |
 | v0.07 Booked flights | Booked flights that count toward the projection until flown, then become flown flights | Terry adds his booked January trip and watches the projection change |
 | v0.08 Export and polish | CSV and JSON export of all data, D1 backups confirmed restorable, and a layout that works on a phone | Terry exports his data, restores a backup to a scratch database, and checks status on his phone |

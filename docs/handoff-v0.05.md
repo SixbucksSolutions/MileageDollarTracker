@@ -1,12 +1,33 @@
 # Architect handoff: v0.03 done, v0.05 next
 
 Written by the architect on 2026-12-10 at the close of v0.03, for the architect session that works
-v0.05. It was written for v0.04 and renamed from `handoff-v0.04.md` when v0.04 moved after v1.0. [AGENTS.md](../AGENTS.md) holds the rules and [README.md](../README.md) the plan; this file
-holds the state and the working knowledge that neither records. [handoff-v0.03.md](handoff-v0.03.md)
+v0.05. It was written for v0.04 and renamed from `handoff-v0.04.md` when v0.04 moved after v1.0.
+[AGENTS.md](../AGENTS.md) holds the rules and [README.md](../README.md) the plan; this file holds
+the state and the working knowledge that neither records. [handoff-v0.03.md](handoff-v0.03.md)
 and [handoff-v0.02.md](handoff-v0.02.md) still hold earlier working knowledge, and SHOULD be read
 with this one.
 
 RFC 2119 keywords; the capitals are load-bearing.
+
+## v0.05 laid out, 2026-12-10
+
+Terry said go on v0.05 on 2026-12-10. Epic card #6 records what was decided at layout, and stories
+#50 to #58 hold the work. This section supersedes the rest of the file wherever they differ.
+
+- **The turns:** T01 #50 (PQP activity table) and #51 (thresholds config and standing); T02 #52
+  (new API date with PQP activity) and #53 (2026's and 2027's thresholds from United's page); T03
+  #54 (activity pages), #55 (import saves activity and partner flights) and #56 (years API); T04
+  #57 (years page); T05 #58, Terry's check, which is the epic's last story.
+- **Thresholds live in `src/lib/qualification-years.json`**, Silver and Gold only, each year with
+  United's source URL (Terry, 2026-12-10: a config file "easy to update later", and later the same
+  day "database is actually fine if you prefer, I just didn't want them hard coded"; the architect
+  kept the file, because it needs no migration, page or API and the values are public).
+- **Counts from Terry's activity file, taken on the host on 2026-12-10:** every year from 2021 to
+  2026 has non-flight PQP rows, and 2021 and 2022 have a few partner flights with PQP and PQF, which
+  v0.03's import refused; there are none from 2023 on. No value from the file was recorded.
+- **Files owned per turn, so stories in a turn never touch the same file:** in T03, #54 owns
+  `src/routes/+layout.svelte` and #55 owns the import preview, client, page and endpoint.
+- **One dev lead for the epic, at Opus/high**, started by the architect on 2026-12-10.
 
 ## v0.04 moved after v1.0, 2026-12-10
 
