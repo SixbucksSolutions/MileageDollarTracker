@@ -1,22 +1,31 @@
 import { describe, expect, it } from 'vitest';
 import { parseActivityCsv } from './activity-csv.ts';
-import { findRepeats, MAX_IMPORT_FLIGHTS, parseImportJson } from './flight-import.ts';
+import {
+	findActivityRepeats,
+	findRepeats,
+	importActivityJson,
+	MAX_IMPORT_ITEMS,
+	parseImportJson
+} from './flight-import.ts';
 import { MESSAGES } from './flight-rules.ts';
 import {
 	buildImportPreview,
-	carrierReason,
 	fileSizeMessage,
 	MAX_IMPORT_FILE_BYTES,
+	partnerNoPqpReason,
 	previewSummary,
 	type ImportPreview,
+	type SavedActivityKey,
 	type SavedFlightKey
 } from './import-preview.ts';
+import { PQP_ACTIVITY_MESSAGES } from './pqp-activity-rules.ts';
 import { UNITED_EXPRESS_CARRIERS } from './united-express.ts';
 
-// Every file here is fictional. A flight that has to pass uses real US airport codes, which the
+// Every file here is fictional. A flight that has to pass uses real airport codes, which the
 // airport check requires, with made-up flight numbers on dates in 2099 or 1901. A flight that has to
-// be refused uses the fake carrier ZZ or the fake airport ZZZ. The format is the real file's: a
-// double-quoted header and fields, `YYYY-MM-DD` dates and numbers with one decimal place.
+// be refused uses the fake airport ZZZ. A partner flight uses the fake carrier ZZ or Q9, and foreign
+// airports such as NRT and CDG. The format is the real file's: a double-quoted header and fields,
+// `YYYY-MM-DD` dates and numbers with one decimal place.
 
 const HEADER =
 	'"Transaction Date","Activity Type","Description","PQF","PQP","PQM","PQS","PQD","Miles"';
@@ -38,13 +47,18 @@ function file(...rows: string[]): string {
 	return [HEADER, ...rows].join('\r\n') + '\r\n';
 }
 
-function previewOf(text: string, saved: SavedFlightKey[] = []): ImportPreview {
+function previewOf(
+	text: string,
+	saved: SavedFlightKey[] = [],
+	savedActivity: SavedActivityKey[] = []
+): ImportPreview {
 	const parsed = parseActivityCsv(text);
 	if (!parsed.ok) throw new Error(parsed.message);
-	return buildImportPreview(parsed.rows, saved);
+	return buildImportPreview(parsed.rows, saved, savedActivity);
 }
 
 const SAVED_ID = '3f2b8c1e-9d4a-4e7b-8a6c-0b1d2e3f4a5b';
+const SAVED_ACTIVITY_ID = '7c1d2e3f-4a5b-4c6d-9e7f-8a9b0c1d2e3f';
 
 /** The saved flights a preview's new flights would become once Save has sent them. */
 function savedFrom(preview: ImportPreview): SavedFlightKey[] {
@@ -54,16 +68,26 @@ function savedFrom(preview: ImportPreview): SavedFlightKey[] {
 	}));
 }
 
-describe('the four groups', () => {
-	// Line 2 is new, line 3 is a saved flight, line 4 is another airline, line 5 is a row the
-	// parser cannot read, line 6 is non-flight PQP and line 7 is other activity.
+/** The saved activity a preview's new activity would become once Save has sent it. */
+function savedActivityFrom(preview: ImportPreview): SavedActivityKey[] {
+	return preview.newActivity.map((entry, index) => ({
+		id: `00000000-0000-4000-9000-${String(index).padStart(12, '0')}`,
+		...entry.activity
+	}));
+}
+
+describe('the groups', () => {
+	// Line 2 is new, line 3 is a saved flight, line 4 is a partner flight, line 5 is a row the
+	// parser cannot read, line 6 is non-flight PQP, line 7 is other activity and line 8 is
+	// non-flight PQP that is already saved.
 	const text = file(
 		flight('2099-01-01', 'UA 9999 SFO - ORD'),
 		flight('2099-01-02', 'UA 9998 ORD - DEN', '0.0', '250.0'),
-		flight('2099-01-03', 'ZZ 9997 DEN - SFO'),
+		flight('2099-01-03', 'ZZ 9997 NRT - CDG'),
 		flight('2099-13-40', 'UA 9996 SFO - DEN'),
-		row('2099-01-04', 'Non-Air', 'A fictional seat purchase', '0.0', '60.0'),
-		row('2099-01-05', 'Award', 'A fictional award', '0.0', '0.0')
+		row('2099-01-04', 'Non-Air', 'A fictional seat purchase', '0.0', '60.5'),
+		row('2099-01-05', 'Award', 'A fictional award', '0.0', '0.0'),
+		row('2099-01-06', 'Non-Air', 'A fictional card bonus', '0.0', '-12.0')
 	);
 	const saved: SavedFlightKey[] = [
 		{
@@ -74,7 +98,15 @@ describe('the four groups', () => {
 			destination: 'DEN'
 		}
 	];
-	const preview = previewOf(text, saved);
+	const savedActivity: SavedActivityKey[] = [
+		{
+			id: SAVED_ACTIVITY_ID,
+			activityDate: '2099-01-06',
+			description: 'A fictional card bonus',
+			pqpTenths: -120
+		}
+	];
+	const preview = previewOf(text, saved, savedActivity);
 
 	it('puts a flight that passes and is not saved in New flights, as the API takes it', () => {
 		expect(preview.newFlights).toEqual([
@@ -112,16 +144,51 @@ describe('the four groups', () => {
 		]);
 	});
 
-	it('puts another airline and an unreadable row in Bad rows, by line, in the file’s order', () => {
+	it('puts an unreadable row in Bad rows, by line, and a partner flight no longer', () => {
 		expect(preview.bad).toEqual([
-			{ line: 4, reason: carrierReason('ZZ') },
 			{ line: 5, reason: 'The Transaction Date is not a date in a known format.' }
 		]);
 	});
 
-	it('reports non-flight activity that earns PQP with its date, description and PQP', () => {
-		expect(preview.pqpActivity).toEqual([
-			{ line: 6, date: '2099-01-04', description: 'A fictional seat purchase', pqp: 60 }
+	it('puts non-flight PQP and a partner flight in New PQP activity, as the API takes them', () => {
+		expect(preview.newActivity).toEqual([
+			{
+				line: 4,
+				partnerCarrier: 'ZZ',
+				activity: {
+					activityDate: '2099-01-03',
+					description: 'ZZ 9997 NRT - CDG',
+					pqpTenths: 5000,
+					pqf: true
+				}
+			},
+			{
+				line: 6,
+				partnerCarrier: null,
+				activity: {
+					activityDate: '2099-01-04',
+					description: 'A fictional seat purchase',
+					pqpTenths: 605,
+					pqf: false
+				}
+			}
+		]);
+	});
+
+	it('puts non-flight PQP that is saved in Duplicate PQP activity, naming the saved row', () => {
+		expect(preview.duplicateActivity).toEqual([
+			{
+				line: 8,
+				partnerCarrier: null,
+				activity: {
+					activityDate: '2099-01-06',
+					description: 'A fictional card bonus',
+					pqpTenths: -120,
+					pqf: false
+				},
+				savedId: SAVED_ACTIVITY_ID,
+				duplicateOfLine: null
+			}
 		]);
 	});
 
@@ -134,35 +201,219 @@ describe('the four groups', () => {
 		const lines = [
 			...preview.newFlights.map((entry) => entry.line),
 			...preview.duplicates.map((entry) => entry.line),
-			...preview.bad.map((entry) => entry.line),
-			...preview.pqpActivity.map((entry) => entry.line)
+			...preview.newActivity.map((entry) => entry.line),
+			...preview.duplicateActivity.map((entry) => entry.line),
+			...preview.bad.map((entry) => entry.line)
 		].sort((a, b) => a - b);
-		expect(lines).toEqual([2, 3, 4, 5, 6]);
-		expect(lines.length + preview.otherCount).toBe(6);
+		expect(lines).toEqual([2, 3, 4, 5, 6, 8]);
+		expect(lines.length + preview.otherCount).toBe(7);
 	});
 
-	it('gives the API new flights it accepts, with no repeats', () => {
+	it('gives the API new flights and new activity it accepts, with no repeats', () => {
+		const activity = preview.newActivity.map((entry) => entry.activity);
 		const body: unknown = JSON.parse(
-			JSON.stringify({ flights: preview.newFlights.map((entry) => entry.flight) })
+			JSON.stringify({
+				flights: preview.newFlights.map((entry) => entry.flight),
+				activity: activity.map(importActivityJson)
+			})
 		);
 		expect(parseImportJson(body)).toEqual({
 			ok: true,
-			flights: preview.newFlights.map((entry) => entry.flight)
+			flights: preview.newFlights.map((entry) => entry.flight),
+			activity
 		});
 		expect(findRepeats(preview.newFlights.map((entry) => entry.flight))).toEqual([]);
+		expect(findActivityRepeats(activity)).toEqual([]);
 	});
 });
 
 describe('an empty file', () => {
-	it('has four empty groups', () => {
+	it('has five empty groups', () => {
 		expect(previewOf(file())).toEqual({
 			newFlights: [],
 			duplicates: [],
+			newActivity: [],
+			duplicateActivity: [],
 			bad: [],
-			pqpActivity: [],
 			otherCount: 0,
 			tooMany: false
 		});
+	});
+});
+
+describe('partner flights', () => {
+	it.each(['ZZ', 'Q9', 'AA'])(
+		'reads a flight of %s as a PQP activity row with its PQP and PQF',
+		(code) => {
+			const preview = previewOf(
+				file(flight('2099-02-01', `${code} 5678 NRT - CDG`, '1.0', '75.0'))
+			);
+			expect(preview.newFlights).toEqual([]);
+			expect(preview.bad).toEqual([]);
+			expect(preview.newActivity).toEqual([
+				{
+					line: 2,
+					partnerCarrier: code,
+					activity: {
+						activityDate: '2099-02-01',
+						description: `${code} 5678 NRT - CDG`,
+						pqpTenths: 750,
+						pqf: true
+					}
+				}
+			]);
+		}
+	);
+
+	it('builds the description from the carrier, number and route, whatever the file’s spacing', () => {
+		const preview = previewOf(
+			file(
+				flight('2099-02-01', 'zz  0042   nrt–cdg', '0.0', '10.0'),
+				flight('2099-02-01', 'ZZ 42 NRT - CDG', '0.0', '10.0')
+			)
+		);
+		expect(preview.newActivity).toMatchObject([
+			{ line: 2, activity: { description: 'ZZ 42 NRT - CDG', pqf: false } }
+		]);
+		expect(preview.duplicateActivity).toMatchObject([
+			{ line: 3, savedId: null, duplicateOfLine: 2 }
+		]);
+	});
+
+	it('does not check a partner flight’s airports against the table', () => {
+		const preview = previewOf(file(flight('2099-02-01', 'ZZ 5678 ZZZ - QQQ')));
+		expect(preview.bad).toEqual([]);
+		expect(preview.newActivity).toMatchObject([
+			{ line: 2, activity: { description: 'ZZ 5678 ZZZ - QQQ' } }
+		]);
+	});
+
+	it('keeps a negative PQP, such as a reversal', () => {
+		const preview = previewOf(file(flight('2099-02-01', 'ZZ 5678 NRT - CDG', '0.0', '-75.0')));
+		expect(preview.newActivity).toMatchObject([{ activity: { pqpTenths: -750, pqf: false } }]);
+	});
+
+	it('counts a partner flight that earns neither PQP nor PQF as other activity', () => {
+		const preview = previewOf(file(flight('2099-02-01', 'ZZ 5678 NRT - CDG', '0.0', '0.0')));
+		expect(preview.newActivity).toEqual([]);
+		expect(preview.bad).toEqual([]);
+		expect(preview.otherCount).toBe(1);
+	});
+
+	it('refuses a partner flight that earns a PQF and no PQP, naming the carrier', () => {
+		const preview = previewOf(file(flight('2099-02-01', 'ZZ 5678 NRT - CDG', '1.0', '0.0')));
+		expect(preview.newActivity).toEqual([]);
+		expect(preview.bad).toEqual([{ line: 2, reason: partnerNoPqpReason('ZZ') }]);
+		expect(partnerNoPqpReason('ZZ')).toMatch(/^The partner flight of ZZ /);
+	});
+
+	it('never puts a partner flight among the flights, which count toward United-operated flights', () => {
+		const preview = previewOf(
+			file(flight('2099-02-01', 'UA 5678 SFO - ORD'), flight('2099-02-02', 'ZZ 5678 NRT - CDG'))
+		);
+		expect(preview.newFlights.map((entry) => entry.line)).toEqual([2]);
+		expect(preview.newActivity.map((entry) => entry.line)).toEqual([3]);
+	});
+});
+
+describe('non-flight activity', () => {
+	it('carries the file’s PQF into the activity row', () => {
+		const preview = previewOf(
+			file(
+				row('2099-02-01', 'Partner', 'A fictional partner segment', '1.0', '80.0'),
+				row('2099-02-02', 'Non-Air', 'A fictional purchase', '0.0', '10.0')
+			)
+		);
+		expect(preview.newActivity).toMatchObject([
+			{ line: 2, partnerCarrier: null, activity: { pqpTenths: 800, pqf: true } },
+			{ line: 3, partnerCarrier: null, activity: { pqpTenths: 100, pqf: false } }
+		]);
+	});
+
+	it('reports a row that earns a PQF and no PQP as a bad row, not other activity', () => {
+		const preview = previewOf(
+			file(row('2099-02-01', 'Partner', 'A fictional partner segment', '1.0', '0.0'))
+		);
+		expect(preview.newActivity).toEqual([]);
+		expect(preview.otherCount).toBe(0);
+		expect(preview.bad).toEqual([
+			{
+				line: 2,
+				reason:
+					'The activity earned a PQF and no PQP, and PQP activity needs PQP other than 0, so it is not imported.'
+			}
+		]);
+	});
+
+	it('refuses a row the activity rules refuse, naming the field', () => {
+		const preview = previewOf(
+			file(
+				row('2099-02-01', 'Non-Air', 'A fictional purchase', '0.0', '12.25'),
+				row('2099-02-02', 'Non-Air', 'x'.repeat(201), '0.0', '1.0')
+			)
+		);
+		expect(preview.newActivity).toEqual([]);
+		expect(preview.bad).toEqual([
+			{ line: 2, reason: `PQP: ${PQP_ACTIVITY_MESSAGES.pqp}` },
+			{ line: 3, reason: `Description: ${PQP_ACTIVITY_MESSAGES.descriptionTooLong}` }
+		]);
+	});
+
+	it('finds a row that repeats an earlier row of the file on date, description and PQP', () => {
+		const preview = previewOf(
+			file(
+				row('2099-02-01', 'Non-Air', 'A fictional purchase', '0.0', '10.0'),
+				row('2099-02-01', 'Non-Air', 'A fictional purchase', '0.0', '10.5'),
+				row('2099-02-02', 'Non-Air', 'A fictional purchase', '0.0', '10.0'),
+				row('2099-02-01', 'Non-Air', 'A fictional purchase.', '0.0', '10.0'),
+				row('2099-02-01', 'Award', 'A fictional purchase', '0.0', '10.0')
+			)
+		);
+		expect(preview.newActivity.map((entry) => entry.line)).toEqual([2, 3, 4, 5]);
+		expect(preview.duplicateActivity).toMatchObject([
+			{ line: 6, savedId: null, duplicateOfLine: 2 }
+		]);
+	});
+
+	it('names the saved row when a row repeats both a saved row and an earlier row', () => {
+		const savedActivity: SavedActivityKey[] = [
+			{
+				id: SAVED_ACTIVITY_ID,
+				activityDate: '2099-02-01',
+				description: 'A fictional purchase',
+				pqpTenths: 100
+			}
+		];
+		const preview = previewOf(
+			file(
+				row('2099-02-01', 'Non-Air', 'A fictional purchase', '0.0', '10.0'),
+				row('2099-02-01', 'Non-Air', 'A fictional purchase', '0.0', '10.0')
+			),
+			[],
+			savedActivity
+		);
+		expect(preview.newActivity).toEqual([]);
+		expect(preview.duplicateActivity).toMatchObject([
+			{ line: 2, savedId: SAVED_ACTIVITY_ID, duplicateOfLine: null },
+			{ line: 3, savedId: SAVED_ACTIVITY_ID, duplicateOfLine: null }
+		]);
+	});
+
+	it('compares the description exactly, case included', () => {
+		const savedActivity: SavedActivityKey[] = [
+			{
+				id: SAVED_ACTIVITY_ID,
+				activityDate: '2099-02-01',
+				description: 'a fictional purchase',
+				pqpTenths: 100
+			}
+		];
+		const preview = previewOf(
+			file(row('2099-02-01', 'Non-Air', 'A fictional purchase', '0.0', '10.0')),
+			[],
+			savedActivity
+		);
+		expect(preview.newActivity.map((entry) => entry.line)).toEqual([2]);
 	});
 });
 
@@ -194,16 +445,10 @@ describe('the airline', () => {
 		expect(preview.newFlights).toMatchObject([{ carrier: 'UA', express: null }]);
 	});
 
-	it.each(['ZZ', 'Q9', 'AA'])('refuses carrier %s, naming it', (code) => {
+	it.each(['ZZ', 'Q9', 'AA'])('does not read carrier %s as a flight of the airline', (code) => {
 		const preview = previewOf(file(flight('2099-02-01', `${code} 5678 DEN - SFO`)));
 		expect(preview.newFlights).toEqual([]);
-		expect(preview.bad).toEqual([{ line: 2, reason: carrierReason(code) }]);
-		expect(preview.bad[0].reason).toContain(code);
-	});
-
-	it('refuses another airline before it checks the airports', () => {
-		const preview = previewOf(file(flight('2099-02-01', 'ZZ 5678 ZZZ - ZZY')));
-		expect(preview.bad).toEqual([{ line: 2, reason: carrierReason('ZZ') }]);
+		expect(preview.newActivity).toMatchObject([{ line: 2, partnerCarrier: code }]);
 	});
 
 	it('finds an Express flight a duplicate of a saved flight with the same number', () => {
@@ -367,40 +612,59 @@ describe('duplicates', () => {
 		expect(preview.newFlights.map((entry) => entry.line)).toEqual([2]);
 	});
 
-	it('finds every flight a duplicate when the same file is imported again', () => {
+	it('finds every row a duplicate when the same file is imported again', () => {
 		const text = file(
 			flight('2099-05-01', 'UA 3333 SFO - ORD'),
 			flight('2099-05-02', 'C5 4444 ORD - DEN'),
 			flight('2099-05-02', 'C5 4444 ORD - DEN'),
-			flight('2099-05-03', 'ZZ 5555 DEN - SFO'),
-			row('2099-05-04', 'Non-Air', 'A fictional seat purchase', '0.0', '40.0')
+			flight('2099-05-03', 'ZZ 5555 NRT - CDG'),
+			row('2099-05-04', 'Non-Air', 'A fictional seat purchase', '0.0', '40.0'),
+			flight('2099-05-05', 'UA 6666 ZZZ - ORD')
 		);
 		const first = previewOf(text);
 		expect(first.newFlights.map((entry) => entry.line)).toEqual([2, 3]);
+		expect(first.newActivity.map((entry) => entry.line)).toEqual([5, 6]);
 
-		const second = previewOf(text, savedFrom(first));
+		const second = previewOf(text, savedFrom(first), savedActivityFrom(first));
 		expect(second.newFlights).toEqual([]);
+		expect(second.newActivity).toEqual([]);
 		expect(second.duplicates.map((entry) => entry.line)).toEqual([2, 3, 4]);
 		expect(second.duplicates.every((entry) => entry.savedId !== null)).toBe(true);
-		// The rows that were not flights to save are reported as before.
+		expect(second.duplicateActivity.map((entry) => entry.line)).toEqual([5, 6]);
+		expect(second.duplicateActivity.every((entry) => entry.savedId !== null)).toBe(true);
+		// The bad rows are reported as before.
 		expect(second.bad).toEqual(first.bad);
-		expect(second.pqpActivity).toEqual(first.pqpActivity);
+	});
+
+	it('saves the activity of a file whose flights are all saved already', () => {
+		const text = file(
+			flight('2099-05-01', 'UA 3333 SFO - ORD'),
+			row('2099-05-04', 'Non-Air', 'A fictional seat purchase', '0.0', '40.0')
+		);
+		const flightsOnly = previewOf(text);
+		const preview = previewOf(text, savedFrom(flightsOnly));
+		expect(preview.newFlights).toEqual([]);
+		expect(preview.newActivity.map((entry) => entry.line)).toEqual([3]);
 	});
 });
 
 describe('the size of an import', () => {
-	it('is too many when the new flights are more than one import holds', () => {
-		const rows = Array.from({ length: MAX_IMPORT_FLIGHTS + 1 }, (_, index) =>
-			flight('2099-06-01', `UA ${index + 1} SFO - ORD`)
+	it('is too many when the new flights and activity are more than one import holds', () => {
+		const rows = Array.from({ length: MAX_IMPORT_ITEMS + 1 }, (_, index) =>
+			index % 2 === 0
+				? flight('2099-06-01', `UA ${index + 1} SFO - ORD`)
+				: row('2099-06-01', 'Non-Air', `Fictional purchase ${index}`, '0.0', '1.0')
 		);
 		const preview = previewOf(file(...rows));
-		expect(preview.newFlights).toHaveLength(MAX_IMPORT_FLIGHTS + 1);
+		expect(preview.newFlights.length + preview.newActivity.length).toBe(MAX_IMPORT_ITEMS + 1);
 		expect(preview.tooMany).toBe(true);
 	});
 
 	it('is not too many at exactly the limit', () => {
-		const rows = Array.from({ length: MAX_IMPORT_FLIGHTS }, (_, index) =>
-			flight('2099-06-01', `UA ${index + 1} SFO - ORD`)
+		const rows = Array.from({ length: MAX_IMPORT_ITEMS }, (_, index) =>
+			index % 2 === 0
+				? flight('2099-06-01', `UA ${index + 1} SFO - ORD`)
+				: row('2099-06-01', 'Non-Air', `Fictional purchase ${index}`, '0.0', '1.0')
 		);
 		expect(previewOf(file(...rows)).tooMany).toBe(false);
 	});
@@ -424,24 +688,26 @@ describe('the size of a file', () => {
 });
 
 describe('previewSummary', () => {
-	it('gives the four counts in one sentence', () => {
+	it('gives the five counts in one sentence', () => {
 		const preview = previewOf(
 			file(
 				flight('2099-07-01', 'UA 1111 SFO - ORD'),
 				flight('2099-07-02', 'UA 2222 ORD - SFO'),
 				flight('2099-07-02', 'UA 2222 ORD - SFO'),
-				flight('2099-07-03', 'ZZ 3333 SFO - ORD'),
-				row('2099-07-04', 'Non-Air', 'A fictional seat purchase', '0.0', '60.0')
+				flight('2099-07-03', 'ZZ 3333 NRT - CDG'),
+				row('2099-07-04', 'Non-Air', 'A fictional seat purchase', '0.0', '60.0'),
+				row('2099-07-04', 'Non-Air', 'A fictional seat purchase', '0.0', '60.0'),
+				flight('2099-07-05', 'UA 4444 ZZZ - ORD')
 			)
 		);
 		expect(previewSummary(preview)).toBe(
-			'Preview ready: 2 new flights, 1 duplicate, 1 bad row and 1 row of non-flight activity that earns PQP.'
+			'Preview ready: 2 new flights, 1 duplicate flight, 2 new PQP activity rows, 1 duplicate PQP activity row and 1 bad row.'
 		);
 	});
 
 	it('counts an empty file as zero of each', () => {
 		expect(previewSummary(previewOf(file()))).toBe(
-			'Preview ready: 0 new flights, 0 duplicates, 0 bad rows and 0 rows of non-flight activity that earns PQP.'
+			'Preview ready: 0 new flights, 0 duplicate flights, 0 new PQP activity rows, 0 duplicate PQP activity rows and 0 bad rows.'
 		);
 	});
 });

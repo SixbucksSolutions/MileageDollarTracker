@@ -1,7 +1,8 @@
 // The import page's logic against the API's own bulk import, over a test database: a file is
-// parsed, previewed against the flights the page's load gives, and saved with one `POST`. It shows
-// that a flight the preview calls new is one the API accepts, and that a second import of the same
-// file saves nothing.
+// parsed, previewed against the flights and the PQP activity the page's load gives, and saved with
+// one `POST`. It shows that a row the preview calls new is one the API accepts, and that a second
+// import of the same file saves nothing.
+import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { setWorkerEnv } from '#lib/server/test-support/platform.ts';
 import { API_VERSION, importsPath } from '#lib/api.ts';
@@ -10,6 +11,7 @@ import type { FlightFetch } from '#lib/flight-client.ts';
 import { IMPORT_CLIENT_MESSAGES, saveImport } from '#lib/import-client.ts';
 import { buildImportPreview, type ImportPreview } from '#lib/import-preview.ts';
 import { createFlight, listFlights } from '#lib/server/flights.ts';
+import { createPqpActivity, listPqpActivity } from '#lib/server/pqp-activity.ts';
 import { apiEvent } from '#lib/server/test-support/api-request.ts';
 import { startTestDb, type TestDb } from '#lib/server/test-support/miniflare-d1.ts';
 
@@ -18,19 +20,23 @@ import { startTestDb, type TestDb } from '#lib/server/test-support/miniflare-d1.
 const routes = import.meta.glob<Record<string, unknown>>('../../api/*/flights/imports/+server.ts');
 const imports = await routes[`../../api/${API_VERSION}/flights/imports/+server.ts`]();
 
-// A fictional file in the real format: line 2 is a new flight, line 3 repeats it, line 4 is
-// another airline, line 5 is a United Express flight, line 6 is non-flight PQP and line 7 is an
-// airport that is not in the table.
+// A fictional file in the real format: line 2 is a new flight, line 3 repeats it, line 4 is a
+// partner flight, line 5 is a United Express flight, line 6 is non-flight PQP, line 7 is an airport
+// that is not in the table and line 8 repeats line 6.
 const FILE = [
 	'"Transaction Date","Activity Type","Description","PQF","PQP","PQM","PQS","PQD","Miles"',
 	'"2099-01-01","Airline","UA 9999 SFO - ORD","1.0","500.0","0.0","0.0","0.0","0.0"',
 	'"2099-01-01","Airline","UA 9999 SFO - ORD","1.0","500.0","0.0","0.0","0.0","0.0"',
-	'"2099-01-02","Airline","ZZ 9998 ORD - SFO","1.0","500.0","0.0","0.0","0.0","0.0"',
+	'"2099-01-02","Airline","ZZ 9998 NRT - CDG","1.0","250.0","0.0","0.0","0.0","0.0"',
 	'"2099-01-03","Airline","OO 9997 ORD - DEN","1.0","300.0","0.0","0.0","0.0","0.0"',
-	'"2099-01-04","Non-Air","A fictional seat purchase","0.0","60.0","0.0","0.0","0.0","0.0"',
+	'"2099-01-04","Non-Air","A fictional seat purchase","0.0","60.5","0.0","0.0","0.0","0.0"',
 	'"2099-01-05","Airline","UA 9996 ZZZ - ORD","1.0","500.0","0.0","0.0","0.0","0.0"',
+	'"2099-01-04","Non-Air","A fictional seat purchase","0.0","60.5","0.0","0.0","0.0","0.0"',
 	''
 ].join('\r\n');
+
+/** The fictional file a person can choose on the deployed app to check the import. */
+const FIXTURE = readFileSync(new URL('./fictional-activity.csv', import.meta.url), 'utf8');
 
 let testDb: TestDb | undefined;
 let db: D1Database;
@@ -61,22 +67,28 @@ const apiFetch: FlightFetch = (input, init = {}) => {
 	);
 };
 
-/** The preview the page shows, against the flights the page's load would give. */
+/** The preview the page shows, against the flights and the activity the page's load would give. */
 async function preview(text: string): Promise<ImportPreview> {
 	const parsed = parseActivityCsv(text);
 	if (!parsed.ok) throw new Error(parsed.message);
-	return buildImportPreview(parsed.rows, await listFlights(db));
+	return buildImportPreview(parsed.rows, await listFlights(db), await listPqpActivity(db));
+}
+
+/** What Save sends for a preview. */
+function newItems(shown: ImportPreview) {
+	return { flights: shown.newFlights, activity: shown.newActivity };
 }
 
 describe('the import page’s logic against the API', () => {
-	it('saves only the new flights, and a second import of the file saves nothing', async () => {
+	it('saves the new flights and activity, and a second import of the file saves nothing', async () => {
 		const first = await preview(FILE);
 		expect(first.newFlights.map((entry) => entry.line)).toEqual([2, 5]);
 		expect(first.duplicates).toMatchObject([{ line: 3, duplicateOfLine: 2 }]);
-		expect(first.bad.map((entry) => entry.line)).toEqual([4, 7]);
-		expect(first.pqpActivity.map((entry) => entry.line)).toEqual([6]);
+		expect(first.newActivity.map((entry) => entry.line)).toEqual([4, 6]);
+		expect(first.duplicateActivity).toMatchObject([{ line: 8, duplicateOfLine: 6 }]);
+		expect(first.bad.map((entry) => entry.line)).toEqual([7]);
 
-		expect(await saveImport(apiFetch, first.newFlights)).toEqual({ status: 'ok' });
+		expect(await saveImport(apiFetch, newItems(first))).toEqual({ status: 'ok' });
 		const saved = await listFlights(db);
 		expect(saved).toHaveLength(2);
 		expect(saved).toEqual(
@@ -97,12 +109,66 @@ describe('the import page’s logic against the API', () => {
 				expect.objectContaining({ departureDate: '2099-01-03', flightNumber: 9997, airline: 'UA' })
 			])
 		);
+		const activity = await listPqpActivity(db);
+		expect(
+			activity.map(({ activityDate, description, pqpTenths, pqf }) => ({
+				activityDate,
+				description,
+				pqpTenths,
+				pqf
+			}))
+		).toEqual([
+			{
+				activityDate: '2099-01-04',
+				description: 'A fictional seat purchase',
+				pqpTenths: 605,
+				pqf: false
+			},
+			{ activityDate: '2099-01-02', description: 'ZZ 9998 NRT - CDG', pqpTenths: 2500, pqf: true }
+		]);
 
 		const second = await preview(FILE);
 		expect(second.newFlights).toEqual([]);
+		expect(second.newActivity).toEqual([]);
 		expect(second.duplicates.map((entry) => entry.line)).toEqual([2, 3, 5]);
 		expect(second.duplicates.every((entry) => entry.savedId !== null)).toBe(true);
+		expect(second.duplicateActivity.map((entry) => entry.line)).toEqual([4, 6, 8]);
+		expect(second.duplicateActivity.every((entry) => entry.savedId !== null)).toBe(true);
 		expect(await listFlights(db)).toHaveLength(2);
+		expect(await listPqpActivity(db)).toHaveLength(2);
+	});
+
+	it('saves the activity of a file whose flights were imported before activity was', async () => {
+		// The flights of the file are saved, as an import before this story saved them.
+		const before = await preview(FILE);
+		for (const entry of before.newFlights) await createFlight(db, { ...entry.flight });
+
+		const shown = await preview(FILE);
+		expect(shown.newFlights).toEqual([]);
+		expect(shown.newActivity.map((entry) => entry.line)).toEqual([4, 6]);
+		expect(await saveImport(apiFetch, newItems(shown))).toEqual({ status: 'ok' });
+		expect(await listPqpActivity(db)).toHaveLength(2);
+
+		const third = await preview(FILE);
+		expect(third.newFlights).toEqual([]);
+		expect(third.newActivity).toEqual([]);
+	});
+
+	it('saves the fictional fixture’s flight, partner flight and non-flight row, then nothing', async () => {
+		const first = await preview(FIXTURE);
+		expect(first.newFlights.map((entry) => entry.line)).toEqual([2]);
+		expect(first.newActivity).toMatchObject([
+			{ line: 3, partnerCarrier: 'ZZ' },
+			{ line: 4, partnerCarrier: null }
+		]);
+		expect(first.bad).toEqual([]);
+		expect(await saveImport(apiFetch, newItems(first))).toEqual({ status: 'ok' });
+		expect(await listFlights(db)).toHaveLength(1);
+		expect(await listPqpActivity(db)).toHaveLength(2);
+
+		const second = await preview(FIXTURE);
+		expect(second.newFlights.length + second.newActivity.length).toBe(0);
+		expect(second.duplicates.length + second.duplicateActivity.length).toBe(3);
 	});
 
 	it('shows the 409 by line and saves nothing when a flight was saved in the meantime', async () => {
@@ -110,11 +176,26 @@ describe('the import page’s logic against the API', () => {
 		// Another tab saves the Express flight after the preview was built.
 		await createFlight(db, { ...shown.newFlights[1].flight });
 
-		const result = await saveImport(apiFetch, shown.newFlights);
+		const result = await saveImport(apiFetch, newItems(shown));
 		expect(result).toEqual({
 			status: 'failed',
 			message: IMPORT_CLIENT_MESSAGES.duplicates('Line 5 is already saved.')
 		});
 		expect(await listFlights(db)).toHaveLength(1);
+		expect(await listPqpActivity(db)).toEqual([]);
+	});
+
+	it('shows the 409 by line and saves nothing when activity was saved in the meantime', async () => {
+		const shown = await preview(FILE);
+		// Another tab saves the partner flight's row after the preview was built.
+		await createPqpActivity(db, shown.newActivity[0].activity);
+
+		const result = await saveImport(apiFetch, newItems(shown));
+		expect(result).toEqual({
+			status: 'failed',
+			message: IMPORT_CLIENT_MESSAGES.duplicates('Line 4 is already saved.')
+		});
+		expect(await listFlights(db)).toEqual([]);
+		expect(await listPqpActivity(db)).toHaveLength(1);
 	});
 });

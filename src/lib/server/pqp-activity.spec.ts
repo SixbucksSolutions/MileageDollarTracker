@@ -4,6 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
 	createPqpActivity,
 	deletePqpActivity,
+	findSavedActivityDuplicates,
 	getPqpActivity,
 	importPqpActivity,
 	listPqpActivity,
@@ -231,6 +232,52 @@ describe('preparePqpActivityImport, in a batch with other statements', () => {
 			])
 		).rejects.toThrow(/constraint/i);
 		expect(await count()).toBe(0);
+	});
+});
+
+describe('findSavedActivityDuplicates', () => {
+	it('names the earliest saved row with the same date, description and PQP, in the import’s order', async () => {
+		const first = await createPqpActivity(db, { ...sample, pqf: true });
+		await createPqpActivity(db, sample);
+		const found = await findSavedActivityDuplicates(db, [
+			partner,
+			sample,
+			{ ...sample, description: 'fictional seat purchase' },
+			{ ...sample, pqpTenths: 126 },
+			{ ...sample, activityDate: '2099-01-02' },
+			sample
+		]);
+		expect(found).toEqual([
+			{ index: 1, savedId: first },
+			{ index: 5, savedId: first }
+		]);
+	});
+
+	it('finds none for no rows', async () => {
+		expect(await findSavedActivityDuplicates(db, [])).toEqual([]);
+	});
+});
+
+describe('preparePqpActivityImport with refuseSaved', () => {
+	it('saves rows that are not saved', async () => {
+		const { ids, statements } = preparePqpActivityImport(db, [sample, partner], {
+			refuseSaved: true
+		});
+		await db.batch(statements);
+		expect(await readPqpActivityByIds(db, ids)).toHaveLength(2);
+	});
+
+	it('fails, and saves nothing, when a row was saved after the statement was prepared', async () => {
+		const { statements } = preparePqpActivityImport(db, [partner, sample], { refuseSaved: true });
+		const savedId = await createPqpActivity(db, { ...sample, pqf: true });
+		await expect(db.batch(statements)).rejects.toThrow(/NOT NULL/i);
+		expect((await listPqpActivity(db)).map((row) => row.id)).toEqual([savedId]);
+	});
+
+	it('does not refuse a saved row without the option', async () => {
+		await createPqpActivity(db, sample);
+		await db.batch(preparePqpActivityImport(db, [sample]).statements);
+		expect(await count()).toBe(2);
 	});
 });
 

@@ -110,9 +110,14 @@ describe('the kinds of row', () => {
 });
 
 describe('non-flight activity that earns PQP', () => {
-	it('carries its date, description and PQP', () => {
+	it('carries its date, description, PQP and PQF', () => {
 		const rows = rowsOf(
-			[HEADER, row('2099-02-03', 'Purchase', 'A fictional upgrade', '0', '120')].join('\n')
+			[
+				HEADER,
+				row('2099-02-03', 'Purchase', 'A fictional upgrade', '0', '120'),
+				row('2099-02-04', 'Partner', 'A fictional partner segment', '1.0', '80'),
+				row('2099-02-05', 'Purchase', 'A fictional upgrade', '', '30')
+			].join('\n')
 		);
 		expect(rows).toEqual([
 			{
@@ -121,8 +126,61 @@ describe('non-flight activity that earns PQP', () => {
 				activityType: 'Purchase',
 				date: '2099-02-03',
 				description: 'A fictional upgrade',
-				pqp: 120
+				pqp: 120,
+				pqf: 0
+			},
+			{
+				kind: 'pqp-activity',
+				line: 3,
+				activityType: 'Partner',
+				date: '2099-02-04',
+				description: 'A fictional partner segment',
+				pqp: 80,
+				pqf: 1
+			},
+			{
+				kind: 'pqp-activity',
+				line: 4,
+				activityType: 'Purchase',
+				date: '2099-02-05',
+				description: 'A fictional upgrade',
+				pqp: 30,
+				pqf: 0
 			}
+		]);
+	});
+
+	it('is a bad row when its PQF is not 0 or 1, or not a number', () => {
+		const rows = rowsOf(
+			[
+				HEADER,
+				row('2099-02-03', 'Purchase', 'A fictional upgrade', '2', '120'),
+				row('2099-02-03', 'Purchase', 'A fictional upgrade', 'one', '120'),
+				row('2099-02-03', 'Purchase', 'A fictional upgrade', '0.5', '120')
+			].join('\n')
+		);
+		expect(rows).toEqual([
+			{ kind: 'bad', line: 2, activityType: 'Purchase', reason: 'The PQF is not 0 or 1.' },
+			{ kind: 'bad', line: 3, activityType: 'Purchase', reason: 'The PQF is not a number.' },
+			{ kind: 'bad', line: 4, activityType: 'Purchase', reason: 'The PQF is not 0 or 1.' }
+		]);
+	});
+
+	it('is a bad row, not other activity, when it earns a PQF and no PQP', () => {
+		const reason =
+			'The activity earned a PQF and no PQP, and PQP activity needs PQP other than 0, so it is not imported.';
+		const rows = rowsOf(
+			[
+				HEADER,
+				row('2099-02-03', 'Partner', 'A fictional segment', '1.0', '0.0'),
+				row('2099-02-03', 'Partner', 'A fictional segment', '1', ''),
+				row('2099-02-03', 'Partner', 'A fictional segment', 'x', '0')
+			].join('\n')
+		);
+		expect(rows).toEqual([
+			{ kind: 'bad', line: 2, activityType: 'Partner', reason },
+			{ kind: 'bad', line: 3, activityType: 'Partner', reason },
+			{ kind: 'bad', line: 4, activityType: 'Partner', reason: 'The PQF is not a number.' }
 		]);
 	});
 
@@ -624,7 +682,8 @@ describe('the real format, written with fictional values', () => {
 				activityType: 'Non-Air',
 				date: '2099-01-02',
 				description: 'A fictional purchase',
-				pqp: 45
+				pqp: 45,
+				pqf: 0
 			},
 			{ kind: 'other', line: 4, activityType: 'Award', description: 'A fictional award' }
 		]);

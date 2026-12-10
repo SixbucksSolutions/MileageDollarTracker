@@ -1,8 +1,10 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { setWorkerEnv } from '#lib/server/test-support/platform.ts';
 import { importsPath } from '#lib/api.ts';
-import { MAX_IMPORT_BODY_BYTES, MAX_IMPORT_FLIGHTS } from '#lib/flight-import.ts';
+import { MAX_IMPORT_BODY_BYTES, MAX_IMPORT_ITEMS } from '#lib/flight-import.ts';
 import { createFlight, listFlights, type FlightInput } from '#lib/server/flights.ts';
+import { createPqpActivity, listPqpActivity } from '#lib/server/pqp-activity.ts';
+import { PQP_ACTIVITY_MESSAGES } from '#lib/pqp-activity-rules.ts';
 import {
 	apiEvent,
 	corsHeaders,
@@ -84,7 +86,37 @@ function manyFlights(count: number) {
 /** A problem with the members that this endpoint adds. */
 interface ImportProblem extends Problem {
 	invalid?: { index: number; detail: string; errors: Record<string, string> }[];
+	invalidActivity?: { index: number; detail: string; errors: Record<string, string> }[];
 	duplicates?: { index: number; duplicateOf?: number; savedId?: string }[];
+	activityDuplicates?: { index: number; duplicateOf?: number; savedId?: string }[];
+}
+
+// Every activity row is fictional: made-up descriptions on dates far in the future, and a partner
+// flight of the fake carrier ZZ.
+const purchase = {
+	activityDate: '2099-01-03',
+	description: 'Fictional seat purchase',
+	pqp: 60.5,
+	pqf: 0
+};
+const partner = {
+	activityDate: '2099-01-04',
+	description: 'ZZ 9990 NRT - CDG',
+	pqp: 250,
+	pqf: 1
+};
+
+/** The activity rows of the import's 201. */
+type SavedActivity = { id: string } & Record<string, unknown>;
+
+/** The saved activity rows, as their fields without ids, newest first. */
+async function activityFields() {
+	return (await listPqpActivity(db)).map(({ activityDate, description, pqpTenths, pqf }) => ({
+		activityDate,
+		description,
+		pqpTenths,
+		pqf
+	}));
 }
 
 const UNKNOWN_AIRPORT =
@@ -257,6 +289,239 @@ describe(`POST ${importsPath()}`, () => {
 		});
 	});
 
+	describe('PQP activity', () => {
+		it('saves flights and activity together, answering each list with ids in the order sent', async () => {
+			const response = await post({ json: { flights: [flight], activity: [purchase, partner] } });
+			expect(response.status).toBe(201);
+			const body = await response.json<{ flights: SavedFlight[]; activity: SavedActivity[] }>();
+			expect(body.flights).toEqual([{ ...asSaved(flight), id: body.flights[0].id }]);
+			expect(body.activity).toHaveLength(2);
+			for (const row of body.activity) expect(row.id).toMatch(uuidV4);
+			expect(body.activity[0]).toEqual({ ...purchase, id: body.activity[0].id });
+			expect(body.activity[1]).toEqual({ ...partner, id: body.activity[1].id });
+			expect(await listFlights(db)).toHaveLength(1);
+			expect(await activityFields()).toEqual([
+				{
+					activityDate: '2099-01-04',
+					description: 'ZZ 9990 NRT - CDG',
+					pqpTenths: 2500,
+					pqf: true
+				},
+				{
+					activityDate: '2099-01-03',
+					description: 'Fictional seat purchase',
+					pqpTenths: 605,
+					pqf: false
+				}
+			]);
+		});
+
+		it('saves activity alone, with an empty flights array', async () => {
+			const response = await post({ json: { flights: [], activity: [purchase] } });
+			expect(response.status).toBe(201);
+			const body = await response.json<{ flights: SavedFlight[]; activity: SavedActivity[] }>();
+			expect(body.flights).toEqual([]);
+			expect(body.activity).toMatchObject([purchase]);
+			expect(await listPqpActivity(db)).toHaveLength(1);
+		});
+
+		it('answers an empty activity list for a body of flights alone, as before activity existed', async () => {
+			for (const activity of [undefined, null]) {
+				await testDb?.reset();
+				const response = await post({ json: { flights: [flight], activity } });
+				expect(response.status).toBe(201);
+				const body = await response.json<{ activity: SavedActivity[] }>();
+				expect(body.activity).toEqual([]);
+			}
+		});
+
+		it('reads each row as a POST of one row does: trimmed, id ignored, pqf missing as 0', async () => {
+			const response = await post({
+				json: {
+					flights: [],
+					activity: [
+						{ ...omit(purchase, 'pqf'), description: '  Fictional seat purchase ', id: 'x' }
+					]
+				}
+			});
+			expect(response.status).toBe(201);
+			expect(await activityFields()).toEqual([
+				{
+					activityDate: '2099-01-03',
+					description: 'Fictional seat purchase',
+					pqpTenths: 605,
+					pqf: false
+				}
+			]);
+		});
+
+		it('answers 400 listing invalid activity by index beside invalid flights, and saves none', async () => {
+			const response = await post({
+				json: {
+					flights: [flight, { ...other, origin: 'ZZZ' }],
+					activity: [purchase, { ...partner, pqp: 0 }, 'not a row', { ...purchase, pqf: true }]
+				}
+			});
+			const problem = (await expectProblem(response, 400)) as ImportProblem;
+			expect(problem.detail).toBe(
+				'Some flights or PQP activity rows are not valid, so nothing was saved.'
+			);
+			expect(problem.invalid?.map((entry) => entry.index)).toEqual([1]);
+			expect(problem.invalidActivity).toEqual([
+				{
+					index: 1,
+					detail: 'The PQP activity has fields that are not valid.',
+					errors: { pqp: PQP_ACTIVITY_MESSAGES.pqpZero }
+				},
+				{ index: 2, detail: 'Send the PQP activity as a JSON object.', errors: {} },
+				{
+					index: 3,
+					detail: 'The PQP activity has fields that are not valid.',
+					errors: { pqf: PQP_ACTIVITY_MESSAGES.pqf }
+				}
+			]);
+			expect(await listFlights(db)).toEqual([]);
+			expect(await listPqpActivity(db)).toEqual([]);
+		});
+
+		it('saves no flight when only activity is invalid', async () => {
+			const response = await post({
+				json: { flights: [flight], activity: [{ ...purchase, description: ' ' }] }
+			});
+			const problem = (await expectProblem(response, 400)) as ImportProblem;
+			expect(problem.invalid).toEqual([]);
+			expect(problem.invalidActivity?.map((entry) => entry.index)).toEqual([0]);
+			expect(await listFlights(db)).toEqual([]);
+		});
+
+		it('refuses a row already saved with a 409 naming it, and saves no flight or row', async () => {
+			const savedId = await createPqpActivity(db, {
+				activityDate: '2099-01-03',
+				description: 'Fictional seat purchase',
+				pqpTenths: 605,
+				// The PQF is not compared.
+				pqf: true
+			});
+			const response = await post({ json: { flights: [flight], activity: [partner, purchase] } });
+			const problem = (await expectProblem(response, 409)) as ImportProblem;
+			expect(problem.detail).toBe(
+				'Some flights or PQP activity rows are already saved or repeat another in the import, so nothing was saved.'
+			);
+			expect(problem.duplicates).toEqual([]);
+			expect(problem.activityDuplicates).toEqual([{ index: 1, savedId }]);
+			expect(await listFlights(db)).toEqual([]);
+			expect((await listPqpActivity(db)).map((row) => row.id)).toEqual([savedId]);
+		});
+
+		it('refuses a row that repeats an earlier one of the body, beside a duplicate flight', async () => {
+			const savedFlight = await createFlight(db, flight as FlightInput);
+			const response = await post({
+				json: {
+					flights: [flight],
+					activity: [purchase, partner, { ...purchase, pqf: 1 }, { ...purchase, pqp: 60.4 }]
+				}
+			});
+			const problem = (await expectProblem(response, 409)) as ImportProblem;
+			expect(problem.duplicates).toEqual([{ index: 0, savedId: savedFlight }]);
+			expect(problem.activityDuplicates).toEqual([{ index: 2, duplicateOf: 0 }]);
+			expect(await listPqpActivity(db)).toEqual([]);
+		});
+
+		it('does not take another date, description or PQP for a duplicate', async () => {
+			await createPqpActivity(db, {
+				activityDate: '2099-01-03',
+				description: 'Fictional seat purchase',
+				pqpTenths: 605,
+				pqf: false
+			});
+			const response = await post({
+				json: {
+					flights: [],
+					activity: [
+						{ ...purchase, activityDate: '2099-01-05' },
+						{ ...purchase, description: 'Fictional seat purchase.' },
+						{ ...purchase, description: 'fictional seat purchase' },
+						{ ...purchase, pqp: -60.5 }
+					]
+				}
+			});
+			expect(response.status).toBe(201);
+			expect(await listPqpActivity(db)).toHaveLength(5);
+		});
+
+		it('answers 409 and saves nothing when a row is saved between the check and the write', async () => {
+			// Another request saves a row of the import just before the endpoint's batch runs: the
+			// guarded insert fails, the batch, flights included, is rolled back, and the endpoint
+			// looks again and answers 409 naming the row.
+			const input = {
+				activityDate: purchase.activityDate,
+				description: purchase.description,
+				pqpTenths: 605,
+				pqf: false
+			};
+			let savedId: string | undefined;
+			const racing = new Proxy(db, {
+				get(target, property) {
+					if (property === 'batch') {
+						return async (statements: D1PreparedStatement[]) => {
+							savedId ??= await createPqpActivity(target, input);
+							return target.batch(statements);
+						};
+					}
+					const value: unknown = Reflect.get(target, property);
+					return typeof value === 'function' ? (value as () => unknown).bind(target) : value;
+				}
+			});
+			setWorkerEnv({ DB: racing });
+			try {
+				const response = await post({ json: { flights: [flight], activity: [partner, purchase] } });
+				const problem = (await expectProblem(response, 409)) as ImportProblem;
+				expect(problem.duplicates).toEqual([]);
+				expect(problem.activityDuplicates).toEqual([{ index: 1, savedId }]);
+			} finally {
+				setWorkerEnv({ DB: db });
+			}
+			expect(savedId).toBeDefined();
+			expect(await listFlights(db)).toEqual([]);
+			expect((await listPqpActivity(db)).map((row) => row.id)).toEqual([savedId]);
+		});
+
+		it.each<[string, unknown, Record<string, string>]>([
+			[
+				'activity that is not an array',
+				{ flights: [flight], activity: purchase },
+				{ activity: 'Send the PQP activity as a JSON array.' }
+			],
+			[
+				'no flight and no row',
+				{ flights: [], activity: [] },
+				{ flights: 'Send at least one flight or PQP activity row.' }
+			],
+			['activity without flights', { activity: [purchase] }, { flights: 'This field is required.' }]
+		])('answers 400 to a body with %s', async (_, json, errors) => {
+			const problem = await expectProblem(await post({ json }), 400);
+			expect(problem.errors).toEqual(errors);
+			expect(await listPqpActivity(db)).toEqual([]);
+		});
+
+		it('counts flights and activity together against the limit', async () => {
+			const activity = Array.from({ length: MAX_IMPORT_ITEMS }, (_, i) => ({
+				...purchase,
+				description: `Fictional purchase ${i}`
+			}));
+			const problem = await expectProblem(
+				await post({ json: { flights: [flight], activity } }),
+				413
+			);
+			expect(problem.detail).toBe(
+				'An import holds at most 1000 flights and PQP activity rows in all.'
+			);
+			const fits = await post({ json: { flights: [flight], activity: activity.slice(1) } });
+			expect(fits.status).toBe(201);
+			expect(await listPqpActivity(db)).toHaveLength(MAX_IMPORT_ITEMS - 1);
+		});
+	});
+
 	describe('the body', () => {
 		it.each([
 			['null', 'null'],
@@ -267,7 +532,9 @@ describe(`POST ${importsPath()}`, () => {
 				await post({ body: raw, headers: { 'content-type': 'application/json' } }),
 				400
 			);
-			expect(problem.detail).toBe('Send the import as a JSON object with a "flights" array.');
+			expect(problem.detail).toBe(
+				'Send the import as a JSON object with a "flights" array and an optional "activity" array.'
+			);
 		});
 
 		it.each<[string, unknown, Record<string, string>]>([
@@ -280,7 +547,11 @@ describe(`POST ${importsPath()}`, () => {
 					flights: 'Send the flights as a JSON array.'
 				}
 			],
-			['no flight at all', { flights: [] }, { flights: 'Send at least one flight.' }],
+			[
+				'no flight at all',
+				{ flights: [] },
+				{ flights: 'Send at least one flight or PQP activity row.' }
+			],
 			[
 				'an unknown key',
 				{ flights: [flight], dryRun: true },
@@ -305,30 +576,32 @@ describe(`POST ${importsPath()}`, () => {
 
 	describe('the limits', () => {
 		it('sets 1,000 flights and 1 MiB', () => {
-			expect(MAX_IMPORT_FLIGHTS).toBe(1000);
+			expect(MAX_IMPORT_ITEMS).toBe(1000);
 			expect(MAX_IMPORT_BODY_BYTES).toBe(1024 * 1024);
 		});
 
 		it('saves the most flights an import holds, in a body far over 64 KiB', async () => {
-			const body = JSON.stringify({ flights: manyFlights(MAX_IMPORT_FLIGHTS) }, null, 1);
+			const body = JSON.stringify({ flights: manyFlights(MAX_IMPORT_ITEMS) }, null, 1);
 			expect(body.length).toBeGreaterThan(64 * 1024);
 			expect(body.length).toBeLessThan(MAX_IMPORT_BODY_BYTES);
 			const response = await post({ body, headers: { 'content-type': 'application/json' } });
 			expect(response.status).toBe(201);
 			const { flights } = await response.json<{ flights: SavedFlight[] }>();
 			expect(flights.map((f) => f.flightNumber)).toEqual(
-				Array.from({ length: MAX_IMPORT_FLIGHTS }, (_, i) => i + 1)
+				Array.from({ length: MAX_IMPORT_ITEMS }, (_, i) => i + 1)
 			);
-			expect(new Set(flights.map((f) => f.id)).size).toBe(MAX_IMPORT_FLIGHTS);
-			expect(await listFlights(db)).toHaveLength(MAX_IMPORT_FLIGHTS);
+			expect(new Set(flights.map((f) => f.id)).size).toBe(MAX_IMPORT_ITEMS);
+			expect(await listFlights(db)).toHaveLength(MAX_IMPORT_ITEMS);
 		});
 
 		it('answers 413 to one flight more than that, and saves none', async () => {
 			const problem = await expectProblem(
-				await post({ json: { flights: manyFlights(MAX_IMPORT_FLIGHTS + 1) } }),
+				await post({ json: { flights: manyFlights(MAX_IMPORT_ITEMS + 1) } }),
 				413
 			);
-			expect(problem.detail).toBe('An import holds at most 1000 flights.');
+			expect(problem.detail).toBe(
+				'An import holds at most 1000 flights and PQP activity rows in all.'
+			);
 			expect(await listFlights(db)).toEqual([]);
 		});
 

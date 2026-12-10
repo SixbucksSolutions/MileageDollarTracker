@@ -1,8 +1,9 @@
 <script lang="ts">
-	// Import flights from United's activity CSV. The file is read in the browser with
-	// `parseActivityCsv` and never leaves it. The preview, from `buildImportPreview`, groups the rows
-	// before anything is saved, and Save sends only the new flights, in one `POST` to the bulk
-	// import, then goes on to the flight list with fresh data. JavaScript is required.
+	// Import flights and PQP activity from United's activity CSV. The file is read in the browser
+	// with `parseActivityCsv` and never leaves it. The preview, from `buildImportPreview`, groups the
+	// rows before anything is saved, and Save sends only the new flights and the new PQP activity
+	// rows, in one `POST` to the bulk import, then goes on to the flight list with fresh data.
+	// JavaScript is required.
 	import { onMount, tick } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -10,13 +11,16 @@
 	import { AIRLINE } from '#lib/deployment.ts';
 	import { parseActivityCsv } from '#lib/activity-csv.ts';
 	import { formatCount, formatFlightNumber } from '#lib/flight-display.ts';
-	import { MAX_IMPORT_FLIGHTS } from '#lib/flight-import.ts';
+	import { MAX_IMPORT_ITEMS } from '#lib/flight-import.ts';
+	import { pqpFromTenths } from '#lib/pqp-activity-rules.ts';
 	import {
 		buildImportPreview,
 		fileSizeMessage,
 		previewSummary,
+		type DuplicateActivity,
 		type DuplicateFlight,
 		type ImportPreview,
+		type PreviewActivity,
 		type PreviewFlight
 	} from '#lib/import-preview.ts';
 	import { createImportSubmitter, saveImport } from '#lib/import-client.ts';
@@ -74,12 +78,12 @@
 			fileMessage = parsed.message;
 			return;
 		}
-		preview = buildImportPreview(parsed.rows, data.saved);
+		preview = buildImportPreview(parsed.rows, data.saved, data.savedActivity);
 		summary = previewSummary(preview);
 	}
 
 	const submitter = createImportSubmitter({
-		save: (flights) => saveImport(fetch, flights),
+		save: (items) => saveImport(fetch, items),
 		// The list is read again, so that it shows the flights that were just saved.
 		onSaved: () => goto(resolve('/flights'), { invalidateAll: true }),
 		onBusyChange: (value) => (busy = value)
@@ -88,7 +92,10 @@
 	async function save() {
 		if (preview === null || preview.tooMany) return;
 		if (!submitter.busy) message = '';
-		const outcome = await submitter.submit(preview.newFlights);
+		const outcome = await submitter.submit({
+			flights: preview.newFlights,
+			activity: preview.newActivity
+		});
 		if (outcome.status === 'saved') {
 			saved = true;
 			message = outcome.message;
@@ -119,17 +126,51 @@
 		return { line: entry.duplicateOfLine };
 	}
 
+	/** What a duplicate activity row matches: a saved row, or an earlier line of the file. */
+	function activityMatch(entry: PreviewActivity | DuplicateActivity): string {
+		if (!('savedId' in entry)) return '—';
+		if (entry.savedId !== null) return 'A saved PQP activity row';
+		return `Line ${entry.duplicateOfLine} of this file`;
+	}
+
+	/** How an activity row was read: a partner flight, or non-flight activity. */
+	function readAs(entry: PreviewActivity): string {
+		return entry.partnerCarrier === null
+			? 'Non-flight activity'
+			: `Partner flight of ${entry.partnerCarrier}, not a flight operated by ${AIRLINE} or United Express`;
+	}
+
 	function plural(count: number, one: string, many: string): string {
 		return `${formatCount(count)} ${count === 1 ? one : many}`;
 	}
 
-	const pqpFormat = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
+	/** The words of the Save button, naming what it sends. */
+	function saveLabel(flights: number, activity: number): string {
+		const parts = [];
+		if (flights > 0) parts.push(plural(flights, 'new flight', 'new flights'));
+		if (activity > 0) parts.push(plural(activity, 'new PQP activity row', 'new PQP activity rows'));
+		return `Save ${parts.join(' and ')}`;
+	}
+
+	const pqpFormat = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 });
 
 	let expressCount = $derived(
 		preview === null
 			? 0
 			: [...preview.newFlights, ...preview.duplicates].filter((entry) => entry.express !== null)
 					.length
+	);
+
+	let partnerCount = $derived(
+		preview === null
+			? 0
+			: [...preview.newActivity, ...preview.duplicateActivity].filter(
+					(entry) => entry.partnerCarrier !== null
+				).length
+	);
+
+	let newCount = $derived(
+		preview === null ? 0 : preview.newFlights.length + preview.newActivity.length
 	);
 </script>
 
@@ -141,7 +182,8 @@
 
 <p>
 	Choose the activity CSV from your MileagePlus account. The file is read in this browser and is not
-	uploaded. A preview shows what it holds, and only the new flights are sent when you save.
+	uploaded. A preview shows what it holds, and only the new flights and the new PQP activity are
+	sent when you save.
 </p>
 
 <div class="field">
@@ -179,7 +221,7 @@
 	</section>
 
 	<section aria-labelledby="duplicates-heading">
-		<h2 id="duplicates-heading">Duplicates ({formatCount(preview.duplicates.length)})</h2>
+		<h2 id="duplicates-heading">Duplicate flights ({formatCount(preview.duplicates.length)})</h2>
 		{#if preview.duplicates.length === 0}
 			<p>None.</p>
 		{:else}
@@ -191,6 +233,53 @@
 				preview.duplicates,
 				'duplicates-caption',
 				'Flights that are not saved again',
+				true
+			)}
+		{/if}
+	</section>
+
+	<section aria-labelledby="new-activity-heading">
+		<h2 id="new-activity-heading">New PQP activity ({formatCount(preview.newActivity.length)})</h2>
+		{#if preview.newActivity.length === 0}
+			<p>The file has no new PQP activity.</p>
+		{:else}
+			<p>
+				Save sends these rows as PQP activity, which counts toward a year's PQP. They are not
+				flights.
+			</p>
+			{@render activityRows(
+				preview.newActivity,
+				'new-activity-caption',
+				'The PQP activity Save sends',
+				false
+			)}
+		{/if}
+		{#if partnerCount > 0}
+			<p>
+				{plural(partnerCount, 'row was', 'rows were')} read as a partner flight, a flight of a carrier
+				that is neither {AIRLINE} nor United Express, as the Read as column shows. A partner flight is
+				saved as PQP activity with its PQP and PQF, and does not count toward the flights operated by
+				{AIRLINE}
+				or United Express.
+			</p>
+		{/if}
+	</section>
+
+	<section aria-labelledby="duplicate-activity-heading">
+		<h2 id="duplicate-activity-heading">
+			Duplicate PQP activity ({formatCount(preview.duplicateActivity.length)})
+		</h2>
+		{#if preview.duplicateActivity.length === 0}
+			<p>None.</p>
+		{:else}
+			<p>
+				These match a saved PQP activity row, or an earlier row of this file, on date, description
+				and PQP. They are not saved.
+			</p>
+			{@render activityRows(
+				preview.duplicateActivity,
+				'duplicate-activity-caption',
+				'PQP activity that is not saved again',
 				true
 			)}
 		{/if}
@@ -225,60 +314,24 @@
 		{/if}
 	</section>
 
-	<section aria-labelledby="pqp-heading">
-		<h2 id="pqp-heading">
-			Non-flight activity that earns PQP ({formatCount(preview.pqpActivity.length)})
-		</h2>
-		{#if preview.pqpActivity.length === 0}
-			<p>None.</p>
-		{:else}
-			<p>This activity counts toward status, but it is not a flight, and it is not saved.</p>
-			<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-			<div class="scroller" role="region" aria-labelledby="pqp-caption" tabindex="0">
-				<table>
-					<caption id="pqp-caption">Activity that earns PQP and is not saved</caption>
-					<thead>
-						<tr>
-							<th scope="col">Line</th>
-							<th scope="col">Date</th>
-							<th scope="col">Description</th>
-							<th scope="col">PQP</th>
-							<th scope="col">Saved</th>
-						</tr>
-					</thead>
-					<tbody>
-						{#each preview.pqpActivity as row (row.line)}
-							<tr>
-								<th scope="row">{row.line}</th>
-								<td>{row.date}</td>
-								<td class="wrap">{row.description}</td>
-								<td>{pqpFormat.format(row.pqp)}</td>
-								<td>Not saved</td>
-							</tr>
-						{/each}
-					</tbody>
-				</table>
-			</div>
-		{/if}
-		{#if preview.otherCount > 0}
-			<p>
-				{plural(preview.otherCount, 'row', 'rows')} of other activity, which earns no PQP, not shown and
-				not saved.
-			</p>
-		{/if}
-	</section>
+	{#if preview.otherCount > 0}
+		<p>
+			{plural(preview.otherCount, 'row', 'rows')} of other activity, which earns no PQP, not shown and
+			not saved.
+		</p>
+	{/if}
 
 	{#if saved}
-		<p>The flights were saved. Open the flight list to see them.</p>
+		<p>The rows were saved. Open the flight list to see the flights.</p>
 	{:else if preview.tooMany}
 		<p class="error" role="alert">
-			The file has more than {formatCount(MAX_IMPORT_FLIGHTS)} new flights, which is more than one import
-			holds, so it cannot be saved.
+			The file has more than {formatCount(MAX_IMPORT_ITEMS)} new flights and PQP activity rows, which
+			is more than one import holds, so it cannot be saved.
 		</p>
-	{:else if preview.newFlights.length > 0}
+	{:else if newCount > 0}
 		<p>
 			<button type="button" bind:this={saveButton} disabled={busy || !ready} onclick={save}>
-				Save {plural(preview.newFlights.length, 'new flight', 'new flights')}
+				{saveLabel(preview.newFlights.length, preview.newActivity.length)}
 			</button>
 		</p>
 	{:else}
@@ -337,6 +390,48 @@
 									Line {matched.line} of this file
 								{/if}
 							</td>
+						{/if}
+					</tr>
+				{/each}
+			</tbody>
+		</table>
+	</div>
+{/snippet}
+
+{#snippet activityRows(
+	entries: (PreviewActivity | DuplicateActivity)[],
+	captionId: string,
+	caption: string,
+	duplicate: boolean
+)}
+	<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+	<div class="scroller" role="region" aria-labelledby={captionId} tabindex="0">
+		<table>
+			<caption id={captionId}>{caption}</caption>
+			<thead>
+				<tr>
+					<th scope="col">Line</th>
+					<th scope="col">Date</th>
+					<th scope="col">Description</th>
+					<th scope="col">PQP</th>
+					<th scope="col">PQF</th>
+					<th scope="col">Read as</th>
+					{#if duplicate}
+						<th scope="col">Matches</th>
+					{/if}
+				</tr>
+			</thead>
+			<tbody>
+				{#each entries as entry (entry.line)}
+					<tr>
+						<th scope="row">{entry.line}</th>
+						<td>{entry.activity.activityDate}</td>
+						<td class="wrap">{entry.activity.description}</td>
+						<td>{pqpFormat.format(pqpFromTenths(entry.activity.pqpTenths))}</td>
+						<td>{entry.activity.pqf ? 'Yes' : 'No'}</td>
+						<td class="wrap">{readAs(entry)}</td>
+						{#if duplicate}
+							<td>{activityMatch(entry)}</td>
 						{/if}
 					</tr>
 				{/each}

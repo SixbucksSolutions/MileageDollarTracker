@@ -38,8 +38,10 @@
 // 3. A row under any other Activity Type, a blank one included, is never a flight and is never
 //    refused for its Description, however much the Description looks like a flight: a seat
 //    purchase or an award redemption MAY be described by its flight. If its PQP is not 0 it is
-//    non-flight activity that earns PQP, which needs a readable date and PQP.
-// 4. Every other row is other activity. A PQP that is not a number makes a bad row at step 3.
+//    non-flight activity that earns PQP, which needs a readable date and PQP, and a PQF of 0 or 1.
+// 4. A row under any other Activity Type whose PQP is 0 or blank and whose PQF is not 0 is a bad
+//    row, because PQP activity needs PQP other than 0 and its PQF would otherwise be lost.
+// 5. Every other row is other activity. A PQP that is not a number makes a bad row at step 3.
 //
 // The values
 //
@@ -48,8 +50,9 @@
 //   entry to DATE_FORMATS.
 // - PQP and PQF are numbers that MAY carry a sign (a plain or a Unicode minus), thousands commas in
 //   groups of three and decimals. United writes them with one decimal place, such as `1.0`, `0.0`
-//   and `123.0`. A blank one is 0. A flight's PQF MUST be 0 or 1, and its PQP MUST be a whole
-//   number, because the flights table stores whole numbers. Another row's PQP MAY have a fraction.
+//   and `123.0`. A blank one is 0. The PQF of a flight and of non-flight activity that earns PQP
+//   MUST be 0 or 1, and is returned with the row. A flight's PQP MUST be a whole number, because
+//   the flights table stores whole numbers. Another row's PQP MAY have a fraction.
 // - A bad row's reason is a sentence for a person and MUST NOT contain a value from the file, so
 //   that counts of reasons are safe to print.
 
@@ -218,6 +221,8 @@ export type ActivityPqp = {
 	readonly description: string;
 	/** Not 0. */
 	readonly pqp: number;
+	/** 0 or 1, from the PQF column. */
+	readonly pqf: number;
 };
 
 /** Activity that is not a flight and earns no PQP, such as a row that earns only award miles. */
@@ -453,6 +458,8 @@ export function parseActivityCsv(text: string): ActivityParse {
 			continue;
 		}
 
+		const pqf = parseActivityNumber(cell('PQF'));
+
 		if (pqpText.trim() !== '' && pqp !== 0) {
 			if (pqp === null) {
 				bad('The PQP is not a number.');
@@ -463,14 +470,32 @@ export function parseActivityCsv(text: string): ActivityParse {
 				bad('The Transaction Date is not a date in a known format.');
 				continue;
 			}
+			if (pqf === null) {
+				bad('The PQF is not a number.');
+				continue;
+			}
+			if (pqf !== 0 && pqf !== 1) {
+				bad('The PQF is not 0 or 1.');
+				continue;
+			}
 			rows.push({
 				kind: 'pqp-activity',
 				line,
 				activityType: activityType ?? '',
 				date,
 				description,
-				pqp
+				pqp,
+				pqf
 			});
+			continue;
+		}
+
+		if (pqf !== 0) {
+			bad(
+				pqf === null
+					? 'The PQF is not a number.'
+					: 'The activity earned a PQF and no PQP, and PQP activity needs PQP other than 0, so it is not imported.'
+			);
 			continue;
 		}
 

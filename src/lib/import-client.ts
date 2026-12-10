@@ -1,15 +1,16 @@
-// The import page's Save: one `POST` of every new flight to the bulk import, and what its answer
-// means for the person.
+// The import page's Save: one `POST` of every new flight and every new PQP activity row to the bulk
+// import, and what its answer means for the person.
 //
 // RFC 2119 keywords; the capitals are load-bearing.
 //
-// - Save MUST send every new flight in one request to `importsPath()`, and nothing else from the
-//   file. The import is all or nothing on the server, so a refusal saves nothing.
+// - Save MUST send every new flight and every new activity row in one request to `importsPath()`,
+//   and nothing else from the file. The import is all or nothing on the server, so a refusal saves
+//   nothing.
 // - A function here takes the `fetch` to use and never throws, as in `flight-client.ts`: a
 //   network failure, an error answer and an answer the app does not understand are each a result
 //   with a message to show.
-// - A 400 or 409 that lists flights by their index in the body MUST name them by their line in the
-//   file, because the person sees lines and not indexes.
+// - A 400 or 409 that lists flights or activity rows by their index in the body MUST name them by
+//   their line in the file, because the person sees lines and not indexes.
 // - A redirect is not followed, so that an expired sign-in is seen as one.
 // - Save MUST be ignored while an earlier one is in flight, and the flag MUST stay set until the
 //   page has gone on to the flight list, with the guard from `flight-client.ts`.
@@ -17,24 +18,34 @@
 //   from `src/lib/server/`.
 import { importsPath } from './api.ts';
 import { CLIENT_MESSAGES, createGuard, type FlightFetch } from './flight-client.ts';
-import { MAX_IMPORT_FLIGHTS } from './flight-import.ts';
-import { FIELD_LABELS, type PreviewFlight } from './import-preview.ts';
-import type { FlightField } from './flight-rules.ts';
+import { importActivityJson, MAX_IMPORT_ITEMS } from './flight-import.ts';
+import {
+	ACTIVITY_FIELD_LABELS,
+	FIELD_LABELS,
+	type PreviewActivity,
+	type PreviewFlight
+} from './import-preview.ts';
 
-/** The most flights one message names, so that a long refusal stays readable. */
+/** The most rows one message names, so that a long refusal stays readable. */
 export const MAX_NAMED_LINES = 20;
 
 /** The messages that are the import's own. The others are `CLIENT_MESSAGES`. */
 export const IMPORT_CLIENT_MESSAGES = {
 	network:
-		'Could not reach the server, so the flights may already have been saved. Reload the page and choose the file again: a flight that was saved shows as a duplicate. If the connection is fine, reloading also signs you in again.',
-	tooLarge: `The import is too large for the server to accept, so nothing was saved. An import holds at most ${MAX_IMPORT_FLIGHTS} flights.`,
-	invalid: (list: string) => `The server refused some flights, so nothing was saved. ${list}`,
+		'Could not reach the server, so the rows may already have been saved. Reload the page and choose the file again: a row that was saved shows as a duplicate. If the connection is fine, reloading also signs you in again.',
+	tooLarge: `The import is too large for the server to accept, so nothing was saved. An import holds at most ${MAX_IMPORT_ITEMS} flights and PQP activity rows in all.`,
+	invalid: (list: string) => `The server refused some rows, so nothing was saved. ${list}`,
 	duplicates: (list: string) =>
-		`Some flights are already saved, so nothing was saved. ${list} Reload the page and choose the file again to see the current preview.`,
+		`Some rows are already saved, so nothing was saved. ${list} Reload the page and choose the file again to see the current preview.`,
 	saved:
-		'The flights were saved, but the flight list did not open. Open the flight list from the link on this page.'
+		'The rows were saved, but the flight list did not open. Open the flight list from the link on this page.'
 } as const;
+
+/** What Save sends: the preview's new flights and new activity rows. */
+export interface ImportItems {
+	flights: readonly PreviewFlight[];
+	activity: readonly PreviewActivity[];
+}
 
 /** What a Save came to. */
 export type ImportResult = { status: 'ok' } | { status: 'failed'; message: string };
@@ -61,18 +72,28 @@ function entriesOf(value: unknown): Record<string, unknown>[] {
 	);
 }
 
+/** One list of the body, flights or activity rows, as a refusal names its items. */
+interface Kind {
+	items: readonly { line: number }[];
+	/** The name of an item whose line is not known, such as `A flight`. */
+	unknown: string;
+	/** The name of another item of the same list, for a repeat whose line is not known. */
+	another: string;
+	labels: Record<string, string>;
+}
+
 /** The line in the file of an index of the body, or null for an index the body does not have. */
-function lineOf(flights: readonly PreviewFlight[], index: unknown): number | null {
-	if (typeof index === 'number' && Number.isInteger(index) && flights[index] !== undefined) {
-		return flights[index].line;
+function lineOf(kind: Kind, index: unknown): number | null {
+	if (typeof index === 'number' && Number.isInteger(index) && kind.items[index] !== undefined) {
+		return kind.items[index].line;
 	}
 	return null;
 }
 
 /** Names an index of the body by its line in the file. */
-function lineName(flights: readonly PreviewFlight[], index: unknown): string {
-	const line = lineOf(flights, index);
-	return line === null ? 'A flight' : `Line ${line}`;
+function lineName(kind: Kind, index: unknown): string {
+	const line = lineOf(kind, index);
+	return line === null ? kind.unknown : `Line ${line}`;
 }
 
 /** Joins sentences, naming at most `MAX_NAMED_LINES` of them and counting the rest. */
@@ -83,41 +104,34 @@ function joinNamed(sentences: string[]): string {
 	return named.join(' ');
 }
 
-/** The 400 that lists the flights a rule refused, each by its line and its fields' messages. */
-function invalidMessage(flights: readonly PreviewFlight[], invalid: Record<string, unknown>[]) {
-	const sentences = invalid.map((entry) => {
+/** The sentences of a 400's list, each item by its line and its fields' messages. */
+function invalidSentences(kind: Kind, invalid: Record<string, unknown>[]): string[] {
+	return invalid.map((entry) => {
 		const errors =
 			typeof entry.errors === 'object' && entry.errors !== null && !Array.isArray(entry.errors)
 				? Object.entries(entry.errors as Record<string, unknown>)
 						.filter(([, message]) => typeof message === 'string')
 						.map(([field, message]) => {
-							const label = Object.hasOwn(FIELD_LABELS, field)
-								? FIELD_LABELS[field as FlightField]
-								: field;
+							const label = Object.hasOwn(kind.labels, field) ? kind.labels[field] : field;
 							return `${label}: ${message as string}`;
 						})
 				: [];
 		const detail = typeof entry.detail === 'string' ? entry.detail : '';
 		const why = errors.length > 0 ? errors.join(' ') : detail || 'It is not valid.';
-		return `${lineName(flights, entry.index)}: ${why}`;
+		return `${lineName(kind, entry.index)}: ${why}`;
 	});
-	return IMPORT_CLIENT_MESSAGES.invalid(joinNamed(sentences));
 }
 
-/** The 409 that lists the duplicates, each by its line and what it repeats. */
-function duplicatesMessage(
-	flights: readonly PreviewFlight[],
-	duplicates: Record<string, unknown>[]
-) {
-	const sentences = duplicates.map((entry) => {
-		const name = lineName(flights, entry.index);
+/** The sentences of a 409's list, each item by its line and what it repeats. */
+function duplicateSentences(kind: Kind, duplicates: Record<string, unknown>[]): string[] {
+	return duplicates.map((entry) => {
+		const name = lineName(kind, entry.index);
 		if (typeof entry.savedId === 'string') return `${name} is already saved.`;
-		const earlier = lineOf(flights, entry.duplicateOf);
+		const earlier = lineOf(kind, entry.duplicateOf);
 		return earlier === null
-			? `${name} repeats another flight of the file.`
+			? `${name} repeats ${kind.another}.`
 			: `${name} repeats line ${earlier}.`;
 	});
-	return IMPORT_CLIENT_MESSAGES.duplicates(joinNamed(sentences));
 }
 
 /** True when the answer's `Content-Type` is `application/json`, with or without parameters. */
@@ -127,10 +141,7 @@ function isJson(response: Response): boolean {
 }
 
 /** Turns the import's answer into a result. Only a 201 of JSON that followed no redirect is ok. */
-async function resultOf(
-	response: Response,
-	flights: readonly PreviewFlight[]
-): Promise<ImportResult> {
+async function resultOf(response: Response, items: ImportItems): Promise<ImportResult> {
 	const { status } = response;
 	if (response.type === 'opaqueredirect')
 		return { status: 'failed', message: CLIENT_MESSAGES.refused };
@@ -140,14 +151,38 @@ async function resultOf(
 			: { status: 'failed', message: CLIENT_MESSAGES.unexpected(status) };
 	}
 	if (status === 400 || status === 409) {
+		const flights: Kind = {
+			items: items.flights,
+			unknown: 'A flight',
+			another: 'another flight of the file',
+			labels: FIELD_LABELS
+		};
+		const activity: Kind = {
+			items: items.activity,
+			unknown: 'A PQP activity row',
+			another: 'another PQP activity row of the file',
+			labels: ACTIVITY_FIELD_LABELS
+		};
 		const problem = await readProblem(response);
-		const invalid = entriesOf(problem?.invalid);
-		const duplicates = entriesOf(problem?.duplicates);
-		if (status === 400 && invalid.length > 0) {
-			return { status: 'failed', message: invalidMessage(flights, invalid) };
-		}
-		if (status === 409 && duplicates.length > 0) {
-			return { status: 'failed', message: duplicatesMessage(flights, duplicates) };
+		if (status === 400) {
+			const sentences = [
+				...invalidSentences(flights, entriesOf(problem?.invalid)),
+				...invalidSentences(activity, entriesOf(problem?.invalidActivity))
+			];
+			if (sentences.length > 0) {
+				return { status: 'failed', message: IMPORT_CLIENT_MESSAGES.invalid(joinNamed(sentences)) };
+			}
+		} else {
+			const sentences = [
+				...duplicateSentences(flights, entriesOf(problem?.duplicates)),
+				...duplicateSentences(activity, entriesOf(problem?.activityDuplicates))
+			];
+			if (sentences.length > 0) {
+				return {
+					status: 'failed',
+					message: IMPORT_CLIENT_MESSAGES.duplicates(joinNamed(sentences))
+				};
+			}
 		}
 		const detail = typeof problem?.detail === 'string' ? problem.detail : undefined;
 		return { status: 'failed', message: CLIENT_MESSAGES.badRequest(detail) };
@@ -161,16 +196,19 @@ async function resultOf(
 	return { status: 'failed', message: CLIENT_MESSAGES.unexpected(status) };
 }
 
-/** Sends every new flight in one `POST` to the bulk import, which answers 201. */
-export async function saveImport(
-	fetchFn: FlightFetch,
-	flights: readonly PreviewFlight[]
-): Promise<ImportResult> {
+/**
+ * Sends every new flight and every new activity row in one `POST` to the bulk import, which
+ * answers 201.
+ */
+export async function saveImport(fetchFn: FlightFetch, items: ImportItems): Promise<ImportResult> {
 	const init = {
 		method: 'POST',
 		headers: { 'content-type': 'application/json', accept: 'application/json' },
 		redirect: 'manual',
-		body: JSON.stringify({ flights: flights.map((entry) => entry.flight) })
+		body: JSON.stringify({
+			flights: items.flights.map((entry) => entry.flight),
+			activity: items.activity.map((entry) => importActivityJson(entry.activity))
+		})
 	} satisfies RequestInit;
 	let response: Response;
 	try {
@@ -178,7 +216,7 @@ export async function saveImport(
 	} catch {
 		return { status: 'failed', message: IMPORT_CLIENT_MESSAGES.network };
 	}
-	return resultOf(response, flights);
+	return resultOf(response, items);
 }
 
 /** What a click on Save came to. */
@@ -187,14 +225,14 @@ export type ImportOutcome =
 	| { status: 'ignored' }
 	/** Nothing was saved, with a message to show. Save MAY be tried again. */
 	| { status: 'message'; message: string }
-	/** The flights were saved, but the list did not open. Save MUST NOT be offered again. */
+	/** The rows were saved, but the list did not open. Save MUST NOT be offered again. */
 	| { status: 'saved'; message: string }
-	/** The flights were saved and the page has moved on. */
+	/** The rows were saved and the page has moved on. */
 	| { status: 'done' };
 
 export interface ImportSubmitterOptions {
-	/** Sends the flights, with the page's `fetch`: `saveImport`. */
-	save: (flights: readonly PreviewFlight[]) => Promise<ImportResult>;
+	/** Sends the rows, with the page's `fetch`: `saveImport`. */
+	save: (items: ImportItems) => Promise<ImportResult>;
 	/** Goes on to the flight list after a save. It is awaited while the guard is still set. */
 	onSaved: () => Promise<void>;
 	/** Called with the guard's flag, for the button's `disabled`. */
@@ -203,7 +241,7 @@ export interface ImportSubmitterOptions {
 
 /**
  * The import page's Save, with the guard that keeps a second click from sending it twice. Once a
- * Save has gone through, `saved` stays true and every later Save is ignored, so that flights saved
+ * Save has gone through, `saved` stays true and every later Save is ignored, so that rows saved
  * when the list did not open are not sent again.
  */
 export function createImportSubmitter(options: ImportSubmitterOptions) {
@@ -216,10 +254,12 @@ export function createImportSubmitter(options: ImportSubmitterOptions) {
 		get saved() {
 			return saved;
 		},
-		async submit(flights: readonly PreviewFlight[]): Promise<ImportOutcome> {
-			if (flights.length === 0 || saved) return { status: 'ignored' };
+		async submit(items: ImportItems): Promise<ImportOutcome> {
+			if ((items.flights.length === 0 && items.activity.length === 0) || saved) {
+				return { status: 'ignored' };
+			}
 			const ran = await guard.run(async (): Promise<ImportOutcome> => {
-				const result = await options.save(flights);
+				const result = await options.save(items);
 				if (result.status !== 'ok') return { status: 'message', message: result.message };
 				saved = true;
 				try {
