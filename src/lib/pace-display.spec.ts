@@ -1,0 +1,375 @@
+import { describe, expect, it } from 'vitest';
+import {
+	dateText,
+	flightsLines,
+	monthName,
+	paceDateLine,
+	paceLines,
+	paceSection,
+	paceSections,
+	paceTierLine,
+	pacedYears
+} from './pace-display.ts';
+import type { PaceProjection, PaceTier, YearPace } from './pace.ts';
+import { validateQualificationYears } from './qualification-years.ts';
+import { yearReport, type YearReport } from './year-standing.ts';
+
+// Every number here is made up. The tiers are written by hand, so that each state and each wording
+// is checked without the arithmetic of `pace.ts`, which `pace.spec.ts` checks; the reports at the
+// end come through `yearReport` with fictional thresholds, to check the two files agree.
+
+function projection(fields: Partial<PaceProjection> = {}): PaceProjection {
+	return {
+		percentOfThreshold: 40,
+		yearEndTenths: 90000,
+		onPace: true,
+		reachDate: '2099-11-10',
+		reachMonth: 11,
+		shortfallTenths: null,
+		...fields
+	};
+}
+
+function tier(fields: Partial<PaceTier> = {}): PaceTier {
+	return {
+		tier: 'silver',
+		name: 'Silver',
+		state: 'projected',
+		path: null,
+		pqpTenths: 24000,
+		thresholdTenths: 60000,
+		unitedFlights: { count: 3, required: 4, needed: 1 },
+		projection: projection(),
+		...fields
+	};
+}
+
+const GOLD = {
+	tier: 'gold' as const,
+	name: 'Gold',
+	thresholdTenths: 120000
+};
+
+function pace(tiers: PaceTier[], fields: Partial<YearPace> = {}): YearPace {
+	return {
+		date: '2099-08-14',
+		basis: 'latestFlight',
+		dayOfYear: 226,
+		daysInYear: 365,
+		percentOfYear: 62,
+		tiers,
+		...fields
+	};
+}
+
+describe('monthName', () => {
+	it('names January to December', () => {
+		expect([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(monthName)).toEqual([
+			'January',
+			'February',
+			'March',
+			'April',
+			'May',
+			'June',
+			'July',
+			'August',
+			'September',
+			'October',
+			'November',
+			'December'
+		]);
+	});
+
+	it('refuses a number that is not a month', () => {
+		for (const month of [0, 13, 1.5, Number.NaN]) {
+			expect(() => monthName(month)).toThrow(RangeError);
+		}
+	});
+});
+
+describe('dateText', () => {
+	it('writes the month and the day without a leading zero', () => {
+		expect(dateText('2099-08-14')).toBe('August 14');
+		expect(dateText('2099-03-03')).toBe('March 3');
+		expect(dateText('2099-01-01')).toBe('January 1');
+		expect(dateText('2096-12-31')).toBe('December 31');
+	});
+
+	it('refuses text that is not YYYY-MM-DD, or a month that does not exist', () => {
+		for (const text of [
+			'',
+			'2099-8-14',
+			'08/14/2099',
+			'2099-13-01',
+			'2099-00-10',
+			'2099-08-14T00'
+		]) {
+			expect(() => dateText(text)).toThrow(RangeError);
+		}
+	});
+});
+
+describe('paceDateLine', () => {
+	it('says the latest flight when a flight dates the pace', () => {
+		expect(paceDateLine(pace([]))).toBe('As of your latest flight, August 14:');
+	});
+
+	it('says today when today dates the pace', () => {
+		expect(paceDateLine(pace([], { date: '2099-03-03', basis: 'today' }))).toBe(
+			'As of today, March 3:'
+		);
+	});
+});
+
+describe('paceTierLine', () => {
+	const at = pace([]);
+
+	it('says a projected tier that reaches its threshold in time, and is on pace', () => {
+		expect(paceTierLine(tier(), at)).toBe(
+			'Silver: 40% of 6,000 PQP at 62% of the year. At this rate, Silver in November. On pace.'
+		);
+	});
+
+	it('says a projected tier that reaches its threshold in time, and is behind pace', () => {
+		const behind = tier({ projection: projection({ onPace: false, reachMonth: 12 }) });
+		expect(paceTierLine(behind, at)).toBe(
+			'Silver: 40% of 6,000 PQP at 62% of the year. At this rate, Silver in December. ' +
+				'Behind pace: book more travel.'
+		);
+	});
+
+	it('says the year-end PQP and the shortfall of a projected tier that falls short', () => {
+		const short = tier({
+			...GOLD,
+			pqpTenths: 30000,
+			projection: projection({
+				percentOfThreshold: 25,
+				yearEndTenths: 48000,
+				onPace: false,
+				reachDate: null,
+				reachMonth: null,
+				shortfallTenths: 72000
+			})
+		});
+		expect(paceTierLine(short, at)).toBe(
+			'Gold: 25% of 12,000 PQP at 62% of the year. At this rate, 4,800 PQP by December 31, ' +
+				'7,200 short. Behind pace: book more travel.'
+		);
+	});
+
+	it('shows a decimal place only when the PQP has one', () => {
+		const short = tier({
+			thresholdTenths: 60005,
+			projection: projection({
+				yearEndTenths: 12345,
+				onPace: false,
+				reachDate: null,
+				reachMonth: null,
+				shortfallTenths: 47660
+			})
+		});
+		expect(paceTierLine(short, at)).toBe(
+			'Silver: 40% of 6,000.5 PQP at 62% of the year. At this rate, 1,234.5 PQP by December 31, ' +
+				'4,766 short. Behind pace: book more travel.'
+		);
+	});
+
+	it('says a met tier is met', () => {
+		expect(paceTierLine(tier({ state: 'met', projection: null }), at)).toBe('Silver: met.');
+	});
+
+	it('says a tier whose PQP is reached, and the one United-operated flight it needs', () => {
+		const reached = tier({ state: 'pqpReached', projection: null });
+		expect(paceTierLine(reached, at)).toBe(
+			'Silver: 6,000 PQP reached; 1 more United-operated flight needed.'
+		);
+	});
+
+	it('says flights, in the plural, when it needs more than one', () => {
+		const reached = tier({
+			state: 'pqpReached',
+			projection: null,
+			unitedFlights: { count: 1, required: 4, needed: 3 }
+		});
+		expect(paceTierLine(reached, at)).toBe(
+			'Silver: 6,000 PQP reached; 3 more United-operated flights needed.'
+		);
+	});
+
+	it('leaves the flights out of a reached tier that needs none', () => {
+		const reached = tier({
+			state: 'pqpReached',
+			projection: null,
+			unitedFlights: { count: 4, required: 4, needed: 0 }
+		});
+		expect(paceTierLine(reached, at)).toBe('Silver: 6,000 PQP reached.');
+	});
+
+	it('says a tier with no PQP has none, lower case after its name', () => {
+		const none = tier({ state: 'noPqp', pqpTenths: 0, projection: null });
+		expect(paceTierLine(none, at)).toBe('Silver: no PQP yet this year.');
+	});
+
+	it('refuses a projected tier with no projection, which pace.ts never gives', () => {
+		expect(() => paceTierLine(tier({ projection: null }), at)).toThrow(RangeError);
+	});
+});
+
+describe('flightsLines', () => {
+	it('gives one line with the count and what is needed', () => {
+		expect(flightsLines(pace([tier(), tier(GOLD)]))).toEqual([
+			'United-operated flights: 3 of 4, 1 more needed'
+		]);
+	});
+
+	it('gives just the count when none is needed', () => {
+		const done = { count: 4, required: 4, needed: 0 };
+		expect(
+			flightsLines(pace([tier({ unitedFlights: done }), tier({ ...GOLD, unitedFlights: done })]))
+		).toEqual(['United-operated flights: 4 of 4']);
+	});
+
+	it('gives a line for each tier when their minimums differ', () => {
+		const lines = flightsLines(
+			pace([
+				tier({ unitedFlights: { count: 3, required: 2, needed: 0 } }),
+				tier({ ...GOLD, unitedFlights: { count: 3, required: 4, needed: 1 } })
+			])
+		);
+		expect(lines).toEqual([
+			'United-operated flights, Silver: 3 of 2',
+			'United-operated flights, Gold: 3 of 4, 1 more needed'
+		]);
+	});
+
+	it('gives no line for a pace with no tier', () => {
+		expect(flightsLines(pace([]))).toEqual([]);
+	});
+
+	it('writes a count with thousands separators', () => {
+		const many = { count: 1200, required: 1500, needed: 300 };
+		expect(flightsLines(pace([tier({ unitedFlights: many })]))).toEqual([
+			'United-operated flights: 1,200 of 1,500, 300 more needed'
+		]);
+	});
+});
+
+describe('paceLines', () => {
+	it('gives a line for each tier, then the United-operated flights', () => {
+		const lines = paceLines(
+			pace([tier(), tier({ ...GOLD, state: 'met', projection: null })], { basis: 'today' })
+		);
+		expect(lines).toEqual([
+			'Silver: 40% of 6,000 PQP at 62% of the year. At this rate, Silver in November. On pace.',
+			'Gold: met.',
+			'United-operated flights: 3 of 4, 1 more needed'
+		]);
+	});
+
+	it('says no PQP once for a year whose tiers have none', () => {
+		const none = { state: 'noPqp' as const, pqpTenths: 0, projection: null };
+		expect(paceLines(pace([tier(none), tier({ ...GOLD, ...none })]))).toEqual([
+			'No PQP yet this year.',
+			'United-operated flights: 3 of 4, 1 more needed'
+		]);
+	});
+
+	it('says no PQP for each tier when only some have none', () => {
+		const none = tier({ state: 'noPqp', pqpTenths: 0, projection: null });
+		const lines = paceLines(pace([none, tier({ ...GOLD, state: 'met', projection: null })]));
+		expect(lines.slice(0, 2)).toEqual(['Silver: no PQP yet this year.', 'Gold: met.']);
+	});
+});
+
+// Fictional thresholds: 2098 and 2099 are paced, 2100 is not, 2101 has none.
+const check = validateQualificationYears({
+	years: [2098, 2099, 2100].map((activityYear) => ({
+		activityYear,
+		statusYear: activityYear + 1,
+		source: 'https://example.com/fictional-thresholds',
+		checked: '2097-01-01',
+		tiers: {
+			silver: { pqp: 6000, unitedFlights: 4 },
+			gold: { pqp: 12000, unitedFlights: 4 }
+		}
+	}))
+});
+if (!check.ok) throw new Error(check.errors.join('\n'));
+const entry = (year: number) => check.years.find((each) => each.activityYear === year) ?? null;
+
+const flight = (departureDate: string, pqp: number) => ({ departureDate, pqp, pqf: false });
+
+// 2099 on 2099-03-03 with no flight after it: a pace dated today.
+const dated = yearReport(2099, [flight('2099-01-20', 100)], [], entry(2099), '2099-03-03');
+// 2098 with a flight booked after its today, 2098-08-14, which dates the pace.
+const booked = yearReport(
+	2098,
+	[flight('2098-02-01', 100), flight('2098-08-14', 100)],
+	[],
+	entry(2098),
+	'2098-03-03'
+);
+// 2100 is over on 2101-02-01, and 2101 has no thresholds.
+const over = yearReport(2100, [flight('2100-02-01', 100)], [], entry(2100), '2101-02-01');
+const none = yearReport(2101, [flight('2101-02-01', 100)], [], null, '2101-03-01');
+
+describe('paceSection', () => {
+	it('gives a year its heading, date line and lines', () => {
+		expect(dated.pace?.basis).toBe('today');
+		const section = paceSection(dated);
+		expect(section?.year).toBe(2099);
+		expect(section?.heading).toBe('2099 activity, for 2100 status');
+		expect(section?.dateLine).toBe('As of today, March 3:');
+		expect(section?.lines.at(-1)).toBe('United-operated flights: 1 of 4, 3 more needed');
+	});
+
+	it('dates a year with a booked flight by that flight', () => {
+		expect(booked.pace?.basis).toBe('latestFlight');
+		expect(paceSection(booked)?.dateLine).toBe('As of your latest flight, August 14:');
+	});
+
+	it('gives nothing for a year with no pace', () => {
+		expect(over.pace).toBeNull();
+		expect(none.pace).toBeNull();
+		expect(paceSection(over)).toBeNull();
+		expect(paceSection(none)).toBeNull();
+	});
+});
+
+describe('pacedYears and paceSections', () => {
+	const reports: YearReport[] = [none, dated, over, booked];
+
+	it('keeps the years that have a pace, earliest first, whatever the order given', () => {
+		expect(pacedYears(reports).map((report) => report.year)).toEqual([2098, 2099]);
+		expect(pacedYears([...reports].reverse()).map((report) => report.year)).toEqual([2098, 2099]);
+	});
+
+	it('does not change the list it was given', () => {
+		const given = [...reports];
+		pacedYears(given);
+		expect(given).toEqual(reports);
+	});
+
+	it('makes a section for each, earliest first', () => {
+		expect(paceSections(reports).map((section) => section.heading)).toEqual([
+			'2098 activity, for 2099 status',
+			'2099 activity, for 2100 status'
+		]);
+	});
+
+	it('makes none when no year has a pace', () => {
+		expect(paceSections([over, none])).toEqual([]);
+		expect(paceSections([])).toEqual([]);
+	});
+});
+
+describe('the wording', () => {
+	it('starts every line with a capital', () => {
+		for (const report of [dated, booked]) {
+			const section = paceSection(report);
+			for (const line of [section?.dateLine, ...(section?.lines ?? [])]) {
+				expect(line).toMatch(/^[A-Z]/);
+			}
+		}
+	});
+});

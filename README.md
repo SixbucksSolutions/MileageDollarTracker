@@ -135,7 +135,7 @@ Planned by Terry for after v1.0, and not part of any epic until he says so:
 
 RFC 2119 keywords; the capitals are load-bearing.
 
-The SvelteKit app runs on a Worker whose root address redirects to `/flights`, with the D1 database's schema version
+The SvelteKit app runs on a Worker whose root address redirects to `/pace` (307), with the D1 database's schema version
 at the foot of every page, and the Worker checks the Cloudflare Access token on every request that reaches
 SvelteKit. Static files and prerendered pages are served before that check, as the Development
 section says. The configuration carries the remote D1 database's id and the Access application's
@@ -288,6 +288,27 @@ more heading, `Without booked flights: 812.5 PQP`, with a line for each tier, su
 says which day it counted as today, in UTC, once at the top. It is plain definition lists with no
 table, so that it does not scroll sideways on a phone, and it does not load the airport table, which
 `src/lib/airport-table-loading.spec.ts` checks. The wording is in `src/lib/years-display.ts`.
+
+The pace page (card #67) is `/pace`, linked as Pace first in the main navigation, and the root
+address opens it with a 307 redirect. It shows each year's pace, from the year report's `pace`
+described above, as it is and not worked out again, one section for each year that has one, the
+earliest year first, under the years page's heading, such as `2027 activity, for 2028 status`; with
+no year to pace it says so. Each section has a date line, `As of your latest flight, August 14:` or
+`As of today, March 3:`, then a line for each of Silver and Gold, then the United-operated flights.
+A projected tier reads `Silver: 40% of 6,000 PQP at 62% of the year. At this rate, Silver in
+November. On pace.`, or, when it does not reach the threshold by December 31, `Gold: 25% of 12,000
+PQP at 62% of the year. At this rate, 4,800 PQP by December 31, 7,200 short. Behind pace: book more
+travel.`; a tier that is behind pace says `Behind pace: book more travel.` after either. A met tier
+reads `Silver: met.`, and one with its PQP reached and flights short reads `Silver: 6,000 PQP
+reached; 1 more United-operated flight needed.` A year with no PQP at all says `No PQP yet this
+year.` once, and not for each tier. The flights read `United-operated flights: 3 of 4, 1 more
+needed` or `4 of 4`, and a line for each tier when their minimums differ. PQP is written as the
+years page writes it. The page's load is `listPacedYears` in `src/lib/server/pace-years.ts`, which
+calls `listYearReports` and keeps the years with a pace. The page is not prerendered, exports no
+`actions` and so answers a `POST` with 405, which `scripts/check-pages-405.js` checks. It is
+plain paragraphs with no table, so that it does not scroll sideways on a phone, and it does not
+load the airport table, which `src/lib/airport-table-loading.spec.ts` checks. The wording is in
+`src/lib/pace-display.ts`.
 
 v0.01, Skeleton and sign-in, was demonstrated on 2026-12-09: Terry signed in with Google and
 the deployed page showed schema version 1.

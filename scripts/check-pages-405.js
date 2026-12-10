@@ -19,7 +19,7 @@ const FLIGHT_ID = '3f2b8c1e-9d4a-4e7b-8a6c-0b1d2e3f4a5b';
 const ACTIVITY_ID = '7c0d1e2f-3a4b-4c5d-9e6f-1a2b3c4d5e6f';
 
 // Every address a form action once answered, the two named actions that were removed, the import
-// page, the PQP activity pages, which never had an action, and the read-only years page.
+// page, the PQP activity pages, which never had an action, and the read-only years and pace pages.
 const PATHS = [
 	'/flights',
 	'/flights/new',
@@ -41,7 +41,9 @@ const PATHS = [
 	'/activity?/delete',
 	'/activity/new?/delete',
 	'/years',
-	'/years?/update'
+	'/years?/update',
+	'/pace',
+	'/pace?/update'
 ];
 
 const server = await createServer({ server: { port: 0, host: '127.0.0.1' }, logLevel: 'error' });
