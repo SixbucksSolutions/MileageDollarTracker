@@ -7,6 +7,12 @@ still holds the identifiers, the CSV's header and the data sources, and SHOULD b
 
 RFC 2119 keywords; the capitals are load-bearing.
 
+## Resumed, 2026-12-10
+
+- **#48 is done.** Terry imported his real activity CSV on the deployed app, and a second import of
+  the same file showed every flight as a duplicate and saved nothing. #48 and epic #4 are in Ready
+  For Review, and v0.03 waits only on Terry's approval of the epic.
+
 ## Stopping point, 2026-12-09 evening
 
 Terry stopped for the day after v0.03's last code story deployed. This section supersedes "Where
