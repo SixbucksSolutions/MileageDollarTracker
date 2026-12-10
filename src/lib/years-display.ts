@@ -97,77 +97,87 @@ export function hasCombinedPath(report: YearReport): boolean {
 /**
  * The year's totals as label and value rows: PQP from flights, from activity and in all, PQF where
  * the year has a combined path, and United-operated flights. When the year has booked flights, the
- * flight rows say how much of each is booked.
+ * flight rows say how much of each is booked. A PQP amount is `is booked`, and a count is `is
+ * booked` for one and `are booked` for any other number.
  */
 export function totalRows(report: YearReport): TotalRow[] {
 	const { totals } = report;
 	const hasBooked = hasBookedFlights(report);
-	const withBooked = (value: string, booked: string, verb: 'is' | 'are') =>
-		hasBooked ? `${value}, of which ${booked} ${verb} booked` : value;
+	const amountBooked = (value: string, booked: string) =>
+		hasBooked ? `${value}, of which ${booked} is booked` : value;
+	const countBooked = (value: number, booked: number) =>
+		hasBooked
+			? `${formatCount(value)}, of which ${formatCount(booked)} ${booked === 1 ? 'is' : 'are'} booked`
+			: formatCount(value);
 
 	const rows: TotalRow[] = [
 		{
 			label: 'PQP from flights',
-			value: withBooked(
-				formatPqp(totals.flights.pqpTenths),
-				formatPqp(totals.booked.pqpTenths),
-				'is'
-			)
+			value: amountBooked(formatPqp(totals.flights.pqpTenths), formatPqp(totals.booked.pqpTenths))
 		},
 		{ label: 'PQP from activity', value: formatPqp(totals.activity.pqpTenths) },
 		{ label: 'PQP in all', value: formatPqp(totals.all.pqpTenths) }
 	];
 	if (hasCombinedPath(report)) {
-		rows.push({
-			label: 'PQF',
-			value: withBooked(formatCount(totals.all.pqf), formatCount(totals.booked.pqf), 'is')
-		});
+		rows.push({ label: 'PQF', value: countBooked(totals.all.pqf, totals.booked.pqf) });
 	}
 	rows.push({
 		label: 'United-operated flights',
-		value: withBooked(
-			formatCount(totals.all.unitedFlights),
-			formatCount(totals.booked.unitedFlights),
-			'are'
-		)
+		value: countBooked(totals.all.unitedFlights, totals.booked.unitedFlights)
 	});
 	return rows;
 }
 
 /**
- * A tier's standing on flown flights and activity alone, in a line's words: `Silver met by PQP
- * alone`, or `Silver not met`, with what it is short of on the PQP-alone path and in
- * United-operated flights.
+ * A tier's standing without the booked flights, in a line's words: `Silver: met by PQP alone`, or
+ * `Silver: not met` with what it is short of. The PQP-alone path's shortfall comes first, then the
+ * combined path's PQP and PQF when the year has one and it is not met either, then the
+ * United-operated flights. A tier whose PQP is met and whose flights are short says only the flights.
  */
 function flownTierText(tier: TierStanding): string {
-	if (tier.path === 'pqp') return `${tier.name} met by PQP alone`;
-	if (tier.path === 'combined') return `${tier.name} met by PQP and PQF`;
+	if (tier.path === 'pqp') return `${tier.name}: met by PQP alone`;
+	if (tier.path === 'combined') return `${tier.name}: met by PQP and PQF`;
 	const reasons: string[] = [];
-	if (!tier.pqp.met) reasons.push(`PQP alone ${pqpMarginText(tier.pqp)}`);
+	if (!tier.pqp.met) {
+		reasons.push(`PQP alone ${pqpMarginText(tier.pqp)}`);
+		if (tier.combined && !(tier.combined.pqp.met && tier.combined.pqf.met)) {
+			const parts: string[] = [];
+			if (!tier.combined.pqp.met) parts.push(`PQP ${pqpMarginText(tier.combined.pqp)}`);
+			if (!tier.combined.pqf.met) parts.push(`PQF ${countMarginText(tier.combined.pqf)}`);
+			reasons.push(`PQP with PQF: ${parts.join(', ')}`);
+		}
+	}
 	if (!tier.unitedFlights.met) {
 		reasons.push(`United-operated flights ${countMarginText(tier.unitedFlights)}`);
 	}
-	return `${tier.name} not met (${reasons.join(', ')})`;
+	return `${tier.name}: not met (${reasons.join('; ')})`;
+}
+
+/** The standing of a year without its booked flights, as a heading and one line for each tier. */
+export interface FlownSection {
+	/** `Without booked flights: 812.5 PQP`, the PQP of the flown flights and the activity. */
+	heading: string;
+	lines: string[];
 }
 
 /**
- * The secondary line of a year with booked flights: its standing on flown flights and activity
- * alone, such as `Flown flights alone, 4,100 PQP: Silver not met (PQP alone short by 1,900); Gold
- * not met (PQP alone short by 3,900)`. It is null for a year with no booked flight, and for one
- * with no thresholds, which has no standing.
+ * The secondary standing of a year with booked flights: the standing on flown flights and activity
+ * alone. It is null for a year with no booked flight, and for one with no thresholds, which has no
+ * standing.
  */
-export function flownLine(report: YearReport): string | null {
+export function flownSection(report: YearReport): FlownSection | null {
 	if (!hasBookedFlights(report) || report.flownTiers.length === 0) return null;
-	return (
-		`Flown flights alone, ${formatPqp(report.totals.flownAndActivity.pqpTenths)} PQP: ` +
-		report.flownTiers.map(flownTierText).join('; ')
-	);
+	return {
+		heading: `Without booked flights: ${formatPqp(report.totals.flownAndActivity.pqpTenths)} PQP`,
+		lines: report.flownTiers.map(flownTierText)
+	};
 }
 
 /** The line that says which day counted as today, so that the split into booked is understood. */
 export function asOfText(asOf: string): string {
 	return (
 		`Booked: flights dated after ${asOf}, which is today in UTC. ` +
-		'Booked flights count in every total and standing below.'
+		'Booked flights count in every total and standing below, except under the heading ' +
+		'that says without them.'
 	);
 }

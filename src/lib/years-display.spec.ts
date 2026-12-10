@@ -3,7 +3,7 @@ import { validateQualificationYears, type QualificationYear } from './qualificat
 import {
 	asOfText,
 	countMarginText,
-	flownLine,
+	flownSection,
 	formatCount,
 	hasCombinedPath,
 	pqpMarginText,
@@ -173,7 +173,7 @@ describe('a year that met Silver', () => {
 	});
 
 	it('has no booked flights, so it gives no booked wording and no flown-alone line', () => {
-		expect(flownLine(MET)).toBeNull();
+		expect(flownSection(MET)).toBeNull();
 		for (const row of totalRows(MET)) expect(row.value).not.toContain('booked');
 	});
 });
@@ -237,7 +237,7 @@ describe('a year with no thresholds', () => {
 			{ label: 'PQP in all', value: '2,474' },
 			{ label: 'United-operated flights', value: '1' }
 		]);
-		expect(flownLine(NO_THRESHOLDS)).toBeNull();
+		expect(flownSection(NO_THRESHOLDS)).toBeNull();
 	});
 });
 
@@ -248,21 +248,23 @@ describe('a year with booked flights', () => {
 			{ label: 'PQP from activity', value: '12.5' },
 			{ label: 'PQP in all', value: '1,512.5' },
 			{ label: 'PQF', value: '2, of which 1 is booked' },
-			{ label: 'United-operated flights', value: '3, of which 1 are booked' }
+			{ label: 'United-operated flights', value: '3, of which 1 is booked' }
 		]);
 		expect(tierHeadline(BOOKED.tiers[0])).toBe('Silver: met by PQP alone');
 		expect(tierLines(BOOKED.tiers[0])[0]).toBe('PQP alone: 1,000 needed, 512.5 over');
 	});
 
-	it('gives the standing on flown flights alone as one line', () => {
-		expect(flownLine(BOOKED)).toBe(
-			'Flown flights alone, 812.5 PQP: ' +
-				'Silver not met (PQP alone short by 187.5); ' +
-				'Gold not met (PQP alone short by 1,187.5, United-operated flights short by 1)'
-		);
+	it('gives the standing without the booked flights as a heading and a line for each tier', () => {
+		expect(flownSection(BOOKED)).toEqual({
+			heading: 'Without booked flights: 812.5 PQP',
+			lines: [
+				'Silver: not met (PQP alone short by 187.5; PQP with PQF: PQF short by 9)',
+				'Gold: not met (PQP alone short by 1,187.5; United-operated flights short by 1)'
+			]
+		});
 	});
 
-	it('says met on flown flights alone when they are enough', () => {
+	it('says met without the booked flights when the flown flights are enough', () => {
 		const year = yearReport(
 			2099,
 			[flight('2099-01-05', 1100), flight('2099-02-05', 100), flight('2099-09-01', 50)],
@@ -270,10 +272,81 @@ describe('a year with booked flights', () => {
 			Y2099,
 			TODAY
 		);
-		expect(flownLine(year)).toBe(
-			'Flown flights alone, 1,200 PQP: Silver met by PQP alone; ' +
-				'Gold not met (PQP alone short by 800, United-operated flights short by 1)'
+		expect(flownSection(year)).toEqual({
+			heading: 'Without booked flights: 1,200 PQP',
+			lines: [
+				'Silver: met by PQP alone',
+				'Gold: not met (PQP alone short by 800; United-operated flights short by 1)'
+			]
+		});
+	});
+
+	it('names the PQP and the PQF of the combined path when both are short', () => {
+		const year = yearReport(
+			2099,
+			[flight('2099-01-05', 300, true), flight('2099-09-01', 50)],
+			[],
+			Y2099,
+			TODAY
 		);
+		expect(flownSection(year)?.lines[0]).toBe(
+			'Silver: not met (PQP alone short by 700; PQP with PQF: PQP short by 500, PQF short by 9; ' +
+				'United-operated flights short by 1)'
+		);
+	});
+
+	it('says only the flights when the PQP is met and the flights are too few', () => {
+		const year = yearReport(
+			2099,
+			[flight('2099-01-05', 1500), flight('2099-09-01', 50)],
+			[],
+			Y2099,
+			TODAY
+		);
+		expect(flownSection(year)?.lines[0]).toBe(
+			'Silver: not met (United-operated flights short by 1)'
+		);
+	});
+
+	it('says is for one booked and are for any other count, and is for a PQP amount', () => {
+		const booked = (...dates: string[]) =>
+			totalRows(
+				yearReport(
+					2099,
+					dates.map((date) => flight(date, 100, true)),
+					[],
+					Y2099,
+					TODAY
+				)
+			);
+		const lastTwo = (rows: ReturnType<typeof totalRows>) => rows.slice(-2).map((row) => row.value);
+		expect(lastTwo(booked('2099-01-05', '2099-07-01'))).toEqual([
+			'2, of which 1 is booked',
+			'2, of which 1 is booked'
+		]);
+		expect(lastTwo(booked('2099-01-05', '2099-07-01', '2099-08-01'))).toEqual([
+			'3, of which 2 are booked',
+			'3, of which 2 are booked'
+		]);
+		expect(lastTwo(booked('2099-07-01', '2099-08-01', '2099-09-01'))).toEqual([
+			'3, of which 3 are booked',
+			'3, of which 3 are booked'
+		]);
+		expect(booked('2099-07-01', '2099-08-01')[0].value).toBe('200, of which 200 is booked');
+	});
+});
+
+describe('a tier whose PQP is met but whose United-operated flights are too few', () => {
+	const year = yearReport(2099, [flight('2099-01-05', 1500)], [], Y2099, '2100-01-01');
+
+	it('is not met, with the PQP over and the flights short', () => {
+		const [silver] = year.tiers;
+		expect(tierHeadline(silver)).toBe('Silver: not met');
+		expect(tierLines(silver)).toEqual([
+			'PQP alone: 1,000 needed, 500 over',
+			'PQP with PQF: 800 PQP, 700 over; 10 PQF, short by 10',
+			'United-operated flights: 2 needed, short by 1'
+		]);
 	});
 });
 
@@ -281,7 +354,8 @@ describe('asOfText', () => {
 	it('names the day that counted as today', () => {
 		expect(asOfText('2099-06-15')).toBe(
 			'Booked: flights dated after 2099-06-15, which is today in UTC. ' +
-				'Booked flights count in every total and standing below.'
+				'Booked flights count in every total and standing below, except under the heading ' +
+				'that says without them.'
 		);
 	});
 });

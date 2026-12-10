@@ -230,8 +230,9 @@ each threshold with its margin: `PQP alone: 6,000 needed, 1,234.5 over`, `short 
 entry in the thresholds file shows its totals and says that it has no thresholds and no standing.
 PQP has thousands separators and a decimal place only when it has one. The headline counts booked
 flights, as Terry counts them; a year with a booked flight says how much of its PQP and PQF and how
-many of its United-operated flights are booked, and gives the standing on flown flights alone as one
-more line, `Flown flights alone, 812.5 PQP: Silver not met (PQP alone short by 187.5)`. The page
+many of its United-operated flights are booked, and gives the standing without them as one
+more heading, `Without booked flights: 812.5 PQP`, with a line for each tier, such as
+`Silver: not met (PQP alone short by 187.5)`. The page
 says which day it counted as today, in UTC, once at the top. It is plain definition lists with no
 table, so that it does not scroll sideways on a phone, and it does not load the airport table, which
 `src/lib/airport-table-loading.spec.ts` checks. The wording is in `src/lib/years-display.ts`.

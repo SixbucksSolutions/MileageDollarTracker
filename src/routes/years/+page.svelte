@@ -2,7 +2,7 @@
 	import { APP_NAME } from '#lib/app-name.ts';
 	import {
 		asOfText,
-		flownLine,
+		flownSection,
 		tierHeadline,
 		tierLines,
 		totalRows,
@@ -25,7 +25,7 @@
 	<p>{asOfText(data.years[0].asOf)}</p>
 
 	{#each data.years as report (report.year)}
-		{@const flown = flownLine(report)}
+		{@const flown = flownSection(report)}
 		<section aria-labelledby={`year-${report.year}`}>
 			<h2 id={`year-${report.year}`}>{yearHeading(report)}</h2>
 
@@ -48,7 +48,12 @@
 					</ul>
 				{/each}
 				{#if flown !== null}
-					<p>{flown}</p>
+					<h3>{flown.heading}</h3>
+					<ul>
+						{#each flown.lines as line (line)}
+							<li>{line}</li>
+						{/each}
+					</ul>
 				{/if}
 			{/if}
 		</section>

@@ -186,23 +186,25 @@ describe('the years page', () => {
 		expect(year).not.toContain('Gold');
 	});
 
-	it('gives a year with booked flights its booked amounts and one flown-alone line', () => {
+	it('gives a year with booked flights its booked amounts and a heading without them', () => {
 		const year = section(html([booked]), 2103);
 		expect(text(year)).toContain('PQP from flights 1,500, of which 700 is booked');
-		expect(text(year)).toContain('United-operated flights 3, of which 1 are booked');
+		expect(text(year)).toContain('United-operated flights 3, of which 1 is booked');
 		expect(text(year)).toContain('Silver: met by PQP alone');
-		expect(text(year)).toContain(
-			'Flown flights alone, 800 PQP: Silver not met (PQP alone short by 200); ' +
-				'Gold not met (PQP alone short by 1,200, United-operated flights short by 1)'
-		);
-		expect(year.match(/Flown flights alone/g)).toHaveLength(1);
+		expect(year).toContain('<h3>Without booked flights: 800 PQP</h3>');
+		expect(year.match(/Without booked flights/g)).toHaveLength(1);
+		const list = /<h3>Without booked flights[^]*?<ul>([^]*?)<\/ul>/.exec(year)?.[1] ?? '';
+		expect([...list.matchAll(/<li>([^<]*)<\/li>/g)].map((m) => m[1])).toEqual([
+			'Silver: not met (PQP alone short by 200; PQP with PQF: PQF short by 9)',
+			'Gold: not met (PQP alone short by 1,200; United-operated flights short by 1)'
+		]);
 		expect(year).not.toContain('<table');
 	});
 
-	it('gives a year with no booked flights no booked wording and no flown-alone line', () => {
+	it('gives a year with no booked flights no booked wording and no heading without them', () => {
 		const year = text(section(html([met, short]), 2101)) + text(section(html([short]), 2099));
 		expect(year).not.toContain('booked');
-		expect(year).not.toContain('Flown flights alone');
+		expect(year).not.toContain('Without booked flights');
 	});
 
 	it('shows a message and no section when there is nothing to show', () => {
