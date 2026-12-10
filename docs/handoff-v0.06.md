@@ -41,6 +41,14 @@ supersedes the rest of the file wherever they differ.
 
 ## Added during v0.06, 2026-12-10
 
+- **Every code story is merged and deployed:** #65 (PR #50, 4525321), #66 (PR #51, da49613), #67
+  (PR #52, d7462c1), #69 (PR #53, 1096e51) and #70 (PR #54, 597283c). Each is in Ready For Review,
+  and the dev lead's epic report and its addendum are comments on #7. Terry passed #68's steps 1
+  to 8 on 2026-12-10; step 9 checks #70 against the deploy of the commit that adds this line.
+- **Backlog from v0.06:** #71 (a write to a retired API date says the row is gone), and the nit
+  that the import's partner-flight note shows under "New PQP activity (0)" when the partner flight
+  is a duplicate, recorded on #68.
+
 - **#69 and #70 joined the epic during Terry's check (#68)**: the United-operated flights as check
   marks (Terry asked), and a reload onto a new deploy after his open tab kept the pre-#66 import page
   until a hard reload (Terry asked for the card and left its placement to the architect). #68 is now
