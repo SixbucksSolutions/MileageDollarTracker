@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setWorkerEnv } from '#lib/server/test-support/platform.ts';
 import { yearPath, yearsPath } from '#lib/api.ts';
+import { QUALIFICATION_YEARS, TIERS } from '#lib/qualification-years.ts';
 import { createFlight, type FlightInput } from '#lib/server/flights.ts';
 import { createPqpActivity } from '#lib/server/pqp-activity.ts';
 import {
@@ -11,26 +12,12 @@ import {
 } from '#lib/server/test-support/api-request.ts';
 import { startTestDb, type TestDb } from '#lib/server/test-support/miniflare-d1.ts';
 
-// The thresholds are fictional, in place of the committed file's, so that the tests do not change
-// when a real year is added to it.
-vi.mock('#lib/qualification-years.ts', async (importOriginal) => {
-	const original = await importOriginal<typeof import('#lib/qualification-years.ts')>();
-	return {
-		...original,
-		QUALIFICATION_YEARS: original.loadQualificationYears({
-			years: [2099, 2101].map((activityYear) => ({
-				activityYear,
-				statusYear: activityYear + 1,
-				source: 'https://example.com/fictional-thresholds',
-				checked: '2099-01-01',
-				tiers: {
-					silver: { pqp: 1000, unitedFlights: 2 },
-					gold: { pqp: 2000, unitedFlights: 3 }
-				}
-			}))
-		})
-	};
-});
+// The thresholds are the committed file's, read through the same module the route reads, and no
+// test here depends on which years it holds. A module mock of it MUST NOT be used: the route reaches
+// it through `#lib/server/years.ts`, and when another spec file has already loaded that module in
+// the same process, as `vitest run --no-isolate` does, the mock never reaches it. The sums and
+// standings against fictional thresholds are tested in `src/lib/server/years.spec.ts`.
+const ENTRY = QUALIFICATION_YEARS.at(-1);
 
 // The route is imported after the platform module, which puts the adapter's platform in place.
 const { GET, fallback } = await import('./+server.ts');
@@ -101,7 +88,7 @@ async function seed() {
 }
 
 describe(`GET ${yearsPath()}/<year>`, () => {
-	it('answers a year with an entry with its totals, flown and booked apart, and both standings', async () => {
+	it('answers a year without an entry with its totals, flown and booked apart', async () => {
 		await seed();
 		const response = await call(GET, '2099');
 		expect(response.status).toBe(200);
@@ -110,14 +97,10 @@ describe(`GET ${yearsPath()}/<year>`, () => {
 		expect(corsHeaders(response)).toEqual([]);
 
 		const body = await response.json<Record<string, unknown>>();
-		expect(body).toMatchObject({
+		expect(body).toEqual({
 			activityYear: 2099,
 			asOf: TODAY,
-			thresholds: {
-				statusYear: 2100,
-				source: 'https://example.com/fictional-thresholds',
-				checked: '2099-01-01'
-			},
+			thresholds: null,
 			totals: {
 				flown: { pqp: 800, pqf: 0, flights: 2, unitedFlights: 2 },
 				booked: { pqp: 700, pqf: 0, flights: 1, unitedFlights: 1 },
@@ -125,42 +108,14 @@ describe(`GET ${yearsPath()}/<year>`, () => {
 				activity: { pqp: 0, pqf: 0, rows: 0 },
 				flownAndActivity: { pqp: 800, pqf: 0, unitedFlights: 2 },
 				all: { pqp: 1500, pqf: 0, unitedFlights: 3 }
-			}
-		});
-		expect(body.tiers).toEqual([
-			{
-				tier: 'silver',
-				name: 'Silver',
-				met: true,
-				path: 'pqp',
-				pqp: { required: 1000, difference: 500, met: true },
-				combined: null,
-				unitedFlights: { required: 2, difference: 1, met: true }
 			},
-			{
-				tier: 'gold',
-				name: 'Gold',
-				met: false,
-				path: null,
-				pqp: { required: 2000, difference: -500, met: false },
-				combined: null,
-				unitedFlights: { required: 3, difference: 0, met: true }
-			}
-		]);
-		expect(body.flownTiers).toMatchObject([
-			{ tier: 'silver', met: false, pqp: { difference: -200 } },
-			{ tier: 'gold', met: false, unitedFlights: { difference: -1 } }
-		]);
-	});
-
-	it('answers a year without an entry with its totals and no tiers', async () => {
-		await seed();
-		const body = await (await call(GET, '2100')).json<Record<string, unknown>>();
-		expect(body).toMatchObject({
+			tiers: [],
+			flownTiers: []
+		});
+		const other = await (await call(GET, '2100')).json<Record<string, unknown>>();
+		expect(other).toMatchObject({
 			activityYear: 2100,
 			thresholds: null,
-			tiers: [],
-			flownTiers: [],
 			totals: { booked: { pqp: 300, flights: 1 }, flown: { flights: 0 } }
 		});
 	});
@@ -175,10 +130,36 @@ describe(`GET ${yearsPath()}/<year>`, () => {
 		});
 	});
 
-	it('answers a year with an entry and no data with totals of zero', async () => {
-		const body = await (await call(GET, '2101')).json<Record<string, unknown>>();
-		expect(body).toMatchObject({ activityYear: 2101, totals: { all: { pqp: 0 } } });
-		expect(body.tiers).toHaveLength(2);
+	it('answers a year with an entry and no data with its thresholds and totals of zero', async () => {
+		if (ENTRY === undefined) throw new Error('The thresholds file has no year.');
+		await seed();
+		const response = await call(GET, String(ENTRY.activityYear));
+		expect(response.status).toBe(200);
+		const body = await response.json<{
+			thresholds: unknown;
+			tiers: { tier: string; met: boolean; pqp: { required: number; difference: number } }[];
+			flownTiers: unknown[];
+		}>();
+		expect(body).toMatchObject({
+			activityYear: ENTRY.activityYear,
+			asOf: TODAY,
+			thresholds: {
+				statusYear: ENTRY.statusYear,
+				source: ENTRY.source,
+				checked: ENTRY.checked
+			},
+			totals: {
+				flights: { pqp: 0, pqf: 0, flights: 0, unitedFlights: 0 },
+				activity: { pqp: 0, pqf: 0, rows: 0 },
+				all: { pqp: 0, pqf: 0, unitedFlights: 0 }
+			}
+		});
+		expect(body.tiers.map((tier) => tier.tier)).toEqual(TIERS.map((tier) => tier.id));
+		expect(body.flownTiers).toHaveLength(TIERS.length);
+		for (const tier of body.tiers) {
+			const required = ENTRY.tiers[tier.tier as keyof typeof ENTRY.tiers].pqp;
+			expect(tier).toMatchObject({ met: false, pqp: { required, difference: -required } });
+		}
 	});
 
 	it('answers 404 as problem JSON for a year with nothing', async () => {

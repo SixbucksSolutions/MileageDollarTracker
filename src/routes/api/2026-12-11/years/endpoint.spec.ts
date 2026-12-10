@@ -1,31 +1,18 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setWorkerEnv } from '#lib/server/test-support/platform.ts';
 import { yearsPath } from '#lib/api.ts';
+import { QUALIFICATION_YEARS } from '#lib/qualification-years.ts';
 import { createFlight, type FlightInput } from '#lib/server/flights.ts';
 import { createPqpActivity } from '#lib/server/pqp-activity.ts';
 import { apiEvent, corsHeaders, expectProblem } from '#lib/server/test-support/api-request.ts';
 import { startTestDb, type TestDb } from '#lib/server/test-support/miniflare-d1.ts';
 
-// The thresholds are fictional, in place of the committed file's, so that the tests do not change
-// when a real year is added to it.
-vi.mock('#lib/qualification-years.ts', async (importOriginal) => {
-	const original = await importOriginal<typeof import('#lib/qualification-years.ts')>();
-	return {
-		...original,
-		QUALIFICATION_YEARS: original.loadQualificationYears({
-			years: [2099, 2101].map((activityYear) => ({
-				activityYear,
-				statusYear: activityYear + 1,
-				source: 'https://example.com/fictional-thresholds',
-				checked: '2099-01-01',
-				tiers: {
-					silver: { pqp: 1000, unitedFlights: 2 },
-					gold: { pqp: 2000, unitedFlights: 3 }
-				}
-			}))
-		})
-	};
-});
+// The thresholds are the committed file's, read through the same module the route reads, and no
+// test here depends on which years it holds. A module mock of it MUST NOT be used: the route reaches
+// it through `#lib/server/years.ts`, and when another spec file has already loaded that module in
+// the same process, as `vitest run --no-isolate` does, the mock never reaches it. The sums and
+// standings against fictional thresholds are tested in `src/lib/server/years.spec.ts`.
+const ENTRY_YEARS = QUALIFICATION_YEARS.map((entry) => entry.activityYear);
 
 // The route is imported after the platform module, which puts the adapter's platform in place.
 const { GET, fallback } = await import('./+server.ts');
@@ -94,20 +81,25 @@ describe(`GET ${yearsPath()}`, () => {
 			await response.json<
 				{ activityYear: number; asOf: string; thresholds: unknown; totals: unknown }[]
 			>();
-		expect(body.map((year) => year.activityYear)).toEqual([2101, 2100, 2099, 2098]);
+		const expected = [...new Set([2100, 2099, 2098, ...ENTRY_YEARS])].sort((a, b) => b - a);
+		expect(body.map((year) => year.activityYear)).toEqual(expected);
 		expect(body.every((year) => year.asOf === '2099-06-15')).toBe(true);
-		expect(body.map((year) => year.thresholds === null)).toEqual([false, true, false, true]);
-		expect(body[1].totals).toMatchObject({
+		expect(body.map((year) => year.thresholds === null)).toEqual(
+			expected.map((year) => !ENTRY_YEARS.includes(year))
+		);
+		const byYear = (year: number) => body.find((each) => each.activityYear === year);
+		expect(byYear(2100)?.totals).toMatchObject({
 			flown: { pqp: 0, flights: 0 },
 			booked: { pqp: 300, flights: 1 }
 		});
-		expect(body[3].totals).toMatchObject({ activity: { pqp: 12.5, rows: 1 } });
+		expect(byYear(2098)?.totals).toMatchObject({ activity: { pqp: 12.5, rows: 1 } });
 	});
 
 	it('lists only the years with an entry when there is no data', async () => {
 		const response = await GET(apiEvent(yearsPath()) as unknown as Event);
 		const body = await response.json<{ activityYear: number }[]>();
-		expect(body.map((year) => year.activityYear)).toEqual([2101, 2099]);
+		expect(ENTRY_YEARS.length).toBeGreaterThan(0);
+		expect(body.map((year) => year.activityYear)).toEqual(ENTRY_YEARS.toSorted((a, b) => b - a));
 	});
 });
 
