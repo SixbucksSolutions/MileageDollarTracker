@@ -16,6 +16,9 @@
 </noscript>
 
 <nav aria-label="Main">
+	<a href={resolve('/pace')} aria-current={page.url.pathname === '/pace' ? 'page' : undefined}>
+		Pace
+	</a>
 	<a
 		href={resolve('/flights')}
 		aria-current={page.url.pathname === '/flights' ? 'page' : undefined}

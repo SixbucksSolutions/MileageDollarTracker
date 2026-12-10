@@ -1,0 +1,186 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { render } from 'svelte/server';
+import Page from './+page.svelte';
+import { validateQualificationYears } from '#lib/qualification-years.ts';
+import { yearReport, type YearReport } from '#lib/year-standing.ts';
+
+// Every row and threshold is fictional: made-up flights on dates far in the future. Silver is 6,000
+// PQP and Gold 12,000, each with four United-operated flights, except that Gold in 2100 needs five.
+
+function entry(activityYear: number, goldFlights = 4) {
+	return {
+		activityYear,
+		statusYear: activityYear + 1,
+		source: 'https://example.com/fictional-thresholds',
+		checked: '2097-01-01',
+		tiers: {
+			silver: { pqp: 6000, unitedFlights: 4 },
+			gold: { pqp: 12000, unitedFlights: goldFlights }
+		}
+	};
+}
+
+const check = validateQualificationYears({
+	years: [entry(2095), entry(2097), entry(2098), entry(2099), entry(2100, 5)]
+});
+if (!check.ok) throw new Error(check.errors.join('\n'));
+const thresholds = (year: number) => check.years.find((each) => each.activityYear === year) ?? null;
+
+const flight = (departureDate: string, pqp: number) => ({ departureDate, pqp, pqf: false });
+
+// 2097 has no PQP yet, on 2097-02-01.
+const noPqp: YearReport = yearReport(2097, [], [], thresholds(2097), '2097-02-01');
+
+// 2098 has a flight booked after its today, 2098-03-03, so the pace is dated by that flight.
+const booked: YearReport = yearReport(
+	2098,
+	[flight('2098-02-01', 1000), flight('2098-08-14', 3000)],
+	[],
+	thresholds(2098),
+	'2098-03-03'
+);
+
+// 2099 is dated today, 2099-03-03, as its only flight is before it.
+const dated: YearReport = yearReport(
+	2099,
+	[flight('2099-01-20', 2000)],
+	[],
+	thresholds(2099),
+	'2099-03-03'
+);
+
+// 2100 has met Silver, and has the PQP for Gold but one flight short.
+const met: YearReport = yearReport(
+	2100,
+	[
+		flight('2100-01-05', 3000),
+		flight('2100-02-05', 3000),
+		flight('2100-03-05', 3000),
+		flight('2100-04-05', 3000)
+	],
+	[],
+	thresholds(2100),
+	'2100-06-15'
+);
+
+// 2095 has thresholds but is over, so it has no pace, and 2101 has no thresholds.
+const over: YearReport = yearReport(
+	2095,
+	[flight('2095-02-01', 100)],
+	[],
+	thresholds(2095),
+	'2101-02-01'
+);
+const none: YearReport = yearReport(2101, [flight('2101-02-01', 100)], [], null, '2101-03-01');
+
+function html(years: YearReport[]): string {
+	const props = {
+		data: { years, schema: { ok: true as const, version: 6 } },
+		params: {},
+		form: null
+	};
+	const body = render(Page, { props }).body;
+	// Svelte adds a scoped-style class such as `svelte-p5gpns` to each element; drop it, so that the
+	// patterns below read the markup the page wrote.
+	return body.replace(/ class="svelte-[a-z0-9]+"/g, '').replace(/ svelte-[a-z0-9]+"/g, '"');
+}
+
+/** The paragraphs of one year's section, in order. */
+function paragraphs(body: string, year: number): string[] {
+	const section =
+		new RegExp(`<section aria-labelledby="year-${year}">([\\s\\S]*?)</section>`).exec(body)?.[1] ??
+		'';
+	return [...section.matchAll(/<p>([^<]*)<\/p>/g)].map((match) => match[1]);
+}
+
+describe('the pace page', () => {
+	it('lists the years in the order the load gave them, each under its heading', () => {
+		const body = html([noPqp, booked, dated, met]);
+		expect([...body.matchAll(/<h2 id="year-(\d+)">([^<]*)<\/h2>/g)].map((m) => m.slice(1))).toEqual(
+			[
+				['2097', '2097 activity, for 2098 status'],
+				['2098', '2098 activity, for 2099 status'],
+				['2099', '2099 activity, for 2100 status'],
+				['2100', '2100 activity, for 2101 status']
+			]
+		);
+	});
+
+	it('shows a pace dated by a booked flight with its date line, tiers and flights', () => {
+		expect(paragraphs(html([booked]), 2098)).toEqual([
+			'As of your latest flight, August 14:',
+			'Silver: 66% of 6,000 PQP at 62% of the year. At this rate, Silver in December. ' +
+				'Behind pace: book more travel.',
+			'Gold: 33% of 12,000 PQP at 62% of the year. At this rate, 6,460 PQP by December 31, ' +
+				'5,540 short. Behind pace: book more travel.',
+			'United-operated flights: 2 of 4, 2 more needed'
+		]);
+	});
+
+	it('shows a pace dated today, with one tier on pace and one short', () => {
+		expect(paragraphs(html([dated]), 2099)).toEqual([
+			'As of today, March 3:',
+			'Silver: 33% of 6,000 PQP at 17% of the year. At this rate, Silver in July. On pace.',
+			'Gold: 16% of 12,000 PQP at 17% of the year. At this rate, 11,774 PQP by December 31, ' +
+				'226 short. Behind pace: book more travel.',
+			'United-operated flights: 1 of 4, 3 more needed'
+		]);
+	});
+
+	it('shows a met tier, a tier with its PQP reached, and each tier’s flights when they differ', () => {
+		expect(paragraphs(html([met]), 2100)).toEqual([
+			'As of today, June 15:',
+			'Silver: met.',
+			'Gold: 12,000 PQP reached; 1 more United-operated flight needed.',
+			'United-operated flights, Silver: 4 of 4',
+			'United-operated flights, Gold: 4 of 5, 1 more needed'
+		]);
+	});
+
+	it('says once that a year has no PQP yet', () => {
+		const lines = paragraphs(html([noPqp]), 2097);
+		expect(lines).toEqual([
+			'As of today, February 1:',
+			'No PQP yet this year.',
+			'United-operated flights: 0 of 4, 4 more needed'
+		]);
+	});
+
+	it('shows no year that has no pace, and says so when none has', () => {
+		const body = html([]);
+		expect(body).toContain('<p>No year to pace right now.</p>');
+		expect(body).not.toContain('<section');
+		// The load gives only years with a pace, but a page given one without shows nothing for it.
+		const given = html([over, none]);
+		expect(given).toContain('No year to pace right now.');
+		expect(given).not.toContain('<section');
+	});
+
+	it('does not show the message beside a year', () => {
+		expect(html([dated])).not.toContain('No year to pace');
+	});
+
+	it('has no form, no button and no table, because it only reads', () => {
+		const body = html([noPqp, booked, dated, met]);
+		expect(body).not.toContain('<form');
+		expect(body).not.toContain('<button');
+		expect(body).not.toContain('<table');
+	});
+});
+
+describe('the pace page on a narrow window', () => {
+	const source = readFileSync(new URL('./+page.svelte', import.meta.url), 'utf8');
+	const style = /<style>([\s\S]*?)<\/style>/.exec(source)?.[1] ?? '';
+
+	it('uses no table and no fixed width, so that the page never scrolls sideways', () => {
+		expect(source).not.toContain('<table');
+		expect(style).not.toMatch(/\bwidth:\s*\d/);
+		expect(style).not.toMatch(/white-space:\s*nowrap/);
+		expect(style).not.toMatch(/overflow-x:\s*(auto|scroll)/);
+	});
+
+	it('lets a long line wrap', () => {
+		expect(style).toMatch(/overflow-wrap:\s*anywhere/);
+	});
+});

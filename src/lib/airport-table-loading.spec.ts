@@ -109,6 +109,38 @@ describe('the PQP activity body reader', () => {
 	});
 });
 
+describe('the pace page', () => {
+	it('does not reach airports.ts or the airport table from the page or its wording', () => {
+		for (const file of ['src/routes/pace/+page.svelte', 'src/lib/pace-display.ts']) {
+			const reached = reach(resolve(ROOT, file));
+			expect(reached.has(resolve(ROOT, 'src/lib/activity-display.ts'))).toBe(true);
+			expect(reached.has(resolve(ROOT, 'src/lib/airports.ts'))).toBe(false);
+			expect(reached.has(resolve(ROOT, 'src/lib/airports-data.ts'))).toBe(false);
+		}
+	});
+
+	it('does not reach the flight form or the flight rules, which import the table', () => {
+		const reached = reach(resolve(ROOT, 'src/routes/pace/+page.svelte'));
+		expect(reached.has(resolve(ROOT, 'src/lib/flight-form.ts'))).toBe(false);
+		expect(reached.has(resolve(ROOT, 'src/lib/flight-rules.ts'))).toBe(false);
+	});
+
+	it('does not reach it from the server load or the pace years module either', () => {
+		for (const file of ['src/routes/pace/+page.server.ts', 'src/lib/server/pace-years.ts']) {
+			const reached = reach(resolve(ROOT, file));
+			expect(reached.has(resolve(ROOT, 'src/lib/server/years.ts'))).toBe(true);
+			expect(reached.has(resolve(ROOT, 'src/lib/airports.ts'))).toBe(false);
+			expect(reached.has(resolve(ROOT, 'src/lib/airports-data.ts'))).toBe(false);
+		}
+	});
+
+	it('imports nothing under src/lib/server/ into the page', () => {
+		const reached = reach(resolve(ROOT, 'src/routes/pace/+page.svelte'));
+		const server = resolve(ROOT, 'src/lib/server') + '/';
+		expect([...reached].filter((file) => file.startsWith(server))).toEqual([]);
+	});
+});
+
 describe('the years page', () => {
 	it('does not reach airports.ts or the airport table from the page or its wording', () => {
 		for (const file of ['src/routes/years/+page.svelte', 'src/lib/years-display.ts']) {
