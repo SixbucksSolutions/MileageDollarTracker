@@ -317,7 +317,7 @@ not in that file or the filter already includes it. Adding a code is a pull requ
 RFC 2119 keywords; the capitals are load-bearing.
 
 Each activity year's Silver and Gold thresholds are in
-[`src/lib/qualification-years.json`](src/lib/qualification-years.json), and no threshold MAY be
+[`src/lib/qualification-years.json`](src/lib/qualification-years.json), and a threshold MUST NOT be
 written in code. Each entry names the activity year, the status year it earns, which MUST be the
 next one, United's page the values came from as an `https:` URL, the date they were checked
 against it, and for every tier its PQP threshold in whole PQP, the minimum number of flights
@@ -329,7 +329,8 @@ PQP and a PQF threshold. A year with no combined path MUST leave `combined` out.
 and the checked date, and send the change as a pull request; a deploy then carries it. The file is
 checked whenever `vite.config.ts` loads, so `npm run dev`, `npm test` and `npm run build` fail on a
 duplicate year, a missing, negative or fractional threshold, a tier that is not in `TIERS`, a field
-the format does not have, or a missing source, with a message naming the year and the field.
+the format does not have, a combined path's PQP that is not below the tier's PQP, or a missing
+source, with a message naming the year and the field.
 
 **To add a tier**, such as Platinum, an agent MUST add it to `TIERS` in
 `src/lib/qualification-years.ts` and give its thresholds for every year in the file.

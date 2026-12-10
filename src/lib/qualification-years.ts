@@ -3,8 +3,8 @@
 // RFC 2119 keywords; the capitals are load-bearing.
 //
 // - The thresholds live in `qualification-years.json`, committed beside this file, and not in the
-//   code or the database (Terry, 2026-12-10: a config file "easy to update later"). No threshold
-//   value MAY be written in code. Changing a value is a pull request that edits the JSON file only.
+//   code or the database (Terry, 2026-12-10: a config file "easy to update later"). A threshold
+//   MUST NOT be written in code. Changing a value is a pull request that edits the JSON file only.
 // - The tiers are `TIERS`, Silver then Gold, and nowhere else. Adding a tier, such as Platinum, MUST
 //   take only a new entry in `TIERS` and that tier's thresholds for every year in the file.
 // - The file is checked when this module is imported, and an import of a bad file throws an error
@@ -23,19 +23,20 @@
 //     "checked": "2099-01-01",     The date the values were last checked against that page.
 //     "tiers": {
 //       "silver": {
-//         "pqp": 6000,             The PQP that earns the tier on its own.
+//         "pqp": 1000,             The PQP that earns the tier on its own.
 //         "combined": {            Optional: a lower PQP with a PQF minimum (2026 and earlier).
-//           "pqp": 5000,
-//           "pqf": 15
+//           "pqp": 800,
+//           "pqf": 10
 //         },
-//         "unitedFlights": 4       The flights operated by United or United Express needed on
+//         "unitedFlights": 2       The flights operated by United or United Express needed on
 //       },                         either path.
 //       "gold": { ... }
 //     }
 //   }
 //
 // Every tier in `TIERS` MUST be given for every year, every value is a whole number of zero or more,
-// and PQP thresholds are whole PQP. A year with no combined path leaves `combined` out.
+// and PQP thresholds are whole PQP. A year with no combined path leaves `combined` out, and a
+// combined path's PQP MUST be below the tier's PQP alone. The values above are fictional.
 import file from './qualification-years.json' with { type: 'json' };
 
 /** The status tiers the app tracks, lowest first. */
@@ -255,7 +256,10 @@ function checkTier(
 			const combinedPqp = checkThreshold(value.combined.pqp, `${field}.combined.pqp`, fail);
 			const combinedPqf = checkThreshold(value.combined.pqf, `${field}.combined.pqf`, fail);
 			if (combinedPqp === null || combinedPqf === null) combinedOk = false;
-			else combined = { pqp: combinedPqp, pqf: combinedPqf };
+			else if (pqp !== null && combinedPqp >= pqp) {
+				fail(`${field}.combined.pqp is not below ${field}.pqp.`);
+				combinedOk = false;
+			} else combined = { pqp: combinedPqp, pqf: combinedPqf };
 		}
 	}
 

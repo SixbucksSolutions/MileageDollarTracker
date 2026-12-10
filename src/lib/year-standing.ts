@@ -110,7 +110,7 @@ export interface YearStanding {
 
 /** The calendar year of a `YYYY-MM-DD` date. It throws on any other text. */
 export function yearOf(date: string): number {
-	const match = /^(\d{4})-\d{2}-\d{2}$/.exec(date);
+	const match = /^(\d{4})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.exec(date);
 	if (!match)
 		throw new RangeError(`The date ${JSON.stringify(date)} is not written as YYYY-MM-DD.`);
 	return Number(match[1]);

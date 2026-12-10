@@ -251,7 +251,16 @@ describe('yearOf', () => {
 		expect(yearOf('2099-12-31')).toBe(2099);
 	});
 
-	it.each(['2099', '99-01-01', '', '2099-1-1'])('refuses %j', (date) => {
+	it.each([
+		'2099',
+		'99-01-01',
+		'',
+		'2099-1-1',
+		'2099-13-01',
+		'2099-00-10',
+		'2099-12-32',
+		'2099-13-99'
+	])('refuses %j', (date) => {
 		expect(() => yearOf(date)).toThrow(RangeError);
 	});
 });

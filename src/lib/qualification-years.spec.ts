@@ -78,7 +78,7 @@ describe('validateQualificationYears', () => {
 	it('accepts thresholds of zero', () => {
 		const year = fictionalYear();
 		year.tiers = {
-			silver: { pqp: 0, combined: { pqp: 0, pqf: 0 }, unitedFlights: 0 },
+			silver: { pqp: 1, combined: { pqp: 0, pqf: 0 }, unitedFlights: 0 },
 			gold: { pqp: 0, unitedFlights: 0 }
 		};
 		expect(validateQualificationYears({ years: [year] })).toMatchObject({ ok: true });
@@ -134,6 +134,18 @@ describe('validateQualificationYears', () => {
 		(year.tiers as { gold: Record<string, unknown> }).gold.pqp = pqp;
 		const message = pqp === null ? 'is missing.' : 'is not a whole number.';
 		expect(errorsOf({ years: [year] })).toEqual([`Year 2099: tiers.gold.pqp ${message}`]);
+	});
+
+	it.each([800, 900])('refuses a combined path whose PQP of %i is not below the tier’s', (pqp) => {
+		const year = fictionalYear();
+		(year.tiers as Record<string, unknown>).silver = {
+			pqp: 800,
+			combined: { pqp, pqf: 10 },
+			unitedFlights: 2
+		};
+		expect(errorsOf({ years: [year] })).toEqual([
+			'Year 2099: tiers.silver.combined.pqp is not below tiers.silver.pqp.'
+		]);
 	});
 
 	it('refuses a tier not in the list', () => {
