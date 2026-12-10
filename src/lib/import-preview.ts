@@ -22,8 +22,8 @@
 //   MUST say so. One that earns neither PQP nor PQF is other activity, as a non-flight row that earns
 //   no PQP is. One that earns a PQF and no PQP is a bad row, because an activity row's PQP MUST NOT
 //   be 0.
-// - A non-flight row that earns PQP becomes a PQP activity row with the file's date, description
-//   and PQP, and a PQF of 0, because the parser reads no PQF for it.
+// - A non-flight row that earns PQP becomes a PQP activity row with the file's date, description,
+//   PQP and PQF. One that earns a PQF and no PQP is a bad row, which the parser reports.
 // - Two flights are the same flight by `duplicateKey` from `flight-import.ts`, the key the server's
 //   409 uses: departure date, flight number, origin and destination. Two activity rows are the same
 //   row by `activityDuplicateKey`: date, description and PQP. An item is a duplicate when it matches
@@ -264,7 +264,7 @@ export function buildImportPreview(
 					activityDate: row.date,
 					description: row.description,
 					pqp: row.pqp,
-					pqf: 0
+					pqf: row.pqf
 				});
 				break;
 			case 'flight': {

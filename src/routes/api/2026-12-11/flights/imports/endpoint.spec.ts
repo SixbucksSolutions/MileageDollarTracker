@@ -449,22 +449,39 @@ describe(`POST ${importsPath()}`, () => {
 			expect(await listPqpActivity(db)).toHaveLength(5);
 		});
 
-		it('saves nothing when a write of the batch fails after the checks', async () => {
-			// A row of the import is saved between the check and the write: the guarded insert fails,
-			// so the batch, flights included, is rolled back, and the 409 names the row.
-			const { importFlights } = await import('#lib/server/flights.ts');
-			const { preparePqpActivityImport } = await import('#lib/server/pqp-activity.ts');
+		it('answers 409 and saves nothing when a row is saved between the check and the write', async () => {
+			// Another request saves a row of the import just before the endpoint's batch runs: the
+			// guarded insert fails, the batch, flights included, is rolled back, and the endpoint
+			// looks again and answers 409 naming the row.
 			const input = {
 				activityDate: purchase.activityDate,
 				description: purchase.description,
 				pqpTenths: 605,
 				pqf: false
 			};
-			const prepared = preparePqpActivityImport(db, [input], { refuseSaved: true });
-			const savedId = await createPqpActivity(db, input);
-			await expect(
-				importFlights(db, [flight as FlightInput], prepared.statements)
-			).rejects.toThrow();
+			let savedId: string | undefined;
+			const racing = new Proxy(db, {
+				get(target, property) {
+					if (property === 'batch') {
+						return async (statements: D1PreparedStatement[]) => {
+							savedId ??= await createPqpActivity(target, input);
+							return target.batch(statements);
+						};
+					}
+					const value: unknown = Reflect.get(target, property);
+					return typeof value === 'function' ? (value as () => unknown).bind(target) : value;
+				}
+			});
+			setWorkerEnv({ DB: racing });
+			try {
+				const response = await post({ json: { flights: [flight], activity: [partner, purchase] } });
+				const problem = (await expectProblem(response, 409)) as ImportProblem;
+				expect(problem.duplicates).toEqual([]);
+				expect(problem.activityDuplicates).toEqual([{ index: 1, savedId }]);
+			} finally {
+				setWorkerEnv({ DB: db });
+			}
+			expect(savedId).toBeDefined();
 			expect(await listFlights(db)).toEqual([]);
 			expect((await listPqpActivity(db)).map((row) => row.id)).toEqual([savedId]);
 		});

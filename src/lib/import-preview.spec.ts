@@ -317,6 +317,34 @@ describe('partner flights', () => {
 });
 
 describe('non-flight activity', () => {
+	it('carries the file’s PQF into the activity row', () => {
+		const preview = previewOf(
+			file(
+				row('2099-02-01', 'Partner', 'A fictional partner segment', '1.0', '80.0'),
+				row('2099-02-02', 'Non-Air', 'A fictional purchase', '0.0', '10.0')
+			)
+		);
+		expect(preview.newActivity).toMatchObject([
+			{ line: 2, partnerCarrier: null, activity: { pqpTenths: 800, pqf: true } },
+			{ line: 3, partnerCarrier: null, activity: { pqpTenths: 100, pqf: false } }
+		]);
+	});
+
+	it('reports a row that earns a PQF and no PQP as a bad row, not other activity', () => {
+		const preview = previewOf(
+			file(row('2099-02-01', 'Partner', 'A fictional partner segment', '1.0', '0.0'))
+		);
+		expect(preview.newActivity).toEqual([]);
+		expect(preview.otherCount).toBe(0);
+		expect(preview.bad).toEqual([
+			{
+				line: 2,
+				reason:
+					'The activity earned a PQF and no PQP, and PQP activity needs PQP other than 0, so it is not imported.'
+			}
+		]);
+	});
+
 	it('refuses a row the activity rules refuse, naming the field', () => {
 		const preview = previewOf(
 			file(

@@ -34,8 +34,10 @@ export const MAX_IMPORT_ITEMS = 1000;
 
 /**
  * The most bytes of an import's body the API reads, 1 MiB. A flight's JSON and an activity row's
- * JSON are each under 1 KiB, even with a description of 200 characters, so `MAX_IMPORT_ITEMS`
- * items fit.
+ * JSON, as `JSON.stringify` writes them, are each at most about 1 KiB: a description of 200
+ * characters is at most 800 bytes of UTF-8, because `JSON.stringify` does not escape a printable
+ * character. So `MAX_IMPORT_ITEMS` items, as the import page sends them, fit. A caller that escapes
+ * every character as `\u` can need more, up to about 2.4 KB a row, and then has to send fewer rows.
  */
 export const MAX_IMPORT_BODY_BYTES = 1024 * 1024;
 
