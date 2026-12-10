@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { flightPath, flightsPath, importsPath } from '#lib/api.ts';
+import {
+	flightPath,
+	flightsPath,
+	importsPath,
+	pqpActivityItemPath,
+	pqpActivityPath
+} from '#lib/api.ts';
 import { DEV_IDENTITY } from '#lib/server/dev-access.ts';
 import { setWorkerEnv } from '#lib/server/test-support/platform.ts';
 
@@ -76,7 +82,12 @@ describe('handle in hooks.server.ts', () => {
 		['DELETE', flightPath('0aa0aa0a-0aa0-4aa0-8aa0-0aa0aa0aa0aa')],
 		['OPTIONS', flightsPath()],
 		['POST', importsPath()],
+		['GET', pqpActivityPath()],
+		['POST', pqpActivityPath()],
+		['PUT', pqpActivityItemPath('0aa0aa0a-0aa0-4aa0-8aa0-0aa0aa0aa0aa')],
+		['DELETE', pqpActivityItemPath('0aa0aa0a-0aa0-4aa0-8aa0-0aa0aa0aa0aa')],
 		['GET', '/api/2026-12-09/flights'],
+		['GET', '/api/2026-12-10/flights'],
 		['GET', '/api/2025-01-01/flights']
 	])('refuses %s %s without a token, as it does a page', async (method, path) => {
 		setWorkerEnv(CONFIGURED);

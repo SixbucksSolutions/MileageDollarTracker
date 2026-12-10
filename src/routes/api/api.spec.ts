@@ -1,7 +1,15 @@
 import { readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import '#lib/server/test-support/platform.ts';
-import { API_BASE, API_VERSION, flightPath, flightsPath, importsPath } from '#lib/api.ts';
+import {
+	API_BASE,
+	API_VERSION,
+	flightPath,
+	flightsPath,
+	importsPath,
+	pqpActivityItemPath,
+	pqpActivityPath
+} from '#lib/api.ts';
 import { apiEvent, corsHeaders, expectProblem } from '#lib/server/test-support/api-request.ts';
 
 // Every module that serves a path under /api/. The keys are read at build time, so this lists the
@@ -21,6 +29,13 @@ describe('API_VERSION', () => {
 		expect(flightPath('abc')).toBe(`/api/${API_VERSION}/flights/abc`);
 		expect(flightPath('a/b?c')).toBe(`/api/${API_VERSION}/flights/a%2Fb%3Fc`);
 		expect(importsPath()).toBe(`/api/${API_VERSION}/flights/imports`);
+		expect(pqpActivityPath()).toBe(`/api/${API_VERSION}/pqp-activity`);
+		expect(pqpActivityItemPath('abc')).toBe(`/api/${API_VERSION}/pqp-activity/abc`);
+		expect(pqpActivityItemPath('a/b?c')).toBe(`/api/${API_VERSION}/pqp-activity/a%2Fb%3Fc`);
+	});
+
+	it('is 2026-12-11, the date the PQP activity resources were added', () => {
+		expect(API_VERSION).toBe('2026-12-11');
 	});
 
 	it('is the only version folder, so that a retired version is not served', () => {
@@ -38,15 +53,19 @@ describe('API_VERSION', () => {
 		expect(paths).toContain(`/src/routes/api/${API_VERSION}/flights/+server.ts`);
 		expect(paths).toContain(`/src/routes/api/${API_VERSION}/flights/[id]/+server.ts`);
 		expect(paths).toContain(`/src/routes/api/${API_VERSION}/flights/imports/+server.ts`);
+		expect(paths).toContain(`/src/routes/api/${API_VERSION}/pqp-activity/+server.ts`);
+		expect(paths).toContain(`/src/routes/api/${API_VERSION}/pqp-activity/[id]/+server.ts`);
 	});
 });
 
 describe('every endpoint under /api/', () => {
-	it('lists the flight endpoints, the import and the catch-all, and nothing else', () => {
+	it('lists the flight endpoints, the import, the PQP activity endpoints and the catch-all, and nothing else', () => {
 		expect(paths).toEqual([
 			`/src/routes/api/${API_VERSION}/flights/+server.ts`,
 			`/src/routes/api/${API_VERSION}/flights/[id]/+server.ts`,
 			`/src/routes/api/${API_VERSION}/flights/imports/+server.ts`,
+			`/src/routes/api/${API_VERSION}/pqp-activity/+server.ts`,
+			`/src/routes/api/${API_VERSION}/pqp-activity/[id]/+server.ts`,
 			'/src/routes/api/[...rest]/+server.ts'
 		]);
 	});
@@ -93,6 +112,22 @@ describe('the catch-all under /api/', () => {
 			'the retired version’s import',
 			'/api/2026-12-09/flights/imports',
 			'2026-12-09/flights/imports'
+		],
+		['the retired version 2026-12-10', '/api/2026-12-10/flights', '2026-12-10/flights'],
+		[
+			'a flight of the retired version 2026-12-10',
+			'/api/2026-12-10/flights/0aa0aa0a-0aa0-4aa0-8aa0-0aa0aa0aa0aa',
+			'2026-12-10/flights/0aa0aa0a-0aa0-4aa0-8aa0-0aa0aa0aa0aa'
+		],
+		[
+			'the retired version 2026-12-10’s import',
+			'/api/2026-12-10/flights/imports',
+			'2026-12-10/flights/imports'
+		],
+		[
+			'PQP activity under the retired version 2026-12-10',
+			'/api/2026-12-10/pqp-activity',
+			'2026-12-10/pqp-activity'
 		],
 		['a version in the future', '/api/2999-12-31/flights/x', '2999-12-31/flights/x'],
 		['a path with no version', '/api/flights', 'flights'],

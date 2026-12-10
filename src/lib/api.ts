@@ -8,8 +8,9 @@
 //   way that breaks a caller. A backwards-compatible change, such as a new optional field, keeps
 //   the date.
 // - The app serves one version. `2026-12-09` was retired when `2026-12-10` replaced it, because the
-//   app's own pages were its only caller (Terry, 2026-12-09), and it answers 404 like any other
-//   version the app does not serve.
+//   app's own pages were its only caller (Terry, 2026-12-09), and `2026-12-10` was retired the same
+//   way when `2026-12-11` added the PQP activity resources. Each answers 404 like any other version
+//   the app does not serve. `2026-12-11` keeps every flight resource's contract unchanged.
 // - `API_VERSION` is the one place the date is written in code. A caller, such as a page or a
 //   test, MUST build a path with the functions here and MUST NOT spell the date out.
 // - The one exception is the name of the folder under `src/routes/api/`, which SvelteKit reads as
@@ -19,7 +20,7 @@
 //   from `src/lib/server/`.
 
 /** The version of the API this app serves, which is the date its contract was set. */
-export const API_VERSION = '2026-12-10';
+export const API_VERSION = '2026-12-11';
 
 /** The path every call of this version starts with. */
 export const API_BASE = `/api/${API_VERSION}`;
@@ -37,4 +38,14 @@ export function importsPath(): string {
 /** The path of one flight: `GET` reads, `PUT` replaces, `DELETE` deletes. */
 export function flightPath(id: string): string {
 	return `${flightsPath()}/${encodeURIComponent(id)}`;
+}
+
+/** The path of the PQP activity collection: `GET` lists, `POST` creates. */
+export function pqpActivityPath(): string {
+	return `${API_BASE}/pqp-activity`;
+}
+
+/** The path of one PQP activity row: `GET` reads, `PUT` replaces, `DELETE` deletes. */
+export function pqpActivityItemPath(id: string): string {
+	return `${pqpActivityPath()}/${encodeURIComponent(id)}`;
 }
