@@ -4,6 +4,7 @@ import { sveltekit } from '@sveltejs/kit/vite';
 // Checks src/lib/qualification-years.json as the config loads, so that a bad file fails dev, test
 // and build with a message naming the year and the field.
 import './src/lib/qualification-years.ts';
+import { VERSION_POLL_INTERVAL_MS } from './src/lib/new-version.ts';
 
 export default defineConfig({
 	build: {
@@ -29,7 +30,12 @@ export default defineConfig({
 					filename.split(/[/\\]/).includes('node_modules') ? undefined : true
 			},
 
-			adapter: adapter()
+			adapter: adapter(),
+
+			// How often an open tab asks `/_app/version.json` for the deployed version. The version name is
+			// left at SvelteKit's default, a timestamp of the build, so every deploy has a new one. See
+			// src/lib/new-version.ts.
+			version: { pollInterval: VERSION_POLL_INTERVAL_MS }
 		})
 	],
 	test: {

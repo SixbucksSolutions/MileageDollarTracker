@@ -16,6 +16,7 @@
 		type ActivityWriteResult
 	} from '#lib/activity-client.ts';
 	import { parseActivityForm } from '#lib/activity-form.ts';
+	import { holdIfLeaving } from '#lib/new-version.ts';
 	import type {
 		ActivityFormErrors,
 		ActivityFormField,
@@ -59,7 +60,12 @@
 		parse: parseActivityForm,
 		save: (value) => save(value),
 		// The list is read again, so that it shows the row that was just written.
-		onSaved: () => goto(resolve('/activity'), { invalidateAll: true }),
+		onSaved: async () => {
+			await goto(resolve('/activity'), { invalidateAll: true });
+			// After a deploy the layout starts a full load and cancels this navigation, so the guard
+			// MUST stay busy until the new page arrives. See src/lib/new-version.ts.
+			await holdIfLeaving();
+		},
 		onBusyChange: (value) => (busy = value)
 	});
 

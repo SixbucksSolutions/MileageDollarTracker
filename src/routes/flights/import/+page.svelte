@@ -26,6 +26,7 @@
 		type PreviewFlight
 	} from '#lib/import-preview.ts';
 	import { createImportSubmitter, saveImport } from '#lib/import-client.ts';
+	import { holdIfLeaving } from '#lib/new-version.ts';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -87,7 +88,12 @@
 	const submitter = createImportSubmitter({
 		save: (items) => saveImport(fetch, items),
 		// The list is read again, so that it shows the flights that were just saved.
-		onSaved: () => goto(resolve('/flights'), { invalidateAll: true }),
+		onSaved: async () => {
+			await goto(resolve('/flights'), { invalidateAll: true });
+			// After a deploy the layout starts a full load and cancels this navigation, so the guard
+			// MUST stay busy until the new page arrives. See src/lib/new-version.ts.
+			await holdIfLeaving();
+		},
 		onBusyChange: (value) => (busy = value)
 	});
 
