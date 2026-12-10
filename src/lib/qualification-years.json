@@ -1,6 +1,30 @@
 {
 	"years": [
 		{
+			"activityYear": 2021,
+			"statusYear": 2022,
+			"source": "https://thepointsguy.com/news/united-2021-elite-requirements",
+			"checked": "2026-12-10",
+			"tiers": {
+				"silver": {
+					"pqp": 3500,
+					"combined": {
+						"pqp": 3000,
+						"pqf": 8
+					},
+					"unitedFlights": 4
+				},
+				"gold": {
+					"pqp": 7000,
+					"combined": {
+						"pqp": 6000,
+						"pqf": 16
+					},
+					"unitedFlights": 4
+				}
+			}
+		},
+		{
 			"activityYear": 2023,
 			"statusYear": 2024,
 			"source": "https://thepointsguy.com/news/united-airlines-premier-status-2023-changes",
