@@ -1,5 +1,5 @@
-// The import page's preview: which rows of United's activity CSV are new flights, duplicate
-// flights, new PQP activity, duplicate PQP activity, and bad rows.
+// The import page's preview: which rows of United's activity CSV are new flights, flights whose
+// PQP or PQF changed, duplicate flights, new PQP activity, duplicate PQP activity, and bad rows.
 //
 // RFC 2119 keywords; the capitals are load-bearing.
 //
@@ -25,10 +25,16 @@
 // - A non-flight row that earns PQP becomes a PQP activity row with the file's date, description,
 //   PQP and PQF. One that earns a PQF and no PQP is a bad row, which the parser reports.
 // - Two flights are the same flight by `duplicateKey` from `flight-import.ts`, the key the server's
-//   409 uses: departure date, flight number, origin and destination. A flight is a duplicate when it
-//   matches a saved flight, or an earlier flight of the file that passed every rule, because one
-//   flight cannot be flown twice. A duplicate of a saved flight names it; one of an earlier row
-//   names that row's line.
+//   409 uses: departure date, flight number, origin and destination.
+// - The first flight of the file with a key that matches a saved flight is a duplicate when a saved
+//   flight with the key has the same PQP and PQF, and it names that flight. Otherwise it is a flight
+//   whose PQP or PQF changed (card #66), which names the first saved flight with the key, in the
+//   order given, and carries that flight's PQP and PQF beside the file's, and Save sends it as an
+//   update of that flight, with the saved values as `previousPqp` and `previousPqf`.
+// - A flight that repeats an earlier flight of the file that passed every rule is a duplicate,
+//   because one flight cannot be flown twice, and it MUST NOT be a changed flight. It names the
+//   saved flight when the first flight of its key is a duplicate of one, as before card #66, and
+//   otherwise the first flight's line.
 // - Activity rows follow the rule for copies, which the server applies too (card #64, in
 //   `src/lib/server/pqp-activity.ts`). Rows with the same `activityDuplicateKey`, date, description
 //   and PQP, are copies of one key, and rows of the file MUST NOT be treated as duplicates of each
@@ -62,13 +68,18 @@ import {
 } from './pqp-activity-rules.ts';
 import { readCarrier, type ExpressCarrier } from './united-express.ts';
 
-/** What the preview needs of a saved flight: its id and the fields of the duplicate key. */
+/**
+ * What the preview needs of a saved flight: its id, the fields of the duplicate key, and its PQP
+ * and PQF, which decide whether a match is a duplicate or a changed flight.
+ */
 export interface SavedFlightKey {
 	id: string;
 	departureDate: string;
 	flightNumber: number | null;
 	origin: string;
 	destination: string;
+	pqp: number;
+	pqf: boolean;
 }
 
 /** What the preview needs of a saved PQP activity row: its id and the fields of the duplicate key. */
@@ -90,6 +101,16 @@ export interface PreviewFlight {
 	/** The flight as the API takes it. */
 	flight: ImportFlight;
 }
+
+/**
+ * A flight of the file that matches a saved flight whose PQP or PQF differs: the saved flight's id
+ * and its PQP and PQF, which Save sends as `previousPqp` and `previousPqf` beside the file's values.
+ */
+export type ChangedFlight = PreviewFlight & {
+	savedId: string;
+	savedPqp: number;
+	savedPqf: boolean;
+};
 
 /** A flight that is already saved, or that repeats an earlier row of the file. */
 export type DuplicateFlight = PreviewFlight &
@@ -119,6 +140,8 @@ export interface BadRow {
 export interface ImportPreview {
 	/** The flights Save sends, in the file's order. */
 	newFlights: PreviewFlight[];
+	/** The saved flights whose PQP or PQF Save corrects, in the file's order. */
+	changedFlights: ChangedFlight[];
 	duplicates: DuplicateFlight[];
 	/** The PQP activity rows Save sends, in the file's order. */
 	newActivity: PreviewActivity[];
@@ -127,7 +150,10 @@ export interface ImportPreview {
 	bad: BadRow[];
 	/** The rows of other activity, which earn no PQP and are not shown. */
 	otherCount: number;
-	/** True when there are more new items than one import holds, so Save would be refused. */
+	/**
+	 * True when there are more new flights, changed flights and new activity rows than one import
+	 * holds, so Save would be refused.
+	 */
 	tooMany: boolean;
 }
 
@@ -167,10 +193,11 @@ function plural(count: number, one: string, many: string): string {
 	return `${formatCount(count)} ${count === 1 ? one : many}`;
 }
 
-/** One sentence that gives the five groups' counts, for the page's status line. */
+/** One sentence that gives the six groups' counts, for the page's status line. */
 export function previewSummary(preview: ImportPreview): string {
 	return (
 		`Preview ready: ${plural(preview.newFlights.length, 'new flight', 'new flights')}, ` +
+		`${plural(preview.changedFlights.length, 'flight whose PQP or PQF changed', 'flights whose PQP or PQF changed')}, ` +
 		`${plural(preview.duplicates.length, 'duplicate flight', 'duplicate flights')}, ` +
 		`${plural(preview.newActivity.length, 'new PQP activity row', 'new PQP activity rows')}, ` +
 		`${plural(preview.duplicateActivity.length, 'duplicate PQP activity row', 'duplicate PQP activity rows')} and ` +
@@ -199,6 +226,11 @@ function reasonOf<F extends string>(
 		.join(' ');
 }
 
+/** True when a flight of the file has the PQP and PQF of a saved flight. */
+function samePqpAndPqf(flight: ImportFlight, saved: SavedFlightKey): boolean {
+	return flight.pqp === saved.pqp && flight.pqf === saved.pqf;
+}
+
 /**
  * Builds the preview from the parser's rows, in the file's order, every saved flight and every
  * saved activity row. Every row lands in exactly one group, except other activity, which is only
@@ -209,10 +241,13 @@ export function buildImportPreview(
 	saved: readonly SavedFlightKey[],
 	savedActivity: readonly SavedActivityKey[]
 ): ImportPreview {
-	const savedByKey = new Map<string, string>();
+	/** The saved flights of each key, in the order given. */
+	const savedByKey = new Map<string, SavedFlightKey[]>();
 	for (const flight of saved) {
 		const key = duplicateKey(flight);
-		if (!savedByKey.has(key)) savedByKey.set(key, flight.id);
+		const flights = savedByKey.get(key);
+		if (flights === undefined) savedByKey.set(key, [flight]);
+		else flights.push(flight);
 	}
 	/** The ids of the saved activity rows of each key, in the order given, which is oldest first. */
 	const savedActivityByKey = new Map<string, string[]>();
@@ -222,13 +257,17 @@ export function buildImportPreview(
 		if (ids === undefined) savedActivityByKey.set(key, [row.id]);
 		else ids.push(row.id);
 	}
-	/** The line of the first flight of the file with each key, among those that passed the rules. */
-	const lineByKey = new Map<string, number>();
+	/**
+	 * The first flight of the file with each key, among those that passed the rules: its line, and
+	 * the saved flight it is a duplicate of, or null when it is new or changed.
+	 */
+	const firstByKey = new Map<string, { line: number; savedId: string | null }>();
 	/** The number of activity rows of the file with each key so far, among those that passed. */
 	const activityCopiesByKey = new Map<string, number>();
 
 	const preview: ImportPreview = {
 		newFlights: [],
+		changedFlights: [],
 		duplicates: [],
 		newActivity: [],
 		duplicateActivity: [],
@@ -326,21 +365,37 @@ export function buildImportPreview(
 					flight: checked.value
 				};
 				const key = duplicateKey(checked.value);
-				const savedId = savedByKey.get(key);
-				const earlierLine = lineByKey.get(key);
-				if (savedId !== undefined) {
-					preview.duplicates.push({ ...entry, savedId, duplicateOfLine: null });
-				} else if (earlierLine !== undefined) {
-					preview.duplicates.push({ ...entry, savedId: null, duplicateOfLine: earlierLine });
+				const earlier = firstByKey.get(key);
+				if (earlier !== undefined) {
+					preview.duplicates.push(
+						earlier.savedId === null
+							? { ...entry, savedId: null, duplicateOfLine: earlier.line }
+							: { ...entry, savedId: earlier.savedId, duplicateOfLine: null }
+					);
+					break;
+				}
+				const matches = savedByKey.get(key) ?? [];
+				const same = matches.find((match) => samePqpAndPqf(checked.value, match));
+				if (same !== undefined) {
+					preview.duplicates.push({ ...entry, savedId: same.id, duplicateOfLine: null });
+				} else if (matches.length > 0) {
+					preview.changedFlights.push({
+						...entry,
+						savedId: matches[0].id,
+						savedPqp: matches[0].pqp,
+						savedPqf: matches[0].pqf
+					});
 				} else {
 					preview.newFlights.push(entry);
 				}
-				if (earlierLine === undefined) lineByKey.set(key, row.line);
+				firstByKey.set(key, { line: row.line, savedId: same?.id ?? null });
 				break;
 			}
 		}
 	}
 
-	preview.tooMany = preview.newFlights.length + preview.newActivity.length > MAX_IMPORT_ITEMS;
+	preview.tooMany =
+		preview.newFlights.length + preview.changedFlights.length + preview.newActivity.length >
+		MAX_IMPORT_ITEMS;
 	return preview;
 }

@@ -1,7 +1,7 @@
 // The import page's logic against the API's own bulk import, over a test database: a file is
 // parsed, previewed against the flights and the PQP activity the page's load gives, and saved with
 // one `POST`. It shows that a row the preview calls new is one the API accepts, and that a second
-// import of the same file saves nothing.
+// import of the same file saves nothing, and that a flight whose PQP or PQF changed is corrected.
 import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { setWorkerEnv } from '#lib/server/test-support/platform.ts';
@@ -16,7 +16,7 @@ import {
 	type SavedActivityKey,
 	type SavedFlightKey
 } from '#lib/import-preview.ts';
-import { createFlight, listFlights } from '#lib/server/flights.ts';
+import { createFlight, listFlights, updateFlight } from '#lib/server/flights.ts';
 import { createPqpActivity, listPqpActivity } from '#lib/server/pqp-activity.ts';
 import { apiEvent } from '#lib/server/test-support/api-request.ts';
 import { startTestDb, type TestDb } from '#lib/server/test-support/miniflare-d1.ts';
@@ -87,7 +87,7 @@ async function preview(text: string): Promise<ImportPreview> {
 
 /** What Save sends for a preview. */
 function newItems(shown: ImportPreview) {
-	return { flights: shown.newFlights, activity: shown.newActivity };
+	return { flights: shown.newFlights, updates: shown.changedFlights, activity: shown.newActivity };
 }
 
 describe('the import page’s logic against the API', () => {
@@ -277,5 +277,73 @@ describe('the import page’s logic against the API', () => {
 		});
 		expect(await listFlights(db)).toEqual([]);
 		expect(await listPqpActivity(db)).toHaveLength(1);
+	});
+});
+
+describe('corrections of saved flights against the API (card #66)', () => {
+	it('shows the fixture’s edited flight as changed, Save restores its PQP, and then nothing', async () => {
+		// The card's check on the deployed app: import the fixture, edit its flight's PQP, import it
+		// again, Save, and import it a third time.
+		expect(await saveImport(apiFetch, newItems(await preview(FIXTURE)))).toEqual({ status: 'ok' });
+		const [saved] = await listFlights(db);
+		expect(await updateFlight(db, saved.id, { ...saved, pqp: 1 })).toBe(true);
+
+		const second = await preview(FIXTURE);
+		expect(second.newFlights).toEqual([]);
+		expect(second.newActivity).toEqual([]);
+		expect(second.changedFlights).toMatchObject([
+			{ line: 2, savedId: saved.id, savedPqp: 1, savedPqf: true, flight: { pqp: 500 } }
+		]);
+		expect(await saveImport(apiFetch, newItems(second))).toEqual({ status: 'ok' });
+		expect(await listFlights(db)).toEqual([saved]);
+
+		const third = await preview(FIXTURE);
+		expect(third.newFlights.length + third.changedFlights.length + third.newActivity.length).toBe(
+			0
+		);
+		expect(third.duplicates.length + third.duplicateActivity.length).toBe(3);
+	});
+
+	it('restores a changed PQF, keeping every other field', async () => {
+		const first = await preview(FILE);
+		expect(await saveImport(apiFetch, newItems(first))).toEqual({ status: 'ok' });
+		const before = (await listFlights(db)).find((flight) => flight.flightNumber === 9999);
+		if (before === undefined) throw new Error('The flight was not saved.');
+		const edited = { ...before, pqf: false, cabin: 'business' as const, priceCents: 1 };
+		await updateFlight(db, before.id, edited);
+
+		const shown = await preview(FILE);
+		expect(shown.changedFlights.map((entry) => entry.line)).toEqual([2]);
+		// Line 3 repeats line 2, so it stays a duplicate of that row.
+		expect(shown.duplicates).toMatchObject([
+			{ line: 3, savedId: null, duplicateOfLine: 2 },
+			{ line: 5, duplicateOfLine: null }
+		]);
+		expect(await saveImport(apiFetch, newItems(shown))).toEqual({ status: 'ok' });
+		const after = (await listFlights(db)).find((flight) => flight.id === before.id);
+		expect(after).toEqual({ ...edited, pqf: true });
+	});
+
+	it('shows the 409 by line and saves nothing when the flight was edited after the preview', async () => {
+		expect(await saveImport(apiFetch, newItems(await preview(FIXTURE)))).toEqual({ status: 'ok' });
+		const [saved] = await listFlights(db);
+		await updateFlight(db, saved.id, { ...saved, pqp: 1 });
+		// The preview offers the correction, and then another tab edits the flight again.
+		const shown = await preview(FIXTURE);
+		await updateFlight(db, saved.id, { ...saved, pqp: 2 });
+		// A new row in the file, which is not saved either.
+		const withActivity = {
+			...newItems(shown),
+			activity: [{ ...(await preview(FILE)).newActivity[1] }]
+		};
+
+		expect(await saveImport(apiFetch, withActivity)).toEqual({
+			status: 'failed',
+			message: IMPORT_CLIENT_MESSAGES.changed(
+				'Line 2: the saved flight it corrects was changed or deleted after the preview was made.'
+			)
+		});
+		expect(await listFlights(db)).toEqual([{ ...saved, pqp: 2 }]);
+		expect(await listPqpActivity(db)).toHaveLength(2);
 	});
 });

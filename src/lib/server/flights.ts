@@ -268,6 +268,127 @@ export async function findSavedDuplicates(
 	return found;
 }
 
+// The corrections of an import (card #66). RFC 2119 keywords; the capitals are load-bearing.
+//
+// - An update names a saved flight by its id and carries the PQP and PQF to save, and the saved
+//   PQP and PQF that the caller read when it chose to send it, `previousPqp` and `previousPqf`.
+// - An update MUST change only the flight's PQP, its PQF and its `updated_at`.
+// - The import MUST be refused when any update's flight is gone, or no longer has its
+//   `previousPqp` and `previousPqf`, so that a flight edited or corrected after the caller read it
+//   is never overwritten. The check MUST run inside the D1 batch that writes the import, as
+//   `prepareFlightUpdates`'s guard does, so that no write can land between the check and the
+//   update, and a refusal rolls back the whole batch, flights and activity included.
+
+/** A correction of a saved flight's PQP and PQF, as `parseImportJson` reads it. */
+export type FlightUpdate = {
+	id: string;
+	pqp: number;
+	pqf: boolean;
+	previousPqp: number;
+	previousPqf: boolean;
+};
+
+/** An update of an import whose flight is gone or changed: its index in the import, and its id. */
+export type UpdateConflict = { index: number; id: string };
+
+/**
+ * The updates as one JSON array, which a statement reads with `json_each` as a single bound
+ * parameter. Each element's PQF values are 1 or 0, as the table stores them.
+ */
+function updatesJson(updates: readonly FlightUpdate[]): string {
+	return JSON.stringify(
+		updates.map((update) => ({
+			id: update.id,
+			pqp: update.pqp,
+			pqf: update.pqf ? 1 : 0,
+			previous_pqp: update.previousPqp,
+			previous_pqf: update.previousPqf ? 1 : 0
+		}))
+	);
+}
+
+/** True when a saved flight still has the id, the PQP and the PQF the update in `j` read. */
+const unchangedSince =
+	`EXISTS (SELECT 1 FROM flights AS f WHERE f.uuid = json_extract(j.value, '$.id') ` +
+	`AND f.pqp = json_extract(j.value, '$.previous_pqp') ` +
+	`AND f.pqf = json_extract(j.value, '$.previous_pqf'))`;
+
+/**
+ * Finds the updates of an import whose flight is gone or no longer has the update's `previousPqp`
+ * and `previousPqf`, in the import's order, and none exactly when `prepareFlightUpdates`'s guard
+ * would pass. It reads the table once, whatever the number of updates. Throws when the database
+ * fails.
+ */
+export async function findUpdateConflicts(
+	db: D1Database,
+	updates: readonly FlightUpdate[]
+): Promise<UpdateConflict[]> {
+	if (updates.length === 0) return [];
+	const { results } = await db
+		.prepare(
+			`SELECT CAST(j.key AS INTEGER) AS idx FROM json_each(?1) AS j ` +
+				`WHERE NOT ${unchangedSince} ORDER BY idx`
+		)
+		.bind(updatesJson(updates))
+		.all<{ idx: number }>();
+	return results.map(({ idx }) => ({ index: idx, id: updates[idx].id }));
+}
+
+/**
+ * Prepares the updates of an import, without running them, so that a caller can put them in one
+ * D1 batch with the rest of the import, and D1 saves all of it or none. It prepares two statements,
+ * each with one bound parameter, whatever the number of updates, and none for no updates. The ids
+ * MUST be distinct, as `parseImportJson` makes them.
+ *
+ * The first statement is the guard: it inserts a flight with a null uuid, which the table's NOT
+ * NULL refuses, for each update whose flight is gone or no longer has its `previousPqp` and
+ * `previousPqf`, and inserts nothing otherwise, so a stale update fails the whole batch. The second
+ * sets each flight's PQP, PQF and `updated_at`, and nothing else. The guard comes first, so it
+ * reads the flights as they were before this batch changed any of them.
+ */
+export function prepareFlightUpdates(
+	db: D1Database,
+	updates: readonly FlightUpdate[]
+): D1PreparedStatement[] {
+	if (updates.length === 0) return [];
+	const json = updatesJson(updates);
+	const field = (name: string) =>
+		`(SELECT json_extract(j.value, '$.${name}') FROM json_each(?1) AS j ` +
+		`WHERE json_extract(j.value, '$.id') = flights.uuid)`;
+	return [
+		db
+			.prepare(
+				`INSERT INTO flights (uuid) SELECT NULL FROM json_each(?1) AS j WHERE NOT ${unchangedSince}`
+			)
+			.bind(json),
+		db
+			.prepare(
+				`UPDATE flights SET pqp = ${field('pqp')}, pqf = ${field('pqf')}, ` +
+					`updated_at = datetime('now') ` +
+					`WHERE uuid IN (SELECT json_extract(value, '$.id') FROM json_each(?1))`
+			)
+			.bind(json)
+	];
+}
+
+/**
+ * Reads the flights with the given ids, in the order of `ids`. Throws when one of them is missing,
+ * which after an import that succeeded means the database failed or the flight was deleted since.
+ */
+export async function readFlightsByIds(db: D1Database, ids: readonly string[]): Promise<Flight[]> {
+	if (ids.length === 0) return [];
+	const { results } = await db
+		.prepare(`SELECT ${columns} FROM flights WHERE uuid IN (SELECT value FROM json_each(?1))`)
+		.bind(JSON.stringify(ids))
+		.all<FlightRow>();
+	const byId = new Map(results.map((row) => [row.uuid, toFlight(row)]));
+	return ids.map((id) => {
+		const flight = byId.get(id);
+		if (flight === undefined) throw new Error('A flight that was just corrected cannot be read.');
+		return flight;
+	});
+}
+
 /** What an import came to: every flight saved, or none because some were already saved. */
 export type ImportResult =
 	{ ok: true; flights: Flight[] } | { ok: false; duplicates: SavedDuplicate[] };
@@ -289,10 +410,11 @@ export type ImportResult =
  * It sends two statements, each with one bound parameter, whatever the number of flights.
  *
  * `extra` are statements of the same import that MUST be saved with the flights or not at all,
- * such as its PQP activity rows from `preparePqpActivityImport`. They run in the same batch, after
- * the insert and before the read, so that a failure of any of them saves nothing. With no flights,
- * the batch holds only them. A failure that is not a duplicate flight is thrown, and the caller
- * looks for its own cause, such as a duplicate activity row.
+ * such as its updates from `prepareFlightUpdates` and its PQP activity rows from
+ * `preparePqpActivityImport`. They run in the same batch, after the insert and before the read, in
+ * the order given, so that a failure of any of them saves nothing. With no flights, the batch holds
+ * only them. A failure that is not a duplicate flight is thrown, and the caller looks for its own
+ * cause, such as a duplicate activity row or a stale update.
  */
 export async function importFlights(
 	db: D1Database,

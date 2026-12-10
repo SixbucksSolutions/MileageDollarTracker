@@ -121,7 +121,7 @@ describe('the import page', () => {
 	it('saves with saveImport, through the page’s fetch, and has no form to post', () => {
 		expect(importPage).toContain('saveImport(fetch, items)');
 		expect(importPage).toMatch(
-			/submitter\.submit\(\{\s*flights: preview\.newFlights,\s*activity: preview\.newActivity\s*\}\)/
+			/submitter\.submit\(\{\s*flights: preview\.newFlights,\s*updates: preview\.changedFlights,\s*activity: preview\.newActivity\s*\}\)/
 		);
 		expect(importPage).not.toContain('<form');
 		expect(importPage).not.toMatch(/\saction=/);
@@ -132,10 +132,12 @@ describe('the import page', () => {
 		expect(importPage).toContain('onBusyChange: (value) => (busy = value)');
 	});
 
-	it('disables Save while busy, and shows it only when there are new flights or activity', () => {
+	it('disables Save while busy, and shows it only when there are new or changed flights or activity', () => {
 		expect(importPage).toMatch(/<button[^>]*disabled=\{busy \|\| !ready\}[^>]*onclick=\{save\}/);
 		expect(importPage).toMatch(/\{:else if newCount > 0\}\s*<p>\s*<button/);
-		expect(importPage).toContain('preview.newFlights.length + preview.newActivity.length');
+		expect(importPage).toContain(
+			'preview.newFlights.length + preview.changedFlights.length + preview.newActivity.length'
+		);
 	});
 
 	it('is linked from the flight list', () => {
@@ -154,7 +156,7 @@ describe('the import page', () => {
 		expect(importPage).toContain('let preview = $state.raw<ImportPreview | null>(null);');
 	});
 
-	it('reads out the four counts in a status line that is always on the page', () => {
+	it('reads out the counts in a status line that is always on the page', () => {
 		expect(importPage).toContain('summary = previewSummary(preview)');
 		expect(importPage).toMatch(/^<p class="visually-hidden" role="status">\{summary\}<\/p>$/m);
 	});
