@@ -1,0 +1,273 @@
+// Each qualification year's totals and its standing against the year's tier thresholds.
+//
+// RFC 2119 keywords; the capitals are load-bearing.
+//
+// - These functions are pure: they take plain rows and a year's entry from
+//   `qualification-years.ts`, and read no database, no clock and no file. The API and the years
+//   page call them with what they have read.
+// - PQP is counted in whole tenths, as integers, so that every sum is exact. A flight's PQP is a
+//   whole number, as the flights table stores it, and is multiplied by ten. A PQP activity row's
+//   PQP is given in tenths already, as the activity table stores it, and MAY be negative. Every PQP
+//   in a result is in tenths, in a field whose name ends in `Tenths`; a page shows it divided by
+//   ten, with one decimal place only when it has one. Thresholds in the file are whole PQP and are
+//   multiplied by ten before they are compared.
+// - A flight counts toward the calendar year of its departure date, and an activity row toward the
+//   year of its date. `groupByYear` is the only place that decides this.
+// - Every saved flight is United or United Express, because the import refuses or reroutes any
+//   other carrier, so a United-operated flight is any of the year's flights that earned PQP or PQF.
+//   A partner flight is PQP activity, not a flight, and does not count toward the minimum.
+// - A tier is met when the year has its minimum of United-operated flights and meets either path:
+//   the PQP threshold alone, or the combined path's lower PQP and its PQF, where the year has one.
+// - This file MUST stay usable from both the client and the server, so it MUST NOT import anything
+//   from `src/lib/server/`, nor `flight-rules.ts`, which would bring the airport table with it.
+import { TIERS, type QualificationYear, type TierId } from './qualification-years.ts';
+
+/** A saved flight, as far as a year's standing needs it. */
+export interface StandingFlight {
+	/** `YYYY-MM-DD`; its year is the year the flight counts toward. */
+	departureDate: string;
+	/** Whole PQP, zero or more, as the flights table stores it. */
+	pqp: number;
+	/** Whether the flight counted as a Premier qualifying flight. */
+	pqf: boolean;
+}
+
+/** A PQP activity row, as far as a year's standing needs it. */
+export interface StandingActivity {
+	/** `YYYY-MM-DD`; its year is the year the row counts toward. */
+	date: string;
+	/** PQP in whole tenths, as the activity table stores it, so `12.5` PQP is `125`. MAY be negative. */
+	pqpTenths: number;
+	/** The PQF the row earned, a whole number, 0 or 1 in the activity table. */
+	pqf: number;
+}
+
+/** A year's totals. Every PQP is in tenths. */
+export interface YearTotals {
+	flightPqpTenths: number;
+	activityPqpTenths: number;
+	/** The flights' PQP and the activity's together. */
+	pqpTenths: number;
+	flightPqf: number;
+	activityPqf: number;
+	/** The flights' PQF and the activity's together. */
+	pqf: number;
+	/** The year's flights, whether they earned anything or not. */
+	flights: number;
+	/** The year's flights that earned PQP or PQF. */
+	unitedFlights: number;
+}
+
+/**
+ * How a total compares with one threshold. `difference` is the total less the threshold: above zero
+ * by how much it is exceeded, below zero by how much it is short, and zero when it is met exactly.
+ */
+export interface PqpMargin {
+	requiredTenths: number;
+	differenceTenths: number;
+	met: boolean;
+}
+
+/** As `PqpMargin`, for a count: PQF or United-operated flights. */
+export interface CountMargin {
+	required: number;
+	difference: number;
+	met: boolean;
+}
+
+/** Which path met a tier: PQP alone, or the combined path of a lower PQP and PQF. */
+export type TierPath = 'pqp' | 'combined';
+
+/** A year's standing against one tier. */
+export interface TierStanding {
+	tier: TierId;
+	/** The tier's name to show, such as `Silver`. */
+	name: string;
+	/** True when the United-operated flights are met and either path is. */
+	met: boolean;
+	/**
+	 * The path that met the tier, or null when it is not met. When both paths are met it is `pqp`,
+	 * the path that needs no PQF.
+	 */
+	path: TierPath | null;
+	/** The PQP-alone path's threshold. */
+	pqp: PqpMargin;
+	/** The combined path's two thresholds, or null when the year has none. */
+	combined: { pqp: PqpMargin; pqf: CountMargin } | null;
+	unitedFlights: CountMargin;
+}
+
+/** One activity year's totals and, when the file has an entry for it, its standing in each tier. */
+export interface YearStanding {
+	/** The activity year: the calendar year the flights and activity fall in. */
+	year: number;
+	totals: YearTotals;
+	/** Where the year's thresholds came from, or null when the file has no entry for the year. */
+	thresholds: { statusYear: number; source: string; checked: string } | null;
+	/** One entry per tier of `TIERS`, in that order, or none when `thresholds` is null. */
+	tiers: TierStanding[];
+}
+
+/** The calendar year of a `YYYY-MM-DD` date. It throws on any other text. */
+export function yearOf(date: string): number {
+	const match = /^(\d{4})-\d{2}-\d{2}$/.exec(date);
+	if (!match)
+		throw new RangeError(`The date ${JSON.stringify(date)} is not written as YYYY-MM-DD.`);
+	return Number(match[1]);
+}
+
+/** One year's rows, as `groupByYear` gives them. */
+export interface YearRows<F extends StandingFlight, A extends StandingActivity> {
+	year: number;
+	flights: F[];
+	activity: A[];
+}
+
+/**
+ * Groups flights by the year of their departure date and activity rows by the year of their date,
+ * keeping each list's order. It returns one entry per year that has a row, sorted by year.
+ */
+export function groupByYear<F extends StandingFlight, A extends StandingActivity>(
+	flights: readonly F[],
+	activity: readonly A[]
+): YearRows<F, A>[] {
+	const byYear = new Map<number, YearRows<F, A>>();
+	const rows = (year: number) => {
+		let entry = byYear.get(year);
+		if (!entry) {
+			entry = { year, flights: [], activity: [] };
+			byYear.set(year, entry);
+		}
+		return entry;
+	};
+	for (const flight of flights) rows(yearOf(flight.departureDate)).flights.push(flight);
+	for (const row of activity) rows(yearOf(row.date)).activity.push(row);
+	return [...byYear.values()].sort((a, b) => a.year - b.year);
+}
+
+function wholeNumber(value: number, what: string): number {
+	if (!Number.isSafeInteger(value)) {
+		throw new RangeError(`${what} ${JSON.stringify(value)} is not a whole number.`);
+	}
+	return value;
+}
+
+/** A year's totals from its flights and activity rows. */
+export function yearTotals(
+	flights: readonly StandingFlight[],
+	activity: readonly StandingActivity[]
+): YearTotals {
+	let flightPqpTenths = 0;
+	let flightPqf = 0;
+	let unitedFlights = 0;
+	for (const flight of flights) {
+		const pqp = wholeNumber(flight.pqp, 'A flight’s PQP');
+		flightPqpTenths += pqp * 10;
+		if (flight.pqf) flightPqf += 1;
+		if (pqp !== 0 || flight.pqf) unitedFlights += 1;
+	}
+
+	let activityPqpTenths = 0;
+	let activityPqf = 0;
+	for (const row of activity) {
+		activityPqpTenths += wholeNumber(row.pqpTenths, 'An activity row’s PQP in tenths');
+		activityPqf += wholeNumber(row.pqf, 'An activity row’s PQF');
+	}
+
+	return {
+		flightPqpTenths,
+		activityPqpTenths,
+		pqpTenths: flightPqpTenths + activityPqpTenths,
+		flightPqf,
+		activityPqf,
+		pqf: flightPqf + activityPqf,
+		flights: flights.length,
+		unitedFlights
+	};
+}
+
+function pqpMargin(totalTenths: number, thresholdPqp: number): PqpMargin {
+	const requiredTenths = thresholdPqp * 10;
+	const differenceTenths = totalTenths - requiredTenths;
+	return { requiredTenths, differenceTenths, met: differenceTenths >= 0 };
+}
+
+function countMargin(total: number, required: number): CountMargin {
+	const difference = total - required;
+	return { required, difference, met: difference >= 0 };
+}
+
+/**
+ * One year's standing: its totals and, when `entry` is the year's entry in the file, its standing in
+ * each tier. Every flight and activity row MUST fall in `year`, and `entry`, when given, MUST be
+ * that year's, or it throws.
+ */
+export function yearStanding(
+	year: number,
+	flights: readonly StandingFlight[],
+	activity: readonly StandingActivity[],
+	entry: QualificationYear | null
+): YearStanding {
+	for (const flight of flights) {
+		if (yearOf(flight.departureDate) !== year) {
+			throw new RangeError(`A flight of ${flight.departureDate} does not fall in ${year}.`);
+		}
+	}
+	for (const row of activity) {
+		if (yearOf(row.date) !== year) {
+			throw new RangeError(`An activity row of ${row.date} does not fall in ${year}.`);
+		}
+	}
+	if (entry && entry.activityYear !== year) {
+		throw new RangeError(`The thresholds of ${entry.activityYear} are not those of ${year}.`);
+	}
+
+	const totals = yearTotals(flights, activity);
+	if (!entry) return { year, totals, thresholds: null, tiers: [] };
+
+	const tiers = TIERS.map(({ id, name }): TierStanding => {
+		const thresholds = entry.tiers[id];
+		const pqp = pqpMargin(totals.pqpTenths, thresholds.pqp);
+		const unitedFlights = countMargin(totals.unitedFlights, thresholds.unitedFlights);
+		const combined = thresholds.combined && {
+			pqp: pqpMargin(totals.pqpTenths, thresholds.combined.pqp),
+			pqf: countMargin(totals.pqf, thresholds.combined.pqf)
+		};
+		const path: TierPath | null = !unitedFlights.met
+			? null
+			: pqp.met
+				? 'pqp'
+				: combined && combined.pqp.met && combined.pqf.met
+					? 'combined'
+					: null;
+		return { tier: id, name, met: path !== null, path, pqp, combined, unitedFlights };
+	});
+
+	return {
+		year,
+		totals,
+		thresholds: { statusYear: entry.statusYear, source: entry.source, checked: entry.checked },
+		tiers
+	};
+}
+
+/**
+ * The standing of every year that has a flight, an activity row or an entry in `years`, sorted by
+ * year. A year with an entry and no rows has totals of zero, so that a year just begun shows how far
+ * it has to go.
+ */
+export function yearStandings(
+	flights: readonly StandingFlight[],
+	activity: readonly StandingActivity[],
+	years: readonly QualificationYear[]
+): YearStanding[] {
+	const grouped = new Map(groupByYear(flights, activity).map((rows) => [rows.year, rows]));
+	const allYears = new Set([...grouped.keys(), ...years.map((entry) => entry.activityYear)]);
+	return [...allYears]
+		.sort((a, b) => a - b)
+		.map((year) => {
+			const rows = grouped.get(year);
+			const entry = years.find((candidate) => candidate.activityYear === year) ?? null;
+			return yearStanding(year, rows?.flights ?? [], rows?.activity ?? [], entry);
+		});
+}

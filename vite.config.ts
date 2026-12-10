@@ -1,6 +1,9 @@
 import { defineConfig } from 'vitest/config';
 import adapter from '@sveltejs/adapter-cloudflare';
 import { sveltekit } from '@sveltejs/kit/vite';
+// Checks src/lib/qualification-years.json as the config loads, so that a bad file fails dev, test
+// and build with a message naming the year and the field.
+import './src/lib/qualification-years.ts';
 
 export default defineConfig({
 	build: {
