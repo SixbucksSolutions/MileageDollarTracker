@@ -216,7 +216,26 @@ them, and `flownTiers` the standing on flown flights and activity alone; each ti
 `{ tier, name, met, path, pqp, combined, unitedFlights }`, each margin `{ required, difference,
 met }`, where `difference` is the total less the threshold. PQP is a JSON number of PQP, as the PQP
 activity resource gives it, converted from exact tenths. `src/lib/server/years.ts` reads the rows
-and calls `yearReport` and `yearReports` in `src/lib/year-standing.ts`, and the years page of card #57 will use it.
+and calls `yearReport` and `yearReports` in `src/lib/year-standing.ts`, and the years page below uses it too.
+
+The years page (card #57) is `/years`, linked as Years in the main navigation, and lists each year
+newest first under a heading such as `2026 activity, for 2027 status`. Its load calls
+`listYearReports` in `src/lib/server/years.ts` directly, as the other pages read the database, and
+the page is not prerendered, exports no `actions` and so answers a `POST` with 405, which
+`scripts/check-pages-405.js` checks. Each year shows its PQP from flights, from activity and in all,
+its PQF only where a tier has a combined path, and its United-operated flights. Under them, each of
+Silver and Gold has a verdict, `met by PQP alone`, `met by PQP and PQF` or `not met`, and a line for
+each threshold with its margin: `PQP alone: 6,000 needed, 1,234.5 over`, `short by 800` or
+`exactly met`; the combined path's PQP and PQF; and the United-operated flights. A year with no
+entry in the thresholds file shows its totals and says that it has no thresholds and no standing.
+PQP has thousands separators and a decimal place only when it has one. The headline counts booked
+flights, as Terry counts them; a year with a booked flight says how much of its PQP and PQF and how
+many of its United-operated flights are booked, and gives the standing without them as one
+more heading, `Without booked flights: 812.5 PQP`, with a line for each tier, such as
+`Silver: not met (PQP alone short by 187.5)`. The page
+says which day it counted as today, in UTC, once at the top. It is plain definition lists with no
+table, so that it does not scroll sideways on a phone, and it does not load the airport table, which
+`src/lib/airport-table-loading.spec.ts` checks. The wording is in `src/lib/years-display.ts`.
 
 v0.01, Skeleton and sign-in, was demonstrated on 2026-12-09: Terry signed in with Google and
 the deployed page showed schema version 1.

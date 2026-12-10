@@ -28,6 +28,9 @@
 	>
 		Activity
 	</a>
+	<a href={resolve('/years')} aria-current={page.url.pathname === '/years' ? 'page' : undefined}>
+		Years
+	</a>
 </nav>
 
 <main>

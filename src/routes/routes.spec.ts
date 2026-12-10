@@ -23,6 +23,10 @@ describe('the routes', () => {
 		);
 	});
 
+	it('include the years page', () => {
+		expect(routes).toEqual(expect.arrayContaining(['/years']));
+	});
+
 	it('have no delete route, so that /flights/<id>/delete answers 404', () => {
 		expect(routes.filter((route) => /delete/.test(route))).toEqual([]);
 	});

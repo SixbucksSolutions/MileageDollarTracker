@@ -50,12 +50,21 @@ describe('the layout', () => {
 		expect(body).toMatch(/<a href="\/flights">Flights<\/a>/);
 	});
 
-	it('lists Flights, then Activity, in the main navigation', () => {
+	it('lists Flights, then Activity, then Years, in the main navigation', () => {
 		const nav = /<nav aria-label="Main">([\s\S]*?)<\/nav>/.exec(html())?.[1] ?? '';
 		expect([...nav.matchAll(/<a\b[^>]*>([^<]*)<\/a>/g)].map((match) => match[1].trim())).toEqual([
 			'Flights',
-			'Activity'
+			'Activity',
+			'Years'
 		]);
+	});
+
+	it('links Years to /years and marks only it as the current page there', () => {
+		const body = html(undefined, '/years');
+		expect(body).toMatch(/<a href="\/years" aria-current="page">Years<\/a>/);
+		expect(body).toMatch(/<a href="\/flights">Flights<\/a>/);
+		expect(body).toMatch(/<a href="\/activity">Activity<\/a>/);
+		expect(html(undefined, '/flights')).not.toMatch(/aria-current="page">Years/);
 	});
 
 	it('does not mark Activity as current on /flights or below /activity', () => {
