@@ -23,8 +23,11 @@ Terry said go on v0.05 on 2026-12-10. Epic card #6 records what was decided at l
   day "database is actually fine if you prefer, I just didn't want them hard coded"; the architect
   kept the file, because it needs no migration, page or API and the values are public).
 - **Counts from Terry's activity file, taken on the host on 2026-12-10:** every year from 2021 to
-  2026 has non-flight PQP rows, and 2021 and 2022 have a few partner flights with PQP and PQF, which
-  v0.03's import refused; there are none from 2023 on. No value from the file was recorded.
+  2026 has non-flight PQP rows, and the file has **no partner flights**. An earlier count that
+  reported a few in 2021 and 2022 was wrong: the architect's script read `UNITED_EXPRESS_CARRIERS`
+  as a list of codes, when it is a list of objects, so it counted United Express flights, which the
+  import already saves as `UA`, as partner flights (found by #55's review). A first import under #55
+  saves 69 flights and 32 activity rows. No value from the file was recorded.
 - **Files owned per turn, so stories in a turn never touch the same file:** in T03, #54 owns
   `src/routes/+layout.svelte` and #55 owns the import preview, client, page and endpoint.
 - **One dev lead for the epic, at Opus/high**, started by the architect on 2026-12-10.
