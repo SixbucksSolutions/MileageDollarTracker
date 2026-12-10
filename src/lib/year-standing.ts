@@ -27,9 +27,12 @@
 //   after today counts as it is, in both standings.
 // - `yearReport` gives two standings in each tier: the headline, which counts flown and booked
 //   flights together, as Terry counts them (2026-12-10: "booked flights are 98% likely to happen so
-//   I price them in"), and a second that counts flown flights and activity alone.
+//   I price them in"), and a second that counts flown flights and activity alone. It also gives the
+//   year's pace, `yearPace` of `pace.ts`, dated by the latest of the year's flights it was given,
+//   flown or booked, so that a report and its pace always agree.
 // - This file MUST stay usable from both the client and the server, so it MUST NOT import anything
 //   from `src/lib/server/`, nor `flight-rules.ts`, which would bring the airport table with it.
+import { yearPace, type YearPace } from './pace.ts';
 import { TIERS, type QualificationYear, type TierId } from './qualification-years.ts';
 
 /** A saved flight, as far as a year's standing needs it. */
@@ -334,6 +337,11 @@ export interface YearReport {
 	tiers: TierStanding[];
 	/** The standing of flown flights and activity alone; none without thresholds. */
 	flownTiers: TierStanding[];
+	/**
+	 * The straight-line pace toward each tier, as `pace.ts` says, or null for a year with no
+	 * thresholds, a finished year, and a year not yet started with no flight in it.
+	 */
+	pace: YearPace | null;
 }
 
 /** True when a flight is booked: its departure date is after `today`. A flight dated today is flown. */
@@ -364,7 +372,8 @@ function counted(totals: YearTotals): CountedTotals {
 
 /**
  * One year's report as of `today`: its totals with flown and booked flights apart, its headline
- * standing in each tier, which counts both, and its standing on flown flights and activity alone.
+ * standing in each tier, which counts both, its standing on flown flights and activity alone, and
+ * its pace as of the later of `today` and the latest of `flights`.
  * The rows and `entry` MUST fall in `year`, as `yearStanding` requires, and `today` MUST be written
  * as `YYYY-MM-DD`, or it throws.
  */
@@ -381,8 +390,14 @@ export function yearReport(
 
 	const headline = yearStanding(year, flights, activity, entry);
 	const flownStanding = yearStanding(year, flown, activity, entry);
+	let latestFlight: string | null = null;
+	for (const flight of flights) {
+		if (latestFlight === null || flight.departureDate > latestFlight) {
+			latestFlight = flight.departureDate;
+		}
+	}
 
-	return {
+	const report: Omit<YearReport, 'pace'> = {
 		year,
 		asOf: today,
 		thresholds: headline.thresholds,
@@ -401,6 +416,7 @@ export function yearReport(
 		tiers: headline.tiers,
 		flownTiers: flownStanding.tiers
 	};
+	return { ...report, pace: yearPace(report, latestFlight) };
 }
 
 /**

@@ -1,0 +1,244 @@
+// The straight-line pace of an unfinished qualification year, toward each tier's PQP-only threshold.
+//
+// RFC 2119 keywords; the capitals are load-bearing.
+//
+// - `yearPace` is pure: it takes one year's report from `year-standing.ts` and the latest
+//   departure date of a flight in that year, and reads no database, no clock and no file, so that
+//   a test can check it against any year, a past one included. Today is the report's `asOf`.
+// - PQP is in whole tenths throughout, as `year-standing.ts` keeps it, in fields whose names end in
+//   `Tenths`. Every comparison and rounding is done in integers, so that a projection exactly at
+//   120% of a threshold, or reaching it exactly on December 31, comes out the same every time.
+// - The pace's date is the later of today and the latest flight in the year, flown or booked, and
+//   `basis` says which; when they are the same day it is `today`. Its share of the year is its day
+//   of the year, January 1 being day 1, over the days in the year, 365 or 366.
+// - The pace is null for a year with no thresholds, a year whose December 31 is before today, and a
+//   year that has not started and has no flight in it yet (Terry, 2026-12-10).
+// - Each tier of the report's headline standing, Silver then Gold, is paced against its PQP-only
+//   threshold with the headline PQP, flown and booked flights and activity together. Its state is
+//   `met` when the headline standing meets it by any path, the combined path included; `pqpReached`
+//   when the PQP is at or over the threshold but the United-operated flights are short; `noPqp`
+//   when the PQP is 0 or less; and `projected` otherwise. Only `projected` has a projection.
+// - A projection is the straight line from January 1 through the PQP on the pace's date: the
+//   year-end total is PQP x days in the year / days gone. When that reaches the threshold, the day
+//   it does so is the threshold's day on that line, rounded up, which is never after December 31;
+//   otherwise the shortfall is the threshold less the year-end total.
+// - A tier is on pace only when the projected year-end total is at least 120% of the threshold
+//   (Terry, 2026-12-10: err toward "book more travel"). Anything less is behind pace, even when it
+//   would reach the threshold.
+// - Every rounding leans toward "behind": the share of the threshold rounds down to a whole
+//   percent, the share of the year up, and the year-end total down to a whole PQP, so that the
+//   shortfall rounds up. The day the threshold is reached rounds up.
+// - The combined PQP and PQF path is never projected; it counts only toward `met`. United-operated
+//   flights are counted, not paced.
+// - This file MUST stay usable from both the client and the server, so it MUST NOT import anything
+//   from `src/lib/server/`. It imports only types from `year-standing.ts`, which calls it.
+import type { TierPath, TierStanding, YearReport } from './year-standing.ts';
+import type { TierId } from './qualification-years.ts';
+
+/** What `yearPace` reads from a year's report. */
+export type PaceReport = Pick<YearReport, 'year' | 'asOf' | 'thresholds' | 'totals' | 'tiers'>;
+
+/** Why the pace has the date it has: today, or the latest flight in the year, which is later. */
+export type PaceBasis = 'today' | 'latestFlight';
+
+/** Where a tier stands for the pace. Only `projected` is projected. */
+export type PaceState = 'met' | 'pqpReached' | 'noPqp' | 'projected';
+
+/** A tier's straight-line projection to December 31. */
+export interface PaceProjection {
+	/** The share of the threshold reached, in whole percents, rounded down. */
+	percentOfThreshold: number;
+	/** The projected PQP at December 31, in tenths, rounded down to a whole PQP. */
+	yearEndTenths: number;
+	/** True only when the projected year-end total is at least 120% of the threshold. */
+	onPace: boolean;
+	/**
+	 * The day, `YYYY-MM-DD`, the threshold is reached if the rate holds, or null when it is not
+	 * reached by December 31.
+	 */
+	reachDate: string | null;
+	/** The month of `reachDate`, 1 for January to 12 for December, or null with it. */
+	reachMonth: number | null;
+	/** The threshold less the year-end total, in tenths, or null when the threshold is reached. */
+	shortfallTenths: number | null;
+}
+
+/** A year's pace toward one tier. */
+export interface PaceTier {
+	tier: TierId;
+	/** The tier's name to show, such as `Silver`. */
+	name: string;
+	state: PaceState;
+	/** The path that met the tier, as the headline standing gives it, or null when it is not met. */
+	path: TierPath | null;
+	/** The headline PQP: flown and booked flights and activity together. */
+	pqpTenths: number;
+	/** The tier's PQP-only threshold. */
+	thresholdTenths: number;
+	/** The year's United-operated flights, the tier's minimum, and how many more it needs, 0 or more. */
+	unitedFlights: { count: number; required: number; needed: number };
+	/** The projection, for `projected` only, and null otherwise. */
+	projection: PaceProjection | null;
+}
+
+/** An unfinished year's pace. */
+export interface YearPace {
+	/** The pace's date, `YYYY-MM-DD`: the later of today and the latest flight in the year. */
+	date: string;
+	basis: PaceBasis;
+	/** The pace date's day of the year, January 1 being day 1. */
+	dayOfYear: number;
+	/** 365, or 366 in a leap year. */
+	daysInYear: number;
+	/** The share of the year gone by the pace's date, in whole percents, rounded up. */
+	percentOfYear: number;
+	/** One entry per tier of the headline standing, Silver then Gold. */
+	tiers: PaceTier[];
+}
+
+const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+function parts(date: string): [number, number, number] {
+	const match = DATE.exec(date);
+	if (!match)
+		throw new RangeError(`The date ${JSON.stringify(date)} is not written as YYYY-MM-DD.`);
+	return [Number(match[1]), Number(match[2]), Number(match[3])];
+}
+
+function isLeap(year: number): boolean {
+	return year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+}
+
+function monthLengths(year: number): number[] {
+	return [31, isLeap(year) ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+}
+
+/** The days in `year`: 365, or 366 in a leap year. */
+export function daysInYear(year: number): number {
+	return isLeap(year) ? 366 : 365;
+}
+
+/** The day of the year of a `YYYY-MM-DD` date, January 1 being day 1. */
+export function dayOfYear(date: string): number {
+	const [year, month, day] = parts(date);
+	const lengths = monthLengths(year);
+	if (month < 1 || month > 12 || day < 1 || day > lengths[month - 1]) {
+		throw new RangeError(`The date ${JSON.stringify(date)} is not a real date.`);
+	}
+	let days = day;
+	for (let index = 0; index < month - 1; index += 1) days += lengths[index];
+	return days;
+}
+
+/** The `YYYY-MM-DD` date of day `day` of `year`, January 1 being day 1. */
+export function dateOfDay(year: number, day: number): string {
+	if (!Number.isSafeInteger(day) || day < 1 || day > daysInYear(year)) {
+		throw new RangeError(`${year} has no day ${day}.`);
+	}
+	const lengths = monthLengths(year);
+	let month = 0;
+	let rest = day;
+	while (rest > lengths[month]) {
+		rest -= lengths[month];
+		month += 1;
+	}
+	const two = (value: number) => String(value).padStart(2, '0');
+	return `${String(year).padStart(4, '0')}-${two(month + 1)}-${two(rest)}`;
+}
+
+/** `numerator / denominator` rounded down, for a numerator of 0 or more and a positive denominator. */
+function floorDiv(numerator: number, denominator: number): number {
+	return (numerator - (numerator % denominator)) / denominator;
+}
+
+/** `numerator / denominator` rounded up, for a numerator of 0 or more and a positive denominator. */
+function ceilDiv(numerator: number, denominator: number): number {
+	return floorDiv(numerator + denominator - 1, denominator);
+}
+
+function projection(
+	year: number,
+	pqpTenths: number,
+	thresholdTenths: number,
+	daysGone: number,
+	days: number
+): PaceProjection {
+	// The year-end total is pqp x days / daysGone. It reaches the threshold when
+	// pqp x days >= threshold x daysGone, and is on pace when it is at least 12/10 of the threshold.
+	const yearEndScaled = pqpTenths * days;
+	const reached = yearEndScaled >= thresholdTenths * daysGone;
+	const yearEndTenths = floorDiv(yearEndScaled, daysGone * 10) * 10;
+	const reachDate = reached
+		? dateOfDay(year, ceilDiv(thresholdTenths * daysGone, pqpTenths))
+		: null;
+	return {
+		percentOfThreshold: floorDiv(pqpTenths * 100, thresholdTenths),
+		yearEndTenths,
+		onPace: yearEndScaled * 10 >= thresholdTenths * 12 * daysGone,
+		reachDate,
+		reachMonth: reachDate === null ? null : parts(reachDate)[1],
+		shortfallTenths: reached ? null : thresholdTenths - yearEndTenths
+	};
+}
+
+function paceTier(
+	report: PaceReport,
+	standing: TierStanding,
+	daysGone: number,
+	days: number
+): PaceTier {
+	const pqpTenths = report.totals.all.pqpTenths;
+	const thresholdTenths = standing.pqp.requiredTenths;
+	const count = report.totals.all.unitedFlights;
+	const required = standing.unitedFlights.required;
+	const state: PaceState = standing.met
+		? 'met'
+		: pqpTenths >= thresholdTenths
+			? 'pqpReached'
+			: pqpTenths <= 0
+				? 'noPqp'
+				: 'projected';
+	return {
+		tier: standing.tier,
+		name: standing.name,
+		state,
+		path: standing.path,
+		pqpTenths,
+		thresholdTenths,
+		unitedFlights: { count, required, needed: Math.max(0, required - count) },
+		projection:
+			state === 'projected'
+				? projection(report.year, pqpTenths, thresholdTenths, daysGone, days)
+				: null
+	};
+}
+
+/**
+ * The pace of one year's report as of its `asOf`, given the latest departure date of a flight in the
+ * year, flown or booked, or null when the year has none. It is null for a year with no thresholds,
+ * one whose December 31 is before `asOf`, and one that has not started with no flight in it. It
+ * throws when `latestFlight` does not fall in the report's year.
+ */
+export function yearPace(report: PaceReport, latestFlight: string | null): YearPace | null {
+	const [todayYear] = parts(report.asOf);
+	if (latestFlight !== null && parts(latestFlight)[0] !== report.year) {
+		throw new RangeError(`A flight of ${latestFlight} does not fall in ${report.year}.`);
+	}
+	if (report.thresholds === null) return null;
+	if (report.year < todayYear) return null;
+	if (report.year > todayYear && latestFlight === null) return null;
+
+	const basis: PaceBasis =
+		latestFlight !== null && latestFlight > report.asOf ? 'latestFlight' : 'today';
+	const date = basis === 'latestFlight' && latestFlight !== null ? latestFlight : report.asOf;
+	const days = daysInYear(report.year);
+	const daysGone = dayOfYear(date);
+	return {
+		date,
+		basis,
+		dayOfYear: daysGone,
+		daysInYear: days,
+		percentOfYear: ceilDiv(daysGone * 100, days),
+		tiers: report.tiers.map((standing) => paceTier(report, standing, daysGone, days))
+	};
+}

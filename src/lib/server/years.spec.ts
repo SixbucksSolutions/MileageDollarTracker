@@ -182,6 +182,39 @@ describe('getYearReport', () => {
 		expect(report?.tiers[0].combined?.pqf.difference).toBe(-7);
 	});
 
+	it('dates the pace by the latest flight of the year, a booked one included', async () => {
+		await seed();
+		const report = await getYearReport(db, 2099, { today: TODAY, years: YEARS });
+		// 2099-09-01, booked, is day 244 of 365.
+		expect(report?.pace).toMatchObject({
+			date: '2099-09-01',
+			basis: 'latestFlight',
+			dayOfYear: 244,
+			daysInYear: 365,
+			percentOfYear: 67
+		});
+		expect(report?.pace?.tiers.map((tier) => tier.state)).toEqual(['met', 'projected']);
+	});
+
+	it('gives a pace only to a year that is not over and has thresholds', async () => {
+		await seed();
+		const reports = await listYearReports(db, { today: TODAY, years: YEARS });
+		expect(reports.map((report) => [report.year, report.pace === null])).toEqual([
+			// Not started, and no flight in it.
+			[2101, true],
+			// No thresholds.
+			[2100, true],
+			[2099, false],
+			// Over, and no thresholds.
+			[2098, true]
+		]);
+		await createFlight(db, flight('2101-04-10', 100, true));
+		const later = await getYearReport(db, 2101, { today: TODAY, years: YEARS });
+		expect(later?.pace).toMatchObject({ date: '2101-04-10', basis: 'latestFlight' });
+		const over = await getYearReport(db, 2099, { today: '2100-01-01', years: YEARS });
+		expect(over?.pace).toBeNull();
+	});
+
 	it('gives null for a year with nothing', async () => {
 		await seed();
 		expect(await getYearReport(db, 2097, { today: TODAY, years: YEARS })).toBeNull();
@@ -201,7 +234,8 @@ describe('yearReportJson', () => {
 			'thresholds',
 			'totals',
 			'tiers',
-			'flownTiers'
+			'flownTiers',
+			'pace'
 		]);
 		expect(body.activityYear).toBe(2099);
 		expect(body.asOf).toBe(TODAY);
@@ -233,6 +267,75 @@ describe('yearReportJson', () => {
 		});
 	});
 
+	it('gives the pace with PQP as numbers of PQP', async () => {
+		await seed();
+		const report = await getYearReport(db, 2099, { today: TODAY, years: YEARS });
+		if (report === null) throw new Error('2099 has no report.');
+		expect(yearReportJson(report).pace).toEqual({
+			date: '2099-09-01',
+			basis: 'latestFlight',
+			dayOfYear: 244,
+			daysInYear: 365,
+			percentOfYear: 67,
+			tiers: [
+				{
+					tier: 'silver',
+					name: 'Silver',
+					state: 'met',
+					path: 'pqp',
+					pqp: 1517.5,
+					threshold: 1000,
+					unitedFlights: { count: 3, required: 2, needed: 0 },
+					projection: null
+				},
+				{
+					tier: 'gold',
+					name: 'Gold',
+					state: 'projected',
+					path: null,
+					pqp: 1517.5,
+					threshold: 2000,
+					unitedFlights: { count: 3, required: 3, needed: 0 },
+					// 1,517.5 x 365 / 244 is 2,270.03, behind 120% of 2,000. It reaches 2,000 on day
+					// 2,000 x 244 / 1,517.5 = 321.6, rounded up to 322: November 18.
+					projection: {
+						percentOfThreshold: 75,
+						yearEnd: 2270,
+						onPace: false,
+						reachDate: '2099-11-18',
+						reachMonth: 11,
+						shortfall: null
+					}
+				}
+			]
+		});
+	});
+
+	it('gives a shortfall as a number of PQP', async () => {
+		await createFlight(db, flight('2101-04-10', 100, true));
+		const report = await getYearReport(db, 2101, { today: TODAY, years: YEARS });
+		if (report === null) throw new Error('2101 has no report.');
+		// 2101-04-10 is day 100 of 365, so 100 PQP is 365 at December 31.
+		expect(yearReportJson(report).pace?.tiers.map((tier) => tier.projection)).toEqual([
+			{
+				percentOfThreshold: 10,
+				yearEnd: 365,
+				onPace: false,
+				reachDate: null,
+				reachMonth: null,
+				shortfall: 635
+			},
+			{
+				percentOfThreshold: 5,
+				yearEnd: 365,
+				onPace: false,
+				reachDate: null,
+				reachMonth: null,
+				shortfall: 1635
+			}
+		]);
+	});
+
 	it('gives a year with no entry null thresholds', async () => {
 		await seed();
 		const report = await getYearReport(db, 2100, { today: TODAY, years: YEARS });
@@ -240,7 +343,8 @@ describe('yearReportJson', () => {
 		expect(yearReportJson(report)).toMatchObject({
 			thresholds: null,
 			tiers: [],
-			flownTiers: []
+			flownTiers: [],
+			pace: null
 		});
 	});
 });

@@ -12,14 +12,19 @@
 //   every airport, so a configured zone would be no more right for every flight. The cost: on a US
 //   evening, UTC's date is already tomorrow, so a flight dated tomorrow counts as flown a few hours
 //   early. That moves it only between the flown and booked totals and the flown standing, never
-//   the headline, which counts both. v0.06's pace MAY choose a configured zone or the browser's
-//   date; no zone is configured here (the architect, 2026-12-10). A caller, such as a test, MAY
-//   pass its own today, and every function here takes one.
+//   the headline, which counts both. The pace keeps this UTC date too (Terry, 2026-12-10), and no
+//   zone is configured here. A caller, such as a test, MAY pass its own today, and every function
+//   here takes one.
+// - The pace is dated by the latest departure date of a flight in the year, flown or booked. The
+//   flight query reads every flight of the year with its departure date, and `yearReport` takes the
+//   latest of them, so no other query is needed for it.
 // - `yearReportJson` is the API's JSON of a year, the contract of API version `2026-12-11`: a field
 //   MUST NOT be renamed, removed or given another type under that date. PQP is a JSON number of
 //   PQP with at most one decimal place, converted from the exact tenths by `pqpFromTenths`, as the
 //   PQP activity resource shows it, so that the API speaks of PQP one way throughout. A caller that
 //   adds PQP SHOULD add the tenths of `yearReport`, as the years page of card #57 does, and not these numbers.
+//   The `pace` field was added under the same date, because a new field breaks no caller (Terry,
+//   2026-12-10).
 import { pqpFromTenths } from '#lib/pqp-activity-rules.ts';
 import { QUALIFICATION_YEARS, type QualificationYear } from '#lib/qualification-years.ts';
 import {
@@ -34,6 +39,7 @@ import {
 	type TierStanding,
 	type YearReport
 } from '#lib/year-standing.ts';
+import type { PaceTier, YearPace } from '#lib/pace.ts';
 
 /** Today's date in UTC, `YYYY-MM-DD`, from `now`, which is the clock unless a test gives one. */
 export function todayUtc(now: Date = new Date()): string {
@@ -162,6 +168,43 @@ function countedJson(totals: CountedTotals) {
 	};
 }
 
+function paceTierJson(tier: PaceTier) {
+	const { projection } = tier;
+	return {
+		tier: tier.tier,
+		name: tier.name,
+		state: tier.state,
+		path: tier.path,
+		pqp: pqpFromTenths(tier.pqpTenths),
+		threshold: pqpFromTenths(tier.thresholdTenths),
+		unitedFlights: {
+			count: tier.unitedFlights.count,
+			required: tier.unitedFlights.required,
+			needed: tier.unitedFlights.needed
+		},
+		projection: projection && {
+			percentOfThreshold: projection.percentOfThreshold,
+			yearEnd: pqpFromTenths(projection.yearEndTenths),
+			onPace: projection.onPace,
+			reachDate: projection.reachDate,
+			reachMonth: projection.reachMonth,
+			shortfall:
+				projection.shortfallTenths === null ? null : pqpFromTenths(projection.shortfallTenths)
+		}
+	};
+}
+
+function paceJson(pace: YearPace) {
+	return {
+		date: pace.date,
+		basis: pace.basis,
+		dayOfYear: pace.dayOfYear,
+		daysInYear: pace.daysInYear,
+		percentOfYear: pace.percentOfYear,
+		tiers: pace.tiers.map(paceTierJson)
+	};
+}
+
 /**
  * The JSON of one year. The fields are listed here by name, so that a field added to `YearReport`
  * does not reach the API unseen.
@@ -177,6 +220,12 @@ function countedJson(totals: CountedTotals) {
  *   `flownTiers` the standing on flown flights and activity alone. Each is
  *   `{ tier, name, met, path, pqp, combined, unitedFlights }`, where each margin is
  *   `{ required, difference, met }` and `difference` is the total less the threshold.
+ * - `pace` is the year's pace, as `src/lib/pace.ts` says, or null where that file says it is null:
+ *   `{ date, basis, dayOfYear, daysInYear, percentOfYear, tiers }`, where `basis` is `today` or
+ *   `latestFlight` and each tier is `{ tier, name, state, path, pqp, threshold, unitedFlights,
+ *   projection }`. `state` is `met`, `pqpReached`, `noPqp` or `projected`, `unitedFlights` is
+ *   `{ count, required, needed }`, and `projection` is null unless `state` is `projected`, when it
+ *   is `{ percentOfThreshold, yearEnd, onPace, reachDate, reachMonth, shortfall }`.
  */
 export function yearReportJson(report: YearReport) {
 	const { totals } = report;
@@ -201,6 +250,7 @@ export function yearReportJson(report: YearReport) {
 			all: countedJson(totals.all)
 		},
 		tiers: report.tiers.map(tierJson),
-		flownTiers: report.flownTiers.map(tierJson)
+		flownTiers: report.flownTiers.map(tierJson),
+		pace: report.pace && paceJson(report.pace)
 	};
 }
