@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { API_VERSION } from './api.ts';
 import { CLIENT_MESSAGES, type FlightFetch } from './flight-client.ts';
-import { IMPORT_MESSAGES, MAX_IMPORT_ITEMS } from './flight-import.ts';
+import { IMPORT_MESSAGES, MAX_IMPORT_ITEMS, parseImportJson } from './flight-import.ts';
 import { MESSAGES } from './flight-rules.ts';
 import {
 	createImportSubmitter,
@@ -47,11 +47,13 @@ const items: ImportItems = { flights, activity: [] };
 function activityEntry(
 	line: number,
 	pqpTenths: number,
-	partnerCarrier: string | null = null
+	partnerCarrier: string | null = null,
+	savedCopies = 0
 ): PreviewActivity {
 	return {
 		line,
 		partnerCarrier,
+		savedCopies,
 		activity: {
 			activityDate: '2099-01-04',
 			description: partnerCarrier ? `${partnerCarrier} 9990 NRT - CDG` : 'Fictional seat purchase',
@@ -64,7 +66,7 @@ function activityEntry(
 /** Flights and activity rows together. */
 const mixed: ImportItems = {
 	flights: [entry(2, 9999)],
-	activity: [activityEntry(3, 605), activityEntry(4, 1200, 'Q9')]
+	activity: [activityEntry(3, 605, null, 1), activityEntry(4, 1200, 'Q9')]
 };
 
 function jsonAnswer(status: number, body: unknown = { flights: [] }): Response {
@@ -129,20 +131,33 @@ describe('saveImport', () => {
 		});
 	});
 
-	it('sends the activity rows beside the flights, with PQP in PQP and PQF as 0 or 1', async () => {
+	it('sends the activity rows beside the flights, with PQP in PQP, PQF as 0 or 1 and savedCopies', async () => {
 		const { fn, calls } = fakeFetch(jsonAnswer(201));
 		expect(await saveImport(fn, mixed)).toEqual({ status: 'ok' });
-		expect(JSON.parse(calls[0].init?.body as string)).toEqual({
+		const body: unknown = JSON.parse(calls[0].init?.body as string);
+		expect(body).toEqual({
 			flights: [mixed.flights[0].flight],
 			activity: [
 				{
 					activityDate: '2099-01-04',
 					description: 'Fictional seat purchase',
 					pqp: 60.5,
-					pqf: 0
+					pqf: 0,
+					savedCopies: 1
 				},
-				{ activityDate: '2099-01-04', description: 'Q9 9990 NRT - CDG', pqp: 120, pqf: 1 }
+				{
+					activityDate: '2099-01-04',
+					description: 'Q9 9990 NRT - CDG',
+					pqp: 120,
+					pqf: 1,
+					savedCopies: 0
+				}
 			]
+		});
+		// The server reads what Save sends.
+		expect(parseImportJson(body)).toMatchObject({
+			ok: true,
+			activity: [{ savedCopies: 1 }, { savedCopies: 0 }]
 		});
 	});
 

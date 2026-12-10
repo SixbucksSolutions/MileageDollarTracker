@@ -15,15 +15,22 @@
 // - Two flights are the same flight when their departure date, flight number, origin and
 //   destination are equal, after each is read into its canonical form. The airline is the
 //   deployment's constant, so it is not compared.
-// - Two activity rows are the same row when their date, description and PQP are equal, after each
-//   is read into its canonical form: the description trimmed and the PQP in tenths. The PQF is not
-//   compared.
+// - Two activity rows are copies of one key when their date, description and PQP are equal, after
+//   each is read into its canonical form: the description trimmed and the PQP in tenths. The PQF is
+//   not compared. Copies in one body MUST NOT be treated as duplicates of each other, because
+//   United's file can hold two real purchases that look alike (Terry, 2026-12-10: "Save every
+//   copy"). Each activity row MAY carry `savedCopies`, the number of saved rows of its key that the
+//   caller counted when it chose what to send, a whole number from 0 to `MAX_SAVED_COPIES`; a
+//   missing or `null` one is 0. Every copy of a key in one body MUST carry the same `savedCopies`,
+//   and a copy that differs from the first copy's is invalid. `savedCopies` is read here and
+//   removed before the row is read by `parsePqpActivityJson`, which refuses any key that is not a
+//   field of a row. The rule that uses it is in `src/lib/server/pqp-activity.ts`.
 // - This file MUST stay usable from both the client and the server, so that the import page can
 //   apply the same limits and the same duplicate keys before it sends anything. It MUST NOT import
 //   anything from `src/lib/server/`.
 import { JSON_MESSAGES, MAX_UNKNOWN_FIELDS, parseFlightJson } from './flight-json.ts';
 import type { FlightFields } from './flight-rules.ts';
-import { parsePqpActivityJson } from './pqp-activity-json.ts';
+import { PQP_ACTIVITY_JSON_MESSAGES, parsePqpActivityJson } from './pqp-activity-json.ts';
 import { pqpFromTenths, type PqpActivityFields } from './pqp-activity-rules.ts';
 
 /**
@@ -41,6 +48,12 @@ export const MAX_IMPORT_ITEMS = 1000;
  */
 export const MAX_IMPORT_BODY_BYTES = 1024 * 1024;
 
+/**
+ * The largest `savedCopies` an activity row MAY carry. No key has anywhere near this many saved
+ * rows, and the bound keeps the value a small whole number in SQL.
+ */
+export const MAX_SAVED_COPIES = 1_000_000;
+
 /** The messages for a body that is not an import. */
 export const IMPORT_MESSAGES = {
 	notObject:
@@ -52,6 +65,9 @@ export const IMPORT_MESSAGES = {
 	unknown: 'This field is not part of an import.',
 	invalidFlights: 'Some flights are not valid, so none was saved.',
 	invalidItems: 'Some flights or PQP activity rows are not valid, so nothing was saved.',
+	savedCopies: `Send this field as a whole number from 0 to ${MAX_SAVED_COPIES}.`,
+	savedCopiesDiffer: (first: number) =>
+		`Send the same value as the row at index ${first}, which has the same date, description and PQP.`,
 	duplicates:
 		'Some flights are already saved or repeat another flight in the import, so none was saved.',
 	duplicateItems:
@@ -70,8 +86,14 @@ export interface InvalidImportItem {
 	errors: Record<string, string>;
 }
 
+/**
+ * An activity row of an import that passed every rule, with `savedCopies`: the number of saved
+ * rows of its key that the caller counted, 0 when the body gave none.
+ */
+export type ImportActivity = PqpActivityFields & { savedCopies: number };
+
 export type ImportJsonResult =
-	| { ok: true; flights: ImportFlight[]; activity: PqpActivityFields[] }
+	| { ok: true; flights: ImportFlight[]; activity: ImportActivity[] }
 	/** The body is not an import: `errors` is keyed by the body's own keys. */
 	| { ok: false; status: 400; detail: string; errors: Record<string, string> }
 	/** Some items failed. Each is listed under its own list's name, which is empty when none did. */
@@ -84,6 +106,34 @@ export type ImportJsonResult =
 	  }
 	/** The import holds more than `MAX_IMPORT_ITEMS` items. */
 	| { ok: false; status: 413; detail: string };
+
+/**
+ * Takes `savedCopies` out of an activity row of the body. It returns the row without it, for
+ * `parsePqpActivityJson`, the value, 0 when the row has none or it is `null`, and the message for
+ * a value that is not a whole number from 0 to `MAX_SAVED_COPIES`, or null. A row that is not an
+ * object is returned as it is, for `parsePqpActivityJson` to refuse.
+ */
+function readSavedCopies(row: unknown): {
+	row: unknown;
+	savedCopies: number;
+	error: string | null;
+} {
+	if (typeof row !== 'object' || row === null || Array.isArray(row)) {
+		return { row, savedCopies: 0, error: null };
+	}
+	const value = member(row, 'savedCopies');
+	const rest = Object.fromEntries(Object.entries(row).filter(([key]) => key !== 'savedCopies'));
+	if (value === undefined) return { row: rest, savedCopies: 0, error: null };
+	if (
+		typeof value !== 'number' ||
+		!Number.isInteger(value) ||
+		value < 0 ||
+		value > MAX_SAVED_COPIES
+	) {
+		return { row: rest, savedCopies: 0, error: IMPORT_MESSAGES.savedCopies };
+	}
+	return { row: rest, savedCopies: value, error: null };
+}
 
 /** The value of a key of the body, or undefined when the body has none or it is `null`. */
 function member(body: object, key: string): unknown {
@@ -142,12 +192,33 @@ export function parseImportJson(body: unknown): ImportJsonResult {
 		if (parsed.ok) validFlights.push(parsed.value);
 		else invalid.push({ index, detail: parsed.detail, errors: parsed.errors });
 	});
-	const validActivity: PqpActivityFields[] = [];
+	const validActivity: ImportActivity[] = [];
 	const invalidActivity: InvalidImportItem[] = [];
+	/** The index and `savedCopies` of the first valid copy of each key. */
+	const firstCopy = new Map<string, { index: number; savedCopies: number }>();
 	activity.forEach((row: unknown, index) => {
-		const parsed = parsePqpActivityJson(row);
-		if (parsed.ok) validActivity.push(parsed.value);
-		else invalidActivity.push({ index, detail: parsed.detail, errors: parsed.errors });
+		const read = readSavedCopies(row);
+		const parsed = parsePqpActivityJson(read.row);
+		if (!parsed.ok || read.error !== null) {
+			const errors = parsed.ok ? {} : { ...parsed.errors };
+			if (read.error !== null) errors.savedCopies = read.error;
+			const detail = parsed.ok ? PQP_ACTIVITY_JSON_MESSAGES.invalid : parsed.detail;
+			invalidActivity.push({ index, detail, errors });
+			return;
+		}
+		const key = activityDuplicateKey(parsed.value);
+		const first = firstCopy.get(key);
+		if (first === undefined) {
+			firstCopy.set(key, { index, savedCopies: read.savedCopies });
+		} else if (first.savedCopies !== read.savedCopies) {
+			invalidActivity.push({
+				index,
+				detail: PQP_ACTIVITY_JSON_MESSAGES.invalid,
+				errors: { savedCopies: IMPORT_MESSAGES.savedCopiesDiffer(first.index) }
+			});
+			return;
+		}
+		validActivity.push({ ...parsed.value, savedCopies: read.savedCopies });
 	});
 	if (invalid.length > 0 || invalidActivity.length > 0) {
 		const detail =
@@ -178,7 +249,7 @@ export function duplicateKey(flight: {
 }
 
 /**
- * The key that makes two activity rows the same row: date, PQP in tenths and description. The
+ * The key that makes two activity rows copies of one key: date, PQP in tenths and description. The
  * description is last because it is the only one that MAY hold a space, so no two rows that differ
  * share a key.
  */
@@ -196,31 +267,21 @@ export interface RepeatedImportItem {
 	duplicateOf: number;
 }
 
-function repeatsBy<T>(items: readonly T[], key: (item: T) => string): RepeatedImportItem[] {
-	const first = new Map<string, number>();
-	const repeats: RepeatedImportItem[] = [];
-	items.forEach((item, index) => {
-		const itemKey = key(item);
-		const earlier = first.get(itemKey);
-		if (earlier === undefined) first.set(itemKey, index);
-		else repeats.push({ index, duplicateOf: earlier });
-	});
-	return repeats;
-}
-
 /**
  * Finds every flight that repeats an earlier flight of the same list, in the list's order. Each
  * names the first flight it repeats, so three of one flight give two entries that name the first.
+ * Activity rows have no such check, because copies of one key in an import are each saved.
  */
 export function findRepeats(
 	flights: readonly Parameters<typeof duplicateKey>[0][]
 ): RepeatedImportItem[] {
-	return repeatsBy(flights, duplicateKey);
-}
-
-/** Finds every activity row that repeats an earlier row of the same list, as `findRepeats` does. */
-export function findActivityRepeats(
-	activity: readonly Parameters<typeof activityDuplicateKey>[0][]
-): RepeatedImportItem[] {
-	return repeatsBy(activity, activityDuplicateKey);
+	const first = new Map<string, number>();
+	const repeats: RepeatedImportItem[] = [];
+	flights.forEach((flight, index) => {
+		const key = duplicateKey(flight);
+		const earlier = first.get(key);
+		if (earlier === undefined) first.set(key, index);
+		else repeats.push({ index, duplicateOf: earlier });
+	});
+	return repeats;
 }

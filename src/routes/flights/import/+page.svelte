@@ -126,11 +126,9 @@
 		return { line: entry.duplicateOfLine };
 	}
 
-	/** What a duplicate activity row matches: a saved row, or an earlier line of the file. */
+	/** What a duplicate activity row matches: a saved row. Rows of the file never match each other. */
 	function activityMatch(entry: PreviewActivity | DuplicateActivity): string {
-		if (!('savedId' in entry)) return '—';
-		if (entry.savedId !== null) return 'A saved PQP activity row';
-		return `Line ${entry.duplicateOfLine} of this file`;
+		return 'savedId' in entry ? 'A saved PQP activity row' : '—';
 	}
 
 	/** How an activity row was read: a partner flight, or non-flight activity. */
@@ -273,8 +271,9 @@
 			<p>None.</p>
 		{:else}
 			<p>
-				These match a saved PQP activity row, or an earlier row of this file, on date, description
-				and PQP. They are not saved.
+				These match a saved PQP activity row on date, description and PQP. They are not saved. A row
+				the file holds more than once is saved once for each copy, so a copy is a duplicate only
+				when as many rows like it are already saved.
 			</p>
 			{@render activityRows(
 				preview.duplicateActivity,

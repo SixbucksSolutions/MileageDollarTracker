@@ -22,7 +22,7 @@ const imports = await routes[`../../api/${API_VERSION}/flights/imports/+server.t
 
 // A fictional file in the real format: line 2 is a new flight, line 3 repeats it, line 4 is a
 // partner flight, line 5 is a United Express flight, line 6 is non-flight PQP, line 7 is an airport
-// that is not in the table and line 8 repeats line 6.
+// that is not in the table and line 8 is a second copy of line 6, which is saved as well (card #64).
 const FILE = [
 	'"Transaction Date","Activity Type","Description","PQF","PQP","PQM","PQS","PQD","Miles"',
 	'"2099-01-01","Airline","UA 9999 SFO - ORD","1.0","500.0","0.0","0.0","0.0","0.0"',
@@ -84,8 +84,8 @@ describe('the import page’s logic against the API', () => {
 		const first = await preview(FILE);
 		expect(first.newFlights.map((entry) => entry.line)).toEqual([2, 5]);
 		expect(first.duplicates).toMatchObject([{ line: 3, duplicateOfLine: 2 }]);
-		expect(first.newActivity.map((entry) => entry.line)).toEqual([4, 6]);
-		expect(first.duplicateActivity).toMatchObject([{ line: 8, duplicateOfLine: 6 }]);
+		expect(first.newActivity.map((entry) => entry.line)).toEqual([4, 6, 8]);
+		expect(first.duplicateActivity).toEqual([]);
 		expect(first.bad.map((entry) => entry.line)).toEqual([7]);
 
 		expect(await saveImport(apiFetch, newItems(first))).toEqual({ status: 'ok' });
@@ -124,6 +124,12 @@ describe('the import page’s logic against the API', () => {
 				pqpTenths: 605,
 				pqf: false
 			},
+			{
+				activityDate: '2099-01-04',
+				description: 'A fictional seat purchase',
+				pqpTenths: 605,
+				pqf: false
+			},
 			{ activityDate: '2099-01-02', description: 'ZZ 9998 NRT - CDG', pqpTenths: 2500, pqf: true }
 		]);
 
@@ -135,7 +141,7 @@ describe('the import page’s logic against the API', () => {
 		expect(second.duplicateActivity.map((entry) => entry.line)).toEqual([4, 6, 8]);
 		expect(second.duplicateActivity.every((entry) => entry.savedId !== null)).toBe(true);
 		expect(await listFlights(db)).toHaveLength(2);
-		expect(await listPqpActivity(db)).toHaveLength(2);
+		expect(await listPqpActivity(db)).toHaveLength(3);
 	});
 
 	it('saves the activity of a file whose flights were imported before activity was', async () => {
@@ -145,9 +151,9 @@ describe('the import page’s logic against the API', () => {
 
 		const shown = await preview(FILE);
 		expect(shown.newFlights).toEqual([]);
-		expect(shown.newActivity.map((entry) => entry.line)).toEqual([4, 6]);
+		expect(shown.newActivity.map((entry) => entry.line)).toEqual([4, 6, 8]);
 		expect(await saveImport(apiFetch, newItems(shown))).toEqual({ status: 'ok' });
-		expect(await listPqpActivity(db)).toHaveLength(2);
+		expect(await listPqpActivity(db)).toHaveLength(3);
 
 		const third = await preview(FILE);
 		expect(third.newFlights).toEqual([]);
@@ -183,6 +189,36 @@ describe('the import page’s logic against the API', () => {
 		});
 		expect(await listFlights(db)).toHaveLength(1);
 		expect(await listPqpActivity(db)).toEqual([]);
+	});
+
+	it('saves the second copy of a row when one copy is saved, and then nothing', async () => {
+		// One copy of the repeated row is saved, as a row added by hand with the file's description.
+		const before = await preview(FILE);
+		await createPqpActivity(db, before.newActivity[1].activity);
+
+		const shown = await preview(FILE);
+		expect(shown.duplicateActivity.map((entry) => entry.line)).toEqual([6]);
+		expect(shown.newActivity.map((entry) => entry.line)).toEqual([4, 8]);
+		expect(await saveImport(apiFetch, newItems(shown))).toEqual({ status: 'ok' });
+		expect(await listPqpActivity(db)).toHaveLength(3);
+
+		const again = await preview(FILE);
+		expect(again.newFlights.length + again.newActivity.length).toBe(0);
+	});
+
+	it('refuses the second of two previews of one file, so its copies are saved once', async () => {
+		// Two tabs preview the file before either saves.
+		const one = await preview(FILE);
+		const two = await preview(FILE);
+		expect(await saveImport(apiFetch, newItems(one))).toEqual({ status: 'ok' });
+		expect(await saveImport(apiFetch, newItems(two))).toEqual({
+			status: 'failed',
+			message: IMPORT_CLIENT_MESSAGES.duplicates(
+				'Line 2 is already saved. Line 5 is already saved. Line 4 is already saved. Line 6 is already saved. Line 8 is already saved.'
+			)
+		});
+		expect(await listFlights(db)).toHaveLength(2);
+		expect(await listPqpActivity(db)).toHaveLength(3);
 	});
 
 	it('shows the 409 by line and saves nothing when activity was saved in the meantime', async () => {
