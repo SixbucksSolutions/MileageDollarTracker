@@ -75,7 +75,7 @@ describe('the import page’s load', () => {
 		expect(await callLoad()).toEqual({ saved: [], savedActivity: [] });
 	});
 
-	it('gives every saved flight, with only the fields the duplicate check needs', async () => {
+	it('gives every saved flight, with only its key, its PQP and its PQF', async () => {
 		const olderId = await createFlight(testDb!.db, older);
 		const newerId = await createFlight(testDb!.db, newer);
 		expect(await callLoad()).toEqual({
@@ -85,14 +85,18 @@ describe('the import page’s load', () => {
 					departureDate: '2199-11-30',
 					flightNumber: null,
 					origin: 'SFO',
-					destination: 'IAH'
+					destination: 'IAH',
+					pqp: 100,
+					pqf: false
 				},
 				{
 					id: olderId,
 					departureDate: '1901-03-04',
 					flightNumber: 4321,
 					origin: 'ORD',
-					destination: 'DEN'
+					destination: 'DEN',
+					pqp: 100,
+					pqf: false
 				}
 			],
 			savedActivity: []

@@ -208,6 +208,29 @@ The rule, which `src/lib/import-preview.ts` and the import endpoint both apply:
 - A flight keeps the earlier rule: one that repeats an earlier flight of the file is a duplicate,
   because one flight cannot be flown twice.
 
+The import corrects a saved flight whose posted PQP or PQF differs from what was entered (card #66;
+Terry, 2026-12-10, folding v0.07 into v0.06), because a booked flight's PQP is United's figure at
+booking and what posts can differ. The preview has a sixth group, flights whose PQP or PQF changed,
+between the new and the duplicate flights. The rule, which `src/lib/import-preview.ts` applies:
+
+- A flight of the file that matches a saved flight on departure date, flight number, origin and
+  destination MUST be a duplicate when a saved flight with that key has the same PQP and PQF, and
+  otherwise MUST be a changed flight, shown with the saved and the posted PQP and PQF side by side.
+  A changed flight corrects the first saved flight of its key, in the order the load gives.
+- A flight that repeats an earlier flight of the file MUST be a duplicate and MUST NOT be a changed
+  flight. It names the saved flight when the first flight of its key is a duplicate of one, as
+  before, and otherwise that flight's line.
+- The page's load gives each saved flight's PQP and PQF beside its key.
+- Save is offered when anything is new or changed. It sends each changed flight as an update of its
+  saved flight, with the saved values the preview saw, beside the new flights and activity, and the
+  server saves all of them in the one all-or-nothing D1 batch. An update changes only the flight's
+  PQP, its PQF and its `updated_at`, so a cabin, fare class, price or flown miles entered by hand
+  stay.
+- Importing the same file again saves nothing, because the corrected flights now match. A flight
+  whose PQP or PQF was changed, or that was deleted, after the preview makes Save fail with a 409
+  that names its line and saves nothing. An edit after the preview that leaves the PQP and PQF as
+  they were does not stop the correction.
+
 The qualification-year thresholds (card #51) are in `src/lib/qualification-years.json`, with one
 entry per activity year, as "The qualification-year thresholds" below says. It holds 2026 activity,
 for status in 2027, and 2027 activity, for status in 2028, each from United's own page (card #53).
@@ -393,8 +416,21 @@ is now a 201 that saves every copy. That change keeps the date `2026-12-11`, bec
 are its only caller and the page before card #64 never sent a repeated row. A 400 lists each invalid row's index and field errors under `invalidActivity`, and a 409
 lists under `activityDuplicates` each row that is a duplicate by that rule, with the id of the
 saved row it is a copy of (`savedId`), beside the flights' `invalid` and `duplicates`. A 201
-answers `"activity"` beside `"flights"`, each in the order sent. An import holds at most 1,000
-flights and activity rows in all, and more is a 413. A single `POST` does not check for
+answers `"activity"` beside `"flights"`, each in the order sent. The import also takes an optional
+`"updates"` array (card #66), each `{ "id", "pqp", "pqf", "previousPqp", "previousPqf" }`: a saved
+flight's id, the PQP and PQF to save, and the saved PQP and PQF that the caller read. `pqp` and
+`previousPqp` follow a flight's PQP rule, `pqf` and `previousPqf` are booleans, the id is a
+lower-case UUIDv4, every key is required, any other key is refused, and so is a second update of
+one id. The field is new and optional, so the API keeps its date. `flights` can be empty when
+`updates` is not, and a body with no item at all is still a 400. A 400 lists each invalid update's
+index and field errors under `invalidUpdates`. The server MUST refuse the whole import with its 409
+when any update's flight is gone or no longer has its `previousPqp` and `previousPqf`, listing each
+such update under `updateConflicts` with its index and id, and MUST make that check inside the D1
+batch that saves the import, as the guard of `savedCopies` does, so that a flight edited or
+corrected between the caller's read and the write is never overwritten and nothing is saved. An
+update changes only the PQP, the PQF and `updated_at`. A 201 answers `"updates"`, each corrected
+flight in full in the order sent, beside `"flights"` and `"activity"`. An import holds at most 1,000
+flights, activity rows and updates in all, and more is a 413. A single `POST` does not check for
 duplicates. Errors are `application/problem+json`, a `POST` or `PUT` whose body is not
 `application/json` is answered with 415, a body of more than 64 KiB, or 1 MiB for an import, with
 413, any other method with 405 and an `Allow` header, and any other path under `/api/`, an unserved

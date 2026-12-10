@@ -17,6 +17,7 @@ import {
 	type SavedActivityKey,
 	type SavedFlightKey
 } from './import-preview.ts';
+import { updateJson } from './import-client.ts';
 import { PQP_ACTIVITY_MESSAGES } from './pqp-activity-rules.ts';
 import { UNITED_EXPRESS_CARRIERS } from './united-express.ts';
 
@@ -94,7 +95,9 @@ describe('the groups', () => {
 			departureDate: '2099-01-02',
 			flightNumber: 9998,
 			origin: 'ORD',
-			destination: 'DEN'
+			destination: 'DEN',
+			pqp: 250,
+			pqf: false
 		}
 	];
 	const savedActivity: SavedActivityKey[] = [
@@ -201,6 +204,7 @@ describe('the groups', () => {
 	it('puts every row in exactly one group', () => {
 		const lines = [
 			...preview.newFlights.map((entry) => entry.line),
+			...preview.changedFlights.map((entry) => entry.line),
 			...preview.duplicates.map((entry) => entry.line),
 			...preview.newActivity.map((entry) => entry.line),
 			...preview.duplicateActivity.map((entry) => entry.line),
@@ -226,16 +230,18 @@ describe('the groups', () => {
 			activity: preview.newActivity.map((entry) => ({
 				...entry.activity,
 				savedCopies: entry.savedCopies
-			}))
+			})),
+			updates: []
 		});
 		expect(findRepeats(preview.newFlights.map((entry) => entry.flight))).toEqual([]);
 	});
 });
 
 describe('an empty file', () => {
-	it('has five empty groups', () => {
+	it('has six empty groups', () => {
 		expect(previewOf(file())).toEqual({
 			newFlights: [],
+			changedFlights: [],
 			duplicates: [],
 			newActivity: [],
 			duplicateActivity: [],
@@ -461,7 +467,9 @@ describe('the airline', () => {
 				departureDate: '2099-02-01',
 				flightNumber: 5678,
 				origin: 'DEN',
-				destination: 'SFO'
+				destination: 'SFO',
+				pqp: 500,
+				pqf: true
 			}
 		];
 		const preview = previewOf(file(flight('2099-02-01', 'YX 5678 DEN - SFO')), saved);
@@ -587,7 +595,9 @@ describe('duplicates', () => {
 				departureDate: '2099-04-01',
 				flightNumber: 1111,
 				origin: 'SFO',
-				destination: 'ORD'
+				destination: 'ORD',
+				pqp: 500,
+				pqf: true
 			}
 		];
 		const preview = previewOf(
@@ -608,7 +618,9 @@ describe('duplicates', () => {
 				departureDate: '2099-04-01',
 				flightNumber: null,
 				origin: 'SFO',
-				destination: 'ORD'
+				destination: 'ORD',
+				pqp: 500,
+				pqf: true
 			}
 		];
 		const preview = previewOf(file(flight('2099-04-01', 'UA 1111 SFO - ORD')), saved);
@@ -793,13 +805,177 @@ describe('previewSummary', () => {
 			]
 		);
 		expect(previewSummary(preview)).toBe(
-			'Preview ready: 2 new flights, 1 duplicate flight, 2 new PQP activity rows, 1 duplicate PQP activity row and 1 bad row.'
+			'Preview ready: 2 new flights, 0 flights whose PQP or PQF changed, 1 duplicate flight, 2 new PQP activity rows, 1 duplicate PQP activity row and 1 bad row.'
 		);
 	});
 
 	it('counts an empty file as zero of each', () => {
 		expect(previewSummary(previewOf(file()))).toBe(
-			'Preview ready: 0 new flights, 0 duplicate flights, 0 new PQP activity rows, 0 duplicate PQP activity rows and 0 bad rows.'
+			'Preview ready: 0 new flights, 0 flights whose PQP or PQF changed, 0 duplicate flights, 0 new PQP activity rows, 0 duplicate PQP activity rows and 0 bad rows.'
+		);
+	});
+});
+
+describe('flights whose PQP or PQF changed (card #66)', () => {
+	/** A saved flight of `UA 1111 SFO - ORD` on 2099-08-01, with the given PQP and PQF. */
+	const savedFlight = (pqp: number, pqf: boolean, id = SAVED_ID): SavedFlightKey => ({
+		id,
+		departureDate: '2099-08-01',
+		flightNumber: 1111,
+		origin: 'SFO',
+		destination: 'ORD',
+		pqp,
+		pqf
+	});
+	/** The file's flight that matches `savedFlight`, with PQF 1 and PQP 500. */
+	const posted = flight('2099-08-01', 'UA 1111 SFO - ORD', '1.0', '500.0');
+
+	it.each<[string, number, boolean]>([
+		['a changed PQP', 450, true],
+		['a changed PQF', 500, false],
+		['a changed PQP and PQF', 450, false]
+	])('puts a flight with %s in the changed group, beside the saved values', (_, pqp, pqf) => {
+		const preview = previewOf(file(posted), [savedFlight(pqp, pqf)]);
+		expect(preview.newFlights).toEqual([]);
+		expect(preview.duplicates).toEqual([]);
+		expect(preview.changedFlights).toMatchObject([
+			{
+				line: 2,
+				carrier: 'UA',
+				express: null,
+				flight: { flightNumber: 1111, pqp: 500, pqf: true },
+				savedId: SAVED_ID,
+				savedPqp: pqp,
+				savedPqf: pqf
+			}
+		]);
+	});
+
+	it('keeps a flight with the same PQP and PQF a duplicate', () => {
+		const preview = previewOf(file(posted), [savedFlight(500, true)]);
+		expect(preview.changedFlights).toEqual([]);
+		expect(preview.duplicates).toMatchObject([
+			{ line: 2, savedId: SAVED_ID, duplicateOfLine: null }
+		]);
+	});
+
+	it('keeps a repeat of a changed flight a duplicate of that row', () => {
+		const preview = previewOf(
+			file(posted, posted, flight('2099-08-01', 'UA 1111 SFO - ORD', '0.0', '1.0')),
+			[savedFlight(450, true)]
+		);
+		expect(preview.changedFlights.map((entry) => entry.line)).toEqual([2]);
+		expect(preview.duplicates).toMatchObject([
+			{ line: 3, savedId: null, duplicateOfLine: 2 },
+			{ line: 4, savedId: null, duplicateOfLine: 2 }
+		]);
+	});
+
+	it('keeps a repeat of a duplicate naming the saved flight, even when its own PQP differs', () => {
+		const preview = previewOf(
+			file(posted, flight('2099-08-01', 'UA 1111 SFO - ORD', '1.0', '1.0')),
+			[savedFlight(500, true)]
+		);
+		expect(preview.changedFlights).toEqual([]);
+		expect(preview.duplicates).toMatchObject([
+			{ line: 2, savedId: SAVED_ID, duplicateOfLine: null },
+			{ line: 3, savedId: SAVED_ID, duplicateOfLine: null }
+		]);
+	});
+
+	it('takes a match for a duplicate when any saved flight of the key has the same values', () => {
+		const otherId = '0b1d2e3f-4a5b-4c6d-8e7f-3f2b8c1e9d4a';
+		const preview = previewOf(file(posted), [
+			savedFlight(450, true),
+			savedFlight(500, true, otherId)
+		]);
+		expect(preview.changedFlights).toEqual([]);
+		expect(preview.duplicates).toMatchObject([{ line: 2, savedId: otherId }]);
+	});
+
+	it('corrects the first saved flight of the key, in the order given, when none has the values', () => {
+		const otherId = '0b1d2e3f-4a5b-4c6d-8e7f-3f2b8c1e9d4a';
+		const preview = previewOf(file(posted), [
+			savedFlight(450, true, otherId),
+			savedFlight(400, false)
+		]);
+		expect(preview.changedFlights).toMatchObject([
+			{ line: 2, savedId: otherId, savedPqp: 450, savedPqf: true }
+		]);
+	});
+
+	it('finds nothing new or changed once the corrections are saved', () => {
+		const text = file(
+			posted,
+			flight('2099-08-02', 'UA 2222 ORD - SFO', '0.0', '250.0'),
+			flight('2099-08-03', 'UA 3333 SFO - DEN')
+		);
+		const saved: SavedFlightKey[] = [
+			savedFlight(450, false),
+			{
+				id: '0b1d2e3f-4a5b-4c6d-8e7f-3f2b8c1e9d4a',
+				departureDate: '2099-08-02',
+				flightNumber: 2222,
+				origin: 'ORD',
+				destination: 'SFO',
+				pqp: 250,
+				pqf: false
+			}
+		];
+		const first = previewOf(text, saved);
+		expect(first.changedFlights.map((entry) => entry.line)).toEqual([2]);
+		expect(first.duplicates.map((entry) => entry.line)).toEqual([3]);
+		expect(first.newFlights.map((entry) => entry.line)).toEqual([4]);
+
+		// Save corrects the changed flight and adds the new one.
+		const corrected = saved.map((entry) => {
+			const change = first.changedFlights.find((changed) => changed.savedId === entry.id);
+			return change ? { ...entry, pqp: change.flight.pqp, pqf: change.flight.pqf } : entry;
+		});
+		const second = previewOf(text, [...corrected, ...savedFrom(first)]);
+		expect(second.newFlights).toEqual([]);
+		expect(second.changedFlights).toEqual([]);
+		expect(second.duplicates.map((entry) => entry.line)).toEqual([2, 3, 4]);
+	});
+
+	it('gives the API updates it accepts, with the saved values as previousPqp and previousPqf', () => {
+		const preview = previewOf(file(posted), [savedFlight(450, false)]);
+		const body: unknown = JSON.parse(
+			JSON.stringify({ flights: [], updates: preview.changedFlights.map(updateJson) })
+		);
+		expect(parseImportJson(body)).toEqual({
+			ok: true,
+			flights: [],
+			activity: [],
+			updates: [{ id: SAVED_ID, pqp: 500, pqf: true, previousPqp: 450, previousPqf: false }]
+		});
+	});
+
+	it('counts the changed flights toward the size of an import', () => {
+		const rows = Array.from({ length: MAX_IMPORT_ITEMS + 1 }, (_, index) =>
+			flight('2099-06-01', `UA ${index + 1} SFO - ORD`)
+		);
+		const saved: SavedFlightKey[] = [
+			{
+				id: SAVED_ID,
+				departureDate: '2099-06-01',
+				flightNumber: 1,
+				origin: 'SFO',
+				destination: 'ORD',
+				pqp: 1,
+				pqf: true
+			}
+		];
+		const preview = previewOf(file(...rows), saved);
+		expect(preview.changedFlights).toHaveLength(1);
+		expect(preview.newFlights).toHaveLength(MAX_IMPORT_ITEMS);
+		expect(preview.tooMany).toBe(true);
+		expect(previewOf(file(...rows.slice(0, -1)), saved).tooMany).toBe(false);
+	});
+
+	it('gives the changed count in the summary', () => {
+		expect(previewSummary(previewOf(file(posted), [savedFlight(450, true)]))).toBe(
+			'Preview ready: 0 new flights, 1 flight whose PQP or PQF changed, 0 duplicate flights, 0 new PQP activity rows, 0 duplicate PQP activity rows and 0 bad rows.'
 		);
 	});
 });

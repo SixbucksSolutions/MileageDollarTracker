@@ -8,10 +8,11 @@ import {
 	IMPORT_CLIENT_MESSAGES,
 	MAX_NAMED_LINES,
 	saveImport,
+	updateJson,
 	type ImportItems,
 	type ImportResult
 } from './import-client.ts';
-import type { PreviewActivity, PreviewFlight } from './import-preview.ts';
+import type { ChangedFlight, PreviewActivity, PreviewFlight } from './import-preview.ts';
 import { PQP_ACTIVITY_MESSAGES } from './pqp-activity-rules.ts';
 
 // Every value is fictional: real airport codes, which the API requires, with made-up flight numbers
@@ -41,7 +42,7 @@ function entry(line: number, flightNumber: number): PreviewFlight {
 const flights = [entry(2, 9999), entry(5, 9998), entry(9, 9997)];
 
 /** The flights alone, as Save sends a file with no new activity. */
-const items: ImportItems = { flights, activity: [] };
+const items: ImportItems = { flights, updates: [], activity: [] };
 
 /** A new activity row of the preview, on the given line of the file. */
 function activityEntry(
@@ -66,6 +67,7 @@ function activityEntry(
 /** Flights and activity rows together. */
 const mixed: ImportItems = {
 	flights: [entry(2, 9999)],
+	updates: [],
 	activity: [activityEntry(3, 605, null, 1), activityEntry(4, 1200, 'Q9')]
 };
 
@@ -127,6 +129,7 @@ describe('saveImport', () => {
 		expect(calls[0].init?.redirect).toBe('manual');
 		expect(JSON.parse(calls[0].init?.body as string)).toEqual({
 			flights: flights.map((item) => item.flight),
+			updates: [],
 			activity: []
 		});
 	});
@@ -137,6 +140,7 @@ describe('saveImport', () => {
 		const body: unknown = JSON.parse(calls[0].init?.body as string);
 		expect(body).toEqual({
 			flights: [mixed.flights[0].flight],
+			updates: [],
 			activity: [
 				{
 					activityDate: '2099-01-04',
@@ -340,7 +344,7 @@ describe('saveImport', () => {
 				duplicates: many.map((_, index) => ({ index, savedId: `saved-${index}` }))
 			})
 		);
-		const result = await saveImport(fn, { flights: many, activity: [] });
+		const result = await saveImport(fn, { flights: many, updates: [], activity: [] });
 		if (result.status !== 'failed') throw new Error('The save was not refused.');
 		expect(result.message).toContain(`Line ${MAX_NAMED_LINES + 1} is already saved.`);
 		expect(result.message).not.toContain(`Line ${MAX_NAMED_LINES + 2} is already saved.`);
@@ -406,7 +410,9 @@ describe('createImportSubmitter', () => {
 			},
 			onSaved: () => Promise.resolve()
 		});
-		expect(await submitter.submit({ flights: [], activity: [] })).toEqual({ status: 'ignored' });
+		expect(await submitter.submit({ flights: [], updates: [], activity: [] })).toEqual({
+			status: 'ignored'
+		});
 		expect(calls).toBe(0);
 	});
 
@@ -419,7 +425,7 @@ describe('createImportSubmitter', () => {
 			},
 			onSaved: () => Promise.resolve()
 		});
-		const activityOnly = { flights: [], activity: mixed.activity };
+		const activityOnly = { flights: [], updates: [], activity: mixed.activity };
 		expect(await submitter.submit(activityOnly)).toEqual({ status: 'done' });
 		expect(sent).toEqual([activityOnly]);
 	});
@@ -506,5 +512,97 @@ describe('createImportSubmitter', () => {
 		await submitter.submit(items);
 		expect(submitter.busy).toBe(false);
 		expect(await submitter.submit(items)).toEqual({ status: 'message', message: 'Refused.' });
+	});
+});
+
+describe('corrections of saved flights (card #66)', () => {
+	const SAVED_ID = '3f2b8c1e-9d4a-4e7b-8a6c-0b1d2e3f4a5b';
+
+	/** A changed flight of the preview, on the given line, whose saved flight had 450 and no PQF. */
+	function changedEntry(line: number, flightNumber: number, savedId = SAVED_ID): ChangedFlight {
+		return { ...entry(line, flightNumber), savedId, savedPqp: 450, savedPqf: false };
+	}
+
+	const withUpdates: ImportItems = {
+		flights: [entry(2, 9999)],
+		updates: [changedEntry(3, 9998)],
+		activity: [activityEntry(4, 605)]
+	};
+
+	it('sends each changed flight as an update, with the saved values as the previous ones', async () => {
+		const { fn, calls } = fakeFetch(jsonAnswer(201));
+		expect(await saveImport(fn, withUpdates)).toEqual({ status: 'ok' });
+		const body: unknown = JSON.parse(calls[0].init?.body as string);
+		expect(body).toMatchObject({
+			flights: [withUpdates.flights[0].flight],
+			updates: [{ id: SAVED_ID, pqp: 500, pqf: true, previousPqp: 450, previousPqf: false }]
+		});
+		expect(updateJson(withUpdates.updates[0])).toEqual({
+			id: SAVED_ID,
+			pqp: 500,
+			pqf: true,
+			previousPqp: 450,
+			previousPqf: false
+		});
+		// The server reads exactly what is sent.
+		expect(parseImportJson(body)).toMatchObject({
+			ok: true,
+			updates: [{ id: SAVED_ID, pqp: 500, pqf: true, previousPqp: 450, previousPqf: false }]
+		});
+	});
+
+	it('names a stale update by its line on a 409, with the message for a changed flight', async () => {
+		const { fn } = fakeFetch(
+			problem(409, {
+				duplicates: [{ index: 0, savedId: 'saved-0' }],
+				activityDuplicates: [],
+				updateConflicts: [
+					{ index: 0, id: SAVED_ID },
+					{ index: 7, id: SAVED_ID }
+				]
+			})
+		);
+		expect(await saveImport(fn, withUpdates)).toEqual({
+			status: 'failed',
+			message: IMPORT_CLIENT_MESSAGES.changed(
+				'Line 2 is already saved. Line 3: the PQP or PQF of the saved flight it corrects changed, or the flight was deleted, after the preview was made. A correction: the PQP or PQF of the saved flight it corrects changed, or the flight was deleted, after the preview was made.'
+			)
+		});
+	});
+
+	it('names an invalid update by its line on a 400', async () => {
+		const { fn } = fakeFetch(
+			problem(400, {
+				invalid: [],
+				invalidActivity: [],
+				invalidUpdates: [
+					{
+						index: 0,
+						detail: IMPORT_MESSAGES.invalidUpdate,
+						errors: { pqp: MESSAGES.pqp, previousPqf: 'Send this field as true or false.' }
+					}
+				]
+			})
+		);
+		expect(await saveImport(fn, withUpdates)).toEqual({
+			status: 'failed',
+			message: IMPORT_CLIENT_MESSAGES.invalid(
+				`Line 3: PQP: ${MESSAGES.pqp} Saved PQF: Send this field as true or false.`
+			)
+		});
+	});
+
+	it('sends corrections alone, so that a file whose flights are all saved can correct them', async () => {
+		const sent: ImportItems[] = [];
+		const submitter = createImportSubmitter({
+			save: (value) => {
+				sent.push(value);
+				return Promise.resolve({ status: 'ok' });
+			},
+			onSaved: () => Promise.resolve()
+		});
+		const updatesOnly = { flights: [], updates: withUpdates.updates, activity: [] };
+		expect(await submitter.submit(updatesOnly)).toEqual({ status: 'done' });
+		expect(sent).toEqual([updatesOnly]);
 	});
 });

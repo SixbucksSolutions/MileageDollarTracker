@@ -3,11 +3,15 @@ import {
 	createFlight,
 	deleteFlight,
 	findSavedDuplicates,
+	findUpdateConflicts,
 	getFlight,
 	importFlights,
 	listFlights,
+	prepareFlightUpdates,
+	readFlightsByIds,
 	updateFlight,
-	type FlightInput
+	type FlightInput,
+	type FlightUpdate
 } from './flights.ts';
 import { startTestDb, type TestDb } from './test-support/miniflare-d1.ts';
 
@@ -768,5 +772,89 @@ describe('importFlights and findSavedDuplicates', () => {
 			numbered(1000).map((input) => input.flightNumber)
 		);
 		expect(await listFlights(db)).toHaveLength(1000);
+	});
+});
+
+describe('prepareFlightUpdates, findUpdateConflicts and readFlightsByIds (card #66)', () => {
+	/** An update of a saved flight of `sample`'s PQP and PQF to the given values. */
+	const correction = (id: string, pqp: number, pqf: boolean): FlightUpdate => ({
+		id,
+		pqp,
+		pqf,
+		previousPqp: sample.pqp,
+		previousPqf: sample.pqf
+	});
+
+	it('prepares nothing for no updates, and finds no conflict', async () => {
+		expect(prepareFlightUpdates(db, [])).toEqual([]);
+		expect(await findUpdateConflicts(db, [])).toEqual([]);
+		expect(await readFlightsByIds(db, [])).toEqual([]);
+	});
+
+	it('changes only the PQP, the PQF and updated_at of each flight named', async () => {
+		const id = await createFlight(db, sample);
+		const otherId = await createFlight(db, { ...sample, flightNumber: 1234, pqp: 5 });
+		await db
+			.prepare(
+				"UPDATE flights SET created_at = '1901-01-01 00:00:00', updated_at = '1901-01-01 00:00:00'"
+			)
+			.run();
+		await db.batch(prepareFlightUpdates(db, [correction(id, 700, false)]));
+		expect(await getFlight(db, id)).toEqual({
+			id,
+			airline: 'UA',
+			currency: 'USD',
+			...sample,
+			pqp: 700,
+			pqf: false
+		});
+		const rows = await db
+			.prepare('SELECT uuid, created_at, updated_at FROM flights')
+			.all<{ uuid: string; created_at: string; updated_at: string }>();
+		const byId = new Map(rows.results.map((row) => [row.uuid, row]));
+		expect(byId.get(id)?.created_at).toBe('1901-01-01 00:00:00');
+		expect(byId.get(id)?.updated_at).not.toBe('1901-01-01 00:00:00');
+		expect(await getFlight(db, otherId)).toMatchObject({ pqp: 5, pqf: true });
+		expect(byId.get(otherId)?.updated_at).toBe('1901-01-01 00:00:00');
+	});
+
+	it('applies each update to its own flight', async () => {
+		const first = await createFlight(db, sample);
+		const second = await createFlight(db, { ...sample, flightNumber: 1234 });
+		await db.batch(
+			prepareFlightUpdates(db, [correction(second, 2, true), correction(first, 1, false)])
+		);
+		expect(await readFlightsByIds(db, [first, second])).toMatchObject([
+			{ id: first, pqp: 1, pqf: false },
+			{ id: second, pqp: 2, pqf: true }
+		]);
+	});
+
+	it.each<[string, Partial<FlightUpdate>]>([
+		['a stale previousPqp', { previousPqp: sample.pqp + 1 }],
+		['a stale previousPqf', { previousPqf: !sample.pqf }]
+	])('finds %s a conflict, and its guard fails the batch and saves nothing', async (_, change) => {
+		const id = await createFlight(db, sample);
+		const otherId = await createFlight(db, { ...sample, flightNumber: 1234 });
+		const updates = [correction(otherId, 1, true), { ...correction(id, 2, false), ...change }];
+		expect(await findUpdateConflicts(db, updates)).toEqual([{ index: 1, id }]);
+		await expect(db.batch(prepareFlightUpdates(db, updates))).rejects.toThrow(/NOT NULL/);
+		expect(await listFlights(db)).toHaveLength(2);
+		expect(await getFlight(db, id)).toMatchObject({ pqp: sample.pqp, pqf: sample.pqf });
+		expect(await getFlight(db, otherId)).toMatchObject({ pqp: sample.pqp, pqf: sample.pqf });
+	});
+
+	it('finds a flight that is gone a conflict, and its guard fails the batch', async () => {
+		const id = await createFlight(db, sample);
+		const goneId = await createFlight(db, { ...sample, flightNumber: 1234 });
+		await deleteFlight(db, goneId);
+		const updates = [correction(goneId, 1, true), correction(id, 2, false)];
+		expect(await findUpdateConflicts(db, updates)).toEqual([{ index: 0, id: goneId }]);
+		await expect(db.batch(prepareFlightUpdates(db, updates))).rejects.toThrow(/NOT NULL/);
+		expect(await listFlights(db)).toEqual([{ id, airline: 'UA', currency: 'USD', ...sample }]);
+	});
+
+	it('throws when a flight to read is missing', async () => {
+		await expect(readFlightsByIds(db, [crypto.randomUUID()])).rejects.toThrow(/cannot be read/);
 	});
 });

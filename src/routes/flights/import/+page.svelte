@@ -1,8 +1,9 @@
 <script lang="ts">
 	// Import flights and PQP activity from United's activity CSV. The file is read in the browser
 	// with `parseActivityCsv` and never leaves it. The preview, from `buildImportPreview`, groups the
-	// rows before anything is saved, and Save sends only the new flights and the new PQP activity
-	// rows, in one `POST` to the bulk import, then goes on to the flight list with fresh data.
+	// rows before anything is saved, and Save sends only the new flights, the corrections of saved
+	// flights whose PQP or PQF changed and the new PQP activity rows, in one `POST` to the bulk
+	// import, then goes on to the flight list with fresh data.
 	// JavaScript is required.
 	import { onMount, tick } from 'svelte';
 	import { goto } from '$app/navigation';
@@ -17,6 +18,7 @@
 		buildImportPreview,
 		fileSizeMessage,
 		previewSummary,
+		type ChangedFlight,
 		type DuplicateActivity,
 		type DuplicateFlight,
 		type ImportPreview,
@@ -37,7 +39,7 @@
 	let busy = $state(false);
 	// The preview is only ever replaced, never changed in place, so it need not be deeply reactive.
 	let preview = $state.raw<ImportPreview | null>(null);
-	/** The four groups' counts, read out by the status line when a preview appears. */
+	/** The groups' counts, read out by the status line when a preview appears. */
 	let summary = $state('');
 	/** True once a Save has gone through, so that Save is not offered again. */
 	let saved = $state(false);
@@ -94,6 +96,7 @@
 		if (!submitter.busy) message = '';
 		const outcome = await submitter.submit({
 			flights: preview.newFlights,
+			updates: preview.changedFlights,
 			activity: preview.newActivity
 		});
 		if (outcome.status === 'saved') {
@@ -143,11 +146,14 @@
 	}
 
 	/** The words of the Save button, naming what it sends. */
-	function saveLabel(flights: number, activity: number): string {
+	function saveLabel(flights: number, changed: number, activity: number): string {
 		const parts = [];
 		if (flights > 0) parts.push(plural(flights, 'new flight', 'new flights'));
+		if (changed > 0)
+			parts.push(plural(changed, 'correction of PQP or PQF', 'corrections of PQP or PQF'));
 		if (activity > 0) parts.push(plural(activity, 'new PQP activity row', 'new PQP activity rows'));
-		return `Save ${parts.join(' and ')}`;
+		const last = parts.pop();
+		return parts.length === 0 ? `Save ${last}` : `Save ${parts.join(', ')} and ${last}`;
 	}
 
 	const pqpFormat = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 });
@@ -155,8 +161,9 @@
 	let expressCount = $derived(
 		preview === null
 			? 0
-			: [...preview.newFlights, ...preview.duplicates].filter((entry) => entry.express !== null)
-					.length
+			: [...preview.newFlights, ...preview.changedFlights, ...preview.duplicates].filter(
+					(entry) => entry.express !== null
+				).length
 	);
 
 	let partnerCount = $derived(
@@ -168,7 +175,9 @@
 	);
 
 	let newCount = $derived(
-		preview === null ? 0 : preview.newFlights.length + preview.newActivity.length
+		preview === null
+			? 0
+			: preview.newFlights.length + preview.changedFlights.length + preview.newActivity.length
 	);
 </script>
 
@@ -180,8 +189,8 @@
 
 <p>
 	Choose the activity CSV from your MileagePlus account. The file is read in this browser and is not
-	uploaded. A preview shows what it holds, and only the new flights and the new PQP activity are
-	sent when you save.
+	uploaded. A preview shows what it holds, and only the new flights, the corrections of saved
+	flights whose PQP or PQF changed and the new PQP activity are sent when you save.
 </p>
 
 <div class="field">
@@ -218,14 +227,53 @@
 		{/if}
 	</section>
 
+	<section aria-labelledby="changed-heading">
+		<h2 id="changed-heading">
+			Flights whose PQP or PQF changed ({formatCount(preview.changedFlights.length)})
+		</h2>
+		{#if preview.changedFlights.length === 0}
+			<p>None.</p>
+		{:else}
+			<p>
+				These match a saved flight on date, flight number and route, and the file posts a different
+				PQP or PQF. Save replaces the saved PQP and PQF with the file's, and changes nothing else.
+			</p>
+			<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+			<div class="scroller" role="region" aria-labelledby="changed-caption" tabindex="0">
+				<table>
+					<caption id="changed-caption">The saved flights Save corrects</caption>
+					<thead>
+						<tr>
+							<th scope="col">Line</th>
+							<th scope="col">Date</th>
+							<th scope="col">Flight</th>
+							<th scope="col">Route</th>
+							<th scope="col">Saved PQP</th>
+							<th scope="col">Posted PQP</th>
+							<th scope="col">Saved PQF</th>
+							<th scope="col">Posted PQF</th>
+							<th scope="col">Carrier in file</th>
+							<th scope="col">Saved flight</th>
+						</tr>
+					</thead>
+					<tbody>
+						{#each preview.changedFlights as entry (entry.line)}
+							{@render changedRow(entry)}
+						{/each}
+					</tbody>
+				</table>
+			</div>
+		{/if}
+	</section>
+
 	<section aria-labelledby="duplicates-heading">
 		<h2 id="duplicates-heading">Duplicate flights ({formatCount(preview.duplicates.length)})</h2>
 		{#if preview.duplicates.length === 0}
 			<p>None.</p>
 		{:else}
 			<p>
-				These match a saved flight, or an earlier row of this file, on date, flight number and
-				route. They are not saved.
+				These match a saved flight with the same PQP and PQF, or an earlier row of this file, on
+				date, flight number and route. They are not saved.
 			</p>
 			{@render flights(
 				preview.duplicates,
@@ -324,13 +372,17 @@
 		<p>The rows were saved. Open the flight list to see the flights.</p>
 	{:else if preview.tooMany}
 		<p class="error" role="alert">
-			The file has more than {formatCount(MAX_IMPORT_ITEMS)} new flights and PQP activity rows, which
-			is more than one import holds, so it cannot be saved.
+			The file has more than {formatCount(MAX_IMPORT_ITEMS)} new flights, corrections and PQP activity
+			rows, which is more than one import holds, so it cannot be saved.
 		</p>
 	{:else if newCount > 0}
 		<p>
 			<button type="button" bind:this={saveButton} disabled={busy || !ready} onclick={save}>
-				{saveLabel(preview.newFlights.length, preview.newActivity.length)}
+				{saveLabel(
+					preview.newFlights.length,
+					preview.changedFlights.length,
+					preview.newActivity.length
+				)}
 			</button>
 		</p>
 	{:else}
@@ -395,6 +447,21 @@
 			</tbody>
 		</table>
 	</div>
+{/snippet}
+
+{#snippet changedRow(entry: ChangedFlight)}
+	<tr>
+		<th scope="row">{entry.line}</th>
+		<td>{entry.flight.departureDate}</td>
+		<td>{flightName(entry)}</td>
+		<td>{entry.flight.origin} to {entry.flight.destination}</td>
+		<td>{formatCount(entry.savedPqp)}</td>
+		<td>{formatCount(entry.flight.pqp)}</td>
+		<td>{entry.savedPqf ? 'Yes' : 'No'}</td>
+		<td>{entry.flight.pqf ? 'Yes' : 'No'}</td>
+		<td>{carrierNote(entry)}</td>
+		<td><a href={resolve('/flights/[id]', { id: entry.savedId })}>The saved flight</a></td>
+	</tr>
 {/snippet}
 
 {#snippet activityRows(
