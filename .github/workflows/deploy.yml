@@ -32,9 +32,16 @@
 # takes its default answer or fails.
 #
 # Inputs:
-#   secrets.CLOUDFLARE_API_TOKEN   Secret. Needs Workers > Admin, D1 > Write and Account Settings
+#   secrets.CLOUDFLARE_API_TOKEN   Secret of the "production" environment, which is limited to
+#                                  main. Needs Workers > Admin, D1 > Write and Account Settings
 #                                  > Read, which the project's one token holds (see provision.yml).
 #   vars.CLOUDFLARE_ACCOUNT_ID     Repository variable. Not a secret.
+#
+# The deploy job names "environment: production", so that GitHub gives the token only to a run
+# from main. The "if" check below is a second guard, not the boundary: a branch carries its own
+# copy of this file, which can drop the check, but it cannot make the environment release its
+# secrets to a branch. The "checks" job calls ci.yml, which reads no secret, so it names no
+# environment and passes none ("secrets: inherit" appears nowhere).
 #
 # Rules this workflow MUST keep, from AGENTS.md:
 #   - It MUST run only on a push to main or a manual dispatch. It MUST NOT run on pull_request or
@@ -80,6 +87,10 @@ jobs:
     # branch runs that branch's copy of this file, which can remove the check, so it is not a
     # boundary against anyone who can push a branch.
     if: github.ref == 'refs/heads/main'
+    # The token is a secret of this environment, which is limited to main. The job MUST name it.
+    # Only this job and the "provision" job in provision.yml name it, because they are the only
+    # jobs that read a secret.
+    environment: production
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
