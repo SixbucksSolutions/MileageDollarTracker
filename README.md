@@ -76,7 +76,7 @@ Decided 2026-12-08:
 | Sign-in | Cloudflare Access with Google login, in front of every route |
 | Tooling | SvelteKit 3 with `@sveltejs/adapter-cloudflare`, and Cloudflare's `cf` CLI rather than `wrangler`, which Cloudflare's docs now describe as replaced (added 2026-12-09) |
 | Deploys | GitHub Actions only, with the Cloudflare token kept as a secret of the `production` environment, limited to `main` |
-| API | A JSON API under `/api/<version>/`, where the version is the date its contract was set, such as `/api/2026-12-11/` (Terry, 2026-12-09: "date rev the API. /api/YYYY-MM-DD/..."), with HTTP verbs on resources: `GET` and `POST .../flights`, `GET`, `PUT` and `DELETE .../flights/<id>`, `POST .../flights/imports` for a bulk import, and `GET` and `POST .../pqp-activity` with `GET`, `PUT` and `DELETE .../pqp-activity/<id>`. A new method or a breaking change MUST get a new date, and a deployed version's contract MUST NOT change in a way that breaks a caller. A backwards-compatible change, such as a new optional field, keeps the date (Terry, 2026-12-09: "Only bump date on new methods or breaking changes, backwards compat can keep same date"). The pages write through it, and later work such as the import and the export builds on it (Terry, 2026-12-09: "Let's pull API enhancements in as early as possible, a lot of work falls out of that"). It sits behind the same Access check as every page |
+| API | A JSON API under `/api/<version>/`, where the version is the date its contract was set, such as `/api/2026-12-11/` (Terry, 2026-12-09: "date rev the API. /api/YYYY-MM-DD/..."), with HTTP verbs on resources: `GET` and `POST .../flights`, `GET`, `PUT` and `DELETE .../flights/<id>`, `POST .../flights/imports` for a bulk import, and `GET` and `POST .../pqp-activity` with `GET`, `PUT` and `DELETE .../pqp-activity/<id>`, and `GET .../years` and `GET .../years/<yyyy>`. A new method or a breaking change MUST get a new date, and a deployed version's contract MUST NOT change in a way that breaks a caller. A backwards-compatible change, such as a new optional field, keeps the date (Terry, 2026-12-09: "Only bump date on new methods or breaking changes, backwards compat can keep same date"). The pages write through it, and later work such as the import and the export builds on it (Terry, 2026-12-09: "Let's pull API enhancements in as early as possible, a lot of work falls out of that"). It sits behind the same Access check as every page |
 | Browser | JavaScript is required, through v1.0 (Terry, 2026-12-09: "let's require JS for v1.0. as I'm the only user it's very safe. Simplifies a lot"). Pages need not work without it, and show a notice when it is off. The browsers are current Chrome on Terry's PC and Chrome on iOS 27.2, which runs Safari's engine, on an iPhone 16 Pro (402 by 874 CSS pixels in portrait, at 3 device pixels per CSS pixel), and the app is built for ECMAScript 2025 and refuses an older browser with a notice (Terry, 2026-12-09: "Not just ANY JS but recent JS"). The server still checks every request in full, because a request does not have to come from the app's own pages |
 
 **Why Cloudflare over AWS serverless:** the app has one user and a few dozen visits a year, so load
@@ -173,8 +173,30 @@ for status in 2027, and 2027 activity, for status in 2028, each from United's ow
 `src/lib/qualification-years.ts` checks it whenever it is imported, `vite.config.ts` included, and
 holds the tiers, Silver then Gold. `src/lib/year-standing.ts` groups flights and PQP activity by
 calendar year and works out each year's totals, with PQP in whole tenths, and its standing in each
-tier: met or not, by which path, and by how much each threshold is exceeded or short. No page or API
-route uses them yet.
+tier: met or not, by which path, and by how much each threshold is exceeded or short. The years API
+below uses them.
+
+The years API (card #56) serves `GET /api/2026-12-11/years`, every activity year that has a flight,
+a PQP activity row or an entry in the thresholds file, newest first, and `GET
+/api/2026-12-11/years/<yyyy>` for one year; both are read-only, so any other method is a 405 with
+`Allow`, and a year that is not four digits, or has none of the three, is a 404. A year is
+`{ "activityYear", "asOf", "thresholds", "totals", "tiers", "flownTiers" }`. A booked flight is a
+saved flight whose departure date is after today, and a flight dated today is flown; today is the
+date in UTC on the Worker's clock, given as `asOf`, and an activity row is never booked, so one
+dated after today counts as it is. No time zone is configured, so on a US evening, when UTC's date
+is already tomorrow, a flight dated tomorrow counts as flown a few hours early; that moves it only
+between the flown and booked totals and the flown standing, never the headline, which counts both.
+v0.06's pace MAY choose a configured zone or the browser's date (the architect, 2026-12-10). `thresholds` is `{ statusYear, source, checked }` from the file,
+or null when it has no entry for the year, and then `tiers` and `flownTiers` are empty. `totals`
+gives `flown` and `booked` flights apart and `flights`, their sum, each
+`{ pqp, pqf, flights, unitedFlights }`, then `activity` (`{ pqp, pqf, rows }`), and the two sums the
+standings compare, `all` and `flownAndActivity` (`{ pqp, pqf, unitedFlights }`). `tiers` is the
+headline standing in each tier, which counts flown and booked flights together, as Terry counts
+them, and `flownTiers` the standing on flown flights and activity alone; each tier is
+`{ tier, name, met, path, pqp, combined, unitedFlights }`, each margin `{ required, difference,
+met }`, where `difference` is the total less the threshold. PQP is a JSON number of PQP, as the PQP
+activity resource gives it, converted from exact tenths. `src/lib/server/years.ts` reads the rows
+and calls `yearReport` and `yearReports` in `src/lib/year-standing.ts`, and the years page of card #57 will use it.
 
 v0.01, Skeleton and sign-in, was demonstrated on 2026-12-09: Terry signed in with Google and
 the deployed page showed schema version 1.

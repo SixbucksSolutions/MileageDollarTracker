@@ -15,9 +15,19 @@
 //   year of its date. `groupByYear` is the only place that decides this.
 // - Every saved flight is United or United Express, because the import refuses or reroutes any
 //   other carrier, so a United-operated flight is any of the year's flights that earned PQP or PQF.
-//   A partner flight is PQP activity, not a flight, and does not count toward the minimum.
+//   An award flight that earns PQP is counted too, by Terry's choice on 2026-12-10, even though
+//   United's terms (qualify.html) say "Members must fly at least four paid flight segments operated
+//   by United or United Express® during a calendar year to qualify for any Premier status." His
+//   reason: he takes far more paid flights than award flights. A partner flight is PQP activity, not a flight, and does not count toward the minimum.
 // - A tier is met when the year has its minimum of United-operated flights and meets either path:
 //   the PQP threshold alone, or the combined path's lower PQP and its PQF, where the year has one.
+// - A booked flight is a saved flight whose departure date is after today, and a flown flight is
+//   any other, so a flight dated today is flown. Today is a parameter, `YYYY-MM-DD`, that the caller
+//   supplies, so that these functions read no clock. An activity row is never booked: one dated
+//   after today counts as it is, in both standings.
+// - `yearReport` gives two standings in each tier: the headline, which counts flown and booked
+//   flights together, as Terry counts them (2026-12-10: "booked flights are 98% likely to happen so
+//   I price them in"), and a second that counts flown flights and activity alone.
 // - This file MUST stay usable from both the client and the server, so it MUST NOT import anything
 //   from `src/lib/server/`, nor `flight-rules.ts`, which would bring the airport table with it.
 import { TIERS, type QualificationYear, type TierId } from './qualification-years.ts';
@@ -269,5 +279,148 @@ export function yearStandings(
 			const rows = grouped.get(year);
 			const entry = years.find((candidate) => candidate.activityYear === year) ?? null;
 			return yearStanding(year, rows?.flights ?? [], rows?.activity ?? [], entry);
+		});
+}
+
+/** A group of flights' totals. Every PQP is in tenths. */
+export interface FlightTotals {
+	pqpTenths: number;
+	pqf: number;
+	/** The flights, whether they earned anything or not. */
+	flights: number;
+	/** The flights that earned PQP or PQF. */
+	unitedFlights: number;
+}
+
+/** A year's activity rows' totals. Every PQP is in tenths. */
+export interface ActivityTotals {
+	pqpTenths: number;
+	pqf: number;
+	rows: number;
+}
+
+/** What a standing compares with the thresholds. Every PQP is in tenths. */
+export interface CountedTotals {
+	pqpTenths: number;
+	pqf: number;
+	unitedFlights: number;
+}
+
+/** A year's totals with its flown and booked flights apart. */
+export interface ReportTotals {
+	/** Flights dated today or earlier. */
+	flown: FlightTotals;
+	/** Flights dated after today. */
+	booked: FlightTotals;
+	/** Flown and booked flights together. */
+	flights: FlightTotals;
+	activity: ActivityTotals;
+	/** Flown flights and activity: what `flownTiers` compares. */
+	flownAndActivity: CountedTotals;
+	/** Every flight and activity: what `tiers` compares. */
+	all: CountedTotals;
+}
+
+/** One activity year's totals and its two standings in each tier, as of a given day. */
+export interface YearReport {
+	/** The activity year: the calendar year the flights and activity fall in. */
+	year: number;
+	/** The day, `YYYY-MM-DD`, that flown and booked flights were told apart on. */
+	asOf: string;
+	/** Where the year's thresholds came from, or null when the file has no entry for the year. */
+	thresholds: YearStanding['thresholds'];
+	totals: ReportTotals;
+	/** The headline standing, flown and booked flights counted together; none without thresholds. */
+	tiers: TierStanding[];
+	/** The standing of flown flights and activity alone; none without thresholds. */
+	flownTiers: TierStanding[];
+}
+
+/** True when a flight is booked: its departure date is after `today`. A flight dated today is flown. */
+export function isBooked(flight: StandingFlight, today: string): boolean {
+	return flight.departureDate > today;
+}
+
+function checkToday(today: string): void {
+	try {
+		yearOf(today);
+	} catch {
+		throw new RangeError(`Today, ${JSON.stringify(today)}, is not written as YYYY-MM-DD.`);
+	}
+}
+
+function flightTotals(totals: YearTotals): FlightTotals {
+	return {
+		pqpTenths: totals.flightPqpTenths,
+		pqf: totals.flightPqf,
+		flights: totals.flights,
+		unitedFlights: totals.unitedFlights
+	};
+}
+
+function counted(totals: YearTotals): CountedTotals {
+	return { pqpTenths: totals.pqpTenths, pqf: totals.pqf, unitedFlights: totals.unitedFlights };
+}
+
+/**
+ * One year's report as of `today`: its totals with flown and booked flights apart, its headline
+ * standing in each tier, which counts both, and its standing on flown flights and activity alone.
+ * The rows and `entry` MUST fall in `year`, as `yearStanding` requires, and `today` MUST be written
+ * as `YYYY-MM-DD`, or it throws.
+ */
+export function yearReport(
+	year: number,
+	flights: readonly StandingFlight[],
+	activity: readonly StandingActivity[],
+	entry: QualificationYear | null,
+	today: string
+): YearReport {
+	checkToday(today);
+	const flown = flights.filter((flight) => !isBooked(flight, today));
+	const booked = flights.filter((flight) => isBooked(flight, today));
+
+	const headline = yearStanding(year, flights, activity, entry);
+	const flownStanding = yearStanding(year, flown, activity, entry);
+
+	return {
+		year,
+		asOf: today,
+		thresholds: headline.thresholds,
+		totals: {
+			flown: flightTotals(flownStanding.totals),
+			booked: flightTotals(yearTotals(booked, [])),
+			flights: flightTotals(headline.totals),
+			activity: {
+				pqpTenths: headline.totals.activityPqpTenths,
+				pqf: headline.totals.activityPqf,
+				rows: activity.length
+			},
+			flownAndActivity: counted(flownStanding.totals),
+			all: counted(headline.totals)
+		},
+		tiers: headline.tiers,
+		flownTiers: flownStanding.tiers
+	};
+}
+
+/**
+ * The report of every year that has a flight, an activity row or an entry in `years`, as of
+ * `today`, sorted by year, as `yearStandings` sorts them.
+ */
+export function yearReports(
+	flights: readonly StandingFlight[],
+	activity: readonly StandingActivity[],
+	years: readonly QualificationYear[],
+	today: string
+): YearReport[] {
+	checkToday(today);
+	const grouped = new Map(groupByYear(flights, activity).map((rows) => [rows.year, rows]));
+	const allYears = new Set([...grouped.keys(), ...years.map((entry) => entry.activityYear)]);
+	return [...allYears]
+		.sort((a, b) => a - b)
+		.map((year) => {
+			const rows = grouped.get(year);
+			const entry = years.find((candidate) => candidate.activityYear === year) ?? null;
+			return yearReport(year, rows?.flights ?? [], rows?.activity ?? [], entry, today);
 		});
 }

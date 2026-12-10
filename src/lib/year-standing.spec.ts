@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { validateQualificationYears, type QualificationYear } from './qualification-years.ts';
 import {
 	groupByYear,
+	isBooked,
 	yearOf,
+	yearReport,
+	yearReports,
 	yearStanding,
 	yearStandings,
 	yearTotals,
@@ -304,5 +307,108 @@ describe('yearStandings', () => {
 
 	it('gives nothing for no rows and no entries', () => {
 		expect(yearStandings([], [], [])).toEqual([]);
+	});
+});
+
+// A fictional today, between the fictional flights below.
+const TODAY = '2099-06-15';
+
+describe('isBooked', () => {
+	it('counts a flight after today as booked, and one on or before today as flown', () => {
+		expect(isBooked(flight('2099-06-16', 0), TODAY)).toBe(true);
+		expect(isBooked(flight('2099-06-15', 0), TODAY)).toBe(false);
+		expect(isBooked(flight('2099-06-14', 0), TODAY)).toBe(false);
+		expect(isBooked(flight('2100-01-01', 0), TODAY)).toBe(true);
+	});
+});
+
+describe('yearReport', () => {
+	const flights = [
+		flight('2099-03-01', 600, true),
+		// Today: flown.
+		flight('2099-06-15', 200),
+		flight('2099-09-01', 700, true),
+		flight('2099-12-31', 0)
+	];
+	// The second row is after today and counts as it is: activity is never booked.
+	const rows = [activity('2099-02-01', 125), activity('2099-11-01', 50)];
+
+	it('gives flown and booked flights apart, and their sums', () => {
+		const report = yearReport(2099, flights, rows, YEAR_2099, TODAY);
+		expect(report.year).toBe(2099);
+		expect(report.asOf).toBe(TODAY);
+		expect(report.totals).toEqual({
+			flown: { pqpTenths: 8000, pqf: 1, flights: 2, unitedFlights: 2 },
+			booked: { pqpTenths: 7000, pqf: 1, flights: 2, unitedFlights: 1 },
+			flights: { pqpTenths: 15000, pqf: 2, flights: 4, unitedFlights: 3 },
+			activity: { pqpTenths: 175, pqf: 0, rows: 2 },
+			flownAndActivity: { pqpTenths: 8175, pqf: 1, unitedFlights: 2 },
+			all: { pqpTenths: 15175, pqf: 2, unitedFlights: 3 }
+		});
+	});
+
+	it('counts booked flights in the headline standing and not in the flown standing', () => {
+		const report = yearReport(2099, flights, rows, YEAR_2099, TODAY);
+		expect(report.tiers.map((tier) => [tier.tier, tier.met, tier.path])).toEqual([
+			['silver', true, 'pqp'],
+			['gold', false, null]
+		]);
+		expect(report.tiers[0].pqp.differenceTenths).toBe(5175);
+		expect(report.tiers[1].pqp.differenceTenths).toBe(-4825);
+		expect(report.tiers[1].unitedFlights).toEqual({ required: 3, difference: 0, met: true });
+
+		expect(report.flownTiers.map((tier) => [tier.tier, tier.met, tier.path])).toEqual([
+			['silver', false, null],
+			['gold', false, null]
+		]);
+		expect(report.flownTiers[0].pqp.differenceTenths).toBe(-1825);
+		expect(report.flownTiers[0].combined?.pqp.met).toBe(true);
+		expect(report.flownTiers[0].combined?.pqf.difference).toBe(-9);
+		expect(report.flownTiers[1].unitedFlights.difference).toBe(-1);
+	});
+
+	it('gives the same headline as yearStanding', () => {
+		const report = yearReport(2099, flights, rows, YEAR_2099, TODAY);
+		const standing = yearStanding(2099, flights, rows, YEAR_2099);
+		expect(report.tiers).toEqual(standing.tiers);
+		expect(report.thresholds).toEqual(standing.thresholds);
+	});
+
+	it('counts every flight as flown once today is past them, and as booked before them', () => {
+		const after = yearReport(2099, flights, rows, YEAR_2099, '2100-01-01');
+		expect(after.totals.booked.flights).toBe(0);
+		expect(after.flownTiers).toEqual(after.tiers);
+
+		const before = yearReport(2099, flights, rows, YEAR_2099, '2098-12-31');
+		expect(before.totals.flown.flights).toBe(0);
+		expect(before.totals.flownAndActivity).toEqual({ pqpTenths: 175, pqf: 0, unitedFlights: 0 });
+	});
+
+	it('gives a year with no entry its totals and no tiers', () => {
+		const report = yearReport(2099, flights, rows, null, TODAY);
+		expect(report.thresholds).toBeNull();
+		expect(report.tiers).toEqual([]);
+		expect(report.flownTiers).toEqual([]);
+		expect(report.totals.all.pqpTenths).toBe(15175);
+	});
+
+	it('refuses a today that is not written as YYYY-MM-DD', () => {
+		expect(() => yearReport(2099, flights, rows, YEAR_2099, '2099-6-15')).toThrow(RangeError);
+		expect(() => yearReports([], [], [], '')).toThrow(RangeError);
+	});
+});
+
+describe('yearReports', () => {
+	it('gives every year with rows or an entry, sorted, each as of today', () => {
+		const reports = yearReports(
+			[flight('2100-03-01', 500, true), flight('2099-03-01', 700, true)],
+			[activity('2098-11-01', 15)],
+			fictionalYears(),
+			TODAY
+		);
+		expect(reports.map((report) => report.year)).toEqual([2098, 2099, 2100, 2101]);
+		expect(reports.map((report) => report.tiers.length)).toEqual([0, 2, 0, 2]);
+		expect(reports.map((report) => report.totals.booked.flights)).toEqual([0, 0, 1, 0]);
+		expect(reports.every((report) => report.asOf === TODAY)).toBe(true);
 	});
 });
