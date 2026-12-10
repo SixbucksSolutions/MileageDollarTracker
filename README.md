@@ -208,9 +208,10 @@ retired, because the app's pages were their only caller, and answer 404 like any
 app does not serve.
 
 A PQP activity row is `{ "id", "activityDate", "description", "pqp", "pqf" }`: `pqp` is a JSON
-number of PQP with at most one decimal place, converted from the stored tenths, and `pqf` is the
-JSON number 0 or 1. A `POST` or `PUT` takes the same fields, and ignores an `id`. Its `pqp` is a
-JSON number other than 0, with at most one decimal place and at most 1,000,000 either way. Its `pqf`
+number of PQP whose value has at most one decimal place, converted from the stored tenths, and `pqf`
+is the JSON number 0 or 1. A `POST` or `PUT` takes the same fields, and ignores an `id`. Its `pqp` is
+a JSON number other than 0, whose value has at most one decimal place (`12.50` is read as 12.5), and
+at most 1,000,000 either way. Its `pqf`
 is 0 or 1, and a missing or `null` one is 0; a boolean is refused, and so is any other key. The
 rules are those of `src/lib/pqp-activity-rules.ts`, a body is read by `src/lib/pqp-activity-json.ts`,
 a `GET` of the collection lists the newest activity date first, a `POST` answers 201 with a

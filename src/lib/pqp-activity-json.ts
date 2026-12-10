@@ -3,8 +3,8 @@
 // RFC 2119 keywords; the capitals are load-bearing.
 //
 // - The values are typed in JSON: `activityDate` and `description` are JSON strings, `pqp` is a
-//   JSON number of PQP with at most one decimal place, not tenths, and `pqf` is the JSON number 0
-//   or 1. A value of the wrong type is refused with a message for its field, and nothing is
+//   JSON number of PQP, not tenths, whose value has at most one decimal place (`12.50` is read as
+//   12.5, and `12.25` is refused), and `pqf` is the JSON number 0 or 1. A value of the wrong type is refused with a message for its field, and nothing is
 //   converted: `"12.5"` is not 12.5, and `true` is not 1.
 // - `pqf` is optional: a missing or `null` one is 0. The other three are required, and a missing or
 //   `null` one is refused.
