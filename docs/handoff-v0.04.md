@@ -10,11 +10,9 @@ RFC 2119 keywords; the capitals are load-bearing.
 
 ## Where things stand
 
-- **v0.03, History import, is done and waits on Terry's approval.** Epic #4 and stories #41 to #49
-  are in Ready For Review, each with a comment saying what was checked, and the dev lead's epic
-  report is a comment on #4. Terry imported his real history on the deployed app on 2026-12-10, and
-  a second import of the same file saved nothing. If #4 is not yet in Completed, the architect
-  SHOULD remind him once, and MUST NOT move it.
+- **v0.03, History import, is done and closed.** Terry imported his real history on the deployed
+  app on 2026-12-10, a second import of the same file saved nothing, and he moved epic #4 and
+  stories #41 to #49 to Completed the same day. The dev lead's epic report is a comment on #4.
 - **`main` is at the commit that adds this file**, with no open PRs. Schema version 5. The API's
   date is `2026-12-10`; `2026-12-09` is retired and answers 404.
 - **The v0.03 dev lead is archived**, and its worktree removed. The host has only `main` checked
