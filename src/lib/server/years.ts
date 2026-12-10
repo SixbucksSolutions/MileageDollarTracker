@@ -1,4 +1,5 @@
-// Each qualification year's report, read from the database: the years API and the years page use it.
+// Each qualification year's report, read from the database: the years API uses it, and the years page of card
+// #57 will.
 //
 // RFC 2119 keywords; the capitals are load-bearing.
 //
@@ -17,7 +18,7 @@
 //   MUST NOT be renamed, removed or given another type under that date. PQP is a JSON number of
 //   PQP with at most one decimal place, converted from the exact tenths by `pqpFromTenths`, as the
 //   PQP activity resource shows it, so that the API speaks of PQP one way throughout. A caller that
-//   adds PQP SHOULD add the tenths of `yearReport`, as the years page does, and not these numbers.
+//   adds PQP SHOULD add the tenths of `yearReport`, as the years page of card #57 will, and not these numbers.
 import { pqpFromTenths } from '#lib/pqp-activity-rules.ts';
 import { QUALIFICATION_YEARS, type QualificationYear } from '#lib/qualification-years.ts';
 import {
@@ -99,13 +100,16 @@ export async function getYearReport(
 	year: number,
 	options: YearsOptions = {}
 ): Promise<YearReport | null> {
-	// The dates are `YYYY-MM-DD`, so a year's rows are those from its first day to the next year's.
-	const from = `${String(year).padStart(4, '0')}-01-01`;
-	const to = `${String(year + 1).padStart(4, '0')}-01-01`;
+	// The dates are `YYYY-MM-DD`, so a year's rows are those from its first day to its last, both
+	// within the year. The bounds MUST stay within the year, because the next year's first day,
+	// `10000-01-01` after 9999, would sort before every date of 9999 as text.
+	const yyyy = String(year).padStart(4, '0');
+	const from = `${yyyy}-01-01`;
+	const to = `${yyyy}-12-31`;
 	const rows = await readRows(
 		db,
-		db.prepare(`${flightQuery} WHERE departure_date >= ? AND departure_date < ?`).bind(from, to),
-		db.prepare(`${activityQuery} WHERE activity_date >= ? AND activity_date < ?`).bind(from, to)
+		db.prepare(`${flightQuery} WHERE departure_date BETWEEN ? AND ?`).bind(from, to),
+		db.prepare(`${activityQuery} WHERE activity_date BETWEEN ? AND ?`).bind(from, to)
 	);
 	const entry =
 		(options.years ?? QUALIFICATION_YEARS).find((each) => each.activityYear === year) ?? null;

@@ -123,8 +123,13 @@ describe('getYearReport', () => {
 
 	it('gives the same report as the list', async () => {
 		await seed();
+		// The last year a date can have, whose next year's first day would sort before it as text.
+		await createPqpActivity(db, activity('9999-06-01', 20));
+		await createFlight(db, flight('9999-12-31', 100, true));
 		const listed = await listYearReports(db, { today: TODAY, years: YEARS });
-		for (const year of [2098, 2099, 2100, 2101]) {
+		expect(listed[0].year).toBe(9999);
+		expect(listed[0].totals.all.pqpTenths).toBe(1020);
+		for (const year of [2098, 2099, 2100, 2101, 9999]) {
 			expect(await getYearReport(db, year, { today: TODAY, years: YEARS })).toEqual(
 				listed.find((report) => report.year === year)
 			);
@@ -152,6 +157,23 @@ describe('getYearReport', () => {
 		const report = await getYearReport(db, 2101, { today: TODAY, years: YEARS });
 		expect(report?.totals.all).toEqual({ pqpTenths: 0, pqf: 0, unitedFlights: 0 });
 		expect(report?.tiers.map((tier) => tier.pqp.differenceTenths)).toEqual([-10000, -20000]);
+	});
+
+	it('counts an activity row’s PQF in both standings’ totals', async () => {
+		await createFlight(db, flight('2099-03-01', 600, true));
+		await createFlight(db, flight('2099-09-01', 700, true));
+		await createPqpActivity(db, {
+			activityDate: '2099-04-01',
+			description: 'Fictional partner flight GRU-JNB',
+			pqpTenths: 333,
+			pqf: true
+		});
+		const report = await getYearReport(db, 2099, { today: TODAY, years: YEARS });
+		expect(report?.totals.activity).toEqual({ pqpTenths: 333, pqf: 1, rows: 1 });
+		expect(report?.totals.flownAndActivity.pqf).toBe(2);
+		expect(report?.totals.all.pqf).toBe(3);
+		expect(report?.flownTiers[0].combined?.pqf.difference).toBe(-8);
+		expect(report?.tiers[0].combined?.pqf.difference).toBe(-7);
 	});
 
 	it('gives null for a year with nothing', async () => {

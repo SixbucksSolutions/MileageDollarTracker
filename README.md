@@ -193,7 +193,7 @@ them, and `flownTiers` the standing on flown flights and activity alone; each ti
 `{ tier, name, met, path, pqp, combined, unitedFlights }`, each margin `{ required, difference,
 met }`, where `difference` is the total less the threshold. PQP is a JSON number of PQP, as the PQP
 activity resource gives it, converted from exact tenths. `src/lib/server/years.ts` reads the rows
-and calls `yearReport` and `yearReports` in `src/lib/year-standing.ts`, and the years page uses it.
+and calls `yearReport` and `yearReports` in `src/lib/year-standing.ts`, and the years page of card #57 will use it.
 
 v0.01, Skeleton and sign-in, was demonstrated on 2026-12-09: Terry signed in with Google and
 the deployed page showed schema version 1.
