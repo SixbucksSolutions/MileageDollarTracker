@@ -4,10 +4,9 @@
 // RFC 2119 keywords; the capitals are load-bearing.
 //
 // - The body is `{ "flights": [ ... ], "activity": [ ... ], "updates": [ ... ] }`. Each flight is
-//   read by
-//   `parseFlightJson`, exactly as a `POST` of one flight is, and each activity row by
-//   `parsePqpActivityJson`, exactly as a `POST` of one row is, so that neither can drift apart. Any
-//   other key of the body MUST be refused.
+//   read by `parseFlightJson`, exactly as a `POST` of one flight is, and each activity row by
+//   `parsePqpActivityJson`, exactly as a `POST` of one row is, so that neither can drift apart.
+//   Any other key of the body MUST be refused.
 // - `flights` is required and MAY be empty. `activity` and `updates` are optional, and a missing or
 //   `null` one is an empty list, so that a body that was valid before either existed still is.
 //   Together the three MUST hold at least one item and at most `MAX_IMPORT_ITEMS`.
@@ -43,8 +42,8 @@ import { pqpFromTenths, type PqpActivityFields } from './pqp-activity-rules.ts';
 import { isLowerCaseUuidV4 } from './uuid.ts';
 
 /**
- * The most items, flights, activity rows and updates together, that one import holds. Terry's history is a
- * few hundred items, so it fits in one import with room to spare.
+ * The most items, flights, activity rows and updates together, that one import holds. Terry's
+ * history is a few hundred items, so it fits in one import with room to spare.
  */
 export const MAX_IMPORT_ITEMS = 1000;
 

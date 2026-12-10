@@ -565,7 +565,7 @@ describe('corrections of saved flights (card #66)', () => {
 		expect(await saveImport(fn, withUpdates)).toEqual({
 			status: 'failed',
 			message: IMPORT_CLIENT_MESSAGES.changed(
-				'Line 2 is already saved. Line 3: the saved flight it corrects was changed or deleted after the preview was made. A correction: the saved flight it corrects was changed or deleted after the preview was made.'
+				'Line 2 is already saved. Line 3: the PQP or PQF of the saved flight it corrects changed, or the flight was deleted, after the preview was made. A correction: the PQP or PQF of the saved flight it corrects changed, or the flight was deleted, after the preview was made.'
 			)
 		});
 	});

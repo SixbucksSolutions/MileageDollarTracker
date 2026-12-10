@@ -340,7 +340,7 @@ describe('corrections of saved flights against the API (card #66)', () => {
 		expect(await saveImport(apiFetch, withActivity)).toEqual({
 			status: 'failed',
 			message: IMPORT_CLIENT_MESSAGES.changed(
-				'Line 2: the saved flight it corrects was changed or deleted after the preview was made.'
+				'Line 2: the PQP or PQF of the saved flight it corrects changed, or the flight was deleted, after the preview was made.'
 			)
 		});
 		expect(await listFlights(db)).toEqual([{ ...saved, pqp: 2 }]);

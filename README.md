@@ -227,8 +227,9 @@ between the new and the duplicate flights. The rule, which `src/lib/import-previ
   PQP, its PQF and its `updated_at`, so a cabin, fare class, price or flown miles entered by hand
   stay.
 - Importing the same file again saves nothing, because the corrected flights now match. A flight
-  edited or deleted after the preview makes Save fail with a 409 that names its line and saves
-  nothing.
+  whose PQP or PQF was changed, or that was deleted, after the preview makes Save fail with a 409
+  that names its line and saves nothing. An edit after the preview that leaves the PQP and PQF as
+  they were does not stop the correction.
 
 The qualification-year thresholds (card #51) are in `src/lib/qualification-years.json`, with one
 entry per activity year, as "The qualification-year thresholds" below says. It holds 2026 activity,

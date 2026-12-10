@@ -10,8 +10,8 @@
 //   so that the server refuses the import if more have been saved since (card #64). Each changed
 //   flight is sent as an update of the saved flight it matched, with the file's PQP and PQF and,
 //   as `previousPqp` and `previousPqf`, the saved values the preview saw, so that the server
-//   refuses the import if the flight has been changed or deleted since (card #66). The import is
-//   all or nothing on the server, so a refusal saves nothing.
+//   refuses the import if the flight's PQP or PQF has changed, or the flight has been deleted,
+//   since (card #66). The import is all or nothing on the server, so a refusal saves nothing.
 // - A function here takes the `fetch` to use and never throws, as in `flight-client.ts`: a
 //   network failure, an error answer and an answer the app does not understand are each a result
 //   with a message to show.
@@ -45,7 +45,7 @@ export const IMPORT_CLIENT_MESSAGES = {
 	duplicates: (list: string) =>
 		`Some rows are already saved, so nothing was saved. ${list} Reload the page and choose the file again to see the current preview.`,
 	changed: (list: string) =>
-		`Some saved flights were changed or deleted after the preview was made, so nothing was saved. ${list} Reload the page and choose the file again to see the current preview.`,
+		`The PQP or PQF of some saved flights changed, or the flights were deleted, after the preview was made, so nothing was saved. ${list} Reload the page and choose the file again to see the current preview.`,
 	saved:
 		'The rows were saved, but the flight list did not open. Open the flight list from the link on this page.'
 } as const;
@@ -158,7 +158,7 @@ function duplicateSentences(kind: Kind, duplicates: Record<string, unknown>[]): 
 function conflictSentences(kind: Kind, conflicts: Record<string, unknown>[]): string[] {
 	return conflicts.map(
 		(entry) =>
-			`${lineName(kind, entry.index)}: the saved flight it corrects was changed or deleted after the preview was made.`
+			`${lineName(kind, entry.index)}: the PQP or PQF of the saved flight it corrects changed, or the flight was deleted, after the preview was made.`
 	);
 }
 
