@@ -76,7 +76,7 @@ Decided 2026-12-08:
 | Sign-in | Cloudflare Access with Google login, in front of every route |
 | Tooling | SvelteKit 3 with `@sveltejs/adapter-cloudflare`, and Cloudflare's `cf` CLI rather than `wrangler`, which Cloudflare's docs now describe as replaced (added 2026-12-09) |
 | Deploys | GitHub Actions only, with the Cloudflare token kept as a repository secret |
-| API | A JSON API under `/api/<version>/`, where the version is the date its contract was set, such as `/api/2026-12-10/` (Terry, 2026-12-09: "date rev the API. /api/YYYY-MM-DD/..."), with HTTP verbs on resources: `GET` and `POST .../flights`, `GET`, `PUT` and `DELETE .../flights/<id>`, and `POST .../flights/imports` for a bulk import. A new method or a breaking change MUST get a new date, and a deployed version's contract MUST NOT change in a way that breaks a caller. A backwards-compatible change, such as a new optional field, keeps the date (Terry, 2026-12-09: "Only bump date on new methods or breaking changes, backwards compat can keep same date"). The pages write through it, and later work such as the import and the export builds on it (Terry, 2026-12-09: "Let's pull API enhancements in as early as possible, a lot of work falls out of that"). It sits behind the same Access check as every page |
+| API | A JSON API under `/api/<version>/`, where the version is the date its contract was set, such as `/api/2026-12-11/` (Terry, 2026-12-09: "date rev the API. /api/YYYY-MM-DD/..."), with HTTP verbs on resources: `GET` and `POST .../flights`, `GET`, `PUT` and `DELETE .../flights/<id>`, `POST .../flights/imports` for a bulk import, and `GET` and `POST .../pqp-activity` with `GET`, `PUT` and `DELETE .../pqp-activity/<id>`. A new method or a breaking change MUST get a new date, and a deployed version's contract MUST NOT change in a way that breaks a caller. A backwards-compatible change, such as a new optional field, keeps the date (Terry, 2026-12-09: "Only bump date on new methods or breaking changes, backwards compat can keep same date"). The pages write through it, and later work such as the import and the export builds on it (Terry, 2026-12-09: "Let's pull API enhancements in as early as possible, a lot of work falls out of that"). It sits behind the same Access check as every page |
 | Browser | JavaScript is required, through v1.0 (Terry, 2026-12-09: "let's require JS for v1.0. as I'm the only user it's very safe. Simplifies a lot"). Pages need not work without it, and show a notice when it is off. The browsers are current Chrome on Terry's PC and Chrome on iOS 27.2, which runs Safari's engine, on an iPhone 16 Pro (402 by 874 CSS pixels in portrait, at 3 device pixels per CSS pixel), and the app is built for ECMAScript 2025 and refuses an older browser with a notice (Terry, 2026-12-09: "Not just ANY JS but recent JS"). The server still checks every request in full, because a request does not have to come from the app's own pages |
 
 **Why Cloudflare over AWS serverless:** the app has one user and a few dozen visits a year, so load
@@ -195,14 +195,30 @@ number of tenths, `pqp_tenths`, so that 12.5 PQP is 125 and a sum is exact; it M
 MUST NOT be 0. The PQF is 0 or 1, and 1 only for a partner flight that earned one. The rules for a
 row are in `src/lib/pqp-activity-rules.ts`, with the conversions to and from tenths, and
 `src/lib/server/pqp-activity.ts` lists, reads, adds, edits and deletes rows and saves an import's
-rows all or nothing, in a D1 batch that MAY hold the import's flights too. No page or API route uses
-the table yet.
+rows all or nothing, in a D1 batch that MAY hold the import's flights too. The API's PQP activity
+resources below use it (card #52), and no page does yet.
 
-The JSON API of version `2026-12-10` serves the flights at `/api/2026-12-10/flights` (`GET` and
-`POST`) and `/api/2026-12-10/flights/<id>` (`GET`, `PUT` and `DELETE`), and a bulk import at
-`/api/2026-12-10/flights/imports` (`POST`). Version `2026-12-09` is retired, because the app's pages
-were its only caller, and answers 404 like any other version the app does not serve. `cabin`,
-`fareClass` and `priceCents` are optional: a missing or `null` one is saved and returned as `null`,
+The JSON API of version `2026-12-11` serves the flights at `/api/2026-12-11/flights` (`GET` and
+`POST`) and `/api/2026-12-11/flights/<id>` (`GET`, `PUT` and `DELETE`), a bulk import at
+`/api/2026-12-11/flights/imports` (`POST`), and PQP activity at `/api/2026-12-11/pqp-activity`
+(`GET` and `POST`) and `/api/2026-12-11/pqp-activity/<id>` (`GET`, `PUT` and `DELETE`). Version
+`2026-12-11` was set on 2026-12-10 for the PQP activity resources (card #52), and every flight
+resource keeps the contract it had under `2026-12-10`. Versions `2026-12-09` and `2026-12-10` are
+retired, because the app's pages were their only caller, and answer 404 like any other version the
+app does not serve.
+
+A PQP activity row is `{ "id", "activityDate", "description", "pqp", "pqf" }`: `pqp` is a JSON
+number of PQP whose value has at most one decimal place, converted from the stored tenths, and `pqf`
+is the JSON number 0 or 1. A `POST` or `PUT` takes the same fields, and ignores an `id`. Its `pqp` is
+a JSON number other than 0, whose value has at most one decimal place (`12.50` is read as 12.5), and
+at most 1,000,000 either way. Its `pqf`
+is 0 or 1, and a missing or `null` one is 0; a boolean is refused, and so is any other key. The
+rules are those of `src/lib/pqp-activity-rules.ts`, a body is read by `src/lib/pqp-activity-json.ts`,
+a `GET` of the collection lists the newest activity date first, a `POST` answers 201 with a
+`Location`, and an id that is not a lower-case UUIDv4 is a 404. Every other answer below holds for
+these resources as for a flight's.
+
+For the flights, `cabin`, `fareClass` and `priceCents` are optional: a missing or `null` one is saved and returned as `null`,
 and any other value is checked by the same rule as before. An origin or destination that is not a
 code in the airport table is refused, and a known code in lower case is saved in capitals. The
 import takes `{ "flights": [ ... ] }`, each flight as a `POST` takes it, and saves every flight in

@@ -60,3 +60,23 @@ describe('the PQP activity rules', () => {
 		expect(reached.has(resolve(ROOT, 'src/lib/airports.ts'))).toBe(false);
 	});
 });
+
+describe('the PQP activity body reader', () => {
+	it('reaches the rules, so this check follows its imports', () => {
+		const reached = reach(resolve(ROOT, 'src/lib/pqp-activity-json.ts'));
+		expect(reached.has(resolve(ROOT, 'src/lib/pqp-activity-rules.ts'))).toBe(true);
+	});
+
+	it('finds a file under src/lib/server/ when one is imported, so the check below can fail', () => {
+		const reached = reach(resolve(ROOT, 'src/lib/server/pqp-activity-id.ts'));
+		expect(reached.has(resolve(ROOT, 'src/lib/server/flight-id.ts'))).toBe(true);
+	});
+
+	it('does not reach airports.ts or anything under src/lib/server/, so a page can import it', () => {
+		const reached = reach(resolve(ROOT, 'src/lib/pqp-activity-json.ts'));
+		expect(reached.has(resolve(ROOT, 'src/lib/airports.ts'))).toBe(false);
+		expect(reached.has(resolve(ROOT, 'src/lib/airports-data.ts'))).toBe(false);
+		const server = resolve(ROOT, 'src/lib/server') + '/';
+		expect([...reached].filter((file) => file.startsWith(server))).toEqual([]);
+	});
+});
