@@ -28,6 +28,15 @@ Terry said go on v0.05 on 2026-12-10. Epic card #6 records what was decided at l
 - **Files owned per turn, so stories in a turn never touch the same file:** in T03, #54 owns
   `src/routes/+layout.svelte` and #55 owns the import preview, client, page and endpoint.
 - **One dev lead for the epic, at Opus/high**, started by the architect on 2026-12-10.
+- **Booked flights are ordinary flights dated after today.** Terry entered his booked 2027 flights
+  that way on 2026-12-10, and counts them as certain ("booked flights are 98% likely to happen so I
+  price them in and don't separate personally"). On the architect's advice, #56 and #57 tell
+  them apart: each tier's headline standing counts flown and booked flights together, and a
+  secondary standing counts flown flights alone. Card #8, v0.07, records that its import SHOULD
+  replace a booked flight's estimated PQP and PQF with what United posts.
+- **A ticket's airfare is split across its flights by the PQP United posted for each** (Terry,
+  2026-12-10), as the README's "Data per flight" says. Price stays optional until the flight ratios
+  after v1.0.
 
 ## v0.04 moved after v1.0, 2026-12-10
 
