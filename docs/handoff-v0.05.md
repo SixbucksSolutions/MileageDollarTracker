@@ -42,6 +42,14 @@ Terry said go on v0.05 on 2026-12-10. Epic card #6 records what was decided at l
   shown at booking, not an estimate (Terry, 2026-12-10). Card #8, v0.07, records that its import
   SHOULD still compare a flight's posted PQP and PQF with the saved ones, because United says they
   can differ.
+- **Award flights count toward the four United-operated flights** when they earn PQP (Terry,
+  2026-12-10: "Keep the rule and also default the "is PQF" check to on. I take WAY more paid flights
+  than award flights"), although United's terms say four paid segments and qualify.html gives award
+  flights PQP. #61 makes the add-flight form start with PQF ticked.
+- **"Today", which splits flown from booked, is the UTC date on the Worker** (architect, 2026-12-10).
+  No zone is committed, because one would point at where Terry lives and he travels. It is wrong
+  only on the evening before a flight, and only for the flown/booked split; v0.06 MAY take a zone
+  from a deploy-time variable or the browser's date.
 - **www.united.com does not answer from the agentspace host** (found by #53 on 2026-12-10; every
   URL timed out, robots.txt included, which looks like a block on cloud addresses). United's pages
   SHOULD be read from a Wayback Machine snapshot, with the snapshot URL and capture date recorded,
@@ -79,8 +87,9 @@ differ.
 - **v0.03, History import, is done and closed.** Terry imported his real history on the deployed
   app on 2026-12-10, a second import of the same file saved nothing, and he moved epic #4 and
   stories #41 to #49 to Completed the same day. The dev lead's epic report is a comment on #4.
-- **`main` is at the commit that adds this file**, with no open PRs. Schema version 5. The API's
-  date is `2026-12-10`; `2026-12-09` is retired and answers 404.
+- **`main` was at the commit that added this file**, with no open PRs, at schema version 5 and API
+  date `2026-12-10`, when v0.03 closed. v0.05 has since moved them: schema version 6 (#50) and API
+  date `2026-12-11` (#52), with `2026-12-09` and `2026-12-10` retired.
 - **The v0.03 dev lead is archived**, and its worktree removed. The host has only `main` checked
   out, and its disk was 42% full on 2026-12-10.
 - **v0.04, Flown miles, is epic card #5**, in Backlog. Terry asked on 2026-12-10 to work it. Its
@@ -97,7 +106,7 @@ differ.
 | Airport table: 4,134 airports worldwide with an IATA code and scheduled service, with latitude and longitude to 4 places, and a size used by search | `src/lib/airports-data.ts`, built by `scripts/build-airports.js` and `scripts/airports-build.js`; looked up by `src/lib/airports.ts` |
 | The table in its own client chunk, about 119 KB gzipped, loaded by the add, edit and import pages and not by `/flights` | `vite.config.ts`, `src/lib/flight-format.ts`, enforced by `src/lib/airport-table-loading.spec.ts` |
 | Airport autocomplete, an ARIA combobox | `src/lib/components/AirportInput.svelte`, `src/lib/airport-combobox.ts` |
-| API `2026-12-10`: nullable cabin, fare class and price; every airport checked against the table; bulk import, all or nothing, 409 on duplicates | `src/routes/api/2026-12-10/`, `src/lib/flight-import.ts` |
+| API `2026-12-10`: nullable cabin, fare class and price; every airport checked against the table; bulk import, all or nothing, 409 on duplicates | `src/routes/api/2026-12-10/`, renamed `2026-12-11/` by #52; `src/lib/flight-import.ts` |
 | United activity CSV parser, pure, for the browser | `src/lib/activity-csv.ts`; `scripts/activity-counts.js` prints counts only |
 | Import page with a preview of new flights, duplicates, bad rows and non-flight PQP rows | `src/routes/flights/import/`, `src/lib/import-preview.ts`, `src/lib/import-client.ts` |
 | United Express operating carriers read as `UA` | `src/lib/united-express.ts` |
