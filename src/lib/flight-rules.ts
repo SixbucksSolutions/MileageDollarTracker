@@ -21,9 +21,10 @@
 // - An airport code is upper-cased before it is looked up, as it was before the lookup existed, so
 //   `ord` is accepted and saved as `ORD`. The table's lookup itself is exact.
 import { isKnownAirport } from './airports.ts';
+import { isRealDate } from './calendar-date.ts';
 import { CABINS, type Cabin } from './flight-format.ts';
 
-export { CABINS, type Cabin };
+export { CABINS, type Cabin, isRealDate };
 
 /** A flight's editable fields as the contract defines them, without the `id` a saved flight has. */
 export interface FlightFields {
@@ -84,19 +85,6 @@ export const MESSAGES = {
 
 /** The outcome of one rule: the accepted value, or the message for a refusal. */
 export type Check<T> = { value: T } | { error: string };
-
-/** True for a real calendar date written as `YYYY-MM-DD` with a four-digit year from 1000 on. */
-export function isRealDate(date: string): boolean {
-	const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
-	if (!match) return false;
-	const year = Number(match[1]);
-	const month = Number(match[2]);
-	const day = Number(match[3]);
-	if (year < 1000 || month < 1 || month > 12 || day < 1) return false;
-	const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
-	const lengths = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-	return day <= lengths[month - 1];
-}
 
 // Trims a code and upper-cases ASCII letters only, so that `ß` does not become `SS` and `ı` does
 // not become `I`.
