@@ -32,8 +32,10 @@ Terry said go on v0.05 on 2026-12-10. Epic card #6 records what was decided at l
   that way on 2026-12-10, and counts them as certain ("booked flights are 98% likely to happen so I
   price them in and don't separate personally"). On the architect's advice, #56 and #57 tell
   them apart: each tier's headline standing counts flown and booked flights together, and a
-  secondary standing counts flown flights alone. Card #8, v0.07, records that its import SHOULD
-  replace a booked flight's estimated PQP and PQF with what United posts.
+  secondary standing counts flown flights alone. A booked flight's PQP is United's own figure,
+  shown at booking, not an estimate (Terry, 2026-12-10). Card #8, v0.07, records that its import
+  SHOULD still compare a flight's posted PQP and PQF with the saved ones, because United says they
+  can differ.
 - **A ticket's airfare is split across its flights by the PQP United posted for each** (Terry,
   2026-12-10), as the README's "Data per flight" says. Price stays optional until the flight ratios
   after v1.0.
