@@ -22,8 +22,14 @@ export const PQP_TENTHS_PER_PQP = 10;
 /** The most characters a description holds, counted in Unicode code points as SQLite counts them. */
 export const MAX_DESCRIPTION_LENGTH = 200;
 
-/** The largest number of tenths, positive or negative, that a JavaScript number holds exactly. */
-export const MAX_PQP_TENTHS = Number.MAX_SAFE_INTEGER;
+/**
+ * The largest PQP, positive or negative, that one row holds. It is far above any real posting, and
+ * low enough that a sum of many rows' tenths stays a safe integer and within SQLite's integer range.
+ */
+export const MAX_PQP = 1_000_000;
+
+/** `MAX_PQP` in tenths, the largest absolute value of `pqp_tenths` that the table accepts. */
+export const MAX_PQP_TENTHS = MAX_PQP * PQP_TENTHS_PER_PQP;
 
 /** A PQP activity row's editable fields in their canonical form, without the `id` a saved row has. */
 export interface PqpActivityFields {
@@ -55,7 +61,7 @@ export const PQP_ACTIVITY_MESSAGES = {
 	pqpEmpty: 'Enter the PQP, a number other than 0, such as 250 or -12.5.',
 	pqp: 'Enter the PQP as a number with at most one decimal place, such as 250 or -12.5.',
 	pqpZero: 'Enter a PQP other than 0.',
-	pqpTooLarge: 'The PQP is too large.',
+	pqpTooLarge: 'Enter a PQP between -1,000,000 and 1,000,000.',
 	pqf: 'Enter a PQF of 0 or 1: 1 only for a partner flight that earned one.'
 } as const;
 
@@ -89,14 +95,17 @@ export function checkActivityDate(raw: string): Check<string> {
 	return isRealDate(date) ? { value: date } : { error: PQP_ACTIVITY_MESSAGES.activityDate };
 }
 
-// Control characters, line and paragraph separators, and a lone surrogate, which a JavaScript
-// string can hold and UTF-8 cannot. A tab or a line break is refused, because a description is
-// one line.
-const UNPRINTABLE = /[\p{Cc}\p{Cs}\p{Zl}\p{Zp}]/u;
+// Control characters, line and paragraph separators, a lone surrogate, which a JavaScript string can
+// hold and UTF-8 cannot, and format characters, such as a zero-width space or a right-to-left
+// override, which are invisible or reorder the text. A tab or a line break is refused, because a
+// description is one line. The zero-width non-joiner and joiner, U+200C and U+200D, are allowed,
+// because some scripts and emoji need them.
+const UNPRINTABLE = /[\p{Cc}\p{Cs}\p{Zl}\p{Zp}]|(?![\u200C\u200D])\p{Cf}/u;
 
 /**
  * The description: trimmed, then 1 to `MAX_DESCRIPTION_LENGTH` characters counted in code points,
- * with no control character, line separator or lone surrogate. Null is a missing value.
+ * with no control character, line separator, lone surrogate or format character other than U+200C
+ * and U+200D. Null is a missing value.
  */
 export function checkDescription(raw: string | null): Check<string> {
 	if (raw === null) return { error: PQP_ACTIVITY_MESSAGES.descriptionEmpty };
@@ -115,7 +124,7 @@ export function checkDescription(raw: string | null): Check<string> {
  */
 export function checkPqp(value: number | null): Check<number> {
 	if (value === null) return { error: PQP_ACTIVITY_MESSAGES.pqpEmpty };
-	if (Number.isFinite(value) && Math.abs(value) * PQP_TENTHS_PER_PQP > MAX_PQP_TENTHS) {
+	if (Number.isFinite(value) && Math.abs(value) > MAX_PQP) {
 		return { error: PQP_ACTIVITY_MESSAGES.pqpTooLarge };
 	}
 	const tenths = pqpToTenths(value);
@@ -125,12 +134,13 @@ export function checkPqp(value: number | null): Check<number> {
 }
 
 /**
- * The PQF: `true` or 1 is a PQF, `false` or 0 is none, and null, a missing value, is none, the
- * default. Any other number is refused.
+ * The PQF: 1 is a PQF, 0 is none, and null or undefined, a missing value, is none, the default.
+ * Anything else, a boolean included, is refused, because the contract is 0 or 1; a form turns its
+ * checkbox into 0 or 1 itself.
  */
-export function checkPqf(value: boolean | number | null): Check<boolean> {
-	if (value === null || value === false || value === 0) return { value: false };
-	if (value === true || value === 1) return { value: true };
+export function checkPqf(value: unknown): Check<boolean> {
+	if (value === null || value === undefined || value === 0) return { value: false };
+	if (value === 1) return { value: true };
 	return { error: PQP_ACTIVITY_MESSAGES.pqf };
 }
 
@@ -143,7 +153,8 @@ export interface PqpActivityCandidate {
 	activityDate: string;
 	description: string | null;
 	pqp: number | null;
-	pqf: boolean | number | null;
+	/** 0, 1, or null or undefined when missing. Any other value is kept here so the rule refuses it. */
+	pqf?: unknown;
 }
 
 export type PqpActivityCheck =

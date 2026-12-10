@@ -100,6 +100,24 @@ describe('listPqpActivity', () => {
 		expect((await listPqpActivity(db)).map((row) => row.id)).toEqual([newer, second, first, older]);
 	});
 
+	it('lists the rows of one import, saved in the same second, later in the import first', async () => {
+		const earlier = await createPqpActivity(db, { ...sample, description: 'Fictional earlier' });
+		await db
+			.prepare("UPDATE pqp_activity SET created_at = '2000-01-01 00:00:00' WHERE uuid = ?")
+			.bind(earlier)
+			.run();
+		const imported = await importPqpActivity(
+			db,
+			Array.from({ length: 5 }, (_, index) => ({ ...sample, pqpTenths: index + 1 }))
+		);
+		const listed = await listPqpActivity(db);
+		expect(listed.map((row) => row.id)).toEqual([
+			...imported.map((row) => row.id).reverse(),
+			earlier
+		]);
+		expect(listed.map((row) => row.pqpTenths)).toEqual([5, 4, 3, 2, 1, 125]);
+	});
+
 	it('answers an empty list for an empty table', async () => {
 		expect(await listPqpActivity(db)).toEqual([]);
 	});

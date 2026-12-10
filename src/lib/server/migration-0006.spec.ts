@@ -169,8 +169,19 @@ describe('the pqp_activity table', () => {
 		).toEqual({ pqp_tenths: -125, pqf: 1, n: 200 });
 	});
 
+	it('accepts a PQP of 1,000,000 and of -1,000,000, in tenths', async () => {
+		await insert({ pqp_tenths: 10000000 }).run();
+		await insert({ uuid: '0a1b2c3d-4e5f-4a7b-9c8d-e0f1a2b3c4d5', pqp_tenths: -10000000 }).run();
+		const { results } = await db
+			.prepare('SELECT pqp_tenths FROM pqp_activity ORDER BY pqp_tenths')
+			.all<{ pqp_tenths: number }>();
+		expect(results.map((row) => row.pqp_tenths)).toEqual([-10000000, 10000000]);
+	});
+
 	const refused: [string, Partial<Record<string, unknown>>][] = [
 		['a PQP of 0', { pqp_tenths: 0 }],
+		['a PQP over 1,000,000', { pqp_tenths: 10000001 }],
+		['a PQP under -1,000,000', { pqp_tenths: -10000001 }],
 		['a fractional PQP', { pqp_tenths: 12.5 }],
 		['a PQP stored as text', { pqp_tenths: 'abc' }],
 		['a null PQP', { pqp_tenths: null }],

@@ -50,15 +50,16 @@ function toParams(input: PqpActivityInput): (string | number)[] {
 }
 
 /**
- * Lists every row, newest activity date first and, within a date, newest added first, and last by
- * uuid, so that rows added in the same second are in the same order on every call.
+ * Lists every row, newest activity date first and, within a date, newest added first. Rows added in
+ * the same second, such as the rows of one import, are ordered by rowid, newest first, so that a
+ * row later in an import comes before an earlier one, the same on every call.
  *
  * Throws when the database fails, so a caller sees the failure instead of an empty list.
  */
 export async function listPqpActivity(db: D1Database): Promise<PqpActivity[]> {
 	const { results } = await db
 		.prepare(
-			`SELECT ${columns} FROM pqp_activity ORDER BY activity_date DESC, created_at DESC, uuid`
+			`SELECT ${columns} FROM pqp_activity ORDER BY activity_date DESC, created_at DESC, rowid DESC`
 		)
 		.bind()
 		.all<PqpActivityRow>();

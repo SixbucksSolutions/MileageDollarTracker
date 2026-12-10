@@ -8,7 +8,8 @@
 -- - `description` is the activity as United or Terry wrote it: text of 1 to 200 characters. The
 --   rules in `src/lib/pqp-activity-rules.ts` also trim it and refuse control characters.
 -- - PQP is stored as `pqp_tenths`, a whole number of tenths of a PQP, so that 12.5 PQP is 125 and a
---   sum of rows is exact. It MAY be negative, as when a purchase is refunded, and MUST NOT be 0.
+--   sum of rows is exact. It MAY be negative, as when a purchase is refunded, MUST NOT be 0, and
+--   MUST be within 1,000,000 PQP (10,000,000 tenths) either way, so that a sum stays exact.
 --   It is never a float. `src/lib/pqp-activity-rules.ts` converts to and from tenths.
 -- - `pqf` is 0 or 1, 0 by default, and is 1 only for a partner flight that earned one.
 --
@@ -33,7 +34,7 @@ CREATE TABLE pqp_activity (
 	),
 	activity_date TEXT NOT NULL CHECK (activity_date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
 	description TEXT NOT NULL CHECK (typeof(description) = 'text' AND length(description) BETWEEN 1 AND 200),
-	pqp_tenths INTEGER NOT NULL CHECK (typeof(pqp_tenths) = 'integer' AND pqp_tenths <> 0),
+	pqp_tenths INTEGER NOT NULL CHECK (typeof(pqp_tenths) = 'integer' AND pqp_tenths <> 0 AND abs(pqp_tenths) <= 10000000),
 	pqf INTEGER NOT NULL DEFAULT 0 CHECK (pqf IN (0, 1)),
 	created_at TEXT NOT NULL DEFAULT (datetime('now')),
 	updated_at TEXT NOT NULL DEFAULT (datetime('now'))

@@ -6,6 +6,7 @@ import {
 	checkPqp,
 	checkPqpActivity,
 	MAX_DESCRIPTION_LENGTH,
+	MAX_PQP,
 	MAX_PQP_TENTHS,
 	PQP_ACTIVITY_MESSAGES as M,
 	PQP_TENTHS_PER_PQP,
@@ -40,7 +41,8 @@ describe('the conversion between PQP and tenths', () => {
 		['a sum that is not exactly one decimal place', 0.1 + 0.2],
 		['NaN', Number.NaN],
 		['Infinity', Number.POSITIVE_INFINITY],
-		['too many tenths', MAX_PQP_TENTHS]
+		['too many tenths', MAX_PQP_TENTHS],
+		['one tenth over the cap', MAX_PQP + 0.1]
 	])('refuses %s', (_name, pqp) => {
 		expect(pqpToTenths(pqp)).toBeNull();
 	});
@@ -84,6 +86,12 @@ describe('checkDescription', () => {
 		});
 	});
 
+	it('accepts the zero-width non-joiner and joiner, which some scripts and emoji need', () => {
+		const family = '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}';
+		expect(checkDescription(`Fictional ${family} trip`)).toHaveProperty('value');
+		expect(checkDescription('Fictional\u200Cpurchase')).toHaveProperty('value');
+	});
+
 	it('counts after trimming', () => {
 		expect(checkDescription(` ${'x'.repeat(MAX_DESCRIPTION_LENGTH)} `)).toHaveProperty('value');
 	});
@@ -102,7 +110,11 @@ describe('checkDescription', () => {
 		['a NUL', 'Fictional\0purchase'],
 		['a DEL', 'Fictional\u007fpurchase'],
 		['a line separator', 'Fictional purchase'],
-		['a lone surrogate', 'Fictional \ud800 purchase']
+		['a lone surrogate', 'Fictional \ud800 purchase'],
+		['a zero-width space', 'Fictional\u200Bpurchase'],
+		['a right-to-left override', 'Fictional \u202Epurchase'],
+		['a byte order mark', 'Fictional\uFEFFpurchase'],
+		['a soft hyphen', 'Fictional pur\u00ADchase']
 	])('refuses %s', (_name, raw) => {
 		expect(checkDescription(raw)).toEqual({ error: M.descriptionCharacters });
 	});
@@ -130,29 +142,39 @@ describe('checkPqp', () => {
 		expect(checkPqp(pqp)).toEqual({ error: M.pqp });
 	});
 
-	it('refuses a PQP whose tenths a number cannot hold exactly', () => {
-		expect(checkPqp(MAX_PQP_TENTHS)).toEqual({ error: M.pqpTooLarge });
-		expect(checkPqp(-MAX_PQP_TENTHS)).toEqual({ error: M.pqpTooLarge });
+	it('caps the PQP at 1,000,000 either way, which is 10,000,000 tenths', () => {
+		expect(MAX_PQP).toBe(1_000_000);
+		expect(MAX_PQP_TENTHS).toBe(10_000_000);
 	});
 
-	it('accepts the largest whole PQP whose tenths are exact', () => {
-		const pqp = Math.floor(MAX_PQP_TENTHS / 10);
-		expect(checkPqp(pqp)).toEqual({ value: pqp * 10 });
+	it.each([MAX_PQP + 0.1, -MAX_PQP - 0.1, MAX_PQP_TENTHS, Number.MAX_SAFE_INTEGER])(
+		'refuses %d as out of range',
+		(pqp) => {
+			expect(checkPqp(pqp)).toEqual({ error: M.pqpTooLarge });
+		}
+	);
+
+	it('accepts the cap and its negative', () => {
+		expect(checkPqp(MAX_PQP)).toEqual({ value: MAX_PQP_TENTHS });
+		expect(checkPqp(-MAX_PQP)).toEqual({ value: -MAX_PQP_TENTHS });
+	});
+
+	it('gives a message that says the range', () => {
+		expect(M.pqpTooLarge).toBe('Enter a PQP between -1,000,000 and 1,000,000.');
 	});
 });
 
 describe('checkPqf', () => {
 	it.each([
 		[null, false],
-		[false, false],
+		[undefined, false],
 		[0, false],
-		[true, true],
 		[1, true]
 	])('reads %j as %j', (raw, pqf) => {
 		expect(checkPqf(raw)).toEqual({ value: pqf });
 	});
 
-	it.each([2, -1, 0.5, Number.NaN])('refuses %d', (raw) => {
+	it.each([true, false, '1', '0', 2, -1, 0.5, Number.NaN])('refuses %j', (raw) => {
 		expect(checkPqf(raw)).toEqual({ error: M.pqf });
 	});
 });
@@ -207,7 +229,7 @@ describe('checkPqpActivity', () => {
 				activityDate: '2099-01-01',
 				description: 'Fictional seat purchase',
 				pqp: 1.25,
-				pqf: false
+				pqf: 0
 			})
 		).toEqual({ ok: false, errors: { pqp: M.pqp } });
 	});
