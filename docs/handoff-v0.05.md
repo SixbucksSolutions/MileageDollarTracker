@@ -1,7 +1,7 @@
-# Architect handoff: v0.03 done, v0.04 next
+# Architect handoff: v0.03 done, v0.05 next
 
 Written by the architect on 2026-12-10 at the close of v0.03, for the architect session that works
-v0.04. [AGENTS.md](../AGENTS.md) holds the rules and [README.md](../README.md) the plan; this file
+v0.05. It was written for v0.04 and renamed from `handoff-v0.04.md` when v0.04 moved after v1.0. [AGENTS.md](../AGENTS.md) holds the rules and [README.md](../README.md) the plan; this file
 holds the state and the working knowledge that neither records. [handoff-v0.03.md](handoff-v0.03.md)
 and [handoff-v0.02.md](handoff-v0.02.md) still hold earlier working knowledge, and SHOULD be read
 with this one.
@@ -60,12 +60,12 @@ differ.
 | Import page with a preview of new flights, duplicates, bad rows and non-flight PQP rows | `src/routes/flights/import/`, `src/lib/import-preview.ts`, `src/lib/import-client.ts` |
 | United Express operating carriers read as `UA` | `src/lib/united-express.ts` |
 
-## Decisions Terry made during v0.03 that bind v0.04
+## Decisions Terry made during v0.03 that bind v0.05
 
 All on 2026-12-09 unless dated otherwise.
 
 - **The airport table is worldwide**, so that no committed list points at the airports he has flown
-  through. Its coordinates are what v0.04 works flown miles out from.
+  through. Its coordinates are what flown miles will be worked out from, after v1.0.
 - **Cabin is never inferred from fare class**, because there are almost always exceptions.
 - **United Express carriers `OO`, `YV`, `YX`, `C5`, `G7` and `ZW` are read as `UA`**, with the
   flight number kept as the file gives it.
@@ -117,7 +117,7 @@ Everything under this heading in the earlier handoffs still holds. These are new
 - **`data/united-activity.csv` on the host is Terry's real activity CSV**, and
   `data/booked-2027.csv` his booked 2027 trips for v0.07. Both are gitignored.
 
-## Starting v0.04
+## Starting v0.04, OBE
 
 When Terry says to lay it out, these are the questions the first turn SHOULD settle with him:
 
