@@ -324,14 +324,26 @@ PQP at 62% of the year. At this rate, 4,800 PQP by December 31, 7,200 short. Beh
 travel.`; a tier that is behind pace says `Behind pace: book more travel.` after either. A met tier
 reads `Silver: met.`, and one with its PQP reached and flights short reads `Silver: 6,000 PQP
 reached; 1 more United-operated flight needed.` A year with no PQP at all says `No PQP yet this
-year.` once, and not for each tier. The flights read `United-operated flights: 3 of 4, 1 more
-needed` or `4 of 4`, and a line for each tier when their minimums differ. PQP is written as the
-years page writes it. The page's load is `listPacedYears` in `src/lib/server/pace-years.ts`, which
-calls `listYearReports` and keeps the years with a pace. The page is not prerendered, exports no
-`actions` and so answers a `POST` with 405, which `scripts/check-pages-405.js` checks. It is
-plain paragraphs with no table, so that it does not scroll sideways on a phone, and it does not
-load the airport table, which `src/lib/airport-table-loading.spec.ts` checks. The wording is in
-`src/lib/pace-display.ts`.
+year.` once, and not for each tier. The flights are a row of check marks after the label
+`United-operated flights:` (Terry, 2026-12-10: "four gray checks marks that turn green as they get
+hit"), one for each flight the minimum asks for, so four for Silver and Gold today, and the first
+`count` of them are met; a count over the minimum shows every check met and no number past it. A met
+check is a white check on a filled dark green square (`#1b5e20`, 7.87:1 against the white check and
+the white page) and a check not yet met is a gray check in a gray outlined square (`#595959`, 7.00:1
+against the white page), so that the two differ in shape and not only in colour. Under forced
+colours (`forced-colors: active`) they are drawn in the system colours `CanvasText` and `Canvas`,
+still filled against outlined. They are inline SVG and not an emoji, because an emoji's colours
+cannot be checked for contrast, and the row is one image to a screen reader, `United-operated
+flights: 3 of 4` or, with every check met, `United-operated flights: 4 of 4, met`, which says `4 of
+4` even for a count over four. A row for each tier follows when their minimums or counts differ,
+labelled `United-operated flights, Silver`. The "1 more United-operated flight needed" in a tier's
+line is still text. The rows are `FlightChecks.svelte` in `src/lib/components/`, from `flightRows`
+in `src/lib/pace-display.ts`. PQP is written as the years page writes it. The page's load is
+`listPacedYears` in `src/lib/server/pace-years.ts`, which calls `listYearReports` and keeps the
+years with a pace. The page is not prerendered, exports no `actions` and so answers a `POST` with
+405, which `scripts/check-pages-405.js` checks. It is plain paragraphs with no table, so that it
+does not scroll sideways on a phone, and it does not load the airport table, which
+`src/lib/airport-table-loading.spec.ts` checks. The wording is in `src/lib/pace-display.ts`.
 
 v0.01, Skeleton and sign-in, was demonstrated on 2026-12-09: Terry signed in with Google and
 the deployed page showed schema version 1.

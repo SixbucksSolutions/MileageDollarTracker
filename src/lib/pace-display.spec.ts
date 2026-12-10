@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
 	dateText,
-	flightsLines,
+	flightRows,
 	monthName,
 	paceDateLine,
 	paceLines,
@@ -215,69 +215,126 @@ describe('paceTierLine', () => {
 	});
 });
 
-describe('flightsLines', () => {
-	it('gives one line with the count and what is needed', () => {
-		expect(flightsLines(pace([tier(), tier(GOLD)]))).toEqual([
-			'United-operated flights: 3 of 4, 1 more needed'
+describe('flightRows', () => {
+	const flights = (count: number, required = 4) => ({
+		count,
+		required,
+		needed: Math.max(0, required - count)
+	});
+	const both = (count: number, required = 4) =>
+		pace([
+			tier({ unitedFlights: flights(count, required) }),
+			tier({ ...GOLD, unitedFlights: flights(count, required) })
+		]);
+
+	it('gives no checks met for none of four', () => {
+		expect(flightRows(both(0))).toEqual([
+			{
+				label: 'United-operated flights',
+				met: 0,
+				required: 4,
+				text: 'United-operated flights: 0 of 4'
+			}
 		]);
 	});
 
-	it('gives just the count when none is needed', () => {
-		const done = { count: 4, required: 4, needed: 0 };
-		expect(
-			flightsLines(pace([tier({ unitedFlights: done }), tier({ ...GOLD, unitedFlights: done })]))
-		).toEqual(['United-operated flights: 4 of 4']);
+	it('gives the first check met for one of four', () => {
+		const [row] = flightRows(both(1));
+		expect([row.met, row.required]).toEqual([1, 4]);
+		expect(row.text).toBe('United-operated flights: 1 of 4');
 	});
 
-	it('gives a line for each tier when their minimums differ', () => {
-		const lines = flightsLines(
+	it('gives three met for three of four, and does not say it is met', () => {
+		const [row] = flightRows(both(3));
+		expect([row.met, row.required]).toEqual([3, 4]);
+		expect(row.text).toBe('United-operated flights: 3 of 4');
+	});
+
+	it('gives every check met for four of four, and says so', () => {
+		const [row] = flightRows(both(4));
+		expect([row.met, row.required]).toEqual([4, 4]);
+		expect(row.text).toBe('United-operated flights: 4 of 4, met');
+	});
+
+	it('shows no number past the minimum for a count over it', () => {
+		const [row] = flightRows(both(9));
+		expect([row.met, row.required]).toEqual([4, 4]);
+		expect(row.text).toBe('United-operated flights: 4 of 4, met');
+		expect(row.text).not.toContain('9');
+	});
+
+	it('gives a row for each tier when their minimums differ, with the tier in the label', () => {
+		const rows = flightRows(
 			pace([
-				tier({ unitedFlights: { count: 3, required: 2, needed: 0 } }),
-				tier({ ...GOLD, unitedFlights: { count: 3, required: 4, needed: 1 } })
+				tier({ unitedFlights: flights(3, 2) }),
+				tier({ ...GOLD, unitedFlights: flights(3, 4) })
 			])
 		);
-		expect(lines).toEqual([
-			'United-operated flights, Silver: 3 of 2',
-			'United-operated flights, Gold: 3 of 4, 1 more needed'
+		expect(rows).toEqual([
+			{
+				label: 'United-operated flights, Silver',
+				met: 2,
+				required: 2,
+				text: 'United-operated flights, Silver: 2 of 2, met'
+			},
+			{
+				label: 'United-operated flights, Gold',
+				met: 3,
+				required: 4,
+				text: 'United-operated flights, Gold: 3 of 4'
+			}
 		]);
 	});
 
-	it('gives no line for a pace with no tier', () => {
-		expect(flightsLines(pace([]))).toEqual([]);
+	it('gives a row for each tier when only their counts differ', () => {
+		const rows = flightRows(
+			pace([tier({ unitedFlights: flights(4) }), tier({ ...GOLD, unitedFlights: flights(2) })])
+		);
+		expect(rows.map((row) => row.text)).toEqual([
+			'United-operated flights, Silver: 4 of 4, met',
+			'United-operated flights, Gold: 2 of 4'
+		]);
+	});
+
+	it('gives no row for a pace with no tier', () => {
+		expect(flightRows(pace([]))).toEqual([]);
 	});
 
 	it('writes a count with thousands separators', () => {
-		const many = { count: 1200, required: 1500, needed: 300 };
-		expect(flightsLines(pace([tier({ unitedFlights: many })]))).toEqual([
-			'United-operated flights: 1,200 of 1,500, 300 more needed'
-		]);
+		const [row] = flightRows(pace([tier({ unitedFlights: flights(1200, 1500) })]));
+		expect(row.text).toBe('United-operated flights: 1,200 of 1,500');
+	});
+
+	it('starts every label and text with a capital', () => {
+		for (const row of flightRows(both(2))) {
+			expect(row.label).toMatch(/^[A-Z]/);
+			expect(row.text).toMatch(/^[A-Z]/);
+		}
 	});
 });
 
 describe('paceLines', () => {
-	it('gives a line for each tier, then the United-operated flights', () => {
+	it('gives a line for each tier and none for the United-operated flights', () => {
 		const lines = paceLines(
 			pace([tier(), tier({ ...GOLD, state: 'met', projection: null })], { basis: 'today' })
 		);
 		expect(lines).toEqual([
 			'Silver: 40% of 6,000 PQP at 62% of the year. At this rate, Silver in November. On pace.',
-			'Gold: met.',
-			'United-operated flights: 3 of 4, 1 more needed'
+			'Gold: met.'
 		]);
 	});
 
 	it('says no PQP once for a year whose tiers have none', () => {
 		const none = { state: 'noPqp' as const, pqpTenths: 0, projection: null };
 		expect(paceLines(pace([tier(none), tier({ ...GOLD, ...none })]))).toEqual([
-			'No PQP yet this year.',
-			'United-operated flights: 3 of 4, 1 more needed'
+			'No PQP yet this year.'
 		]);
 	});
 
 	it('says no PQP for each tier when only some have none', () => {
 		const none = tier({ state: 'noPqp', pqpTenths: 0, projection: null });
 		const lines = paceLines(pace([none, tier({ ...GOLD, state: 'met', projection: null })]));
-		expect(lines.slice(0, 2)).toEqual(['Silver: no PQP yet this year.', 'Gold: met.']);
+		expect(lines).toEqual(['Silver: no PQP yet this year.', 'Gold: met.']);
 	});
 });
 
@@ -320,7 +377,8 @@ describe('paceSection', () => {
 		expect(section?.year).toBe(2099);
 		expect(section?.heading).toBe('2099 activity, for 2100 status');
 		expect(section?.dateLine).toBe('As of today, March 3:');
-		expect(section?.lines.at(-1)).toBe('United-operated flights: 1 of 4, 3 more needed');
+		expect(section?.lines).toHaveLength(2);
+		expect(section?.flights.map((row) => row.text)).toEqual(['United-operated flights: 1 of 4']);
 	});
 
 	it('dates a year with a booked flight by that flight', () => {

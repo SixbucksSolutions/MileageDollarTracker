@@ -16,9 +16,12 @@
 //   - A tier that is met says `Silver: met.`, one with its PQP reached and its United-operated
 //     flights short says how many more it needs, and when every tier has no PQP, the year says so
 //     once, as `No PQP yet this year.`
-//   - The United-operated flights are one line when every tier has the same minimum and the same
-//     count, and a line for each tier otherwise, so that tiers with different minimums are never
-//     merged.
+//   - The United-operated flights are a row of check marks, as `FlightChecks.svelte` draws them
+//     (Terry, 2026-12-10), one check for each flight the minimum asks for and the first `count` of
+//     them met. `flightRows` gives each row's label, met count, minimum and the text a screen
+//     reader says. It is one row when every tier has the same minimum and the same count, and a
+//     row for each tier otherwise, so that tiers with different minimums are never merged. A
+//     count over the minimum fills the row and shows no number past it.
 // - PQP is written with `formatPqp`, as the years page writes it, from the pace's tenths.
 // - This file MUST stay usable from both the client and the server, so it MUST NOT import anything
 //   from `src/lib/server/`, and it MUST NOT import `airports.ts`.
@@ -110,18 +113,46 @@ export function paceTierLine(tier: PaceTier, pace: YearPace): string {
 	}
 }
 
-/** The count of United-operated flights, `3 of 4, 1 more needed` or `4 of 4`. */
-function flightsText(flights: PaceTier['unitedFlights']): string {
-	const count = `${formatCount(flights.count)} of ${formatCount(flights.required)}`;
-	return flights.needed > 0 ? `${count}, ${formatCount(flights.needed)} more needed` : count;
+/** The label in front of a row's checks, and the start of its accessible text. */
+const FLIGHTS_LABEL = 'United-operated flights';
+
+/**
+ * One row of check marks for the United-operated flights, which the page draws and this file only
+ * describes, so that a test can check it without a DOM.
+ */
+export interface FlightRow {
+	/** The visible label: `United-operated flights`, or `United-operated flights, Silver`. */
+	label: string;
+	/** The checks that are met: the count, but never more than `required`. */
+	met: number;
+	/** The checks in the row: the tier's minimum. */
+	required: number;
+	/**
+	 * What a screen reader says for the whole row: `United-operated flights: 3 of 4`, or `4 of 4,
+	 * met` when every check is met. A count over the minimum reads `4 of 4, met`, as the row shows no
+	 * number past the last check (Terry, 2026-12-10: "once all four are met, leave it be").
+	 */
+	text: string;
+}
+
+function flightRow(label: string, flights: PaceTier['unitedFlights']): FlightRow {
+	const required = Math.max(0, flights.required);
+	const met = Math.min(Math.max(0, flights.count), required);
+	const complete = met >= required;
+	return {
+		label,
+		met,
+		required,
+		text: `${label}: ${formatCount(met)} of ${formatCount(required)}${complete ? ', met' : ''}`
+	};
 }
 
 /**
- * The United-operated flights: `United-operated flights: 3 of 4, 1 more needed`, or `4 of 4`. When
- * the tiers differ in their minimum or their count, a line for each tier, `United-operated
- * flights, Silver: 3 of 2`.
+ * The United-operated flights as rows of checks: one row, `United-operated flights`, when every
+ * tier has the same minimum and the same count, and a row for each tier otherwise, `United-operated
+ * flights, Silver`, so that tiers with different minimums are never merged.
  */
-export function flightsLines(pace: YearPace): string[] {
+export function flightRows(pace: YearPace): FlightRow[] {
 	const [first, ...rest] = pace.tiers;
 	if (first === undefined) return [];
 	const same = rest.every(
@@ -129,22 +160,18 @@ export function flightsLines(pace: YearPace): string[] {
 			tier.unitedFlights.count === first.unitedFlights.count &&
 			tier.unitedFlights.required === first.unitedFlights.required
 	);
-	if (same) return [`United-operated flights: ${flightsText(first.unitedFlights)}`];
-	return pace.tiers.map(
-		(tier) => `United-operated flights, ${tier.name}: ${flightsText(tier.unitedFlights)}`
-	);
+	if (same) return [flightRow(FLIGHTS_LABEL, first.unitedFlights)];
+	return pace.tiers.map((tier) => flightRow(`${FLIGHTS_LABEL}, ${tier.name}`, tier.unitedFlights));
 }
 
 /**
- * The lines under a year's date line, one for each tier and then the United-operated flights. A
- * year whose tiers all have no PQP says `No PQP yet this year.` once, in place of a line for each.
+ * The lines under a year's date line, one for each tier. A year whose tiers all have no PQP says
+ * `No PQP yet this year.` once, in place of a line for each. The United-operated flights are not
+ * lines but rows of checks; see `flightRows`.
  */
 export function paceLines(pace: YearPace): string[] {
 	const allNoPqp = pace.tiers.length > 0 && pace.tiers.every((tier) => tier.state === 'noPqp');
-	const tiers = allNoPqp
-		? ['No PQP yet this year.']
-		: pace.tiers.map((tier) => paceTierLine(tier, pace));
-	return [...tiers, ...flightsLines(pace)];
+	return allNoPqp ? ['No PQP yet this year.'] : pace.tiers.map((tier) => paceTierLine(tier, pace));
 }
 
 /** One year of the pace page, as the lines to show. */
@@ -154,8 +181,10 @@ export interface PaceSection {
 	heading: string;
 	/** `As of your latest flight, August 14:`. */
 	dateLine: string;
-	/** A line for each tier, then the United-operated flights. */
+	/** A line for each tier. */
 	lines: string[];
+	/** The United-operated flights, as rows of checks that come after the lines. */
+	flights: FlightRow[];
 }
 
 /**
@@ -173,7 +202,8 @@ export function paceSection(report: YearReport): PaceSection | null {
 		year: report.year,
 		heading: yearHeading(report),
 		dateLine: paceDateLine(report.pace),
-		lines: paceLines(report.pace)
+		lines: paceLines(report.pace),
+		flights: flightRows(report.pace)
 	};
 }
 
