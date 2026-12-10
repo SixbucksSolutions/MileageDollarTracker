@@ -87,8 +87,9 @@ jobs:
     # branch runs that branch's copy of this file, which can remove the check, so it is not a
     # boundary against anyone who can push a branch.
     if: github.ref == 'refs/heads/main'
-    # The token is a secret of this environment, which is limited to main. The job MUST name it,
-    # and no other job in this repository's workflows does.
+    # The token is a secret of this environment, which is limited to main. The job MUST name it.
+    # Only this job and the "provision" job in provision.yml name it, because they are the only
+    # jobs that read a secret.
     environment: production
     runs-on: ubuntu-latest
     timeout-minutes: 15
