@@ -38,7 +38,10 @@
 //   `savedCopies`, which Save sends, so that the server refuses the import if more rows of the key
 //   have been saved since. A partner flight is an activity row, so it follows this rule too.
 // - The saved flights and the saved activity MUST be every saved one, because one left out would
-//   preview as new and the server's 409 would then refuse the whole import.
+//   preview as new and the server's 409 would then refuse the whole import. The saved activity
+//   MUST be given oldest first, as `listPqpActivityOldestFirst` gives it, because the j-th copy
+//   names the j-th saved row of its key in the order given, and the server numbers them oldest
+//   first.
 // - A file larger than `MAX_IMPORT_FILE_BYTES` MUST be refused before it is read, so that a wrong
 //   file cannot freeze the tab.
 // - This file MUST stay usable from both the client and the server, so it MUST NOT import anything
@@ -211,7 +214,7 @@ export function buildImportPreview(
 		const key = duplicateKey(flight);
 		if (!savedByKey.has(key)) savedByKey.set(key, flight.id);
 	}
-	/** The ids of the saved activity rows of each key, in the order given. */
+	/** The ids of the saved activity rows of each key, in the order given, which is oldest first. */
 	const savedActivityByKey = new Map<string, string[]>();
 	for (const row of savedActivity) {
 		const key = activityDuplicateKey(row);

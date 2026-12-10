@@ -6,8 +6,8 @@
 // - Save MUST send every new flight and every new activity row in one request to `importsPath()`,
 //   and nothing else from the file. Each activity row carries its `savedCopies` from the preview,
 //   the number of saved rows of its key that the preview counted, so that the server refuses the
-//   import if more have been saved since (card #64). The import is all or nothing on the server, so a refusal saves
-//   nothing.
+//   import if more have been saved since (card #64). The import is all or nothing on the server,
+//   so a refusal saves nothing.
 // - A function here takes the `fetch` to use and never throws, as in `flight-client.ts`: a
 //   network failure, an error answer and an answer the app does not understand are each a result
 //   with a message to show.

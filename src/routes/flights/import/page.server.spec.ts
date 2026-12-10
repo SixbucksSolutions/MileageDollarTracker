@@ -99,7 +99,7 @@ describe('the import page’s load', () => {
 		});
 	});
 
-	it('gives every saved PQP activity row, with only the fields the duplicate check needs', async () => {
+	it('gives every saved PQP activity row oldest first, with only the fields the duplicate check needs', async () => {
 		const id = await createPqpActivity(testDb!.db, {
 			activityDate: '2199-11-30',
 			description: 'Fictional seat purchase',
@@ -112,21 +112,29 @@ describe('the import page’s load', () => {
 			pqpTenths: 2500,
 			pqf: true
 		});
+		// A second copy of the first row, added later, comes after it.
+		const copyId = await createPqpActivity(testDb!.db, {
+			activityDate: '2199-11-30',
+			description: 'Fictional seat purchase',
+			pqpTenths: 605,
+			pqf: false
+		});
+		const purchase = {
+			activityDate: '2199-11-30',
+			description: 'Fictional seat purchase',
+			pqpTenths: 605
+		};
 		expect(await callLoad()).toEqual({
 			saved: [],
 			savedActivity: [
-				{
-					id,
-					activityDate: '2199-11-30',
-					description: 'Fictional seat purchase',
-					pqpTenths: 605
-				},
 				{
 					id: partnerId,
 					activityDate: '1901-03-04',
 					description: 'ZZ 4321 NRT - CDG',
 					pqpTenths: 2500
-				}
+				},
+				{ id, ...purchase },
+				{ id: copyId, ...purchase }
 			]
 		});
 	});

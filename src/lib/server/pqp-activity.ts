@@ -67,6 +67,22 @@ export async function listPqpActivity(db: D1Database): Promise<PqpActivity[]> {
 	return results.map(toActivity);
 }
 
+/**
+ * Lists every row oldest first: by activity date, then by when it was added, then by rowid, all
+ * ascending. Within one key, whose rows share a date, that is the order in which
+ * `findSavedActivityDuplicates` numbers the key's saved rows, so the import page's preview, which
+ * reads this order, names the same saved row for a copy as the server's 409 does.
+ *
+ * Throws when the database fails, so a caller sees the failure instead of an empty list.
+ */
+export async function listPqpActivityOldestFirst(db: D1Database): Promise<PqpActivity[]> {
+	const { results } = await db
+		.prepare(`SELECT ${columns} FROM pqp_activity ORDER BY activity_date, created_at, rowid`)
+		.bind()
+		.all<PqpActivityRow>();
+	return results.map(toActivity);
+}
+
 /** Reads one row. Returns null when no row has that id, and throws when the database fails. */
 export async function getPqpActivity(db: D1Database, id: string): Promise<PqpActivity | null> {
 	const row = await db

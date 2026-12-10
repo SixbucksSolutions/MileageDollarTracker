@@ -193,7 +193,7 @@ The import saves every copy of a repeated activity row (card #64; Terry, 2026-12
 copy"), because United's file can hold two real purchases that look alike, and United counts both.
 The rule, which `src/lib/import-preview.ts` and the import endpoint both apply:
 
-- Rows of one file MUST NOT be treated as duplicates of each other. This holds for partner flights
+- Activity rows of one file MUST NOT be treated as duplicates of each other. This holds for partner flights
   too, because they are activity rows.
 - For each key, if the file holds n copies and m rows of the key are saved, the import MUST save
   max(n - m, 0) of them. The first min(n, m) copies, in the file's order, MUST be shown as
@@ -336,7 +336,9 @@ description and PQP that the caller counted, a whole number from 0 to 1,000,000,
 the same `savedCopies`. The k copies of a row stand for its copies `savedCopies` + 1 to
 `savedCopies` + k, and copy j is a duplicate when `savedCopies` + j is at most the number saved.
 So a body that repeats no row and sends no `savedCopies` is answered as before, and the API keeps
-its date. A 400 lists each invalid row's index and field errors under `invalidActivity`, and a 409
+its date. A body that repeats an activity row, which was a 409 naming the repeat under `duplicateOf`,
+is now a 201 that saves every copy. That change keeps the date `2026-12-11`, because the app's pages
+are its only caller and the page before card #64 never sent a repeated row. A 400 lists each invalid row's index and field errors under `invalidActivity`, and a 409
 lists under `activityDuplicates` each row that is a duplicate by that rule, with the id of the
 saved row it is a copy of (`savedId`), beside the flights' `invalid` and `duplicates`. A 201
 answers `"activity"` beside `"flights"`, each in the order sent. An import holds at most 1,000

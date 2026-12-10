@@ -8,8 +8,14 @@ import { setWorkerEnv } from '#lib/server/test-support/platform.ts';
 import { API_VERSION, importsPath } from '#lib/api.ts';
 import { parseActivityCsv } from '#lib/activity-csv.ts';
 import type { FlightFetch } from '#lib/flight-client.ts';
+import { importActivityJson } from '#lib/flight-import.ts';
 import { IMPORT_CLIENT_MESSAGES, saveImport } from '#lib/import-client.ts';
-import { buildImportPreview, type ImportPreview } from '#lib/import-preview.ts';
+import {
+	buildImportPreview,
+	type ImportPreview,
+	type SavedActivityKey,
+	type SavedFlightKey
+} from '#lib/import-preview.ts';
 import { createFlight, listFlights } from '#lib/server/flights.ts';
 import { createPqpActivity, listPqpActivity } from '#lib/server/pqp-activity.ts';
 import { apiEvent } from '#lib/server/test-support/api-request.ts';
@@ -19,6 +25,7 @@ import { startTestDb, type TestDb } from '#lib/server/test-support/miniflare-d1.
 // is found by `API_VERSION`, so that this file does not spell out the date.
 const routes = import.meta.glob<Record<string, unknown>>('../../api/*/flights/imports/+server.ts');
 const imports = await routes[`../../api/${API_VERSION}/flights/imports/+server.ts`]();
+const { load } = await import('./+page.server.ts');
 
 // A fictional file in the real format: line 2 is a new flight, line 3 repeats it, line 4 is a
 // partner flight, line 5 is a United Express flight, line 6 is non-flight PQP, line 7 is an airport
@@ -67,11 +74,15 @@ const apiFetch: FlightFetch = (input, init = {}) => {
 	);
 };
 
-/** The preview the page shows, against the flights and the activity the page's load would give. */
+/** The preview the page shows, against the flights and the activity the page's load gives. */
 async function preview(text: string): Promise<ImportPreview> {
 	const parsed = parseActivityCsv(text);
 	if (!parsed.ok) throw new Error(parsed.message);
-	return buildImportPreview(parsed.rows, await listFlights(db), await listPqpActivity(db));
+	const data = (await load({} as unknown as Parameters<typeof load>[0])) as {
+		saved: SavedFlightKey[];
+		savedActivity: SavedActivityKey[];
+	};
+	return buildImportPreview(parsed.rows, data.saved, data.savedActivity);
 }
 
 /** What Save sends for a preview. */
@@ -204,6 +215,39 @@ describe('the import page’s logic against the API', () => {
 
 		const again = await preview(FILE);
 		expect(again.newFlights.length + again.newActivity.length).toBe(0);
+	});
+
+	it('names the same saved rows in the preview as in the server’s 409, m = 2', async () => {
+		// A preview built before any copy was saved sends both copies of lines 6 and 8.
+		const stale = await preview(FILE);
+		const copies = stale.newActivity.filter((entry) => entry.line === 6 || entry.line === 8);
+		expect(copies.map((entry) => entry.savedCopies)).toEqual([0, 0]);
+		// Two copies of the row are then saved, one at a time.
+		await createPqpActivity(db, copies[0].activity);
+		await createPqpActivity(db, copies[1].activity);
+
+		const fresh = await preview(FILE);
+		expect(fresh.duplicateActivity.map((entry) => entry.line)).toEqual([6, 8]);
+
+		const response = await apiFetch(importsPath(), {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({
+				flights: [],
+				activity: copies.map((entry) => ({
+					...importActivityJson(entry.activity),
+					savedCopies: entry.savedCopies
+				}))
+			})
+		});
+		expect(response.status).toBe(409);
+		const problem = await response.json<{
+			activityDuplicates: { index: number; savedId: string }[];
+		}>();
+		expect(problem.activityDuplicates.map((entry) => entry.savedId)).toEqual(
+			fresh.duplicateActivity.map((entry) => entry.savedId)
+		);
+		expect(new Set(fresh.duplicateActivity.map((entry) => entry.savedId)).size).toBe(2);
 	});
 
 	it('refuses the second of two previews of one file, so its copies are saved once', async () => {
