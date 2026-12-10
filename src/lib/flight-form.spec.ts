@@ -577,9 +577,11 @@ describe('formatCents', () => {
 });
 
 describe('form values helpers', () => {
-	it('starts an empty form with every field empty', () => {
+	it('starts an empty form with every field empty except the PQF box, which is ticked', () => {
 		const values = emptyFlightFormValues();
-		expect(Object.values(values).filter((v) => v !== '')).toEqual([]);
+		const { pqf, ...others } = values;
+		expect(pqf).toBe('on');
+		expect(Object.values(others).filter((v) => v !== '')).toEqual([]);
 		expect('currency' in values).toBe(false);
 	});
 });

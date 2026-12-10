@@ -43,7 +43,11 @@ export type FlightFormResult =
 	| { ok: true; value: FlightFormValue }
 	| { ok: false; errors: FlightFormErrors; values: FlightFormValues };
 
-/** The text for a form that has not been filled in: every field empty. */
+/**
+ * The text for a form that has not been filled in: every field empty except the PQF box, which
+ * starts ticked because most of Terry's flights are paid ones that count (Terry, 2026-12-10). He MAY
+ * untick it. Only the add page uses it; the edit page shows each saved flight's own PQF.
+ */
 export function emptyFlightFormValues(): FlightFormValues {
 	return {
 		departureDate: '',
@@ -54,7 +58,7 @@ export function emptyFlightFormValues(): FlightFormValues {
 		fareClass: '',
 		priceCents: '',
 		pqp: '',
-		pqf: '',
+		pqf: 'on',
 		flownMiles: ''
 	};
 }
