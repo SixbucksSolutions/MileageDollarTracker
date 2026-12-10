@@ -39,6 +39,19 @@ supersedes the rest of the file wherever they differ.
   paragraphs; whichever merges second rebases.
 - **One dev lead for the epic, at Opus/high**, started by the architect on 2026-12-10.
 
+## Added during v0.06, 2026-12-10
+
+- **#69 and #70 joined the epic during Terry's check (#68)**: the United-operated flights as check
+  marks (Terry asked), and a reload onto a new deploy after his open tab kept the pre-#66 import page
+  until a hard reload (Terry asked for the card and left its placement to the architect). #68 is now
+  `E0.06-T04-S04`, with steps 8 and 9 for them. Steps 1 to 7 passed on 2026-12-10.
+- **A real value on a card leaks into the public repository.** The architect quoted Terry's real
+  count of United-operated flights in #69's card, and its subagent put it in PR #53's spec and
+  body. The review caught it, the branch was rewritten and the card reworded, but GitHub keeps the
+  PR body's edit history and the force-pushed commit. AGENTS.md's privacy section now covers cards.
+- **SvelteKit's options are in `vite.config.ts`**, passed to `sveltekit({...})`. This repository
+  has no `svelte.config.js`.
+
 ## Where things stand
 
 - **v0.05, Qualification years, is done and closed.** Terry approved it on 2026-12-10 and moved

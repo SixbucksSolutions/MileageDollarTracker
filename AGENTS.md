@@ -92,6 +92,11 @@ either.
 - **Flight history, prices, fares paid, PQP balances, MileagePlus numbers, confirmation codes and
   any other account detail MUST NOT be committed**, in code, tests, fixtures, docs, commit messages,
   PR text or issues.
+- **A board card MUST NOT carry them either**, including a figure quoted from Terry or read off his
+  screen, because subagents copy a story's card into its code, tests and PR. On 2026-12-10 the
+  architect quoted a real count from Terry's screenshot in #69's card, and it reached PR #53's spec
+  and body before review caught it. A card SHOULD describe such a value, such as "a count over the
+  minimum", instead of quoting it.
 - **Secrets MUST NOT be committed:** Cloudflare API tokens, Access service-token secrets,
   `.dev.vars` and `.env` files. Configuration that needs one SHOULD read it from
   the environment or a Worker secret.
