@@ -49,6 +49,15 @@ describe('the flight form', () => {
 		expect(names.slice(at, at + 3)).toEqual(['Destination airport', 'Airline', 'Flight number']);
 	});
 
+	it('ticks the PQF box on an empty add form and leaves it unticked for a flight without PQF', () => {
+		const pqf = (body: string) => /<input\b[^>]*name="pqf"[^>]*>/.exec(body)?.[0] ?? '';
+		expect(pqf(html())).toContain('checked');
+		const unticked = render(FlightForm, {
+			props: { values: { ...emptyFlightFormValues(), pqf: '' }, submitLabel: 'Save', save }
+		}).body;
+		expect(pqf(unticked)).not.toContain('checked');
+	});
+
 	it('limits the flight number to four digits', () => {
 		const input = /<input\b[^>]*name="flightNumber"[^>]*>/.exec(html())?.[0] ?? '';
 		expect(input).toContain('maxlength="4"');
