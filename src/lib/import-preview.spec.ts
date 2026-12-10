@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseActivityCsv } from './activity-csv.ts';
 import {
-	findActivityRepeats,
 	findRepeats,
 	importActivityJson,
 	MAX_IMPORT_ITEMS,
@@ -160,7 +159,8 @@ describe('the groups', () => {
 					description: 'ZZ 9997 NRT - CDG',
 					pqpTenths: 5000,
 					pqf: true
-				}
+				},
+				savedCopies: 0
 			},
 			{
 				line: 6,
@@ -170,7 +170,8 @@ describe('the groups', () => {
 					description: 'A fictional seat purchase',
 					pqpTenths: 605,
 					pqf: false
-				}
+				},
+				savedCopies: 0
 			}
 		]);
 	});
@@ -186,8 +187,8 @@ describe('the groups', () => {
 					pqpTenths: -120,
 					pqf: false
 				},
-				savedId: SAVED_ACTIVITY_ID,
-				duplicateOfLine: null
+				savedCopies: 1,
+				savedId: SAVED_ACTIVITY_ID
 			}
 		]);
 	});
@@ -209,21 +210,25 @@ describe('the groups', () => {
 		expect(lines.length + preview.otherCount).toBe(7);
 	});
 
-	it('gives the API new flights and new activity it accepts, with no repeats', () => {
-		const activity = preview.newActivity.map((entry) => entry.activity);
+	it('gives the API new flights and new activity it accepts, with no repeated flight', () => {
 		const body: unknown = JSON.parse(
 			JSON.stringify({
 				flights: preview.newFlights.map((entry) => entry.flight),
-				activity: activity.map(importActivityJson)
+				activity: preview.newActivity.map((entry) => ({
+					...importActivityJson(entry.activity),
+					savedCopies: entry.savedCopies
+				}))
 			})
 		);
 		expect(parseImportJson(body)).toEqual({
 			ok: true,
 			flights: preview.newFlights.map((entry) => entry.flight),
-			activity
+			activity: preview.newActivity.map((entry) => ({
+				...entry.activity,
+				savedCopies: entry.savedCopies
+			}))
 		});
 		expect(findRepeats(preview.newFlights.map((entry) => entry.flight))).toEqual([]);
-		expect(findActivityRepeats(activity)).toEqual([]);
 	});
 });
 
@@ -259,7 +264,8 @@ describe('partner flights', () => {
 						description: `${code} 5678 NRT - CDG`,
 						pqpTenths: 750,
 						pqf: true
-					}
+					},
+					savedCopies: 0
 				}
 			]);
 		}
@@ -272,12 +278,12 @@ describe('partner flights', () => {
 				flight('2099-02-01', 'ZZ 42 NRT - CDG', '0.0', '10.0')
 			)
 		);
+		// The two rows are copies of one key, so each is saved, by the rule for copies.
 		expect(preview.newActivity).toMatchObject([
-			{ line: 2, activity: { description: 'ZZ 42 NRT - CDG', pqf: false } }
+			{ line: 2, activity: { description: 'ZZ 42 NRT - CDG', pqf: false } },
+			{ line: 3, activity: { description: 'ZZ 42 NRT - CDG', pqf: false } }
 		]);
-		expect(preview.duplicateActivity).toMatchObject([
-			{ line: 3, savedId: null, duplicateOfLine: 2 }
-		]);
+		expect(preview.duplicateActivity).toEqual([]);
 	});
 
 	it('does not check a partner flight’s airports against the table', () => {
@@ -359,7 +365,7 @@ describe('non-flight activity', () => {
 		]);
 	});
 
-	it('finds a row that repeats an earlier row of the file on date, description and PQP', () => {
+	it('saves every copy of a row the file repeats on date, description and PQP', () => {
 		const preview = previewOf(
 			file(
 				row('2099-02-01', 'Non-Air', 'A fictional purchase', '0.0', '10.0'),
@@ -369,13 +375,11 @@ describe('non-flight activity', () => {
 				row('2099-02-01', 'Award', 'A fictional purchase', '0.0', '10.0')
 			)
 		);
-		expect(preview.newActivity.map((entry) => entry.line)).toEqual([2, 3, 4, 5]);
-		expect(preview.duplicateActivity).toMatchObject([
-			{ line: 6, savedId: null, duplicateOfLine: 2 }
-		]);
+		expect(preview.newActivity.map((entry) => entry.line)).toEqual([2, 3, 4, 5, 6]);
+		expect(preview.duplicateActivity).toEqual([]);
 	});
 
-	it('names the saved row when a row repeats both a saved row and an earlier row', () => {
+	it('saves the second copy of a row when one copy is saved, n = 2 and m = 1', () => {
 		const savedActivity: SavedActivityKey[] = [
 			{
 				id: SAVED_ACTIVITY_ID,
@@ -392,11 +396,10 @@ describe('non-flight activity', () => {
 			[],
 			savedActivity
 		);
-		expect(preview.newActivity).toEqual([]);
 		expect(preview.duplicateActivity).toMatchObject([
-			{ line: 2, savedId: SAVED_ACTIVITY_ID, duplicateOfLine: null },
-			{ line: 3, savedId: SAVED_ACTIVITY_ID, duplicateOfLine: null }
+			{ line: 2, savedId: SAVED_ACTIVITY_ID, savedCopies: 1 }
 		]);
+		expect(preview.newActivity).toMatchObject([{ line: 3, savedCopies: 1 }]);
 	});
 
 	it('compares the description exactly, case included', () => {
@@ -648,6 +651,86 @@ describe('duplicates', () => {
 	});
 });
 
+describe('the rule for copies', () => {
+	// Every row is a copy of one fictional key unless it says otherwise.
+	const copy = (pqf = '0.0') =>
+		row('2099-01-03', 'Non-Air', 'Fictional seat purchase', pqf, '60.5');
+	/** `count` saved rows of the key, oldest first. */
+	const savedCopies = (count: number): SavedActivityKey[] =>
+		Array.from({ length: count }, (_, i) => ({
+			id: `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`,
+			activityDate: '2099-01-03',
+			description: 'Fictional seat purchase',
+			pqpTenths: 605
+		}));
+	const ids = (count: number) => savedCopies(count).map((saved) => saved.id);
+
+	it.each<[string, number, number, number[], number[]]>([
+		['n > m: m = 0 and n = 2', 2, 0, [2, 3], []],
+		['n > m: m = 1 and n = 2', 2, 1, [3], [2]],
+		['n > m: m = 1 and n = 3', 3, 1, [3, 4], [2]],
+		['n = m = 2', 2, 2, [], [2, 3]],
+		['n < m: n = 1 and m = 3', 1, 3, [], [2]]
+	])('saves max(n - m, 0) copies when %s', (_, n, m, newLines, duplicateLines) => {
+		const preview = previewOf(file(...Array.from({ length: n }, () => copy())), [], savedCopies(m));
+		expect(preview.newActivity.map((entry) => entry.line)).toEqual(newLines);
+		expect(preview.newActivity.every((entry) => entry.savedCopies === m)).toBe(true);
+		expect(preview.duplicateActivity.map((entry) => entry.line)).toEqual(duplicateLines);
+		// The j-th duplicate copy names the j-th saved row, so no saved row is named twice.
+		expect(preview.duplicateActivity.map((entry) => entry.savedId)).toEqual(
+			ids(m).slice(0, duplicateLines.length)
+		);
+		expect(preview.duplicateActivity.every((entry) => entry.savedCopies === m)).toBe(true);
+	});
+
+	it('takes rows that differ only in PQF for copies of one key, as the server does', () => {
+		const preview = previewOf(file(copy('0.0'), copy('1.0')), [], savedCopies(1));
+		expect(preview.duplicateActivity.map((entry) => entry.line)).toEqual([2]);
+		expect(preview.newActivity).toMatchObject([{ line: 3, activity: { pqf: true } }]);
+	});
+
+	it('saves nothing when a file with copies is imported a second time', () => {
+		const text = file(
+			copy(),
+			copy(),
+			copy(),
+			row('2099-01-04', 'Non-Air', 'Fictional bonus', '0.0', '5.0')
+		);
+		const first = previewOf(text);
+		expect(first.newActivity.map((entry) => entry.line)).toEqual([2, 3, 4, 5]);
+		const second = previewOf(text, [], savedActivityFrom(first));
+		expect(second.newActivity).toEqual([]);
+		expect(second.duplicateActivity.map((entry) => entry.line)).toEqual([2, 3, 4, 5]);
+		expect(new Set(second.duplicateActivity.map((entry) => entry.savedId)).size).toBe(4);
+	});
+
+	it('still takes a flight the file repeats for a duplicate, beside activity copies that are new', () => {
+		const preview = previewOf(
+			file(
+				flight('2099-01-01', 'UA 9999 SFO - ORD'),
+				copy(),
+				flight('2099-01-01', 'UA 9999 SFO - ORD'),
+				copy()
+			)
+		);
+		expect(preview.newFlights.map((entry) => entry.line)).toEqual([2]);
+		expect(preview.duplicates).toMatchObject([{ line: 4, savedId: null, duplicateOfLine: 2 }]);
+		expect(preview.newActivity.map((entry) => entry.line)).toEqual([3, 5]);
+		expect(preview.duplicateActivity).toEqual([]);
+	});
+
+	it('does not count a row the rules refuse as a copy', () => {
+		const preview = previewOf(
+			file(row('2099-01-03', 'Non-Air', 'Fictional seat purchase', '0.0', '60.55'), copy()),
+			[],
+			savedCopies(1)
+		);
+		expect(preview.bad.map((entry) => entry.line)).toEqual([2]);
+		expect(preview.duplicateActivity.map((entry) => entry.line)).toEqual([3]);
+		expect(preview.newActivity).toEqual([]);
+	});
+});
+
 describe('the size of an import', () => {
 	it('is too many when the new flights and activity are more than one import holds', () => {
 		const rows = Array.from({ length: MAX_IMPORT_ITEMS + 1 }, (_, index) =>
@@ -698,7 +781,16 @@ describe('previewSummary', () => {
 				row('2099-07-04', 'Non-Air', 'A fictional seat purchase', '0.0', '60.0'),
 				row('2099-07-04', 'Non-Air', 'A fictional seat purchase', '0.0', '60.0'),
 				flight('2099-07-05', 'UA 4444 ZZZ - ORD')
-			)
+			),
+			[],
+			[
+				{
+					id: SAVED_ACTIVITY_ID,
+					activityDate: '2099-07-04',
+					description: 'A fictional seat purchase',
+					pqpTenths: 600
+				}
+			]
 		);
 		expect(previewSummary(preview)).toBe(
 			'Preview ready: 2 new flights, 1 duplicate flight, 2 new PQP activity rows, 1 duplicate PQP activity row and 1 bad row.'

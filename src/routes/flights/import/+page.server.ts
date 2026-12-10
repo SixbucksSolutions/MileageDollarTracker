@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:workers';
 import { listFlights } from '#lib/server/flights.ts';
-import { listPqpActivity } from '#lib/server/pqp-activity.ts';
+import { listPqpActivityOldestFirst } from '#lib/server/pqp-activity.ts';
 import type { SavedActivityKey, SavedFlightKey } from '#lib/import-preview.ts';
 import type { PageServerLoad } from './$types';
 
@@ -14,11 +14,16 @@ import type { PageServerLoad } from './$types';
 //
 // The load gives every saved flight and every saved PQP activity row, because the preview's
 // duplicate checks MUST see them all, and only the fields those checks need. The file is read in
-// the browser and never reaches this load.
+// the browser and never reaches this load. The activity rows MUST be oldest first, from
+// `listPqpActivityOldestFirst`, because the preview names a copy's saved row by its position among
+// its key's saved rows in the order given, and the server's 409 numbers them oldest first.
 export const prerender = false;
 
 export const load: PageServerLoad = async () => {
-	const [flights, activity] = await Promise.all([listFlights(env.DB), listPqpActivity(env.DB)]);
+	const [flights, activity] = await Promise.all([
+		listFlights(env.DB),
+		listPqpActivityOldestFirst(env.DB)
+	]);
 	const saved: SavedFlightKey[] = flights.map((flight) => ({
 		id: flight.id,
 		departureDate: flight.departureDate,

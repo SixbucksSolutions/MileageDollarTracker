@@ -1,7 +1,12 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { setWorkerEnv } from '#lib/server/test-support/platform.ts';
 import { importsPath } from '#lib/api.ts';
-import { MAX_IMPORT_BODY_BYTES, MAX_IMPORT_ITEMS } from '#lib/flight-import.ts';
+import {
+	IMPORT_MESSAGES,
+	MAX_IMPORT_BODY_BYTES,
+	MAX_IMPORT_ITEMS,
+	MAX_SAVED_COPIES
+} from '#lib/flight-import.ts';
 import { createFlight, listFlights, type FlightInput } from '#lib/server/flights.ts';
 import { createPqpActivity, listPqpActivity } from '#lib/server/pqp-activity.ts';
 import { PQP_ACTIVITY_MESSAGES } from '#lib/pqp-activity-rules.ts';
@@ -413,7 +418,7 @@ describe(`POST ${importsPath()}`, () => {
 			expect((await listPqpActivity(db)).map((row) => row.id)).toEqual([savedId]);
 		});
 
-		it('refuses a row that repeats an earlier one of the body, beside a duplicate flight', async () => {
+		it('does not take a row that repeats an earlier one of the body for a duplicate', async () => {
 			const savedFlight = await createFlight(db, flight as FlightInput);
 			const response = await post({
 				json: {
@@ -423,7 +428,7 @@ describe(`POST ${importsPath()}`, () => {
 			});
 			const problem = (await expectProblem(response, 409)) as ImportProblem;
 			expect(problem.duplicates).toEqual([{ index: 0, savedId: savedFlight }]);
-			expect(problem.activityDuplicates).toEqual([{ index: 2, duplicateOf: 0 }]);
+			expect(problem.activityDuplicates).toEqual([]);
 			expect(await listPqpActivity(db)).toEqual([]);
 		});
 
@@ -484,6 +489,199 @@ describe(`POST ${importsPath()}`, () => {
 			expect(savedId).toBeDefined();
 			expect(await listFlights(db)).toEqual([]);
 			expect((await listPqpActivity(db)).map((row) => row.id)).toEqual([savedId]);
+		});
+	});
+
+	describe('copies of one activity row (card #64)', () => {
+		const input = {
+			activityDate: purchase.activityDate,
+			description: purchase.description,
+			pqpTenths: 605,
+			pqf: false
+		};
+
+		/** Saves `count` copies of `purchase` one at a time, and returns their ids, oldest first. */
+		async function saveCopies(count: number): Promise<string[]> {
+			const ids: string[] = [];
+			for (let i = 0; i < count; i++) ids.push(await createPqpActivity(db, input));
+			return ids;
+		}
+
+		/** `k` copies of `purchase`, each saying that the caller saw `savedCopies` saved. */
+		const copies = (k: number, savedCopies?: number) =>
+			Array.from({ length: k }, () =>
+				savedCopies === undefined ? purchase : { ...purchase, savedCopies }
+			);
+
+		/** The number of saved copies of `purchase`. */
+		async function savedCount(): Promise<number> {
+			return (await listPqpActivity(db)).filter((row) => row.description === purchase.description)
+				.length;
+		}
+
+		it('saves every copy in the body, n > m with m = 0 and n = 2', async () => {
+			const response = await post({ json: { flights: [flight], activity: copies(2, 0) } });
+			expect(response.status).toBe(201);
+			const body = await response.json<{ activity: SavedActivity[] }>();
+			expect(body.activity).toMatchObject([purchase, purchase]);
+			expect(body.activity[0].id).not.toBe(body.activity[1].id);
+			expect(await savedCount()).toBe(2);
+		});
+
+		it('saves every copy in a body without savedCopies, which is read as 0', async () => {
+			for (const savedCopies of [undefined, null]) {
+				await testDb?.reset();
+				const activity = [{ ...purchase, savedCopies }, purchase];
+				expect((await post({ json: { flights: [], activity } })).status).toBe(201);
+				expect(await savedCount()).toBe(2);
+			}
+		});
+
+		it('saves the copies the caller counted as new, n > m with m = 1 and n = 2', async () => {
+			await saveCopies(1);
+			const response = await post({ json: { flights: [], activity: copies(1, 1) } });
+			expect(response.status).toBe(201);
+			expect(await savedCount()).toBe(2);
+		});
+
+		it('saves nothing more when n = m: the copy a stale caller sends names the saved row', async () => {
+			// n = m = 2: the page sends no copy. A caller that still sends one, from a count of 1, is
+			// refused, naming the second saved row.
+			const ids = await saveCopies(2);
+			const problem = (await expectProblem(
+				await post({ json: { flights: [flight], activity: copies(1, 1) } }),
+				409
+			)) as ImportProblem;
+			expect(problem.activityDuplicates).toEqual([{ index: 0, savedId: ids[1] }]);
+			expect(await listFlights(db)).toEqual([]);
+			expect(await savedCount()).toBe(2);
+		});
+
+		it('refuses copies the caller did not count, n < m, naming the saved rows in order', async () => {
+			const ids = await saveCopies(3);
+			const problem = (await expectProblem(
+				await post({ json: { flights: [], activity: [partner, ...copies(2, 0)] } }),
+				409
+			)) as ImportProblem;
+			expect(problem.activityDuplicates).toEqual([
+				{ index: 1, savedId: ids[0] },
+				{ index: 2, savedId: ids[1] }
+			]);
+			expect(await savedCount()).toBe(3);
+			expect(await listPqpActivity(db)).toHaveLength(3);
+		});
+
+		it('names only the copies that are saved when some of them are', async () => {
+			const ids = await saveCopies(2);
+			const problem = (await expectProblem(
+				await post({ json: { flights: [], activity: copies(2, 1) } }),
+				409
+			)) as ImportProblem;
+			expect(problem.activityDuplicates).toEqual([{ index: 0, savedId: ids[1] }]);
+			expect(await savedCount()).toBe(2);
+		});
+
+		it.each<[string, unknown]>([
+			['a negative number', -1],
+			['a fraction', 1.5],
+			['a string', '1'],
+			['a boolean', true],
+			['a number over the limit', MAX_SAVED_COPIES + 1]
+		])('answers 400 to savedCopies that is %s, and saves nothing', async (_, savedCopies) => {
+			const response = await post({
+				json: { flights: [flight], activity: [partner, { ...purchase, savedCopies }] }
+			});
+			const problem = (await expectProblem(response, 400)) as ImportProblem;
+			expect(problem.invalid).toEqual([]);
+			expect(problem.invalidActivity).toEqual([
+				{
+					index: 1,
+					detail: 'The PQP activity has fields that are not valid.',
+					errors: { savedCopies: IMPORT_MESSAGES.savedCopies }
+				}
+			]);
+			expect(await listFlights(db)).toEqual([]);
+			expect(await listPqpActivity(db)).toEqual([]);
+		});
+
+		it('answers 400 when copies of one key carry different savedCopies', async () => {
+			const response = await post({
+				json: {
+					flights: [],
+					activity: [{ ...purchase, savedCopies: 1 }, partner, { ...purchase, savedCopies: 0 }]
+				}
+			});
+			const problem = (await expectProblem(response, 400)) as ImportProblem;
+			expect(problem.invalidActivity).toEqual([
+				{
+					index: 2,
+					detail: 'The PQP activity has fields that are not valid.',
+					errors: { savedCopies: IMPORT_MESSAGES.savedCopiesDiffer(0) }
+				}
+			]);
+			expect(await listPqpActivity(db)).toEqual([]);
+		});
+
+		it('reports savedCopies beside the row’s own field errors', async () => {
+			const response = await post({
+				json: { flights: [], activity: [{ ...purchase, pqp: 0, savedCopies: -1 }] }
+			});
+			const problem = (await expectProblem(response, 400)) as ImportProblem;
+			expect(problem.invalidActivity?.[0].errors).toEqual({
+				pqp: PQP_ACTIVITY_MESSAGES.pqpZero,
+				savedCopies: IMPORT_MESSAGES.savedCopies
+			});
+		});
+
+		it.each<[string, number, number]>([
+			['m = 0 and n = 2', 0, 2],
+			['m = 1 and n = 3', 1, 3]
+		])('saves no more than n when two imports of one file race, %s', async (_, m, n) => {
+			// Both imports were previewed when m copies were saved, and send the other n - m, and
+			// nothing else, so that only the guard of the copies can refuse one. The second runs
+			// whole between the first's check and its batch: the first's guard sees the second's
+			// rows, and its batch is rolled back.
+			const saved = await saveCopies(m);
+			const json = { flights: [], activity: copies(n - m, m) };
+			let competing: Response | undefined;
+			const racing = new Proxy(db, {
+				get(target, property) {
+					if (property === 'batch') {
+						return async (statements: D1PreparedStatement[]) => {
+							if (competing === undefined) {
+								setWorkerEnv({ DB: target });
+								competing = await post({ json });
+								setWorkerEnv({ DB: racing });
+							}
+							return target.batch(statements);
+						};
+					}
+					const value: unknown = Reflect.get(target, property);
+					return typeof value === 'function' ? (value as () => unknown).bind(target) : value;
+				}
+			});
+			setWorkerEnv({ DB: racing });
+			let response: Response;
+			try {
+				response = await post({ json });
+			} finally {
+				setWorkerEnv({ DB: db });
+			}
+			expect(competing?.status).toBe(201);
+			const problem = (await expectProblem(response, 409)) as ImportProblem;
+			// The list is newest first, so reversed it is oldest first.
+			const ids = (await listPqpActivity(db))
+				.filter((row) => row.description === purchase.description)
+				.map((row) => row.id)
+				.reverse();
+			expect(ids).toHaveLength(n);
+			expect(ids.slice(0, m)).toEqual(saved);
+			// Each copy the first sent is now a saved row, which the 409 names.
+			expect(problem.duplicates).toEqual([]);
+			expect(problem.activityDuplicates).toEqual(
+				ids.slice(m).map((savedId, index) => ({ index, savedId }))
+			);
+			expect(await savedCount()).toBe(n);
 		});
 
 		it.each<[string, unknown, Record<string, string>]>([

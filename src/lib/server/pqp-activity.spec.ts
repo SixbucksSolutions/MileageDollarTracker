@@ -236,21 +236,43 @@ describe('preparePqpActivityImport, in a batch with other statements', () => {
 });
 
 describe('findSavedActivityDuplicates', () => {
-	it('names the earliest saved row with the same date, description and PQP, in the import’s order', async () => {
+	it('names the saved rows of a key in order, one for each copy, in the import’s order', async () => {
 		const first = await createPqpActivity(db, { ...sample, pqf: true });
-		await createPqpActivity(db, sample);
+		const second = await createPqpActivity(db, sample);
 		const found = await findSavedActivityDuplicates(db, [
 			partner,
 			sample,
 			{ ...sample, description: 'fictional seat purchase' },
 			{ ...sample, pqpTenths: 126 },
 			{ ...sample, activityDate: '2099-01-02' },
+			sample,
 			sample
 		]);
+		// The import's three copies of the key are its copies 1 to 3, and two are saved.
 		expect(found).toEqual([
 			{ index: 1, savedId: first },
-			{ index: 5, savedId: first }
+			{ index: 5, savedId: second }
 		]);
+	});
+
+	it('takes copy j for a duplicate when savedCopies + j is at most the saved count', async () => {
+		const ids: string[] = [];
+		for (let i = 0; i < 3; i++) ids.push(await createPqpActivity(db, sample));
+		const copies = (k: number, savedCopies: number) =>
+			Array.from({ length: k }, () => ({ ...sample, savedCopies }));
+		// Three are saved. The caller saw 3 and sends 1 more, which is not a duplicate.
+		expect(await findSavedActivityDuplicates(db, copies(1, 3))).toEqual([]);
+		// The caller saw 1 and sends 2, the key's copies 2 and 3, which are saved rows 2 and 3.
+		expect(await findSavedActivityDuplicates(db, copies(2, 1))).toEqual([
+			{ index: 0, savedId: ids[1] },
+			{ index: 1, savedId: ids[2] }
+		]);
+		// The caller saw 2 and sends 2: copy 3 is saved, and copy 4 is not.
+		expect(await findSavedActivityDuplicates(db, copies(2, 2))).toEqual([
+			{ index: 0, savedId: ids[2] }
+		]);
+		// The caller saw more than are saved, so none is a duplicate.
+		expect(await findSavedActivityDuplicates(db, copies(1, 5))).toEqual([]);
 	});
 
 	it('finds none for no rows', async () => {
@@ -258,23 +280,64 @@ describe('findSavedActivityDuplicates', () => {
 	});
 });
 
-describe('preparePqpActivityImport with refuseSaved', () => {
+describe('preparePqpActivityImport with its guard', () => {
 	it('saves rows that are not saved', async () => {
-		const { ids, statements } = preparePqpActivityImport(db, [sample, partner], {
-			refuseSaved: true
-		});
+		const { ids, statements } = preparePqpActivityImport(db, [sample, partner], { guard: true });
 		await db.batch(statements);
 		expect(await readPqpActivityByIds(db, ids)).toHaveLength(2);
 	});
 
+	it('saves every copy of a key in one import, m = 0 and n = 2', async () => {
+		await db.batch(preparePqpActivityImport(db, [sample, sample], { guard: true }).statements);
+		expect(await count()).toBe(2);
+	});
+
+	it('saves more copies of a saved key when savedCopies counts the saved one, m = 1 and n = 3', async () => {
+		await createPqpActivity(db, sample);
+		const copy = { ...sample, savedCopies: 1 };
+		await db.batch(preparePqpActivityImport(db, [copy, partner, copy], { guard: true }).statements);
+		expect(await count()).toBe(4);
+	});
+
+	it('saves when fewer rows are saved than savedCopies, which leaves no more than the file holds', async () => {
+		await db.batch(
+			preparePqpActivityImport(db, [{ ...sample, savedCopies: 1 }], { guard: true }).statements
+		);
+		expect(await count()).toBe(1);
+	});
+
 	it('fails, and saves nothing, when a row was saved after the statement was prepared', async () => {
-		const { statements } = preparePqpActivityImport(db, [partner, sample], { refuseSaved: true });
+		const { statements } = preparePqpActivityImport(db, [partner, sample], { guard: true });
 		const savedId = await createPqpActivity(db, { ...sample, pqf: true });
 		await expect(db.batch(statements)).rejects.toThrow(/NOT NULL/i);
 		expect((await listPqpActivity(db)).map((row) => row.id)).toEqual([savedId]);
 	});
 
-	it('does not refuse a saved row without the option', async () => {
+	it('fails, and saves nothing, when more rows of a key are saved than savedCopies', async () => {
+		await createPqpActivity(db, sample);
+		await createPqpActivity(db, sample);
+		const copy = { ...sample, savedCopies: 1 };
+		await expect(
+			db.batch(preparePqpActivityImport(db, [partner, copy], { guard: true }).statements)
+		).rejects.toThrow(/NOT NULL/i);
+		expect(await count()).toBe(2);
+	});
+
+	it('lets only the first of two imports prepared from one count save, so n copies are saved', async () => {
+		// Both are prepared when one copy of the key is saved, from a file with n = 3.
+		await createPqpActivity(db, sample);
+		const copies = [
+			{ ...sample, savedCopies: 1 },
+			{ ...sample, savedCopies: 1 }
+		];
+		const one = preparePqpActivityImport(db, copies, { guard: true });
+		const two = preparePqpActivityImport(db, copies, { guard: true });
+		await db.batch(one.statements);
+		await expect(db.batch(two.statements)).rejects.toThrow(/NOT NULL/i);
+		expect(await count()).toBe(3);
+	});
+
+	it('does not refuse a saved row without the guard', async () => {
 		await createPqpActivity(db, sample);
 		await db.batch(preparePqpActivityImport(db, [sample]).statements);
 		expect(await count()).toBe(2);

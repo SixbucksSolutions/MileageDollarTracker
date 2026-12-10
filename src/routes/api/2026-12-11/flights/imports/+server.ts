@@ -14,18 +14,22 @@
 //   body (413 over `MAX_IMPORT_BODY_BYTES`), then whether it is JSON and an import (400), then the
 //   number of items (413 over `MAX_IMPORT_ITEMS`), then each item (400, listing each failing
 //   flight's index and field errors under `invalid` and each failing activity row's under
-//   `invalidActivity`), then duplicates within the body and in the database (409, listing each
-//   duplicate flight's index under `duplicates` and each duplicate activity row's under
-//   `activityDuplicates`), then the write. A 201 answers `{ "flights": [ ... ], "activity": [ ... ] }`,
-//   the saved items with their ids, each list in the order sent.
+//   `invalidActivity`), then duplicates (409, listing each flight that repeats a saved flight or an
+//   earlier flight of the body under `duplicates`, and each activity row that is a duplicate of a
+//   saved row by the rule for copies under `activityDuplicates`), then the write. A 201 answers
+//   `{ "flights": [ ... ], "activity": [ ... ] }`, the saved items with their ids, each list in the
+//   order sent.
+// - Activity rows follow the rule for copies in `src/lib/server/pqp-activity.ts` (card #64): copies
+//   of one key in the body are each saved, and the import is refused when the database holds more
+//   rows of a key than the copies' `savedCopies`. A flight that repeats an earlier flight of the
+//   body is still a duplicate, because one flight cannot be flown twice.
 // - The duplicate check before the write and the write are separate requests to D1, so the write
-//   checks again as it inserts, in the same transaction; see `importFlights` and
-//   `preparePqpActivityImport`.
+//   checks again in the same transaction; see `importFlights` and `preparePqpActivityImport`'s
+//   guard.
 import { env } from 'cloudflare:workers';
 import {
 	IMPORT_MESSAGES,
 	MAX_IMPORT_BODY_BYTES,
-	findActivityRepeats,
 	findRepeats,
 	parseImportJson,
 	type RepeatedImportItem
@@ -75,14 +79,13 @@ function duplicatesOf(
 interface Conflicts {
 	repeats?: readonly RepeatedImportItem[];
 	saved?: readonly { index: number; savedId: string }[];
-	activityRepeats?: readonly RepeatedImportItem[];
 	activitySaved?: readonly { index: number; savedId: string }[];
 }
 
 /** The 409, listing the duplicate flights and the duplicate activity rows. */
 function conflict(found: Conflicts): Response {
 	const duplicates = duplicatesOf(found.repeats ?? [], found.saved ?? []);
-	const activityDuplicates = duplicatesOf(found.activityRepeats ?? [], found.activitySaved ?? []);
+	const activityDuplicates = duplicatesOf([], found.activitySaved ?? []);
 	const detail =
 		activityDuplicates.length === 0 ? IMPORT_MESSAGES.duplicates : IMPORT_MESSAGES.duplicateItems;
 	return problem(409, detail, { extensions: { duplicates, activityDuplicates } });
@@ -110,18 +113,17 @@ export const POST: RequestHandler = api(async ({ request }) => {
 	const found: Conflicts = {
 		repeats: findRepeats(flights),
 		saved: await findSavedDuplicates(env.DB, flights),
-		activityRepeats: findActivityRepeats(activity),
 		activitySaved: await findSavedActivityDuplicates(env.DB, activity)
 	};
-	const lists = [found.repeats, found.saved, found.activityRepeats, found.activitySaved];
+	const lists = [found.repeats, found.saved, found.activitySaved];
 	if (lists.some((list) => list !== undefined && list.length > 0)) return conflict(found);
 
-	const prepared = preparePqpActivityImport(env.DB, activity, { refuseSaved: true });
+	const prepared = preparePqpActivityImport(env.DB, activity, { guard: true });
 	let result: Awaited<ReturnType<typeof importFlights>>;
 	try {
 		result = await importFlights(env.DB, flights, prepared.statements);
 	} catch (error) {
-		// A row saved since the check above makes the guarded insert fail; anything else is thrown.
+		// A row saved since the check above makes the guard fail; anything else is thrown.
 		const activitySaved = await findSavedActivityDuplicates(env.DB, activity);
 		if (activitySaved.length > 0) return conflict({ activitySaved });
 		throw error;

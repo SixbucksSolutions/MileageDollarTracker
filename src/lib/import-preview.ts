@@ -25,12 +25,23 @@
 // - A non-flight row that earns PQP becomes a PQP activity row with the file's date, description,
 //   PQP and PQF. One that earns a PQF and no PQP is a bad row, which the parser reports.
 // - Two flights are the same flight by `duplicateKey` from `flight-import.ts`, the key the server's
-//   409 uses: departure date, flight number, origin and destination. Two activity rows are the same
-//   row by `activityDuplicateKey`: date, description and PQP. An item is a duplicate when it matches
-//   a saved item of its kind, or an earlier item of the same kind in the file that passed every
-//   rule. A duplicate of a saved item names that item; one of an earlier row names that row's line.
+//   409 uses: departure date, flight number, origin and destination. A flight is a duplicate when it
+//   matches a saved flight, or an earlier flight of the file that passed every rule, because one
+//   flight cannot be flown twice. A duplicate of a saved flight names it; one of an earlier row
+//   names that row's line.
+// - Activity rows follow the rule for copies, which the server applies too (card #64, in
+//   `src/lib/server/pqp-activity.ts`). Rows with the same `activityDuplicateKey`, date, description
+//   and PQP, are copies of one key, and rows of the file MUST NOT be treated as duplicates of each
+//   other. If the file holds n copies of a key that passed every rule, and m rows of the key are
+//   saved, the first min(n, m) copies, in the file's order, are duplicates, the j-th naming the
+//   key's j-th saved row, and the other max(n - m, 0) are new. Each new copy carries m as
+//   `savedCopies`, which Save sends, so that the server refuses the import if more rows of the key
+//   have been saved since. A partner flight is an activity row, so it follows this rule too.
 // - The saved flights and the saved activity MUST be every saved one, because one left out would
-//   preview as new and the server's 409 would then refuse the whole import.
+//   preview as new and the server's 409 would then refuse the whole import. The saved activity
+//   MUST be given oldest first, as `listPqpActivityOldestFirst` gives it, because the j-th copy
+//   names the j-th saved row of its key in the order given, and the server numbers them oldest
+//   first.
 // - A file larger than `MAX_IMPORT_FILE_BYTES` MUST be refused before it is read, so that a wrong
 //   file cannot freeze the tab.
 // - This file MUST stay usable from both the client and the server, so it MUST NOT import anything
@@ -92,11 +103,12 @@ export interface PreviewActivity {
 	partnerCarrier: string | null;
 	/** The row's fields as `checkPqpActivity` returns them, with the PQP in tenths. */
 	activity: PqpActivityFields;
+	/** The number of saved rows with the row's date, description and PQP, which Save sends. */
+	savedCopies: number;
 }
 
-/** An activity row that is already saved, or that repeats an earlier row of the file. */
-export type DuplicateActivity = PreviewActivity &
-	({ savedId: string; duplicateOfLine: null } | { savedId: null; duplicateOfLine: number });
+/** An activity row that is a copy of a saved row, by the rule for copies: the saved row's id. */
+export type DuplicateActivity = PreviewActivity & { savedId: string };
 
 /** A row that is not imported, with the reason a person reads. */
 export interface BadRow {
@@ -202,15 +214,18 @@ export function buildImportPreview(
 		const key = duplicateKey(flight);
 		if (!savedByKey.has(key)) savedByKey.set(key, flight.id);
 	}
-	const savedActivityByKey = new Map<string, string>();
+	/** The ids of the saved activity rows of each key, in the order given, which is oldest first. */
+	const savedActivityByKey = new Map<string, string[]>();
 	for (const row of savedActivity) {
 		const key = activityDuplicateKey(row);
-		if (!savedActivityByKey.has(key)) savedActivityByKey.set(key, row.id);
+		const ids = savedActivityByKey.get(key);
+		if (ids === undefined) savedActivityByKey.set(key, [row.id]);
+		else ids.push(row.id);
 	}
 	/** The line of the first flight of the file with each key, among those that passed the rules. */
 	const lineByKey = new Map<string, number>();
-	/** The same for activity rows. */
-	const activityLineByKey = new Map<string, number>();
+	/** The number of activity rows of the file with each key so far, among those that passed. */
+	const activityCopiesByKey = new Map<string, number>();
 
 	const preview: ImportPreview = {
 		newFlights: [],
@@ -222,19 +237,18 @@ export function buildImportPreview(
 		tooMany: false
 	};
 
-	/** Puts a row that passed the activity rules in New or Duplicate activity. */
-	const addActivity = (entry: PreviewActivity) => {
+	/** Puts a row that passed the activity rules in New or Duplicate activity, by the rule for copies. */
+	const addActivity = (entry: Omit<PreviewActivity, 'savedCopies'>) => {
 		const key = activityDuplicateKey(entry.activity);
-		const savedId = savedActivityByKey.get(key);
-		const earlierLine = activityLineByKey.get(key);
-		if (savedId !== undefined) {
-			preview.duplicateActivity.push({ ...entry, savedId, duplicateOfLine: null });
-		} else if (earlierLine !== undefined) {
-			preview.duplicateActivity.push({ ...entry, savedId: null, duplicateOfLine: earlierLine });
+		const saved = savedActivityByKey.get(key) ?? [];
+		const copy = (activityCopiesByKey.get(key) ?? 0) + 1;
+		activityCopiesByKey.set(key, copy);
+		const row: PreviewActivity = { ...entry, savedCopies: saved.length };
+		if (copy <= saved.length) {
+			preview.duplicateActivity.push({ ...row, savedId: saved[copy - 1] });
 		} else {
-			preview.newActivity.push(entry);
+			preview.newActivity.push(row);
 		}
-		if (earlierLine === undefined) activityLineByKey.set(key, entry.line);
 	};
 
 	/** Checks a row as an activity row, and puts it in a group. */

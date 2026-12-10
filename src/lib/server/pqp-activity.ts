@@ -12,6 +12,7 @@
 // A caller MUST check its input with `checkPqpActivity` first. The table's CHECK constraints are a
 // last line of defence, and a refusal from them is thrown as an unexpected failure.
 
+import { activityDuplicateKey } from '#lib/flight-import.ts';
 import type { PqpActivityFields } from '#lib/pqp-activity-rules.ts';
 
 /** The fields of a PQP activity row that a caller supplies, as `checkPqpActivity` returns them. */
@@ -61,6 +62,22 @@ export async function listPqpActivity(db: D1Database): Promise<PqpActivity[]> {
 		.prepare(
 			`SELECT ${columns} FROM pqp_activity ORDER BY activity_date DESC, created_at DESC, rowid DESC`
 		)
+		.bind()
+		.all<PqpActivityRow>();
+	return results.map(toActivity);
+}
+
+/**
+ * Lists every row oldest first: by activity date, then by when it was added, then by rowid, all
+ * ascending. Within one key, whose rows share a date, that is the order in which
+ * `findSavedActivityDuplicates` numbers the key's saved rows, so the import page's preview, which
+ * reads this order, names the same saved row for a copy as the server's 409 does.
+ *
+ * Throws when the database fails, so a caller sees the failure instead of an empty list.
+ */
+export async function listPqpActivityOldestFirst(db: D1Database): Promise<PqpActivity[]> {
+	const { results } = await db
+		.prepare(`SELECT ${columns} FROM pqp_activity ORDER BY activity_date, created_at, rowid`)
 		.bind()
 		.all<PqpActivityRow>();
 	return results.map(toActivity);
@@ -122,13 +139,17 @@ export type PqpActivityImportStatements = {
 	statements: D1PreparedStatement[];
 };
 
-/** The rows of an import as one JSON array, each with its uuid, or null for none, and its columns. */
-function rowsJson(inputs: readonly PqpActivityInput[], ids: readonly string[] = []): string {
+/**
+ * The rows of an import as one JSON array, each with its uuid, or null for none, its columns, and
+ * `saved_copies`, its `savedCopies` or 0.
+ */
+function rowsJson(inputs: readonly PqpActivityImportInput[], ids: readonly string[] = []): string {
 	return JSON.stringify(
 		inputs.map((input, index) => {
 			const values = toParams(input);
 			const row: Record<string, string | number | null> = { uuid: ids[index] ?? null };
 			writeColumns.forEach((column, at) => (row[column] = values[at]));
+			row.saved_copies = input.savedCopies ?? 0;
 			return row;
 		})
 	);
@@ -143,6 +164,29 @@ const sameActivity = ['activity_date', 'description', 'pqp_tenths']
 	.map((column) => `a.${column} = json_extract(j.value, '$.${column}')`)
 	.join(' AND ');
 
+// The rule for copies, which the import endpoint and the import page's preview both apply (card
+// #64, Terry, 2026-12-10: "Save every copy"). RFC 2119 keywords; the capitals are load-bearing.
+//
+// - Rows with the same date, description and PQP are copies of one key. Copies in one import MUST
+//   NOT be treated as duplicates of each other: each is saved.
+// - Each row of an import carries `savedCopies`, e: the number of saved rows of its key that the
+//   caller counted when it chose what to send. The import page sends max(n - e, 0) copies of a key
+//   that its file holds n times, each with e, so that the file's n copies are saved once in all.
+// - The k copies of a key in an import stand for that key's copies e + 1 to e + k. If the database
+//   holds m rows of the key, copy j (1-based, in the import's order) is a duplicate when
+//   e + j <= m, and it names the key's (e + j)-th saved row, oldest first. So the import MUST be
+//   refused when m > e, for any key, and otherwise saves every copy, leaving m + k <= e + k rows.
+// - The check MUST run inside the D1 batch that inserts the rows, as `preparePqpActivityImport`'s
+//   guard does, so that no import can land between the check and the insert. Each import that
+//   succeeds then leaves at most e + k rows of each key, which is the file's n, so two imports of
+//   one file racing cannot save more than n copies: the second's guard sees the first's rows and
+//   fails, and its whole batch, flights included, is rolled back.
+// - A caller that sends no `savedCopies` sends e = 0, so a single row is refused when any row of
+//   its key is saved, as before the rule.
+
+/** A row of an import as the import saves it: its fields and its `savedCopies`, 0 when absent. */
+export type PqpActivityImportInput = PqpActivityInput & { savedCopies?: number };
+
 /** A row of an import that is already saved: its index in the import, and the saved row's id. */
 export interface SavedActivityDuplicate {
 	index: number;
@@ -150,14 +194,15 @@ export interface SavedActivityDuplicate {
 }
 
 /**
- * Finds the rows of an import that are already saved: those whose date, description and PQP
- * equal a saved row's. It returns one entry for each such row, in the import's order, naming the
- * earliest saved row it repeats. It reads the table once, whatever the number of rows. Throws when
- * the database fails.
+ * Finds the rows of an import that are already saved, by the rule for copies above: copy j of a key
+ * is a duplicate when its `savedCopies` plus j is at most the number of saved rows of the key, and
+ * it names the saved row at that position, oldest first. It returns one entry for each such row,
+ * in the import's order, and none exactly when the import's guard would pass. It reads the table
+ * once, whatever the number of rows. Throws when the database fails.
  */
 export async function findSavedActivityDuplicates(
 	db: D1Database,
-	inputs: readonly PqpActivityInput[]
+	inputs: readonly PqpActivityImportInput[]
 ): Promise<SavedActivityDuplicate[]> {
 	if (inputs.length === 0) return [];
 	const { results } = await db
@@ -167,20 +212,33 @@ export async function findSavedActivityDuplicates(
 		)
 		.bind(rowsJson(inputs))
 		.all<{ idx: number; uuid: string }>();
-	const found: SavedActivityDuplicate[] = [];
+	/** The saved rows of each row's key, oldest first, by the row's index. */
+	const savedByIndex = new Map<number, string[]>();
 	for (const { idx, uuid } of results) {
-		if (found.at(-1)?.index !== idx) found.push({ index: idx, savedId: uuid });
+		const saved = savedByIndex.get(idx);
+		if (saved === undefined) savedByIndex.set(idx, [uuid]);
+		else saved.push(uuid);
 	}
+	const copiesByKey = new Map<string, number>();
+	const found: SavedActivityDuplicate[] = [];
+	inputs.forEach((input, index) => {
+		const key = activityDuplicateKey(input);
+		const copy = (copiesByKey.get(key) ?? 0) + 1;
+		copiesByKey.set(key, copy);
+		const savedId = savedByIndex.get(index)?.[(input.savedCopies ?? 0) + copy - 1];
+		if (savedId !== undefined) found.push({ index, savedId });
+	});
 	return found;
 }
 
 export interface PqpActivityImportOptions {
 	/**
-	 * When true, a row with the same date, description and PQP as a saved row makes the insert
-	 * fail, and with it the whole batch. The check runs as the rows are inserted, in the same
-	 * transaction, so a row saved after the caller's own check is still refused.
+	 * When true, the statements begin with a guard that makes the batch fail when any key of the
+	 * import has more saved rows than its rows' `savedCopies`, by the rule for copies above. The
+	 * guard runs in the batch's transaction, so a row saved after the caller's own check is still
+	 * seen.
 	 */
-	refuseSaved?: boolean;
+	guard?: boolean;
 }
 
 /**
@@ -191,34 +249,47 @@ export interface PqpActivityImportOptions {
  *
  * The rows travel as one JSON array, read with `json_each` as a single bound parameter, so that
  * the number of rows does not count against D1's limit of bound parameters per statement. It
- * prepares one statement, whatever the number of rows, and none for no rows.
+ * prepares one statement for the insert, whatever the number of rows, one more for the guard, and
+ * none for no rows.
  *
- * With `refuseSaved`, a row that repeats a saved row gets a null uuid, which the table's NOT NULL
- * refuses. SQLite reads the whole SELECT before it inserts a row of it, because the SELECT reads
- * the table it inserts into, so this sees only the rows saved before the statement ran: rows that
- * repeat each other within the import MUST be refused by the caller, with `findActivityRepeats`.
+ * The guard is a statement of its own, before the insert: it inserts a row with a null uuid, which
+ * the table's NOT NULL refuses, for each row of the import whose key has more saved rows than its
+ * `savedCopies`, and inserts nothing otherwise. Because it runs before the import's own insert, it
+ * counts only rows saved before this batch, however SQLite orders the reads and writes of one
+ * statement.
  */
 export function preparePqpActivityImport(
 	db: D1Database,
-	inputs: readonly PqpActivityInput[],
+	inputs: readonly PqpActivityImportInput[],
 	options: PqpActivityImportOptions = {}
 ): PqpActivityImportStatements {
 	if (inputs.length === 0) return { ids: [], statements: [] };
 	const ids = inputs.map(() => crypto.randomUUID());
-	const rows = rowsJson(inputs, ids);
 	const insertColumns = ['uuid', ...writeColumns];
-	const uuid = options.refuseSaved
-		? `CASE WHEN EXISTS (SELECT 1 FROM pqp_activity AS a WHERE ${sameActivity}) ` +
-			`THEN NULL ELSE json_extract(j.value, '$.uuid') END`
-		: `json_extract(j.value, '$.uuid')`;
-	const selected = [uuid, ...writeColumns.map((column) => `json_extract(j.value, '$.${column}')`)];
-	const insert = db
-		.prepare(
-			`INSERT INTO pqp_activity (${insertColumns.join(', ')}) ` +
-				`SELECT ${selected.join(', ')} FROM json_each(?1) AS j ORDER BY j.key`
-		)
-		.bind(rows);
-	return { ids, statements: [insert] };
+	const values = writeColumns.map((column) => `json_extract(j.value, '$.${column}')`);
+	const statements: D1PreparedStatement[] = [];
+	if (options.guard) {
+		statements.push(
+			db
+				.prepare(
+					`INSERT INTO pqp_activity (${insertColumns.join(', ')}) ` +
+						`SELECT NULL, ${values.join(', ')} FROM json_each(?1) AS j ` +
+						`WHERE (SELECT count(*) FROM pqp_activity AS a WHERE ${sameActivity}) > ` +
+						`json_extract(j.value, '$.saved_copies')`
+				)
+				.bind(rowsJson(inputs))
+		);
+	}
+	statements.push(
+		db
+			.prepare(
+				`INSERT INTO pqp_activity (${insertColumns.join(', ')}) ` +
+					`SELECT json_extract(j.value, '$.uuid'), ${values.join(', ')} ` +
+					`FROM json_each(?1) AS j ORDER BY j.key`
+			)
+			.bind(rowsJson(inputs, ids))
+	);
+	return { ids, statements };
 }
 
 /**
