@@ -1,5 +1,5 @@
-// Each qualification year's report, read from the database: the years API uses it, and the years page of card
-// #57 will.
+// Each qualification year's report, read from the database: the years API and the years page of card
+// #57 use it.
 //
 // RFC 2119 keywords; the capitals are load-bearing.
 //
@@ -19,7 +19,7 @@
 //   MUST NOT be renamed, removed or given another type under that date. PQP is a JSON number of
 //   PQP with at most one decimal place, converted from the exact tenths by `pqpFromTenths`, as the
 //   PQP activity resource shows it, so that the API speaks of PQP one way throughout. A caller that
-//   adds PQP SHOULD add the tenths of `yearReport`, as the years page of card #57 will, and not these numbers.
+//   adds PQP SHOULD add the tenths of `yearReport`, as the years page of card #57 does, and not these numbers.
 import { pqpFromTenths } from '#lib/pqp-activity-rules.ts';
 import { QUALIFICATION_YEARS, type QualificationYear } from '#lib/qualification-years.ts';
 import {
