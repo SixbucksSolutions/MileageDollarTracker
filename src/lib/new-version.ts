@@ -12,12 +12,16 @@
 //   navigation as a full page load once `updated` is true (`onBeforeNavigate`), and MUST cancel
 //   SvelteKit's own navigation, so that the old app does not keep loading data and rendering while
 //   the new document arrives. A navigation that only moves to a fragment of the current page is
-//   left alone, because setting the location would not reload the page. A back or forward move (`popstate`) MUST NOT be cancelled, because
-//   SvelteKit's `cancel()` would then call `history.go` against the load that this file starts.
+//   left alone, because setting the location would not reload the page. A back or forward move
+//   (`popstate`) MUST NOT be cancelled, because SvelteKit's `cancel()` would then call `history.go`
+//   against the load that this file starts.
 // - SvelteKit's `goto` resolves as soon as the cancel is done, while the full load is still in
 //   flight, so code that goes on to another page after a write MUST end with `holdIfLeaving`. It
 //   never resolves once a full load has started, as SvelteKit's own `native_navigation` never does,
-//   so that a guard's flag stays set and a second click cannot send the write again.
+//   so that a guard's flag stays set and a second click cannot send the write again. The flag can
+//   stay set if the page comes back from the back/forward cache or the full load is stopped, which
+//   leaves Save disabled. That is protective, because the write went through, and the notice's
+//   Reload button is the way out. There is no `pageshow` listener.
 // - A tab that is open and idle MUST NOT reload by itself, because it may hold what Terry chose,
 //   such as an import preview. The layout shows a notice with a Reload button instead, and the
 //   button is the only way the notice reloads the page.
@@ -56,7 +60,7 @@ export function holdIfLeaving(): Promise<void> {
 
 /** True when `to` differs from `from` only by its fragment, which a location change would only scroll to. */
 function onlyFragmentDiffers(from: URL | undefined, to: URL): boolean {
-	if (from === undefined || to.hash === '') return false;
+	if (from === undefined || !to.href.includes('#')) return false;
 	return from.href.split('#')[0] === to.href.split('#')[0];
 }
 

@@ -517,20 +517,22 @@ build runs, and `/_app/version.json` holds only that name and no personal data. 
 when the tab regains focus or becomes visible, and every five minutes (`version.pollInterval` in
 `vite.config.ts`, from `VERSION_POLL_INTERVAL_MS` in `src/lib/new-version.ts`; this project has no
 `svelte.config.js`). While the Access sign-in has expired the check fails quietly, with a CORS error
-in the console at each poll and each focus or visibility check, `updated` stays false and nothing is lost.
+in the console at each poll and each focus or visibility check, `updated` stays false and nothing is
+lost.
 
 Once a newer version is known, the layout shows a notice with a Reload button, and every link
 followed, and every `goto`, loads the new version as a full page load. SvelteKit falls back to a full
 page load by itself only when a page fails to load, so the layout's `beforeNavigate` does it for
-every link and cancels SvelteKit's own navigation. The forms' `onSaved` then waits on `holdIfLeaving`,
-which never resolves once that full load has started, so that Save stays disabled until the new page
-arrives and a second click cannot send the write again. A tab that is open and idle MUST NOT reload by
-itself, because it may hold an import preview or an unsaved form. A link followed while a save is
-in flight after a deploy can abort that save's request, as in any multi-page app. A deploy that
-changes the API only additively keeps the API's date, so a save from an old tab still works; after
-one that changes the date, an old tab's add gets a 404 and a message that asks for a reload. An old
-tab's edit or delete gets the same 404, but its message says that the flight no longer exists and
-asks for no reload.
+every link and cancels SvelteKit's own navigation. The save handlers' `onSaved` then waits on
+`holdIfLeaving`, which never resolves once that full load has started, so that Save stays disabled
+until the new page arrives and a second click cannot send the write again. A tab that is open and
+idle MUST NOT reload by itself, because it may hold an import preview or an unsaved form. A link
+followed while a save is in flight after a deploy can abort that save's request, as in any
+multi-page app. A deploy that changes the API only additively keeps the API's date, so a save from
+an old tab still works; after one that changes the date, an old tab's add gets a 404 and a message
+that asks for a reload. An old tab's edit gets the same 404, but its message says that the flight or
+PQP activity row no longer exists and asks for no reload. An old tab's delete also says that it no
+longer exists, and asks for a reload.
 
 ### The airport table
 

@@ -62,6 +62,33 @@ describe('the layout wiring', () => {
 	});
 });
 
+describe('the save handlers', () => {
+	// A goto, then the hold, with only comments between them.
+	const holds = /await goto\(.*\);\s*(?:\/\/.*\s*)*await holdIfLeaving\(\);/;
+	const files = [
+		'./components/FlightForm.svelte',
+		'./components/ActivityForm.svelte',
+		'../routes/flights/import/+page.svelte'
+	];
+
+	it.each(files)('wait on holdIfLeaving after the goto in %s', (file) => {
+		const source = readFileSync(new URL(file, import.meta.url), 'utf8');
+		expect(source).toMatch(holds);
+		expect(source).toMatch(/import\s*\{\s*holdIfLeaving\s*\}\s*from\s*'#lib\/new-version\.ts'/);
+	});
+
+	it('is a pattern that fails on a handler without the hold', () => {
+		const without = "onSaved: async () => {\n\tawait goto(resolve('/flights'));\n}";
+		const bare = "onSaved: () => goto(resolve('/flights'), { invalidateAll: true })";
+		const wrongOrder = "await holdIfLeaving();\nawait goto(resolve('/flights'));";
+		const commented = "await goto(resolve('/flights'));\n// A note.\nawait holdIfLeaving();";
+		expect(holds.test(without)).toBe(false);
+		expect(holds.test(bare)).toBe(false);
+		expect(holds.test(wrongOrder)).toBe(false);
+		expect(holds.test(commented)).toBe(true);
+	});
+});
+
 describe('the beforeNavigate callback', () => {
 	const url = new URL('https://app.example.test/flights');
 	const target = new URL('https://app.example.test/activity');
@@ -115,6 +142,12 @@ describe('the beforeNavigate callback', () => {
 		const to = { url: new URL('https://app.example.test/flights#x') };
 		expect(run(true, { type: 'goto', to })).toEqual({ loaded: [], cancelled: 0 });
 		expect(run(true, { type: 'link', to })).toEqual({ loaded: [], cancelled: 0 });
+	});
+
+	it('does nothing to a move to an empty fragment of the current page', () => {
+		const to = { url: new URL('https://app.example.test/flights#') };
+		expect(to.url.href).toContain('#');
+		expect(run(true, { type: 'goto', to })).toEqual({ loaded: [], cancelled: 0 });
 	});
 
 	it('loads a page in full when only the fragment is left off or the page differs', () => {
