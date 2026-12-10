@@ -26,7 +26,7 @@ describe('the layout server load', () => {
 
 	it('returns the schema version of the migrated database', async () => {
 		setWorkerEnv({ DB: testDb?.db });
-		expect(await callLoad()).toEqual({ schema: { ok: true, version: 5 } });
+		expect(await callLoad()).toEqual({ schema: { ok: true, version: 6 } });
 	});
 
 	it('returns a failure, and does not throw, when the database binding is missing', async () => {

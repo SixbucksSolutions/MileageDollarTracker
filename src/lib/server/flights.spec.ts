@@ -46,11 +46,11 @@ afterAll(async () => {
 });
 
 describe('the migrations', () => {
-	it('record 5 as the newest schema version', async () => {
+	it('record 6 as the newest schema version', async () => {
 		const row = await db
 			.prepare('SELECT version FROM schema_version ORDER BY version DESC LIMIT 1')
 			.first<{ version: number }>();
-		expect(row?.version).toBe(5);
+		expect(row?.version).toBe(6);
 	});
 });
 

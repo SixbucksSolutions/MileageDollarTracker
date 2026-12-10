@@ -52,3 +52,11 @@ describe('the flight list', () => {
 		expect(reached.has(resolve(ROOT, 'src/lib/airports-data.ts'))).toBe(false);
 	});
 });
+
+describe('the PQP activity rules', () => {
+	it('do not reach airports.ts, so that a page that checks an activity row does not load it', () => {
+		const reached = reach(resolve(ROOT, 'src/lib/pqp-activity-rules.ts'));
+		expect(reached.has(resolve(ROOT, 'src/lib/calendar-date.ts'))).toBe(true);
+		expect(reached.has(resolve(ROOT, 'src/lib/airports.ts'))).toBe(false);
+	});
+});

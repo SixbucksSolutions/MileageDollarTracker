@@ -188,6 +188,16 @@ integer id, and makes the cabin, fare class and price nullable. The list and the
 unknown one as blank, and the form can leave each blank: the cabin's blank choice is "Not known",
 and a blank price is saved as null.
 
+Migration `0006`, at schema version 6 (card #50), adds the `pqp_activity` table for PQP that does
+not come from a United flight, such as a purchase, card spend, starter PQP or a partner flight: a
+UUIDv4 key, the date United posted it, a description, the PQP and the PQF. PQP is stored as a whole
+number of tenths, `pqp_tenths`, so that 12.5 PQP is 125 and a sum is exact; it MAY be negative and
+MUST NOT be 0. The PQF is 0 or 1, and 1 only for a partner flight that earned one. The rules for a
+row are in `src/lib/pqp-activity-rules.ts`, with the conversions to and from tenths, and
+`src/lib/server/pqp-activity.ts` lists, reads, adds, edits and deletes rows and saves an import's
+rows all or nothing, in a D1 batch that MAY hold the import's flights too. No page or API route uses
+the table yet.
+
 The JSON API of version `2026-12-10` serves the flights at `/api/2026-12-10/flights` (`GET` and
 `POST`) and `/api/2026-12-10/flights/<id>` (`GET`, `PUT` and `DELETE`), and a bulk import at
 `/api/2026-12-10/flights/imports` (`POST`). Version `2026-12-09` is retired, because the app's pages
