@@ -12,13 +12,14 @@
 // 405 before it runs a page's `load`. The root layout's `load` does run on each 405 page, though,
 // and it reads the schema version from the local D1 database. It expects a migrated one, from
 // `npm run db:migrate:local`, and logs a "no such table" error for each POST without it, which
-// does not change the result. The paths below use a made-up flight id.
+// does not change the result. The paths below use made-up flight and PQP activity ids.
 import { createServer } from 'vite';
 
 const FLIGHT_ID = '3f2b8c1e-9d4a-4e7b-8a6c-0b1d2e3f4a5b';
+const ACTIVITY_ID = '7c0d1e2f-3a4b-4c5d-9e6f-1a2b3c4d5e6f';
 
-// Every address a form action once answered, the two named actions that were removed, and the
-// import page.
+// Every address a form action once answered, the two named actions that were removed, the import
+// page, and the PQP activity pages, which never had an action.
 const PATHS = [
 	'/flights',
 	'/flights/new',
@@ -29,7 +30,16 @@ const PATHS = [
 	`/flights/${FLIGHT_ID}?/update`,
 	`/flights/${FLIGHT_ID}?/delete`,
 	'/flights?/delete',
-	'/flights/new?/delete'
+	'/flights/new?/delete',
+	'/activity',
+	'/activity/new',
+	`/activity/${ACTIVITY_ID}`,
+	'/activity?/update',
+	'/activity/new?/update',
+	`/activity/${ACTIVITY_ID}?/update`,
+	`/activity/${ACTIVITY_ID}?/delete`,
+	'/activity?/delete',
+	'/activity/new?/delete'
 ];
 
 const server = await createServer({ server: { port: 0, host: '127.0.0.1' }, logLevel: 'error' });

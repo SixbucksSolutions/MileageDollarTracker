@@ -1,0 +1,217 @@
+<script lang="ts">
+	// The PQP activity form, shared by the add and edit pages. JavaScript is required: the form never
+	// submits natively. On submit it checks the fields in the browser, sends the row through the API
+	// with the `save` it is given, and goes on to the activity list when the write is made.
+	//
+	// The page shows the values it was given, as strings, and a failed submit leaves what the person
+	// typed in the fields. Each field's error shows beside the field, and a message that belongs to no
+	// field shows in an alert by the submit button. The submit button is disabled while a request is in
+	// flight.
+	import { onMount, tick } from 'svelte';
+	import { goto } from '$app/navigation';
+	import { resolve } from '$app/paths';
+	import {
+		createActivitySubmitter,
+		handleActivitySubmit,
+		type ActivityWriteResult
+	} from '#lib/activity-client.ts';
+	import { parseActivityForm } from '#lib/activity-form.ts';
+	import type {
+		ActivityFormErrors,
+		ActivityFormField,
+		ActivityFormValue,
+		ActivityFormValues
+	} from '#lib/activity-form.ts';
+	import { MAX_DESCRIPTION_LENGTH } from '#lib/pqp-activity-rules.ts';
+
+	interface Props {
+		values: ActivityFormValues;
+		submitLabel: string;
+		/** Sends the row through the API: `createActivity` or `updateActivity`, with the page's `fetch`. */
+		save: (value: ActivityFormValue) => Promise<ActivityWriteResult>;
+		/** The errors to show beside the fields. The form sets it after a submit that is refused. */
+		errors?: ActivityFormErrors;
+		/** The message to show by the submit button. The form sets it after a write that fails. */
+		message?: string;
+	}
+
+	// `errors` and `message` are bindable only so that a test can render the form with them set. A
+	// page does not bind them, and the form then keeps its own.
+	let {
+		values,
+		submitLabel,
+		save,
+		errors = $bindable({}),
+		message = $bindable('')
+	}: Props = $props();
+
+	let busy = $state(false);
+	// The button stays disabled until the page's JavaScript runs, so that a click on the server's
+	// markup cannot submit the form natively.
+	let ready = $state(false);
+	onMount(() => {
+		ready = true;
+	});
+
+	let form: HTMLFormElement | undefined = $state();
+
+	const submitter = createActivitySubmitter({
+		parse: parseActivityForm,
+		save: (value) => save(value),
+		// The list is read again, so that it shows the row that was just written.
+		onSaved: () => goto(resolve('/activity'), { invalidateAll: true }),
+		onBusyChange: (value) => (busy = value)
+	});
+
+	let submitButton: HTMLButtonElement | undefined = $state();
+
+	// The browser's constraint check has run before the submit event. `handleActivitySubmit` stops the
+	// browser's own submit, so nothing is ever posted.
+	async function submit(event: SubmitEvent) {
+		const outcome = await handleActivitySubmit(event, {
+			submitter,
+			read: () => (form === undefined ? null : new FormData(form)),
+			setErrors: (next) => (errors = next),
+			setMessage: (next) => (message = next)
+		});
+		// Focus is moved once the DOM has been updated: the button was disabled during the request, so
+		// focus fell away from it.
+		if (outcome.status === 'invalid' || outcome.status === 'fieldErrors') {
+			await tick();
+			form?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+		} else if (outcome.status === 'message') {
+			await tick();
+			submitButton?.focus();
+		}
+	}
+
+	const id = $props.id();
+
+	const hints: Partial<Record<ActivityFormField, string>> = {
+		activityDate: 'The date United posted the activity.',
+		description: `Up to ${MAX_DESCRIPTION_LENGTH} characters, such as Seat purchase.`,
+		pqp: 'A number other than 0, with at most one decimal place, such as 250 or -12.5.',
+		pqf: 'Check this only for a partner flight that earned one.'
+	};
+
+	function describedBy(field: ActivityFormField): string | undefined {
+		const ids: string[] = [];
+		if (hints[field]) ids.push(`${id}-${field}-hint`);
+		if (errors[field]) ids.push(`${id}-${field}-error`);
+		return ids.length > 0 ? ids.join(' ') : undefined;
+	}
+</script>
+
+{#snippet notes(field: ActivityFormField)}
+	{#if hints[field]}
+		<small id="{id}-{field}-hint" class="hint">{hints[field]}</small>
+	{/if}
+	{#if errors[field]}
+		<small id="{id}-{field}-error" class="error">{errors[field]}</small>
+	{/if}
+{/snippet}
+
+<!--
+	The method is post, so that a native submit that got through would be answered with a 405, and
+	would not put the row in the address.
+-->
+<form method="post" bind:this={form} onsubmit={submit}>
+	{#if Object.keys(errors).length > 0}
+		<p class="error" role="alert">Fix the fields marked below, then submit again.</p>
+	{/if}
+
+	<div class="field">
+		<label for="{id}-activityDate">Activity date</label>
+		<input
+			id="{id}-activityDate"
+			name="activityDate"
+			type="date"
+			required
+			value={values.activityDate}
+			aria-invalid={errors.activityDate ? 'true' : undefined}
+			aria-describedby={describedBy('activityDate')}
+		/>
+		{@render notes('activityDate')}
+	</div>
+
+	<div class="field">
+		<label for="{id}-description">Description</label>
+		<input
+			id="{id}-description"
+			name="description"
+			type="text"
+			required
+			autocomplete="off"
+			placeholder="Seat purchase"
+			value={values.description}
+			aria-invalid={errors.description ? 'true' : undefined}
+			aria-describedby={describedBy('description')}
+		/>
+		{@render notes('description')}
+	</div>
+
+	<div class="field">
+		<label for="{id}-pqp">PQP</label>
+		<input
+			id="{id}-pqp"
+			name="pqp"
+			type="text"
+			required
+			autocomplete="off"
+			spellcheck="false"
+			placeholder="250"
+			value={values.pqp}
+			aria-invalid={errors.pqp ? 'true' : undefined}
+			aria-describedby={describedBy('pqp')}
+		/>
+		{@render notes('pqp')}
+	</div>
+
+	<div class="field">
+		<input
+			id="{id}-pqf"
+			name="pqf"
+			type="checkbox"
+			checked={values.pqf !== ''}
+			aria-invalid={errors.pqf ? 'true' : undefined}
+			aria-describedby={describedBy('pqf')}
+		/>
+		<label for="{id}-pqf">Counted as a Premier qualifying flight (PQF)</label>
+		{@render notes('pqf')}
+	</div>
+
+	<button type="submit" bind:this={submitButton} disabled={busy || !ready}>
+		{busy ? 'Saving…' : submitLabel}
+	</button>
+	{#if message}
+		<p class="error" role="alert">{message}</p>
+	{/if}
+</form>
+
+<style>
+	.field {
+		margin-block-end: 1rem;
+	}
+
+	label {
+		display: block;
+		font-weight: 600;
+	}
+
+	input[type='checkbox'] + label {
+		display: inline;
+		font-weight: normal;
+	}
+
+	small {
+		display: block;
+	}
+
+	.error {
+		color: #b00020;
+	}
+
+	[aria-invalid='true'] {
+		border-color: #b00020;
+	}
+</style>

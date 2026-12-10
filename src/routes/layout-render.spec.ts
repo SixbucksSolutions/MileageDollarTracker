@@ -44,6 +44,25 @@ describe('the layout', () => {
 		expect(body).not.toContain('>Home<');
 	});
 
+	it('links Activity to /activity and marks only it as the current page there', () => {
+		const body = html(undefined, '/activity');
+		expect(body).toMatch(/<a href="\/activity" aria-current="page">Activity<\/a>/);
+		expect(body).toMatch(/<a href="\/flights">Flights<\/a>/);
+	});
+
+	it('lists Flights, then Activity, in the main navigation', () => {
+		const nav = /<nav aria-label="Main">([\s\S]*?)<\/nav>/.exec(html())?.[1] ?? '';
+		expect([...nav.matchAll(/<a\b[^>]*>([^<]*)<\/a>/g)].map((match) => match[1].trim())).toEqual([
+			'Flights',
+			'Activity'
+		]);
+	});
+
+	it('does not mark Activity as current on /flights or below /activity', () => {
+		expect(html(undefined, '/flights')).not.toMatch(/aria-current="page">Activity/);
+		expect(html(undefined, '/activity/new')).not.toContain('aria-current');
+	});
+
 	it('does not mark Flights as current on a page below /flights', () => {
 		expect(html(undefined, '/flights/new')).not.toContain('aria-current');
 	});
