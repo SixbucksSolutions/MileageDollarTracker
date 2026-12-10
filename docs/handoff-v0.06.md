@@ -8,6 +8,37 @@ holds the state and the working knowledge that neither records. The earlier hand
 
 RFC 2119 keywords; the capitals are load-bearing.
 
+## v0.06 laid out, 2026-12-10
+
+Terry said go on v0.06 on 2026-12-10 and settled the "Starting v0.06" questions below one at a
+time. Epic card #7 records the decisions, and stories #65 to #68 hold the work. This section
+supersedes the rest of the file wherever they differ.
+
+- **v0.07 is folded into v0.06**, on the architect's recommendation. Card #8 is archived with a
+  comment, as #5 was, and the version number v0.07 is not reused. Its one remaining piece, that a
+  re-import corrects a saved flight whose posted PQP or PQF differs, is #66.
+- **The pace covers every year that is not over and has thresholds**: the current year, and a later
+  year once a flight in it is saved. Silver and Gold are paced on the PQP-only threshold; a tier
+  already met is not projected; the four United-operated flights are counted, not paced; and a
+  combined PQP and PQF path counts only toward "met". The calculation is a pure function in
+  `src/lib/pace.ts`, so tests can check it against past years.
+- **"On pace" needs the projected year-end to be at least 120% of the threshold** (Terry chose 20%
+  over the architect's proposed 10%). Anything less reads "Behind pace: book more travel".
+- **The wording Terry approved:** "As of your latest flight, August 14: 40% of Silver at 62% of the
+  year. At this rate, 3,900 PQP by December 31, 2,100 short. Behind pace: book more travel.", or
+  "As of today, March 3:", or "At this rate, Silver in November. On pace." #67 has every case.
+- **The pace has a page of its own, `/pace`**, first in the navigation, and the root address
+  redirects there with 307. Terry chose this over adding it to `/years`.
+- **"Today" stays the UTC date on the Worker** (Terry, 2026-12-10).
+- **The API keeps `2026-12-11`:** a `pace` field on each year of the years API, and an optional
+  `updates` array in the bulk import, each carrying the saved values the preview saw, so the server
+  refuses an update to a flight that changed since, inside the import's one D1 batch.
+- **The turns:** T01 #65 (pace in the year report and the API) and #66 (the import's correction);
+  T02 #67 (the `/pace` page, nav and root redirect); T03 #68, Terry's check, the epic's last story.
+  In T01, #65 owns the years files and #66 the import's files, and each owns its own README
+  paragraphs; whichever merges second rebases.
+- **One dev lead for the epic, at Opus/high**, started by the architect on 2026-12-10.
+
 ## Where things stand
 
 - **v0.05, Qualification years, is done and closed.** Terry approved it on 2026-12-10 and moved
