@@ -1,6 +1,78 @@
 {
 	"years": [
 		{
+			"activityYear": 2023,
+			"statusYear": 2024,
+			"source": "https://thepointsguy.com/news/united-airlines-premier-status-2023-changes",
+			"checked": "2026-12-10",
+			"tiers": {
+				"silver": {
+					"pqp": 5000,
+					"combined": {
+						"pqp": 4000,
+						"pqf": 12
+					},
+					"unitedFlights": 4
+				},
+				"gold": {
+					"pqp": 10000,
+					"combined": {
+						"pqp": 8000,
+						"pqf": 24
+					},
+					"unitedFlights": 4
+				}
+			}
+		},
+		{
+			"activityYear": 2024,
+			"statusYear": 2025,
+			"source": "https://www.united.com/en/us/fly/mileageplus/premier/qualify.html",
+			"checked": "2024-09-01",
+			"tiers": {
+				"silver": {
+					"pqp": 5000,
+					"combined": {
+						"pqp": 4000,
+						"pqf": 12
+					},
+					"unitedFlights": 4
+				},
+				"gold": {
+					"pqp": 10000,
+					"combined": {
+						"pqp": 8000,
+						"pqf": 24
+					},
+					"unitedFlights": 4
+				}
+			}
+		},
+		{
+			"activityYear": 2025,
+			"statusYear": 2026,
+			"source": "https://mystatus.united.com/",
+			"checked": "2026-12-10",
+			"tiers": {
+				"silver": {
+					"pqp": 6000,
+					"combined": {
+						"pqp": 5000,
+						"pqf": 15
+					},
+					"unitedFlights": 4
+				},
+				"gold": {
+					"pqp": 12000,
+					"combined": {
+						"pqp": 10000,
+						"pqf": 30
+					},
+					"unitedFlights": 4
+				}
+			}
+		},
+		{
 			"activityYear": 2026,
 			"statusYear": 2027,
 			"source": "https://www.united.com/en/us/fly/mileageplus/premier/qualify.html",
