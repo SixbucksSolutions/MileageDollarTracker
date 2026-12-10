@@ -36,6 +36,10 @@ Terry said go on v0.05 on 2026-12-10. Epic card #6 records what was decided at l
   shown at booking, not an estimate (Terry, 2026-12-10). Card #8, v0.07, records that its import
   SHOULD still compare a flight's posted PQP and PQF with the saved ones, because United says they
   can differ.
+- **www.united.com does not answer from the agentspace host** (found by #53 on 2026-12-10; every
+  URL timed out, robots.txt included, which looks like a block on cloud addresses). United's pages
+  SHOULD be read from a Wayback Machine snapshot, with the snapshot URL and capture date recorded,
+  or fetched from the laptop through the keeper. Search-engine summaries MUST NOT stand in for them.
 - **A ticket's airfare is split across its flights by the PQP United posted for each** (Terry,
   2026-12-10), as the README's "Data per flight" says. Price stays optional until the flight ratios
   after v1.0.
