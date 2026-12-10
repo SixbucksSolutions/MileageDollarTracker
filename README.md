@@ -168,7 +168,7 @@ file again saves nothing, because every flight shows as a duplicate. The logic i
 v0.01, Skeleton and sign-in, was demonstrated on 2026-12-09: Terry signed in with Google and
 the deployed page showed schema version 1.
 
-v0.02, Flights, was approved by Terry on 2026-12-09, after he checked every story on the deployed app. v0.03, History import, started on 2026-12-09, with its stories on the board as #41 to #48. Migration `0002` adds the `flights` table at schema
+v0.02, Flights, was approved by Terry on 2026-12-09, after he checked every story on the deployed app. v0.03, History import, started on 2026-12-09, with its stories on the board as #41 to #48 and #49; every story but #48, Terry's import of his real history, is merged and deployed, and [docs/handoff-v0.03.md](docs/handoff-v0.03.md) records where work stopped. Migration `0002` adds the `flights` table at schema
 version 2, and the app lists flights at `/flights`, adds them at `/flights/new`, edits them at
 `/flights/<uuid>`, and deletes them only from the list, through a confirmation dialog. Every write goes
 through the JSON API below, and JavaScript is required. A flight's id is a lower-case UUIDv4 (migration `0004`, schema

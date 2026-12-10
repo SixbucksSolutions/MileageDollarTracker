@@ -7,6 +7,26 @@ still holds the identifiers, the CSV's header and the data sources, and SHOULD b
 
 RFC 2119 keywords; the capitals are load-bearing.
 
+## Stopping point, 2026-12-09 evening
+
+Terry stopped for the day after v0.03's last code story deployed. This section supersedes "Where
+things stand" below wherever they differ.
+
+- **`main` is at 5eee592**, with no open PRs, and is deployed. Schema version 5.
+- **v0.03, epic #4, is In Progress.** Stories #41 to #47 and #49 are merged, deployed and in Ready
+  For Review, each with a comment saying what was checked. The dev lead's epic report is a comment
+  on #4.
+- **#48, Terry's import of his real activity CSV, is in Needs Terry** and is the only work left in
+  the epic. Its steps are on the card. His flight list is empty, so the import starts clean. When he
+  has saved and re-imported, the architect moves #48 and #4 to Ready For Review, and Terry approves
+  the epic.
+- **The architect and the v0.03 dev lead sessions are kept, not archived** (Terry, 2026-12-09), so
+  work resumes in them. The dev lead has nothing left to do; it is archived only on Terry's yes.
+- **The agentspace host and every lease are released** (Terry, 2026-12-09), through the keeper.
+  Resuming starts with the keeper bringing the host back.
+- **The old v0.01 and v0.02 worktrees were removed** on Terry's yes, with their branches kept, which
+  took the host's disk from 85% to 43% full.
+
 ## Where things stand
 
 - **v0.02, Flights, is done and closed.** Terry checked every story on the deployed app and moved
