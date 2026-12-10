@@ -1,3 +1,44 @@
 {
-	"years": []
+	"years": [
+		{
+			"activityYear": 2026,
+			"statusYear": 2027,
+			"source": "https://www.united.com/en/us/fly/mileageplus/premier/qualify.html",
+			"checked": "2026-12-05",
+			"tiers": {
+				"silver": {
+					"pqp": 6000,
+					"combined": {
+						"pqp": 5000,
+						"pqf": 15
+					},
+					"unitedFlights": 4
+				},
+				"gold": {
+					"pqp": 12000,
+					"combined": {
+						"pqp": 10000,
+						"pqf": 30
+					},
+					"unitedFlights": 4
+				}
+			}
+		},
+		{
+			"activityYear": 2027,
+			"statusYear": 2028,
+			"source": "https://www.united.com/en/us/fly/mileageplus/whats-new.html",
+			"checked": "2026-12-06",
+			"tiers": {
+				"silver": {
+					"pqp": 6000,
+					"unitedFlights": 4
+				},
+				"gold": {
+					"pqp": 12000,
+					"unitedFlights": 4
+				}
+			}
+		}
+	]
 }

@@ -168,7 +168,8 @@ file again saves nothing, because every flight shows as a duplicate. The logic i
 `src/lib/import-preview.ts` and `src/lib/import-client.ts`.
 
 The qualification-year thresholds (card #51) are in `src/lib/qualification-years.json`, with one
-entry per activity year, as "The qualification-year thresholds" below says; it holds no year yet.
+entry per activity year, as "The qualification-year thresholds" below says. It holds 2026 activity,
+for status in 2027, and 2027 activity, for status in 2028, each from United's own page (card #53).
 `src/lib/qualification-years.ts` checks it whenever it is imported, `vite.config.ts` included, and
 holds the tiers, Silver then Gold. `src/lib/year-standing.ts` groups flights and PQP activity by
 calendar year and works out each year's totals, with PQP in whole tenths, and its standing in each
