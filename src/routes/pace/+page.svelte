@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { APP_NAME } from '#lib/app-name.ts';
+	import FlightChecks from '#lib/components/FlightChecks.svelte';
 	import { NO_PACE_TEXT, paceSections } from '#lib/pace-display.ts';
 	import type { PageProps } from './$types';
 
@@ -21,8 +22,11 @@
 		<section aria-labelledby={`year-${section.year}`}>
 			<h2 id={`year-${section.year}`}>{section.heading}</h2>
 			<p>{section.dateLine}</p>
-			{#each section.lines as line (line)}
+			{#each section.lines as line, index (index)}
 				<p>{line}</p>
+			{/each}
+			{#each section.flights as row, index (index)}
+				<FlightChecks {row} />
 			{/each}
 		</section>
 	{/each}
