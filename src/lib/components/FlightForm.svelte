@@ -25,6 +25,7 @@
 		type WriteResult
 	} from '#lib/flight-client.ts';
 	import { CABINS, parseFlightForm } from '#lib/flight-form.ts';
+	import { holdIfLeaving } from '#lib/new-version.ts';
 	import type {
 		FlightFormErrors,
 		FlightFormField,
@@ -74,7 +75,12 @@
 		parse: parseFlightForm,
 		save: (value) => save(value),
 		// The list is read again, so that it shows the flight that was just written.
-		onSaved: () => goto(resolve('/flights'), { invalidateAll: true }),
+		onSaved: async () => {
+			await goto(resolve('/flights'), { invalidateAll: true });
+			// After a deploy the layout starts a full load and cancels this navigation, so the guard
+			// MUST stay busy until the new page arrives. See src/lib/new-version.ts.
+			await holdIfLeaving();
+		},
 		onBusyChange: (value) => (busy = value)
 	});
 

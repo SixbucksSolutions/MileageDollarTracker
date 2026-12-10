@@ -11,8 +11,13 @@
 //   a page whose code the tab already holds stays in the old app, so the layout MUST send a
 //   navigation as a full page load once `updated` is true (`onBeforeNavigate`), and MUST cancel
 //   SvelteKit's own navigation, so that the old app does not keep loading data and rendering while
-//   the new document arrives. A back or forward move (`popstate`) MUST NOT be cancelled, because
+//   the new document arrives. A navigation that only moves to a fragment of the current page is
+//   left alone, because setting the location would not reload the page. A back or forward move (`popstate`) MUST NOT be cancelled, because
 //   SvelteKit's `cancel()` would then call `history.go` against the load that this file starts.
+// - SvelteKit's `goto` resolves as soon as the cancel is done, while the full load is still in
+//   flight, so code that goes on to another page after a write MUST end with `holdIfLeaving`. It
+//   never resolves once a full load has started, as SvelteKit's own `native_navigation` never does,
+//   so that a guard's flag stays set and a second click cannot send the write again.
 // - A tab that is open and idle MUST NOT reload by itself, because it may hold what Terry chose,
 //   such as an import preview. The layout shows a notice with a Reload button instead, and the
 //   button is the only way the notice reloads the page.
@@ -29,15 +34,38 @@ export const VERSION_POLL_INTERVAL_MS = 300_000;
 export type BeforeNavigation = {
 	type: string;
 	willUnload: boolean;
+	from: { url: URL } | null;
 	to: { url: URL } | null;
 	cancel: () => void;
 };
+
+let leaving = false;
+
+/** Forgets that a full load started. Only a test calls this, because a page that is leaving is gone. */
+export function forgetFullLoad(): void {
+	leaving = false;
+}
+
+/**
+ * Resolves at once, unless `onBeforeNavigate` has started a full page load. Then it never resolves,
+ * so that whatever awaits it stays put until the new document replaces the page.
+ */
+export function holdIfLeaving(): Promise<void> {
+	return leaving ? new Promise<void>(() => {}) : Promise.resolve();
+}
+
+/** True when `to` differs from `from` only by its fragment, which a location change would only scroll to. */
+function onlyFragmentDiffers(from: URL | undefined, to: URL): boolean {
+	if (from === undefined || to.hash === '') return false;
+	return from.href.split('#')[0] === to.href.split('#')[0];
+}
 
 /**
  * Returns the function that the layout gives to `beforeNavigate`. Once `isUpdated()` is true, a
  * navigation becomes a full page load of its target, and SvelteKit's own navigation is cancelled,
  * except for a back or forward move, where the location already is the target. A navigation that
- * already unloads the page, or that has no target, is left alone.
+ * already unloads the page, that has no target, or that only moves to a fragment of the current
+ * page is left alone.
  */
 export function onBeforeNavigate(
 	isUpdated: () => boolean,
@@ -45,6 +73,8 @@ export function onBeforeNavigate(
 ): (navigation: BeforeNavigation) => void {
 	return (navigation) => {
 		if (!isUpdated() || navigation.willUnload || !navigation.to) return;
+		if (onlyFragmentDiffers(navigation.from?.url, navigation.to.url)) return;
+		leaving = true;
 		navigate(navigation.to.url.href);
 		if (navigation.type !== 'popstate') navigation.cancel();
 	};

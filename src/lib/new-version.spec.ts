@@ -1,6 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
+import { createGuard } from './flight-client.ts';
 import {
+	forgetFullLoad,
+	holdIfLeaving,
 	onBeforeNavigate,
 	VERSION_POLL_INTERVAL_MS,
 	type BeforeNavigation
@@ -61,6 +64,9 @@ describe('the layout wiring', () => {
 
 describe('the beforeNavigate callback', () => {
 	const url = new URL('https://app.example.test/flights');
+	const target = new URL('https://app.example.test/activity');
+
+	afterEach(forgetFullLoad);
 
 	function run(isUpdated: boolean, navigation: Partial<BeforeNavigation>) {
 		const loaded: string[] = [];
@@ -71,7 +77,8 @@ describe('the beforeNavigate callback', () => {
 		)({
 			type: 'link',
 			willUnload: false,
-			to: { url },
+			from: { url },
+			to: { url: target },
 			cancel: () => {
 				cancelled += 1;
 			},
@@ -81,15 +88,15 @@ describe('the beforeNavigate callback', () => {
 	}
 
 	it('loads the target in full and cancels SvelteKit navigation for a link', () => {
-		expect(run(true, { type: 'link' })).toEqual({ loaded: [url.href], cancelled: 1 });
+		expect(run(true, { type: 'link' })).toEqual({ loaded: [target.href], cancelled: 1 });
 	});
 
 	it('loads the target in full and cancels SvelteKit navigation for a goto', () => {
-		expect(run(true, { type: 'goto' })).toEqual({ loaded: [url.href], cancelled: 1 });
+		expect(run(true, { type: 'goto' })).toEqual({ loaded: [target.href], cancelled: 1 });
 	});
 
 	it('loads the target in full without cancelling a back or forward move', () => {
-		expect(run(true, { type: 'popstate' })).toEqual({ loaded: [url.href], cancelled: 0 });
+		expect(run(true, { type: 'popstate' })).toEqual({ loaded: [target.href], cancelled: 0 });
 	});
 
 	it('does nothing while no newer version is known', () => {
@@ -104,6 +111,19 @@ describe('the beforeNavigate callback', () => {
 		expect(run(true, { to: null })).toEqual({ loaded: [], cancelled: 0 });
 	});
 
+	it('does nothing to a move to a fragment of the current page', () => {
+		const to = { url: new URL('https://app.example.test/flights#x') };
+		expect(run(true, { type: 'goto', to })).toEqual({ loaded: [], cancelled: 0 });
+		expect(run(true, { type: 'link', to })).toEqual({ loaded: [], cancelled: 0 });
+	});
+
+	it('loads a page in full when only the fragment is left off or the page differs', () => {
+		const from = { url: new URL('https://app.example.test/flights#x') };
+		expect(run(true, { from, to: { url } }).loaded).toEqual([url.href]);
+		const other = new URL('https://app.example.test/activity#x');
+		expect(run(true, { to: { url: other } }).loaded).toEqual([other.href]);
+	});
+
 	it('reads the updated state each time it runs, not when it is made', () => {
 		let updated = false;
 		const loaded: string[] = [];
@@ -111,10 +131,79 @@ describe('the beforeNavigate callback', () => {
 			() => updated,
 			(href) => loaded.push(href)
 		);
-		const navigation = { type: 'link', willUnload: false, to: { url }, cancel: () => {} };
+		const navigation = {
+			type: 'link',
+			willUnload: false,
+			from: { url },
+			to: { url: target },
+			cancel: () => {}
+		};
 		callback(navigation);
 		updated = true;
 		callback(navigation);
-		expect(loaded).toEqual([url.href]);
+		expect(loaded).toEqual([target.href]);
+	});
+});
+
+describe('holding a save while a full load is in flight', () => {
+	const url = new URL('https://app.example.test/flights');
+	const navigation: BeforeNavigation = {
+		type: 'goto',
+		willUnload: false,
+		from: { url },
+		to: { url: new URL('https://app.example.test/activity') },
+		cancel: () => {}
+	};
+	const pause = () => new Promise<string>((resolve) => setTimeout(() => resolve('waiting'), 20));
+
+	afterEach(forgetFullLoad);
+
+	it('resolves at once when no full load has started', async () => {
+		expect(await Promise.race([holdIfLeaving().then(() => 'resolved'), pause()])).toBe('resolved');
+	});
+
+	it('never resolves once a full load has started', async () => {
+		onBeforeNavigate(
+			() => true,
+			() => {}
+		)(navigation);
+		expect(await Promise.race([holdIfLeaving().then(() => 'resolved'), pause()])).toBe('waiting');
+	});
+
+	it('does not start the hold for a navigation that was left alone', async () => {
+		onBeforeNavigate(
+			() => false,
+			() => {}
+		)(navigation);
+		expect(await Promise.race([holdIfLeaving().then(() => 'resolved'), pause()])).toBe('resolved');
+	});
+
+	it('keeps a guard busy after a save when a full load has started, so a second click is ignored', async () => {
+		const changes: boolean[] = [];
+		const guard = createGuard((busy) => changes.push(busy));
+		// What the forms' onSaved does: the goto resolves as the navigation is cancelled, then it holds.
+		const onSaved = async () => {
+			onBeforeNavigate(
+				() => true,
+				() => {}
+			)(navigation);
+			await Promise.resolve();
+			await holdIfLeaving();
+		};
+		void guard.run(onSaved);
+		await pause();
+		expect(guard.busy).toBe(true);
+		expect(await guard.run(() => Promise.resolve('second'))).toEqual({ ran: false });
+		expect(changes).toEqual([true]);
+	});
+
+	it('lets a guard finish after a save when no full load has started', async () => {
+		const guard = createGuard();
+		const result = await guard.run(async () => {
+			await holdIfLeaving();
+			return 'done';
+		});
+		expect(result).toEqual({ ran: true, value: 'done' });
+		expect(guard.busy).toBe(false);
 	});
 });
