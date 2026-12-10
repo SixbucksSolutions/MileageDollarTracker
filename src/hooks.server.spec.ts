@@ -4,7 +4,9 @@ import {
 	flightsPath,
 	importsPath,
 	pqpActivityItemPath,
-	pqpActivityPath
+	pqpActivityPath,
+	yearPath,
+	yearsPath
 } from '#lib/api.ts';
 import { DEV_IDENTITY } from '#lib/server/dev-access.ts';
 import { setWorkerEnv } from '#lib/server/test-support/platform.ts';
@@ -86,6 +88,8 @@ describe('handle in hooks.server.ts', () => {
 		['POST', pqpActivityPath()],
 		['PUT', pqpActivityItemPath('0aa0aa0a-0aa0-4aa0-8aa0-0aa0aa0aa0aa')],
 		['DELETE', pqpActivityItemPath('0aa0aa0a-0aa0-4aa0-8aa0-0aa0aa0aa0aa')],
+		['GET', yearsPath()],
+		['GET', yearPath(2099)],
 		['GET', '/api/2026-12-09/flights'],
 		['GET', '/api/2026-12-10/flights'],
 		['GET', '/api/2025-01-01/flights']

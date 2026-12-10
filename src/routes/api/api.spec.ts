@@ -8,7 +8,9 @@ import {
 	flightsPath,
 	importsPath,
 	pqpActivityItemPath,
-	pqpActivityPath
+	pqpActivityPath,
+	yearPath,
+	yearsPath
 } from '#lib/api.ts';
 import { apiEvent, corsHeaders, expectProblem } from '#lib/server/test-support/api-request.ts';
 
@@ -32,6 +34,9 @@ describe('API_VERSION', () => {
 		expect(pqpActivityPath()).toBe(`/api/${API_VERSION}/pqp-activity`);
 		expect(pqpActivityItemPath('abc')).toBe(`/api/${API_VERSION}/pqp-activity/abc`);
 		expect(pqpActivityItemPath('a/b?c')).toBe(`/api/${API_VERSION}/pqp-activity/a%2Fb%3Fc`);
+		expect(yearsPath()).toBe(`/api/${API_VERSION}/years`);
+		expect(yearPath(2099)).toBe(`/api/${API_VERSION}/years/2099`);
+		expect(yearPath('a/b?c')).toBe(`/api/${API_VERSION}/years/a%2Fb%3Fc`);
 	});
 
 	it('is 2026-12-11, the date the PQP activity resources were added', () => {
@@ -55,17 +60,21 @@ describe('API_VERSION', () => {
 		expect(paths).toContain(`/src/routes/api/${API_VERSION}/flights/imports/+server.ts`);
 		expect(paths).toContain(`/src/routes/api/${API_VERSION}/pqp-activity/+server.ts`);
 		expect(paths).toContain(`/src/routes/api/${API_VERSION}/pqp-activity/[id]/+server.ts`);
+		expect(paths).toContain(`/src/routes/api/${API_VERSION}/years/+server.ts`);
+		expect(paths).toContain(`/src/routes/api/${API_VERSION}/years/[year]/+server.ts`);
 	});
 });
 
 describe('every endpoint under /api/', () => {
-	it('lists the flight endpoints, the import, the PQP activity endpoints and the catch-all, and nothing else', () => {
+	it('lists the flight endpoints, the import, the PQP activity endpoints, the years endpoints and the catch-all, and nothing else', () => {
 		expect(paths).toEqual([
 			`/src/routes/api/${API_VERSION}/flights/+server.ts`,
 			`/src/routes/api/${API_VERSION}/flights/[id]/+server.ts`,
 			`/src/routes/api/${API_VERSION}/flights/imports/+server.ts`,
 			`/src/routes/api/${API_VERSION}/pqp-activity/+server.ts`,
 			`/src/routes/api/${API_VERSION}/pqp-activity/[id]/+server.ts`,
+			`/src/routes/api/${API_VERSION}/years/+server.ts`,
+			`/src/routes/api/${API_VERSION}/years/[year]/+server.ts`,
 			'/src/routes/api/[...rest]/+server.ts'
 		]);
 	});

@@ -49,3 +49,13 @@ export function pqpActivityPath(): string {
 export function pqpActivityItemPath(id: string): string {
 	return `${pqpActivityPath()}/${encodeURIComponent(id)}`;
 }
+
+/** The path of the years collection: `GET` lists every year's totals and standing. */
+export function yearsPath(): string {
+	return `${API_BASE}/years`;
+}
+
+/** The path of one activity year: `GET` reads its totals and standing. */
+export function yearPath(year: number | string): string {
+	return `${yearsPath()}/${encodeURIComponent(String(year))}`;
+}
