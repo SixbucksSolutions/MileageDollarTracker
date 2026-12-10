@@ -95,6 +95,12 @@ describe('listYearReports', () => {
 		expect(reports.every((report) => report.asOf === TODAY)).toBe(true);
 	});
 
+	it('lists only the years with an entry when there is no data', async () => {
+		const reports = await listYearReports(db, { today: TODAY, years: YEARS });
+		expect(reports.map((report) => report.year)).toEqual([2101, 2099]);
+		expect(reports.map((report) => report.totals.all.pqpTenths)).toEqual([0, 0]);
+	});
+
 	it('gives nothing for an empty database and no entries', async () => {
 		expect(await listYearReports(db, { today: TODAY, years: [] })).toEqual([]);
 	});
