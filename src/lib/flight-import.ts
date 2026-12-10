@@ -88,9 +88,9 @@ export const IMPORT_MESSAGES = {
 	duplicateItems:
 		'Some flights or PQP activity rows are already saved or repeat another in the import, so nothing was saved.',
 	updateConflicts:
-		'Some flights to correct were changed or deleted after the caller read them, so nothing was saved.',
+		'The PQP or PQF of some flights to correct changed, or the flights were deleted, after the caller read them, so nothing was saved.',
 	conflicts:
-		'Some items are already saved or repeat another in the import, and some flights to correct were changed or deleted after the caller read them, so nothing was saved.'
+		'Some items are already saved or repeat another in the import, and the PQP or PQF of some flights to correct changed, or the flights were deleted, after the caller read them, so nothing was saved.'
 } as const;
 
 /** A flight that passed every rule, as `parseFlightJson` returns it. */
