@@ -1,0 +1,98 @@
+# Checks the deployed export with the export's Access service token (card #79).
+#
+# RFC 2119 keywords; the capitals are load-bearing.
+#
+# Steps:
+#   1. Looks up the account's workers.dev subdomain, which gives the Worker's URL, as deploy.yml
+#      does.
+#   2. Runs scripts/check-export.js, which, without following redirects:
+#      a. Fetches the JSON export of the served API date with the service token, and requires a 200
+#         of JSON with a "flights" and an "activity" array. It prints only the status, the number
+#         of flights and of activity rows, and the size in bytes.
+#      b. Requires the same token to be refused on /api/<date>/flights by the main Access
+#         application.
+#      c. Requires the same token to be refused by the Worker's own check on /api/<date>/flights/export
+#         and on the export with a query string, which Access lets it through to.
+#      d. Requires the export with no credentials to be redirected to the Access login.
+#
+# Inputs:
+#   secrets.CLOUDFLARE_API_TOKEN        Secret of the "production" environment. Only step 1 reads it.
+#   vars.CLOUDFLARE_ACCOUNT_ID          Repository variable. Not a secret.
+#   secrets.ACCESS_EXPORT_CLIENT_ID     Secret of the "production" environment. The service token's
+#                                       Client ID.
+#   secrets.ACCESS_EXPORT_CLIENT_SECRET Secret of the "production" environment. Its Client Secret.
+#
+# Rules this workflow MUST keep, from AGENTS.md:
+#   - It MUST run only by manual dispatch, from main. It MUST NOT run on pull_request or
+#     pull_request_target, because the repository is public and takes pull requests from forks.
+#   - The job MUST name "environment: production", so that GitHub gives it the secrets only on a run
+#     from main. The "if" check on the job is a second guard, not the boundary: a branch carries its
+#     own copy of this file, which can drop the check, but it cannot make the environment release
+#     its secrets to a branch.
+#   - The export MUST NOT reach GitHub: its body stays in the script's memory, and MUST NOT be
+#     printed, written to a file, uploaded as an artifact or cached. The run's log is public.
+#   - It MUST NOT print the Client ID, the Client Secret, a request header or a response body.
+#   - A secret MUST reach only the step that needs it, never "npm ci", whose dependencies' install
+#     scripts could read it.
+
+name: Export check
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # The cf CLI reads this variable name; 0 turns its telemetry off.
+  CF_SEND_TELEMETRY: '0'
+
+concurrency:
+  group: export-check
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Export check
+    # This only stops a run dispatched from another branch by mistake; the environment below is
+    # the boundary.
+    if: github.ref == 'refs/heads/main'
+    environment: production
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # No npm cache, so that nothing from this job is saved to a cache.
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+
+      # The script reads cloudflare.config.ts, which imports cf/config.
+      - run: npm ci
+
+      - name: Look up the workers.dev subdomain
+        id: subdomain
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          subdomain=$(scripts/cloudflare-api-get.sh /workers/subdomain | jq -r '.subdomain // empty')
+          if [[ ! $subdomain =~ ^[a-z0-9][a-z0-9-]*$ ]]; then
+            echo "The workers.dev subdomain in the API response is empty or malformed."
+            exit 1
+          fi
+          echo "subdomain=${subdomain}" >> "$GITHUB_OUTPUT"
+
+      # The Client ID and Secret reach the script only through env, and GitHub masks both. The
+      # script prints only paths, statuses, the two counts and the export's size.
+      - name: Check the export with the service token
+        env:
+          ACCESS_EXPORT_CLIENT_ID: ${{ secrets.ACCESS_EXPORT_CLIENT_ID }}
+          ACCESS_EXPORT_CLIENT_SECRET: ${{ secrets.ACCESS_EXPORT_CLIENT_SECRET }}
+          SUBDOMAIN: ${{ steps.subdomain.outputs.subdomain }}
+        run: node scripts/check-export.js "${SUBDOMAIN}"

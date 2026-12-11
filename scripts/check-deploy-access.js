@@ -4,8 +4,9 @@
 //
 // Usage: node scripts/check-deploy-access.js <workers.dev subdomain>
 //
-// It sends requests with no Access cookie or token to "/" and to one other path, without
-// following redirects. Each MUST be answered by a redirect to the Access team domain in
+// It sends requests with no Access cookie or token to "/", to one other path and to the JSON
+// export of the served API date, without following redirects. The export answers to its own Access
+// application (card #76), so the export path checks that application too (card #79). Each MUST be answered by a redirect to the Access team domain in
 // cloudflare.config.ts. Any 2xx answer, a body that carries the app's page, or a refusal other
 // than the Worker's own fails the check at once: an edge block, such as Browser Integrity Check's
 // error 1010, proves nothing about what a browser gets. The Worker's own 403 means the request
@@ -14,9 +15,10 @@
 // same way, because a new Worker's route can take a minute to go live; any other answer fails at
 // once. .github/workflows/deploy.yml runs this after a deploy, and
 // scripts/deploy-access-verdict.js holds the rules for each answer.
+import { exportPath } from '../src/lib/api.ts';
 import { PAGE_MARKS, judge } from './deploy-access-verdict.js';
 
-const PATHS = ['/', '/deploy-check-path'];
+const PATHS = ['/', '/deploy-check-path', exportPath()];
 const TIMEOUT_MS = 10_000;
 const DEADLINE_MS = 180_000;
 const RETRY_DELAY_MS = 5_000;
@@ -58,6 +60,7 @@ async function probe(url) {
 			status: response.status,
 			location: response.headers.get('location'),
 			contentType: response.headers.get('content-type'),
+			cacheControl: response.headers.get('cache-control'),
 			server: response.headers.get('server'),
 			cfMitigated: response.headers.get('cf-mitigated'),
 			cfRay: response.headers.get('cf-ray'),

@@ -88,8 +88,9 @@ Cloudflare wins on both:
   hosted frontend and a second toolchain.
 - **Sign-in without writing any.** Cloudflare Access puts a Google login in front of the Worker and
   allows only the owner's Google account. The Worker still verifies the token Access adds to each
-  request (`Cf-Access-Jwt-Assertion`), so a request that bypasses Access is refused. The AWS
-  equivalent is Cognito plus wiring in the app.
+  request (`Cf-Access-Jwt-Assertion`), so a request that bypasses Access is refused. The one
+  exception to the owner's Google account is the export's Access service token, which reaches only
+  the export (card #79). The AWS equivalent is Cognito plus wiring in the app.
 - **Cost.** The account already has a Workers Paid plan. This app's usage fits within that plan's
   included Workers and D1 allowances and Access's free tier, so it adds no hosting cost.
 
@@ -426,6 +427,25 @@ against a formula, because that would change the data on a round trip. Each answ
 it is not prerendered, has no form action, so a `POST` to it is a 405, and does not load the airport
 table. An export holds personal data, so it MUST NOT be committed, as the Privacy section says.
 
+An unattended script fetches the export with the export's Access service token (card #79), which
+Terry creates and keeps: it sends the token's Client ID and Client Secret in the
+`CF-Access-Client-Id` and `CF-Access-Client-Secret` headers, and Access then adds a token for the
+export's Access application. The script SHOULD read the two headers from a file only its user can
+read, such as `curl -H @export-headers.txt https://<host>/api/2026-12-12/export`, where the file
+holds the line `CF-Access-Client-Id: <Client ID>` and the line `CF-Access-Client-Secret: <Client
+Secret>`, so that the Client Secret is never on a command line, where other processes can see it.
+The token reaches nothing else. Access lets it through only on paths under `/api/` that end in
+`/export` and on anything under them, and refuses it everywhere else before the Worker runs. On the
+paths Access lets it through, the Worker admits it only on a `GET` or `HEAD` of exactly one of the
+three export paths of the served date, with no `?` in the URL, matched on the parsed path and
+SvelteKit's route, and refuses it with a 403 on any other path, method or query string, and with
+any other Client ID. The Worker knows the Client ID from its secret `ACCESS_EXPORT_CLIENT_ID`, and
+admits no service token without it. When the API date changes, the script's path MUST change with
+it, because a retired date's export is refused like any other path. On the export's paths, Access
+gives Terry's browser a token for the export's application, which the Worker accepts on the export
+only; that his sign-in keeps working on the export's paths and everywhere else is checked by his
+signed-in step in card #79's Done when.
+
 A PQP activity row is `{ "id", "activityDate", "description", "pqp", "pqf" }`: `pqp` is a JSON
 number of PQP whose value has at most one decimal place, converted from the stored tenths, and `pqf`
 is the JSON number 0 or 1. A `POST` or `PUT` takes the same fields, and ignores an `id`. Its `pqp` is
@@ -552,8 +572,11 @@ the guard's test. The date makes the guard fail only when no year from today on 
 Every push to `main`, and a manual dispatch of the Deploy workflow from `main`, runs
 [`deploy.yml`](.github/workflows/deploy.yml). It runs CI's checks by calling `ci.yml`, builds with
 `cf build`, applies the migrations to the remote D1 database, deploys that build with
-`cf deploy --prebuilt`, then checks that the Worker's `workers.dev` route is on with preview URLs
-off, and that the URL answers a request with no Access login by redirecting to Access. The
+`cf deploy --prebuilt`, which also uploads the Worker secret `ACCESS_EXPORT_CLIENT_ID` from the
+`production` environment's secret of that name, then checks that the Worker's `workers.dev` route
+is on with preview URLs off, and that the URL, the JSON export's path included, answers a request
+with no Access login by redirecting to Access. The run fails before it changes anything if that
+Client ID is missing or malformed. The
 Worker's own 403 fails the run too, because it means Access does not cover the hostname. Access
 answers before the Worker runs, so a green run shows that Access is in front of the route, not that
 the new code serves requests; that takes a signed-in browser. A migration reaches the remote database before the code that needs it, and a
@@ -583,6 +606,15 @@ that `/pace` and a non-export API path do not. It MUST NOT print the Client ID o
 Secret, which come from the `production` environment's secrets `ACCESS_EXPORT_CLIENT_ID` and
 `ACCESS_EXPORT_CLIENT_SECRET`.
 
+[`export-check.yml`](.github/workflows/export-check.yml) runs only by a manual dispatch from `main`
+(card #79). With the service token, it requires the JSON export of the served date to be a 200 of
+JSON, the token to be refused on `/api/<date>/flights` by the main Access application, and the token
+to be refused by the Worker's own check on `/api/<date>/flights/export` and on the export with a
+query string, both of which Access lets it through to. It also requires the export with no
+credentials to be redirected to Access. It prints only each path, its status, the number of flights
+and of activity rows and the export's size in bytes; the export stays in the script's memory and is
+never printed, written to a file, uploaded or cached.
+
 The local D1 database lives in `.cloudflare/state/`, which `.gitignore` excludes, and
 `npm run db:migrate:local` is safe to run again. The database id is set only in `cloudflare.config.ts`,
 and `npm run db:migrate:local` and the deploy workflow read it from there. The local database is
@@ -600,6 +632,9 @@ request as the fictional user `dev@example.invalid`. The bypass is chosen on Sve
 from `$app/env`, which only `vite dev` sets, and MUST NOT be chosen on `import.meta.env.DEV`, which
 follows `NODE_ENV`. `npm run preview` does not skip the check: `vite build` leaves the bypass out,
 whatever `NODE_ENV` says, so the built Worker MUST answer 403 to any request without a valid token.
+`npm run dev`, `npm run preview` and the tests warn that the Worker secret `ACCESS_EXPORT_CLIENT_ID`
+is missing. That is expected: with no Client ID the Worker admits no service token, and a local
+`.dev.vars` MUST NOT be given the real one.
 
 The check runs in SvelteKit's `handle` hook, so it covers every page and endpoint. It
 does not cover static files (`static/`, `/_app/immutable/*`, `/_app/version.json`) or prerendered

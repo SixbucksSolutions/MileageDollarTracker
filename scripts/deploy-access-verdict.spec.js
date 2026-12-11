@@ -10,14 +10,16 @@ const EXPECTED = {
  * @param {string | null} [location]
  * @param {string} [body]
  * @param {string | null} [contentType]
+ * @param {string | null} [cacheControl]
  */
-const answer = (status, location = null, body = '', contentType = null) => ({
+const answer = (status, location = null, body = '', contentType = null, cacheControl = null) => ({
 	status,
 	location,
 	body,
-	contentType
+	contentType,
+	cacheControl
 });
-const WORKER_REFUSAL = answer(403, null, 'Forbidden', 'text/plain; charset=utf-8');
+const WORKER_REFUSAL = answer(403, null, 'Forbidden', 'text/plain; charset=utf-8', 'no-store');
 
 describe('judge', () => {
 	it('passes a redirect to the Access team domain', () => {
@@ -61,6 +63,7 @@ describe('judge', () => {
 		['an edge block page', answer(403, null, '<html>Error 1010</html>', 'text/html')],
 		['a 403 with another body', answer(403, null, 'Access denied', 'text/plain')],
 		['a 403 that is not plain text', answer(403, null, 'Forbidden', 'text/html')],
+		['a plain-text Forbidden without no-store', answer(403, null, 'Forbidden', 'text/plain')],
 		['a 401', answer(401, null, 'Forbidden', 'text/plain')]
 	])('fails %s', (_name, result) => {
 		expect(judge(result, EXPECTED).verdict).toBe('fail');

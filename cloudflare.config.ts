@@ -24,7 +24,17 @@ export default defineConfig({
 			// The private R2 bucket the daily backup writes to. deploy.yml creates it when it is
 			// missing and fails unless it has no r2.dev URL and no custom domain. It MUST NOT be made
 			// public, and no route serves an object from it.
-			BACKUPS: bindings.r2({ name: 'mileage-dollar-tracker-backups' })
+			BACKUPS: bindings.r2({ name: 'mileage-dollar-tracker-backups' }),
+			// The export's Access application's AUD tag, from provision.yml. It is not a secret. The
+			// Worker accepts a token for this application only on the export's paths, and accepts none
+			// if it is empty or malformed, without affecting the application above.
+			ACCESS_EXPORT_AUD: bindings.text(
+				'535e79157015923240a390ab672b65d1f3dacfcc5865098396232d40ed5f10e0'
+			),
+			// The Client ID of the export's Access service token. It is a Worker secret, not a value
+			// in this file: deploy.yml uploads it from the production environment's secret of the same
+			// name. With no value, as in CI and local builds, the Worker admits no service token.
+			ACCESS_EXPORT_CLIENT_ID: bindings.secret()
 		}
 	}
 });
