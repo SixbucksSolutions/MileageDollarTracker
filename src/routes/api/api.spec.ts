@@ -4,10 +4,14 @@ import '#lib/server/test-support/platform.ts';
 import {
 	API_BASE,
 	API_VERSION,
+	EXPORT_PATHS,
 	UNSERVED_VERSION_TYPE,
+	exportPath,
 	flightPath,
+	flightsCsvExportPath,
 	flightsPath,
 	importsPath,
+	pqpActivityCsvExportPath,
 	pqpActivityItemPath,
 	pqpActivityPath,
 	yearPath,
@@ -38,10 +42,22 @@ describe('API_VERSION', () => {
 		expect(yearsPath()).toBe(`/api/${API_VERSION}/years`);
 		expect(yearPath(2099)).toBe(`/api/${API_VERSION}/years/2099`);
 		expect(yearPath('a/b?c')).toBe(`/api/${API_VERSION}/years/a%2Fb%3Fc`);
+		expect(exportPath()).toBe(`/api/${API_VERSION}/export`);
+		expect(flightsCsvExportPath()).toBe(`/api/${API_VERSION}/export/flights.csv`);
+		expect(pqpActivityCsvExportPath()).toBe(`/api/${API_VERSION}/export/pqp-activity.csv`);
 	});
 
-	it('is 2026-12-11, the date the PQP activity resources were added', () => {
-		expect(API_VERSION).toBe('2026-12-11');
+	it('is 2026-12-12, the date the export was added', () => {
+		expect(API_VERSION).toBe('2026-12-12');
+	});
+
+	it('lists exactly the three export paths at the served version in EXPORT_PATHS', () => {
+		expect(EXPORT_PATHS).toEqual([
+			`/api/${API_VERSION}/export`,
+			`/api/${API_VERSION}/export/flights.csv`,
+			`/api/${API_VERSION}/export/pqp-activity.csv`
+		]);
+		expect(Object.isFrozen(EXPORT_PATHS)).toBe(true);
 	});
 
 	it('is the only version folder, so that a retired version is not served', () => {
@@ -63,12 +79,24 @@ describe('API_VERSION', () => {
 		expect(paths).toContain(`/src/routes/api/${API_VERSION}/pqp-activity/[id]/+server.ts`);
 		expect(paths).toContain(`/src/routes/api/${API_VERSION}/years/+server.ts`);
 		expect(paths).toContain(`/src/routes/api/${API_VERSION}/years/[year]/+server.ts`);
+		for (const path of EXPORT_PATHS) {
+			expect(paths).toContain(`/src/routes${path}/+server.ts`);
+		}
+	});
+});
+
+describe('UNSERVED_VERSION_TYPE', () => {
+	it('keeps its value, because tabs already open read it', () => {
+		expect(UNSERVED_VERSION_TYPE).toBe('urn:mileage-dollar-tracker:problem:unserved-api-version');
 	});
 });
 
 describe('every endpoint under /api/', () => {
-	it('lists the flight endpoints, the import, the PQP activity endpoints, the years endpoints and the catch-all, and nothing else', () => {
+	it('lists the export endpoints, the flight endpoints, the import, the PQP activity endpoints, the years endpoints and the catch-all, and nothing else', () => {
 		expect(paths).toEqual([
+			`/src/routes/api/${API_VERSION}/export/+server.ts`,
+			`/src/routes/api/${API_VERSION}/export/flights.csv/+server.ts`,
+			`/src/routes/api/${API_VERSION}/export/pqp-activity.csv/+server.ts`,
 			`/src/routes/api/${API_VERSION}/flights/+server.ts`,
 			`/src/routes/api/${API_VERSION}/flights/[id]/+server.ts`,
 			`/src/routes/api/${API_VERSION}/flights/imports/+server.ts`,
@@ -139,6 +167,33 @@ describe('the catch-all under /api/', () => {
 			'/api/2026-12-10/pqp-activity',
 			'2026-12-10/pqp-activity'
 		],
+		['the retired version 2026-12-11', '/api/2026-12-11/flights', '2026-12-11/flights'],
+		[
+			'a flight of the retired version 2026-12-11',
+			'/api/2026-12-11/flights/0aa0aa0a-0aa0-4aa0-8aa0-0aa0aa0aa0aa',
+			'2026-12-11/flights/0aa0aa0a-0aa0-4aa0-8aa0-0aa0aa0aa0aa'
+		],
+		[
+			'the retired version 2026-12-11’s import',
+			'/api/2026-12-11/flights/imports',
+			'2026-12-11/flights/imports'
+		],
+		[
+			'PQP activity under the retired version 2026-12-11',
+			'/api/2026-12-11/pqp-activity',
+			'2026-12-11/pqp-activity'
+		],
+		[
+			'a PQP activity row of the retired version 2026-12-11',
+			'/api/2026-12-11/pqp-activity/0aa0aa0a-0aa0-4aa0-8aa0-0aa0aa0aa0aa',
+			'2026-12-11/pqp-activity/0aa0aa0a-0aa0-4aa0-8aa0-0aa0aa0aa0aa'
+		],
+		['the years under the retired version 2026-12-11', '/api/2026-12-11/years', '2026-12-11/years'],
+		[
+			'the export under the retired version 2026-12-11',
+			'/api/2026-12-11/export',
+			'2026-12-11/export'
+		],
 		['a version in the future', '/api/2999-12-31/flights/x', '2999-12-31/flights/x']
 	])('answers %s with 404 as problem JSON for every method', async (_, path, rest) => {
 		const { fallback } = (await modules[catchAll]()) as { fallback: Handler };
@@ -153,12 +208,16 @@ describe('the catch-all under /api/', () => {
 	it.each([
 		['a path with no version', '/api/flights', 'flights'],
 		['the API root', '/api/', '']
-	])('answers %s with a plain 404, with no unserved-version type', async (_, path, rest) => {
-		const { fallback } = (await modules[catchAll]()) as { fallback: Handler };
-		const response = await fallback(apiEvent(path, { params: { rest } }) as never);
-		const problem = await expectProblem(response, 404);
-		expect(problem.type).toBe('about:blank');
-	});
+	])(
+		'answers %s with a plain 404, with no unserved-version type, for every method',
+		async (_, path, rest) => {
+			const { fallback } = (await modules[catchAll]()) as { fallback: Handler };
+			for (const method of [...METHODS, 'OPTIONS', 'QUERY']) {
+				const response = await fallback(apiEvent(path, { method, params: { rest } }) as never);
+				await expectProblem(response, 404, 'about:blank');
+			}
+		}
+	);
 
 	it('answers an unknown resource of the served version with 404 as problem JSON', async () => {
 		const { fallback } = (await modules[catchAll]()) as { fallback: Handler };

@@ -2,10 +2,10 @@
 //
 // RFC 2119 keywords; the capitals are load-bearing.
 //
-// The shape is the contract of API version `2026-12-11` (see `src/lib/api.ts`): a field MUST NOT be
-// renamed, removed or given another type under that date, and a new optional field MAY be added to
-// it. The fields are listed here by name, so that a field added to the stored `PqpActivity` does not
-// reach the API unseen.
+// The shape is the contract of API version `2026-12-11`, which `2026-12-12` keeps unchanged (see
+// `src/lib/api.ts`): a field MUST NOT be renamed, removed or given another type under the served
+// date, and a new optional field MAY be added to it. The fields are listed here by name, so that a
+// field added to the stored `PqpActivity` does not reach the API unseen.
 //
 // - `id` is the row's lower-case UUIDv4.
 // - `activityDate` is the date United posted the activity, `YYYY-MM-DD`.

@@ -246,15 +246,6 @@ describe('updateActivity', () => {
 		});
 	});
 
-	it('says the app was updated on a 404 for an unserved API version', async () => {
-		const { fn } = fakeFetch(problem(404, { type: UNSERVED_VERSION_TYPE }));
-		const failed = { status: 'failed', message: MESSAGES.updated };
-		expect(await createActivity(fn, value)).toEqual(failed);
-		expect(await updateActivity(fn, ID, value)).toEqual(failed);
-		expect(await deleteActivity(fn, ID)).toEqual(failed);
-		expect(MESSAGES.updated).not.toContain('no longer exists');
-	});
-
 	it('says the row is gone on a 404', async () => {
 		expect(await updateActivity(fakeFetch(problem(404)).fn, ID, value)).toEqual({
 			status: 'notFound',
@@ -283,6 +274,17 @@ describe('updateActivity', () => {
 			headers: { 'content-type': 'application/json; charset=utf-8' }
 		});
 		expect(await updateActivity(fakeFetch(answer).fn, ID, value)).toEqual({ status: 'ok' });
+	});
+});
+
+describe('a write to an unserved API version', () => {
+	it('says the app was updated, for an add, an edit and a delete', async () => {
+		const { fn } = fakeFetch(problem(404, { type: UNSERVED_VERSION_TYPE }));
+		const failed = { status: 'failed', message: MESSAGES.updated };
+		expect(await createActivity(fn, value)).toEqual(failed);
+		expect(await updateActivity(fn, ID, value)).toEqual(failed);
+		expect(await deleteActivity(fn, ID)).toEqual(failed);
+		expect(MESSAGES.updated).not.toContain('no longer exists');
 	});
 });
 

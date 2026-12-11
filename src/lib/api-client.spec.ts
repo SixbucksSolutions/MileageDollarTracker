@@ -197,12 +197,6 @@ describe('sendRequest and write', () => {
 	});
 });
 
-describe('UNSERVED_VERSION_TYPE', () => {
-	it('keeps its value, because tabs already open read it', () => {
-		expect(UNSERVED_VERSION_TYPE).toBe('urn:mileage-dollar-tracker:problem:unserved-api-version');
-	});
-});
-
 describe('fieldErrorsOf', () => {
 	it('keeps non-empty string messages of known fields', () => {
 		expect(fieldErrorsOf({ a: 'x', b: 'y', c: '' }, new Set(['a', 'c']))).toEqual({ a: 'x' });

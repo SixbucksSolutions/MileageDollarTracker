@@ -2,6 +2,7 @@ import { error, redirect } from '@sveltejs/kit';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
 	api,
+	attachment,
 	MAX_BODY_BYTES,
 	isJsonRequest,
 	json,
@@ -87,6 +88,28 @@ describe('json and noContent', () => {
 		expect(await response.text()).toBe('');
 		expect(response.headers.get('content-type')).toBeNull();
 	});
+});
+
+describe('attachment', () => {
+	it('answers 200 with the body, the media type, the file name and no-store', async () => {
+		const response = attachment('a,b\r\n', 'text/csv; charset=utf-8', 'fictional-2099-01-01.csv');
+		expect(response.status).toBe(200);
+		expect(response.headers.get('content-type')).toBe('text/csv; charset=utf-8');
+		expect(response.headers.get('content-disposition')).toBe(
+			'attachment; filename="fictional-2099-01-01.csv"'
+		);
+		expect(response.headers.get('cache-control')).toBe('no-store');
+		expect(response.headers.get('x-content-type-options')).toBe('nosniff');
+		expect(corsHeaders(response)).toEqual([]);
+		expect(await response.text()).toBe('a,b\r\n');
+	});
+
+	it.each(['', 'a"b.csv', 'a\\b.csv', 'a\nb.csv', 'é.csv'])(
+		'throws on the file name %j, which cannot go in the header as it is',
+		(name) => {
+			expect(() => attachment('', 'text/plain', name)).toThrow();
+		}
+	);
 });
 
 describe('api', () => {

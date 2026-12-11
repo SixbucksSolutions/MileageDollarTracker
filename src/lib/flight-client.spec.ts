@@ -341,15 +341,6 @@ describe('updateFlight', () => {
 		});
 	});
 
-	it('says the app was updated on a 404 for an unserved API version', async () => {
-		const { fn } = fakeFetch(problem(404, { type: UNSERVED_VERSION_TYPE }));
-		const failed = { status: 'failed', message: CLIENT_MESSAGES.updated };
-		expect(await createFlight(fn, value)).toEqual(failed);
-		expect(await updateFlight(fn, ID, value)).toEqual(failed);
-		expect(await deleteFlight(fn, ID)).toEqual(failed);
-		expect(CLIENT_MESSAGES.updated).not.toContain('no longer exists');
-	});
-
 	it('is not found on a 404', async () => {
 		const { fn } = fakeFetch(problem(404));
 		expect(await updateFlight(fn, ID, value)).toEqual({
@@ -373,6 +364,17 @@ describe('updateFlight', () => {
 			status: 'failed',
 			message: CLIENT_MESSAGES.network
 		});
+	});
+});
+
+describe('a write to an unserved API version', () => {
+	it('says the app was updated, for an add, an edit and a delete', async () => {
+		const { fn } = fakeFetch(problem(404, { type: UNSERVED_VERSION_TYPE }));
+		const failed = { status: 'failed', message: CLIENT_MESSAGES.updated };
+		expect(await createFlight(fn, value)).toEqual(failed);
+		expect(await updateFlight(fn, ID, value)).toEqual(failed);
+		expect(await deleteFlight(fn, ID)).toEqual(failed);
+		expect(CLIENT_MESSAGES.updated).not.toContain('no longer exists');
 	});
 });
 

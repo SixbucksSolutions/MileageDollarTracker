@@ -26,8 +26,8 @@ export const API_MESSAGES = {
 	network:
 		'Could not reach the server, so the change may not have been made. Check the connection and try again. If the connection is fine, reload the page to sign in again.',
 	refused: 'The server refused the request. Reload the page to sign in again.',
-	// A 404 whose problem `type` is `UNSERVED_VERSION_TYPE`: the app was deployed with a newer API
-	// date than the one this tab's code writes to.
+	// A 404 whose problem `type` is `UNSERVED_VERSION_TYPE`: this tab's code wrote to an API date
+	// the server does not serve, such as one a later deploy retired.
 	updated: 'This app was updated. Reload the page and try again.',
 	notServed: 'The server has no service for this request. Reload the page and try again.',
 	notAccepted: 'The server did not accept the format the app sent. Reload the page and try again.',
@@ -131,10 +131,10 @@ export type Failure = Exclude<Answer, { kind: 'success' | 'badRequest' }>;
 /**
  * The message for an answer that has no field to blame, for the kinds every resource words alike.
  * `tooLarge` is the resource's own sentence. An `unservedVersion` is the same for every resource,
- * so a write of any kind, an add, an edit, a delete or an import, tells the person to reload. A 404 here means the app has the wrong address, and a
- * resource that has a row to be missing handles `notFound` before it calls this. A 409 that the
- * resource does not read is unexpected. `success` and `badRequest` are not accepted, because a
- * client reads them itself.
+ * so a write of any kind, an add, an edit, a delete or an import, tells the person to reload. A 404
+ * here means the app has the wrong address, and a resource that has a row to be missing handles
+ * `notFound` before it calls this. A 409 that the resource does not read is unexpected. `success`
+ * and `badRequest` are not accepted, because a client reads them itself.
  */
 export function failureMessage(answer: Failure, status: number, tooLarge: string): string {
 	switch (answer.kind) {
