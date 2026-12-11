@@ -53,7 +53,9 @@ jobs:
   ci:
     name: CI
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # Installing WebKit for the phone guard alone has taken 7 minutes, and deploy.yml calls this
+    # workflow, so a limit that a slow download can reach would cancel a deploy as well.
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
         with:
