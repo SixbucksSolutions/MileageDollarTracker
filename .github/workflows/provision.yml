@@ -12,8 +12,33 @@
 #      ACCESS_ALLOWED_EMAIL.
 #   6. Creates or updates a self-hosted Access application for that hostname, with the policy
 #      attached and Google as the only login.
-#   7. Writes the database id and the Access AUD tag to the job summary and the log. Neither is a
+#   7. Finds the export's Access service token by its Client ID, ACCESS_EXPORT_CLIENT_ID, and
+#      fails unless exactly one token matches. The account holds other projects' tokens too, so the
+#      lookup matches on the Client ID alone, and no other token is printed, changed or used.
+#   8. Creates, or updates only when it differs, a reusable Access policy: Service Auth (decision
+#      non_identity), with one Service Token rule for that token.
+#   9. Creates, or updates only when it differs, a second self-hosted Access application, for the
+#      export: the paths /api/*/export and /api/*/export/* of the same hostname, with the service
+#      token policy and the email policy of step 5 attached, and Google as the only login. Access
+#      picks the more specific application, so these paths answer to it and every other path
+#      answers to the application of step 6, which has no Service Auth policy. Access itself keeps
+#      the service token off every other path. A path wildcard in the middle can span more than one
+#      segment, so these paths also cover any longer path that ends in /export or has /export/ in
+#      it; the app serves none but the export's, and the Worker's own check (card #79) admits the
+#      token on the export alone. The email policy is attached by its id and is not changed.
+#  10. Writes the database id and both Access AUD tags to the job summary and the log. None is a
 #      secret.
+#  11. Checks, with the service token, that a request to an export path gets past Access and that
+#      requests to /pace and to a non-export API path are refused by the main Access application.
+#      Access refuses a request with service token headers that no Service Auth policy admits with
+#      its own 401 page, which names the application in a Cf-Access-Aud header, rather than with a
+#      redirect to its login: it did so for this hostname on 2026-12-11, as Cloudflare's strict
+#      service token authentication describes. The check accepts either form of refusal.
+#      scripts/check-export-access.js does this, and prints only paths and status codes.
+#
+# Steps 1 to 6 are as they were before the export: a run PUTs the same settings into the policy and
+# the application of steps 5 and 6, so it leaves them as they are. Steps 8 and 9 compare first and
+# log "unchanged" when nothing differs, so a second run changes nothing there either.
 #
 # Inputs, all of which MUST be set before the first run:
 #   secrets.CLOUDFLARE_API_TOKEN   Secret of the "production" environment, which is limited to
@@ -23,8 +48,15 @@
 #   vars.CLOUDFLARE_ACCOUNT_ID     Repository variable, as AGENTS.md says. Not a secret.
 #   vars.ACCESS_TEAM_DOMAIN        Repository variable. Not a secret. The Zero Trust team domain,
 #                                  such as "example.cloudflareaccess.com".
+#   vars.ACCESS_EXPORT_CLIENT_ID   Repository variable, as AGENTS.md says. The Client ID of the
+#                                  export's service token, which Terry creates. The workflow MUST
+#                                  NOT echo it, but GitHub shows it in each step's env block, as it
+#                                  shows every repository variable.
+#   secrets.ACCESS_EXPORT_CLIENT_SECRET
+#                                  Secret of the "production" environment. The service token's
+#                                  Client Secret. Only the check in step 11 reads it, through env.
 #
-# The provision job names "environment: production", so that GitHub gives both secrets only to a
+# The provision job names "environment: production", so that GitHub gives its secrets only to a
 # run from main. The "if" check on the job is a second guard, not the boundary: a branch carries
 # its own copy of this file, which can drop the check, but it cannot make the environment release
 # its secrets to a branch.
@@ -39,10 +71,12 @@
 #   D1 > Write
 #   Access: Apps and Policies > Write
 #   Access: Organizations, Identity Providers, and Groups > Read
+#   Access: Service Tokens > Read, which the lookup of the export's token by its Client ID needs
 # The project's one token also deploys the Worker, so it holds Workers > Admin, which creating a
 # Worker needs, and Account Settings > Read.
 #
-# Every API call below was checked on 2026-12-09 against Cloudflare's API reference.
+# Every API call below was checked on 2026-12-09 against Cloudflare's API reference, and the two
+# added for the export on 2026-12-11.
 # Paths are relative to /client/v4/accounts/{account_id}.
 # The pages are under https://developers.cloudflare.com/api/.
 #   GET  /d1/database?name=              d1/methods/list/
@@ -56,13 +90,26 @@
 #   GET  /access/apps                    zero-trust/access/applications/methods/list/
 #   POST /access/apps                    zero-trust/access/applications/methods/create/
 #   PUT  /access/apps/{app_id}           zero-trust/access/applications/methods/update/
+#   GET  /access/apps/{app_id}           zero-trust/access/applications/methods/get/
+#   GET  /access/service_tokens          zero-trust/access/service-tokens/methods/list/
+# The list of service tokens has no filter on the Client ID, only on the name, so the workflow
+# filters the list with jq and never prints it. How Access treats paths, wildcards and the more
+# specific of two applications is on
+# https://developers.cloudflare.com/cloudflare-one/access-controls/policies/app-paths/, and the
+# Service Auth action and the Service Token selector on
+# https://developers.cloudflare.com/cloudflare-one/access-controls/policies/.
 #
 # Rules this workflow MUST keep, from AGENTS.md:
 #   - It MUST run only by manual dispatch. It MUST NOT run on pull_request or
 #     pull_request_target, because the repository is public and takes pull requests from forks.
-#   - It MUST use only curl and jq against the Cloudflare API.
+#   - It MUST use only curl and jq against the Cloudflare API. The check in step 11 does not call
+#     the API; it runs a script from the checked-out commit with Node.
 #   - It MUST NOT print a secret. The allowed email is masked, secrets reach the script only
 #     through env, and a failed call prints only the API's error messages, never a request body.
+#   - It MUST NOT echo the export's Client ID, and MUST NOT print its Client Secret, the list of
+#     service tokens, or any response body from the Worker.
+#   - It MUST NOT change the application and the email policy of steps 5 and 6 in any way but the
+#     PUT of their own settings, and MUST NOT act on any service token.
 #   - The worker name below MUST match the "name" in the app's Cloudflare configuration.
 
 name: Provision Cloudflare
@@ -99,24 +146,39 @@ jobs:
     # branch runs that branch's copy of this file, which can remove the check, so it is not a
     # boundary against anyone who can push a branch.
     if: github.ref == 'refs/heads/main'
-    # Both secrets belong to this environment, which is limited to main. The job MUST name it.
+    # Its secrets belong to this environment, which is limited to main. The job MUST name it.
     environment: production
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
+    # The check in step 11 runs a script from this commit, so the job checks it out.
+    permissions:
+      contents: read
     steps:
-      - name: Provision the D1 database and the Access application
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+
+      - name: Provision the D1 database and the Access applications
+        id: provision
         shell: bash
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           ACCESS_ALLOWED_EMAIL: ${{ secrets.ACCESS_ALLOWED_EMAIL }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           ACCESS_TEAM_DOMAIN: ${{ vars.ACCESS_TEAM_DOMAIN }}
+          ACCESS_EXPORT_CLIENT_ID: ${{ vars.ACCESS_EXPORT_CLIENT_ID }}
           D1_LOCATION_HINT: ${{ inputs.d1_location_hint }}
           WORKER_NAME: mileage-dollar-tracker
           D1_NAME: mileage-dollar-tracker
           ACCESS_APP_NAME: Mileage Dollar Tracker
           ACCESS_POLICY_NAME: Mileage Dollar Tracker owner
           ACCESS_SESSION_DURATION: 24h
+          ACCESS_EXPORT_APP_NAME: Mileage Dollar Tracker export
+          ACCESS_EXPORT_POLICY_NAME: Mileage Dollar Tracker export service token
         run: |
           set -euo pipefail
           shopt -s inherit_errexit
@@ -133,11 +195,12 @@ jobs:
           fi
 
           echo "::group::Check the inputs"
-          for name in CLOUDFLARE_API_TOKEN ACCESS_ALLOWED_EMAIL CLOUDFLARE_ACCOUNT_ID ACCESS_TEAM_DOMAIN; do
+          for name in CLOUDFLARE_API_TOKEN ACCESS_ALLOWED_EMAIL CLOUDFLARE_ACCOUNT_ID ACCESS_TEAM_DOMAIN ACCESS_EXPORT_CLIENT_ID; do
             [ -n "${!name:-}" ] || fail "${name} is not set. Add it as a secret of the production environment or as a repository variable, as the workflow header says."
           done
           [[ $CLOUDFLARE_ACCOUNT_ID =~ ^[0-9a-f]{32}$ ]] || fail "CLOUDFLARE_ACCOUNT_ID is not a 32-character hex account id."
           [[ $ACCESS_ALLOWED_EMAIL =~ ^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$ ]] || fail "ACCESS_ALLOWED_EMAIL is not a single email address."
+          [[ $ACCESS_EXPORT_CLIENT_ID =~ ^[A-Za-z0-9._-]+$ ]] || fail "ACCESS_EXPORT_CLIENT_ID is not a single Client ID."
           team_domain=${ACCESS_TEAM_DOMAIN#https://}
           team_domain=${team_domain%/}
           team_domain=${team_domain,,}
@@ -317,6 +380,153 @@ jobs:
           echo "The Access application has the expected hostname, login and policy."
           echo "::endgroup::"
 
+          echo "::group::Export service token"
+          tokens=$(cf GET "/access/service_tokens?per_page=1000")
+          # The account holds other projects' tokens. The list stays in this variable and is never
+          # printed; only the count and the id of the token whose Client ID matches leave jq.
+          token_count=$(jq '[(. // [])[] | select(.client_id == $ENV.ACCESS_EXPORT_CLIENT_ID)] | length' <<< "$tokens" 2> /dev/null) || fail "The service token list has an unexpected shape."
+          if [ "$token_count" -ne 1 ]; then
+            fail "Found ${token_count} service tokens whose Client ID is ACCESS_EXPORT_CLIENT_ID, but exactly one is needed."
+          fi
+          token_id=$(jq -r 'first((. // [])[] | select(.client_id == $ENV.ACCESS_EXPORT_CLIENT_ID)) | .id // empty' <<< "$tokens")
+          unset tokens
+          [[ $token_id =~ ^[0-9a-f-]{36}$ ]] || fail "The export's service token has no usable id in the API response."
+          echo "Found the one service token whose Client ID is ACCESS_EXPORT_CLIENT_ID."
+          echo "::endgroup::"
+
+          echo "::group::Export service token policy"
+          policies=$(cf GET "/access/policies?per_page=1000")
+          matches=$(jq -c --arg n "$ACCESS_EXPORT_POLICY_NAME" '[(. // [])[] | select(.name == $n)]' <<< "$policies" 2> /dev/null) || fail "The Access policy list has an unexpected shape."
+          existing=$(one_or_none "$matches" "the Access policy ${ACCESS_EXPORT_POLICY_NAME}")
+          # Service Auth, which Cloudflare's API calls "non_identity", admits a request that carries
+          # this one service token, with no login. A PUT replaces the whole policy.
+          body=$(jq -nc \
+            --arg name "$ACCESS_EXPORT_POLICY_NAME" \
+            --arg token "$token_id" \
+            '{name: $name, decision: "non_identity", include: [{service_token: {token_id: $token}}]}')
+          # Usage: is_export_policy POLICY_JSON
+          # True when the policy is Service Auth for the export's token and nothing else.
+          is_export_policy() {
+            jq -e --arg token "$token_id" '
+              .decision == "non_identity"
+              and ((.include // []) | length) == 1
+              and .include[0].service_token.token_id == $token
+              and ((.exclude // []) | length) == 0
+              and ((.require // []) | length) == 0
+            ' <<< "$1" > /dev/null
+          }
+          if [ -n "$existing" ]; then
+            export_policy_id=$(jq -r '.id // empty' <<< "$existing")
+            [ -n "$export_policy_id" ] || fail "The existing Access policy ${ACCESS_EXPORT_POLICY_NAME} has no id in the API response."
+            if is_export_policy "$existing"; then
+              export_policy_action=Unchanged
+              result=$existing
+              echo "The Access policy ${ACCESS_EXPORT_POLICY_NAME} is unchanged."
+            else
+              export_policy_action=Updated
+              result=$(cf PUT "/access/policies/${export_policy_id}" "$body")
+              echo "Updated the Access policy ${ACCESS_EXPORT_POLICY_NAME}."
+            fi
+          else
+            export_policy_action=Created
+            result=$(cf POST "/access/policies" "$body")
+            echo "Created the Access policy ${ACCESS_EXPORT_POLICY_NAME}."
+          fi
+          export_policy_id=$(jq -r '.id // empty' <<< "$result")
+          [ -n "$export_policy_id" ] || fail "The Access policy ${ACCESS_EXPORT_POLICY_NAME} has no id in the API response."
+          [ "$export_policy_id" != "$policy_id" ] || fail "The export's service token policy and the email policy are the same policy."
+          is_export_policy "$result" || fail "The Access policy ${ACCESS_EXPORT_POLICY_NAME} the API returned does not have the settings that were sent."
+          echo "The Access policy ${ACCESS_EXPORT_POLICY_NAME} is Service Auth for the export's service token only."
+          echo "::endgroup::"
+
+          echo "::group::Export Access application"
+          # A wildcard path does not cover its parent, so the export and the files under it are two
+          # destinations. The first is also the application's domain.
+          export_path="${host}/api/*/export"
+          apps=$(cf GET "/access/apps?per_page=1000")
+          matches=$(jq -c --arg n "$ACCESS_EXPORT_APP_NAME" --arg d "$export_path" '[(. // [])[] | select(.name == $n or .domain == $d)]' <<< "$apps" 2> /dev/null) || fail "The Access application list has an unexpected shape."
+          existing=$(one_or_none "$matches" "the Access application ${ACCESS_EXPORT_APP_NAME}")
+          # A PUT replaces the whole application, so every setting is stated here. The login and the
+          # session are the main application's, so that Terry signs in on the export's paths as on
+          # every other. Service Auth policies run before Allow policies whatever their precedence.
+          body=$(jq -nc \
+            --arg name "$ACCESS_EXPORT_APP_NAME" \
+            --arg path "$export_path" \
+            --arg idp "$idp_id" \
+            --arg token_policy "$export_policy_id" \
+            --arg email_policy "$policy_id" \
+            --arg duration "$ACCESS_SESSION_DURATION" \
+            '{
+              type: "self_hosted",
+              name: $name,
+              domain: $path,
+              destinations: [{type: "public", uri: $path}, {type: "public", uri: ($path + "/*")}],
+              allowed_idps: [$idp],
+              auto_redirect_to_identity: true,
+              app_launcher_visible: false,
+              session_duration: $duration,
+              policies: [{id: $token_policy, precedence: 1}, {id: $email_policy, precedence: 2}]
+            }')
+          # Usage: export_app_matches APP_JSON
+          # True when the application has every setting in the body above.
+          export_app_matches() {
+            jq -e --argjson want "$body" '
+              def settings: {
+                type,
+                name,
+                domain,
+                destinations: ([(.destinations // [])[] | {type, uri}] | sort_by(.uri)),
+                allowed_idps: ((.allowed_idps // []) | sort),
+                auto_redirect_to_identity: (.auto_redirect_to_identity // false),
+                app_launcher_visible: (.app_launcher_visible // true),
+                session_duration,
+                policies: ([(.policies // [])[] | {id, precedence}] | sort_by(.precedence))
+              };
+              settings == ($want | settings)
+            ' <<< "$1" > /dev/null
+          }
+          if [ -n "$existing" ]; then
+            export_app_id=$(jq -r '.id // empty' <<< "$existing")
+            [ -n "$export_app_id" ] || fail "The existing Access application ${ACCESS_EXPORT_APP_NAME} has no id in the API response."
+            # The single application's own answer, in case the list leaves a setting out.
+            existing=$(cf GET "/access/apps/${export_app_id}")
+            if export_app_matches "$existing"; then
+              export_app_action=Unchanged
+              result=$existing
+              echo "The Access application ${ACCESS_EXPORT_APP_NAME} is unchanged."
+            else
+              export_app_action=Updated
+              result=$(cf PUT "/access/apps/${export_app_id}" "$body")
+              echo "Updated the Access application ${ACCESS_EXPORT_APP_NAME}."
+            fi
+          else
+            export_app_action=Created
+            result=$(cf POST "/access/apps" "$body")
+            echo "Created the Access application ${ACCESS_EXPORT_APP_NAME}."
+          fi
+          export_aud=$(jq -r '.aud // empty' <<< "$result")
+          [[ $export_aud =~ ^[0-9a-f]{64}$ ]] || fail "The export's Access application has no usable AUD tag in the API response."
+          [ "$export_aud" != "$aud" ] || fail "The export's Access application has the main application's AUD tag."
+          # Confirm that the stored application covers the export's paths only, with both policies.
+          jq -e --arg path "$export_path" --arg idp "$idp_id" --arg token_policy "$export_policy_id" --arg email_policy "$policy_id" '
+            .domain == $path
+            and ([(.destinations // [])[] | .type] | unique) == ["public"]
+            and ([(.destinations // [])[] | .uri] | sort) == ([$path, $path + "/*"] | sort)
+            and .allowed_idps == [$idp]
+            and .auto_redirect_to_identity == true
+            and ([(.policies // [])[] | .id] | sort) == ([$token_policy, $email_policy] | sort)
+          ' <<< "$result" > /dev/null || fail "The export's Access application the API returned does not have the settings that were sent."
+          echo "The export's Access application covers ${export_path} and ${export_path}/*, with the service token and email policies."
+          echo "::endgroup::"
+
+          # The check step needs the hostname, the team domain and both AUD tags. None is a secret.
+          {
+            echo "host=${host}"
+            echo "team_domain=${team_domain}"
+            echo "aud=${aud}"
+            echo "export_aud=${export_aud}"
+          } >> "$GITHUB_OUTPUT"
+
           {
             echo "## Cloudflare provisioning"
             echo
@@ -325,11 +535,27 @@ jobs:
             echo "| D1 database id | \`${d1_id}\` | ${d1_action} |"
             echo "| Access AUD tag | \`${aud}\` | ${app_action} |"
             echo "| Access policy | ${ACCESS_POLICY_NAME} | ${policy_action} |"
+            echo "| Export Access AUD tag | \`${export_aud}\` | ${export_app_action} |"
+            echo "| Export service token policy | ${ACCESS_EXPORT_POLICY_NAME} | ${export_policy_action} |"
             echo
-            echo "None of these values is a secret. The Worker's configuration needs the database id, and the Worker needs the AUD tag to check the Access token."
+            echo "None of these values is a secret. The Worker's configuration needs the database id, and the Worker needs both AUD tags to check the Access token."
           } >> "$GITHUB_STEP_SUMMARY"
-          echo "Wrote the database id and the AUD tag to the job summary."
-          # The API does not serve a job summary, so the same two values go to the log too, where
-          # an agent can read them with "gh run view --log". Neither is a secret.
+          echo "Wrote the database id and the AUD tags to the job summary."
+          # The API does not serve a job summary, so the same values go to the log too, where an
+          # agent can read them with "gh run view --log". None is a secret.
           echo "D1 database id: ${d1_id} (${d1_action})"
           echo "Access AUD tag: ${aud} (${app_action})"
+          echo "Export Access AUD tag: ${export_aud} (${export_app_action})"
+          echo "Export service token policy: ${ACCESS_EXPORT_POLICY_NAME} (${export_policy_action})"
+
+      # Step 11 of the header. The Client Secret reaches the script only through env, and GitHub
+      # masks it. The script prints only paths and status codes.
+      - name: Check that Access lets the service token through on the export's paths only
+        env:
+          ACCESS_EXPORT_CLIENT_ID: ${{ vars.ACCESS_EXPORT_CLIENT_ID }}
+          ACCESS_EXPORT_CLIENT_SECRET: ${{ secrets.ACCESS_EXPORT_CLIENT_SECRET }}
+          WORKER_HOST: ${{ steps.provision.outputs.host }}
+          TEAM_DOMAIN: ${{ steps.provision.outputs.team_domain }}
+          MAIN_AUD: ${{ steps.provision.outputs.aud }}
+          EXPORT_AUD: ${{ steps.provision.outputs.export_aud }}
+        run: node scripts/check-export-access.js "$WORKER_HOST" "$TEAM_DOMAIN" "$MAIN_AUD" "$EXPORT_AUD"

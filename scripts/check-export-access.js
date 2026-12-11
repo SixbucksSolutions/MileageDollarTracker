@@ -1,0 +1,98 @@
+// Checks that Cloudflare Access lets the export's service token through on the export's paths
+// only.
+//
+// RFC 2119 keywords; the capitals are load-bearing.
+//
+// Usage: node scripts/check-export-access.js <Worker hostname> <Access team domain> <main AUD tag>
+//          <export AUD tag>
+//
+// It reads ACCESS_EXPORT_CLIENT_ID and ACCESS_EXPORT_CLIENT_SECRET from the environment and sends
+// them as Access's service token headers, without following redirects. A request to an export path
+// MUST get past Access, and a request to /pace or to a non-export API path MUST be refused by the
+// main Access application. scripts/export-access-verdict.js holds the rules for each answer and the
+// paths. Neither AUD tag is a secret.
+// .github/workflows/provision.yml runs this after it provisions the export's Access application.
+//
+// It MUST NOT print the Client ID, the Client Secret, a request header or a response body. It
+// prints only each path, its status and which check passed or failed.
+import { runChecks } from './export-access-verdict.js';
+
+const TIMEOUT_MS = 10_000;
+// A new Access application can take a minute or two to reach the edge.
+const DEADLINE_MS = 180_000;
+const RETRY_DELAY_MS = 5_000;
+const HOST_PATTERN = /^[a-z0-9][a-z0-9-]*\.[a-z0-9][a-z0-9-]*\.workers\.dev$/;
+const TEAM_DOMAIN_PATTERN = /^[a-z0-9][a-z0-9-]*\.cloudflareaccess\.com$/;
+const AUD_PATTERN = /^[0-9a-f]{64}$/;
+// Cloudflare's workers.dev docs say some default library User-Agents get error 1010.
+const USER_AGENT = 'mileage-dollar-tracker-export-access-check/1';
+
+const [host, teamDomain, mainAud, exportAud] = process.argv.slice(2);
+if (
+	!host ||
+	!HOST_PATTERN.test(host) ||
+	!teamDomain ||
+	!TEAM_DOMAIN_PATTERN.test(teamDomain) ||
+	!mainAud ||
+	!AUD_PATTERN.test(mainAud) ||
+	!exportAud ||
+	!AUD_PATTERN.test(exportAud) ||
+	mainAud === exportAud
+) {
+	console.error(
+		'Usage: node scripts/check-export-access.js <Worker hostname> <Access team domain> <main AUD tag> <export AUD tag>'
+	);
+	process.exit(1);
+}
+const clientId = process.env.ACCESS_EXPORT_CLIENT_ID ?? '';
+const clientSecret = process.env.ACCESS_EXPORT_CLIENT_SECRET ?? '';
+if (clientId === '' || clientSecret === '') {
+	console.error(
+		'ACCESS_EXPORT_CLIENT_ID or ACCESS_EXPORT_CLIENT_SECRET is not set. They are the repository variable and the production environment secret that AGENTS.md names.'
+	);
+	process.exit(1);
+}
+const origin = `https://${host}`;
+
+/**
+ * Fetches one path with the service token, without following redirects. Status 0 means the
+ * request itself failed.
+ *
+ * @param {string} path
+ * @returns {Promise<import('./export-access-verdict.js').ProbeResult>}
+ */
+async function probe(path) {
+	try {
+		const response = await fetch(`${origin}${path}`, {
+			redirect: 'manual',
+			signal: AbortSignal.timeout(TIMEOUT_MS),
+			headers: {
+				'cache-control': 'no-cache',
+				'user-agent': USER_AGENT,
+				'cf-access-client-id': clientId,
+				'cf-access-client-secret': clientSecret
+			}
+		});
+		const body = await response.text();
+		return {
+			status: response.status,
+			location: response.headers.get('location'),
+			contentType: response.headers.get('content-type'),
+			accessAud: response.headers.get('cf-access-aud'),
+			body
+		};
+	} catch (error) {
+		// A fetch error names the URL and its cause, never the request's headers.
+		const cause = error instanceof Error && error.cause !== undefined ? error.cause : error;
+		return { status: 0, location: null, body: '', error: String(cause) };
+	}
+}
+
+console.log(`Checking ${origin} with the export's service token.`);
+const passed = await runChecks({
+	probe,
+	expected: { origin, teamDomain, mainAud, exportAud },
+	deadlineMs: DEADLINE_MS,
+	retryDelayMs: RETRY_DELAY_MS
+});
+process.exit(passed ? 0 : 1);
