@@ -565,9 +565,10 @@ function httpStatus(status) {
  * and any failed batch fails the drill. Right before the first POST it checks the target again:
  * that `id`, the id the workflow gave `restore` from the create step's output, equals `createdId`,
  * the id the create step recorded in DIR/created-id (recordedId); that it is not the production
- * id; and that cf reads it as the scratch database. If any check fails it sends nothing. A request's body, its
- * answer's body and the API's error messages are never printed; an answer counts as success only
- * when it is HTTP 2xx and its JSON says `success: true` for the request and for every statement.
+ * id; and that cf reads it as the scratch database. If any check fails it sends nothing. A
+ * request's body, its answer's body and the API's error messages are never printed; an answer
+ * counts as success only when it is HTTP 2xx and its JSON says `success: true` for the request and
+ * for every statement.
  * @param {string} id
  * @param {string} createdId
  * @param {string[]} batches
