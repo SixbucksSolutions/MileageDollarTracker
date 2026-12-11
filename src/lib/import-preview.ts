@@ -210,6 +210,11 @@ export function partnerDescription(flight: ActivityFlight): string {
 	return `${flight.carrier} ${flight.flightNumber} ${flight.origin} - ${flight.destination}`;
 }
 
+/** The number of rows of one activity group that are partner flights, for the note beside them. */
+export function partnerFlightCount(entries: readonly PreviewActivity[]): number {
+	return entries.filter((entry) => entry.partnerCarrier !== null).length;
+}
+
 /** The reason for a partner flight that earned a PQF and no PQP, which cannot be saved. */
 export function partnerNoPqpReason(carrier: string): string {
 	return `The partner flight of ${carrier} earned a PQF and no PQP, and PQP activity needs PQP other than 0, so it is not imported.`;

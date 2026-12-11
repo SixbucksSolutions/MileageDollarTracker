@@ -17,6 +17,7 @@
 	import {
 		buildImportPreview,
 		fileSizeMessage,
+		partnerFlightCount,
 		previewSummary,
 		type ChangedFlight,
 		type DuplicateActivity,
@@ -172,12 +173,9 @@
 				).length
 	);
 
-	let partnerCount = $derived(
-		preview === null
-			? 0
-			: [...preview.newActivity, ...preview.duplicateActivity].filter(
-					(entry) => entry.partnerCarrier !== null
-				).length
+	let newPartnerCount = $derived(preview === null ? 0 : partnerFlightCount(preview.newActivity));
+	let duplicatePartnerCount = $derived(
+		preview === null ? 0 : partnerFlightCount(preview.duplicateActivity)
 	);
 
 	let newCount = $derived(
@@ -306,15 +304,7 @@
 				false
 			)}
 		{/if}
-		{#if partnerCount > 0}
-			<p>
-				{plural(partnerCount, 'row was', 'rows were')} read as a partner flight, a flight of a carrier
-				that is neither {AIRLINE} nor United Express, as the Read as column shows. A partner flight is
-				saved as PQP activity with its PQP and PQF, and does not count toward the flights operated by
-				{AIRLINE}
-				or United Express.
-			</p>
-		{/if}
+		{@render partnerNote(newPartnerCount, 'is')}
 	</section>
 
 	<section aria-labelledby="duplicate-activity-heading">
@@ -335,6 +325,7 @@
 				'PQP activity that is not saved again',
 				true
 			)}
+			{@render partnerNote(duplicatePartnerCount, 'was')}
 		{/if}
 	</section>
 
@@ -468,6 +459,18 @@
 		<td>{carrierNote(entry)}</td>
 		<td><a href={resolve('/flights/[id]', { id: entry.savedId })}>The saved flight</a></td>
 	</tr>
+{/snippet}
+
+{#snippet partnerNote(count: number, verb: 'is' | 'was')}
+	{#if count > 0}
+		<p>
+			{plural(count, 'row was', 'rows were')} read as a partner flight, a flight of a carrier that is
+			neither {AIRLINE} nor United Express, as the Read as column shows. A partner flight {verb} saved
+			as PQP activity with its PQP and PQF, and does not count toward the flights operated by
+			{AIRLINE}
+			or United Express.
+		</p>
+	{/if}
 {/snippet}
 
 {#snippet activityRows(
