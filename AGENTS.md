@@ -107,12 +107,24 @@ either.
   host or the laptop. The account id is not secret and SHOULD be the repository variable
   `CLOUDFLARE_ACCOUNT_ID`. Repository copies of the token or of `ACCESS_ALLOWED_EMAIL`, if any
   remain before card #60 deletes them, MUST NOT be read by any workflow.
-- **Every job that reads `CLOUDFLARE_API_TOKEN` or `ACCESS_ALLOWED_EMAIL` MUST name
+- **Every job that reads `CLOUDFLARE_API_TOKEN`, `ACCESS_ALLOWED_EMAIL` or `ACCESS_EXPORT_CLIENT_SECRET` MUST name
   `environment: production`**, so that GitHub gives the secrets only to a run from `main`, and
   no other job SHOULD name it. `ci.yml` MUST NOT read either secret. A workflow's own
   `github.ref` check SHOULD stay, because it keeps a dispatch from another branch skipped rather
   than failed by the environment's branch policy, but it is not the boundary, because a branch
   carries its own copy of every workflow.
+- **The export's Access service token (v0.08, Terry, 2026-12-11) is Terry's to create and keep.**
+  Its Client Secret MUST live only in the `production` environment's secret
+  `ACCESS_EXPORT_CLIENT_SECRET` and wherever Terry's own script runs, and MUST NOT be stored on
+  the agentspace host; an agent MUST NOT ask for it. The token MUST reach only the export's
+  resources, in Access and in the Worker. Its Client ID is the repository variable
+  `ACCESS_EXPORT_CLIENT_ID`.
+- **A backup or an export MUST NOT reach GitHub**: not the repository, a workflow's log, an
+  artifact or a cache, because the repository and its runs are public. Backups live only in the
+  private R2 bucket `mileage-dollar-tracker-backups`, which MUST NOT be made public. A workflow
+  that handles one MAY print counts, sizes, names and checksums, and nothing from inside it.
+- **A restore drill's scratch database MUST NOT be the production one**, and the drill MUST check
+  that before it writes anything.
 - **Anything that needs the token, such as a deploy, a D1 migration or a change to Access, MUST run
   in GitHub Actions.** A workflow that uses it MUST run only on a push to `main` or a manual
   dispatch, and MUST NOT run on `pull_request` or `pull_request_target`, because the repository is

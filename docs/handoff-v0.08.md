@@ -9,6 +9,41 @@ knowledge and SHOULD be read with this one.
 
 RFC 2119 keywords; the capitals are load-bearing.
 
+## v0.08 laid out, 2026-12-11
+
+Terry said go on v0.08 on 2026-12-11 and settled the "Starting v0.08" questions below one at a
+time, in the architect's session. Epic card #9 records the decisions, and stories #62, #71 and #72
+to #80 hold the work. This section supersedes the rest of the file wherever they differ.
+
+- **The export is a new dated resource on the server** (Terry chose it over the architect's
+  proposed browser download), so that a script can call it: API date `2026-12-12`, with
+  `GET .../export` as JSON and `GET .../export/flights.csv` and `.../export/pqp-activity.csv`, and
+  an `/export` page. `2026-12-11` is retired (#77).
+- **An unattended script can call it too** (Terry chose this over his own sign-in only). An Access
+  service token, which Terry creates (#72), reaches the export's paths only: Access lets it
+  through on them alone (#76), and the Worker, which refuses every service token today, admits it
+  on `GET` and `HEAD` of the export alone (#79). AGENTS.md's privacy section holds the rules for
+  its secret.
+- **Backups: the Worker's own cron writes every table to the private R2 bucket
+  `mileage-dollar-tracker-backups` once a day and keeps the last 90** (#75), and every page's
+  footer shows the latest backup's date. A dispatched workflow restores the latest to a scratch
+  D1 database, compares checksums and fails on a backup more than 2 days old (#78). D1's Time
+  Travel stays the 30-day undo; it restores only in place. No GitHub schedule is needed, so
+  AGENTS.md's rule that a workflow using the token runs only on a push to `main` or a dispatch
+  is unchanged.
+- **On a phone, only `/pace` and `/years` need to work** (Terry chose this over laying out every
+  page). The lists, forms and import stay desktop pages until after v1.0, in the README's After
+  v1.0 table, and CI fails if `/pace` or `/years` scrolls sideways at 402 by 874 in WebKit (#74).
+- **#62, #71 and the import's partner-flight note nit (#73) joined the epic.** #71 MUST be
+  deployed before #77 retires `2026-12-11`, so that a stale tab's first write says the app was
+  updated rather than that its row is gone.
+- **The turns:** T01 #62, #72 (Terry), #73, #74; T02 #71, #75, #76; T03 #77, #78; T04 #79; T05
+  #80, Terry's check, the epic's last story. #75 is the riskiest code story, because SvelteKit's
+  Cloudflare adapter has to export a `scheduled` handler, and its card says to stop and report if
+  it cannot.
+- **One dev lead for the epic, "MDT v0.08 dev lead (EC2)", at Opus/high**, started by the
+  architect on 2026-12-11.
+
 ## Where things stand
 
 - **v0.06, Pace and projection, is done and closed.** Terry passed every step of his check (#68)
