@@ -531,6 +531,29 @@ the new code serves requests; that takes a signed-in browser. A migration reache
 deploy can fail after it, so every migration MUST keep working with the code already deployed. Two
 deploys never run at once, and none is cancelled once it starts.
 
+The Cloudflare resources themselves come from
+[`provision.yml`](.github/workflows/provision.yml), which runs only by a manual dispatch from
+`main` and is safe to run again. It finds or creates the D1 database, the reusable Access policy
+that allows Terry's email, and the main self-hosted Access application, which covers the whole
+`workers.dev` hostname with Google as its only login. For the export (v0.08, card #76) it also
+finds the Access service token whose Client ID is the `production` environment's secret
+`ACCESS_EXPORT_CLIENT_ID`, and fails unless exactly one token matches. It then keeps a second
+reusable policy, Service Auth for that token alone, and a second self-hosted application, "Mileage
+Dollar Tracker export", on the paths `/api/*/export` and `/api/*/export/*` of the same hostname.
+That application has both policies, Terry's email and the service token, and the same Google login.
+Access answers a request with the more specific application. A wildcard in the middle of an
+Access path spans more than one segment, and a path's children inherit its rules, so Access lets
+the token through to the Worker on any path under `/api/` that ends in `/export`, such as
+`/api/2026-12-11/flights/export`, on anything under such a path, and possibly on a near miss such
+as `/api/x/exports`. It refuses the token on every other path. The Worker is the exact limit: its
+own check (card #79) admits the token only on the three export paths of the API date it serves.
+The workflow creates the export's policy and application when they are missing, changes them only
+when they differ, and leaves the main application and the email policy as they are. It prints both AUD tags,
+which are not secrets, and checks with the service token that an export path gets past Access and
+that `/pace` and a non-export API path do not. It MUST NOT print the Client ID or the Client
+Secret, which come from the `production` environment's secrets `ACCESS_EXPORT_CLIENT_ID` and
+`ACCESS_EXPORT_CLIENT_SECRET`.
+
 The local D1 database lives in `.cloudflare/state/`, which `.gitignore` excludes, and
 `npm run db:migrate:local` is safe to run again. The database id is set only in `cloudflare.config.ts`,
 and `npm run db:migrate:local` and the deploy workflow read it from there. The local database is
