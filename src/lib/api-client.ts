@@ -9,6 +9,7 @@
 // - A function here takes the `fetch` to use and never throws: a network failure is a result.
 // - This file MUST stay usable from both the client and the server, so it MUST NOT import anything
 //   from `src/lib/server/`.
+import { UNSERVED_VERSION_TYPE } from './api.ts';
 
 /** The part of `fetch` the clients use, so that a test can pass a fake one. */
 export type ApiFetch = (input: string, init?: RequestInit) => Promise<Response>;
@@ -25,6 +26,9 @@ export const API_MESSAGES = {
 	network:
 		'Could not reach the server, so the change may not have been made. Check the connection and try again. If the connection is fine, reload the page to sign in again.',
 	refused: 'The server refused the request. Reload the page to sign in again.',
+	// A 404 whose problem `type` is `UNSERVED_VERSION_TYPE`: the app was deployed with a newer API
+	// date than the one this tab's code writes to.
+	updated: 'This app was updated. Reload the page and try again.',
 	notServed: 'The server has no service for this request. Reload the page and try again.',
 	notAccepted: 'The server did not accept the format the app sent. Reload the page and try again.',
 	serverError: 'The server had a problem. Try again in a moment.',
@@ -80,7 +84,9 @@ export type Answer =
 	| { kind: 'signedOut' }
 	/** A 400, with its problem JSON when it has one. */
 	| { kind: 'badRequest'; problem: Problem | null }
-	/** A 404, with its problem JSON when it has one. */
+	/** A 404 whose problem `type` is `UNSERVED_VERSION_TYPE`: this tab's API date is retired. */
+	| { kind: 'unservedVersion' }
+	/** Any other 404, with its problem JSON when it has one. */
 	| { kind: 'notFound'; problem: Problem | null }
 	/** A 409, with its problem JSON when it has one. */
 	| { kind: 'conflict'; problem: Problem | null }
@@ -107,7 +113,11 @@ export async function classifyAnswer(response: Response, success: number): Promi
 	}
 	if (status === 400) return { kind: 'badRequest', problem: await readProblem(response) };
 	if (status === 401 || status === 403) return { kind: 'signedOut' };
-	if (status === 404) return { kind: 'notFound', problem: await readProblem(response) };
+	if (status === 404) {
+		const problem = await readProblem(response);
+		if (problem?.type === UNSERVED_VERSION_TYPE) return { kind: 'unservedVersion' };
+		return { kind: 'notFound', problem };
+	}
 	if (status === 409) return { kind: 'conflict', problem: await readProblem(response) };
 	if (status === 413) return { kind: 'tooLarge' };
 	if (status === 415) return { kind: 'notAccepted' };
@@ -115,20 +125,23 @@ export async function classifyAnswer(response: Response, success: number): Promi
 	return { kind: 'unexpected', status };
 }
 
+/** The answers that `failureMessage` words: every one but `success` and `badRequest`. */
+export type Failure = Exclude<Answer, { kind: 'success' | 'badRequest' }>;
+
 /**
  * The message for an answer that has no field to blame, for the kinds every resource words alike.
- * `tooLarge` is the resource's own sentence. A 404 here means the app has the wrong address, and a
+ * `tooLarge` is the resource's own sentence. An `unservedVersion` is the same for every resource,
+ * so a write of any kind, an add, an edit, a delete or an import, tells the person to reload. A 404 here means the app has the wrong address, and a
  * resource that has a row to be missing handles `notFound` before it calls this. A 409 that the
- * resource does not read is unexpected. It returns null for `success` and `badRequest`, which a
- * client reads itself.
+ * resource does not read is unexpected. `success` and `badRequest` are not accepted, because a
+ * client reads them itself.
  */
-export function failureMessage(answer: Answer, status: number, tooLarge: string): string | null {
+export function failureMessage(answer: Failure, status: number, tooLarge: string): string {
 	switch (answer.kind) {
-		case 'success':
-		case 'badRequest':
-			return null;
 		case 'signedOut':
 			return API_MESSAGES.refused;
+		case 'unservedVersion':
+			return API_MESSAGES.updated;
 		case 'notFound':
 			return API_MESSAGES.notServed;
 		case 'conflict':
@@ -160,18 +173,22 @@ export async function sendRequest(
 /** Keeps the messages that belong to a field of the form, so that no other key reaches the page. */
 export function fieldErrorsOf<F extends string>(
 	errors: Record<string, string> | undefined,
-	fields: ReadonlySet<string>
+	fields: ReadonlySet<F>
 ): Partial<Record<F, string>> {
 	const kept: Partial<Record<F, string>> = {};
 	for (const [name, message] of Object.entries(errors ?? {})) {
-		if (fields.has(name) && typeof message === 'string' && message !== '') {
+		if (
+			(fields as ReadonlySet<string>).has(name) &&
+			typeof message === 'string' &&
+			message !== ''
+		) {
 			kept[name as F] = message;
 		}
 	}
 	return kept;
 }
 
-/** What a write to a resource with rows came to; each client types `errors` as its form's. */
+/** The messages a write to a resource with rows needs from the resource. */
 export interface WriteMessages {
 	/** The message for a network failure. */
 	network: string;
@@ -179,7 +196,7 @@ export interface WriteMessages {
 	tooLarge: string;
 }
 
-/** The kinds of result a write to a resource with rows can have. */
+/** What a write to a resource with rows came to; `E` is the form's field errors. */
 export type WriteOutcome<E> =
 	| { status: 'ok' }
 	| { status: 'fieldErrors'; errors: E }
@@ -190,7 +207,7 @@ export type WriteOutcome<E> =
  * Sends a write and turns its answer into a result, for a resource whose 400 names form fields.
  * `gone` says whether a 404 means the row is missing, or that the app has the wrong address.
  */
-export async function write<E extends object>(
+export async function write<F extends string>(
 	fetchFn: ApiFetch,
 	path: string,
 	init: RequestInit,
@@ -198,15 +215,15 @@ export async function write<E extends object>(
 		success: number;
 		gone: string | null;
 		messages: WriteMessages;
-		fields: ReadonlySet<string>;
+		fields: ReadonlySet<F>;
 	}
-): Promise<WriteOutcome<E>> {
+): Promise<WriteOutcome<Partial<Record<F, string>>>> {
 	const response = await sendRequest(fetchFn, path, init);
 	if (response === null) return { status: 'failed', message: options.messages.network };
 	const answer = await classifyAnswer(response, options.success);
 	if (answer.kind === 'success') return { status: 'ok' };
 	if (answer.kind === 'badRequest') {
-		const errors = fieldErrorsOf(answer.problem?.errors, options.fields) as E;
+		const errors = fieldErrorsOf<F>(answer.problem?.errors, options.fields);
 		if (Object.keys(errors).length > 0) return { status: 'fieldErrors', errors };
 		return { status: 'failed', message: API_MESSAGES.badRequest(answer.problem?.detail) };
 	}
@@ -214,5 +231,5 @@ export async function write<E extends object>(
 		return { status: 'notFound', message: options.gone };
 	}
 	const message = failureMessage(answer, response.status, options.messages.tooLarge);
-	return { status: 'failed', message: message ?? API_MESSAGES.unexpected(response.status) };
+	return { status: 'failed', message };
 }

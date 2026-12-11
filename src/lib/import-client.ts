@@ -209,7 +209,7 @@ async function resultOf(response: Response, items: ImportItems): Promise<ImportR
 		return { status: 'failed', message: API_MESSAGES.badRequest(problem?.detail) };
 	}
 	const message = failureMessage(answer, response.status, IMPORT_CLIENT_MESSAGES.tooLarge);
-	return { status: 'failed', message: message ?? API_MESSAGES.unexpected(response.status) };
+	return { status: 'failed', message };
 }
 
 /** The update that corrects a changed flight's saved flight, as the import's body carries it. */

@@ -169,7 +169,8 @@ extended by PR) is read as `UA` with its flight number as written, and the previ
 sends every new flight to the bulk import, with cabin, fare class, price and flown miles left blank,
 then opens `/flights`. A 400 or 409 saves nothing and names the rows by line. Importing the same
 file again saves nothing, because every flight shows as a duplicate. The logic is in
-`src/lib/import-preview.ts` and `src/lib/import-client.ts`. Card #55 changed what it does with
+`src/lib/import-preview.ts` and `src/lib/import-client.ts`, which send the write through the shared
+`src/lib/api-client.ts`. Card #55 changed what it does with
 activity, as the next paragraph says.
 
 The import saves PQP activity (card #55). The preview now has five groups: new flights, duplicate
@@ -384,7 +385,8 @@ flight. The PQP is typed in PQP, such as `250`, `1,250.5` or `-12.5`, with at mo
 place and not 0, and the form turns the PQF checkbox into 0 or 1. The list shows PQP with thousands
 separators, a decimal place only when it has one and a minus sign for a negative value, and the PQF
 as Yes or No. The pages do not load the airport table, which `src/lib/airport-table-loading.spec.ts`
-checks. The logic is in `src/lib/activity-client.ts`, `src/lib/activity-form.ts` and
+checks. The logic is in `src/lib/activity-client.ts`, which sends its writes through the shared
+`src/lib/api-client.ts`, `src/lib/activity-form.ts` and
 `src/lib/activity-display.ts`, and the form and the dialog are in `src/lib/components/`.
 
 The JSON API of version `2026-12-11` serves the flights at `/api/2026-12-11/flights` (`GET` and
@@ -543,10 +545,14 @@ until the new page arrives and a second click cannot send the write again. A tab
 idle MUST NOT reload by itself, because it may hold an import preview or an unsaved form. A link
 followed while a save is in flight after a deploy can abort that save's request, as in any
 multi-page app. A deploy that changes the API only additively keeps the API's date, so a save from
-an old tab still works; after one that changes the date, an old tab's add gets a 404 and a message
-that asks for a reload. An old tab's edit gets the same 404, but its message says that the flight or
-PQP activity row no longer exists and asks for no reload. An old tab's delete also says that it no
-longer exists, and asks for a reload.
+an old tab still works; after one that changes the date, an old tab's add, edit, delete and import get a 404
+whose problem `type` is `urn:mileage-dollar-tracker:problem:unserved-api-version` (`UNSERVED_VERSION_TYPE` in
+`src/lib/api.ts`, sent by `src/routes/api/[...rest]/+server.ts` for any date-shaped version the app does
+not serve), and `src/lib/api-client.ts` reads that `type` and shows "This app was updated. Reload the
+page and try again." instead of saying that the flight or PQP activity row no longer exists (card #71).
+The `type` is a contract with every tab already open, so it MUST NOT change, and every later API
+date MUST keep sending it. A tab opened before the deploy that added it still says "no longer
+exists" when a later deploy retires the date, which is accepted, and is why that deploy came first.
 
 ### The airport table
 

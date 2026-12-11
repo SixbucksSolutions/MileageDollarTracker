@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { UNSERVED_VERSION_TYPE } from './api.ts';
 import {
 	ACTIVITY_CLIENT_MESSAGES as MESSAGES,
 	createActivity,
@@ -243,6 +244,15 @@ describe('updateActivity', () => {
 			status: 'fieldErrors',
 			errors: { activityDate: 'Enter a real date.' }
 		});
+	});
+
+	it('says the app was updated on a 404 for an unserved API version', async () => {
+		const { fn } = fakeFetch(problem(404, { type: UNSERVED_VERSION_TYPE }));
+		const failed = { status: 'failed', message: MESSAGES.updated };
+		expect(await createActivity(fn, value)).toEqual(failed);
+		expect(await updateActivity(fn, ID, value)).toEqual(failed);
+		expect(await deleteActivity(fn, ID)).toEqual(failed);
+		expect(MESSAGES.updated).not.toContain('no longer exists');
 	});
 
 	it('says the row is gone on a 404', async () => {

@@ -10,18 +10,26 @@
 //   `vite dev` with `curl`: the flight and PQP activity paths answer from their endpoints and every
 //   other `/api/...` path from this route.
 // - This route MUST NOT be prerendered.
-import { API_VERSION } from '#lib/api.ts';
+// - The 404 for an unserved version carries the problem `type` `UNSERVED_VERSION_TYPE`, which MUST
+//   stay on it for every date the app serves later, so that a tab opened before a deploy can tell
+//   it from a 404 for a missing row.
+import { API_VERSION, UNSERVED_VERSION_TYPE } from '#lib/api.ts';
 import { api, problem } from '#lib/server/api-response.ts';
 import type { RequestHandler } from './$types';
 
 export const prerender = false;
 
+// A first segment shaped like an API date is a version the app does not serve, and gets the `type`
+// that the browser's clients read. Any other first segment, such as `flights` or none, is not a
+// version at all and is a plain 404 as before.
+const DATE_SHAPED = /^\d{4}-\d{2}-\d{2}$/;
+
 export const fallback: RequestHandler = api(({ params }) => {
 	const [version] = params.rest.split('/');
-	return problem(
-		404,
-		version === API_VERSION
-			? 'There is no such resource in this version of the API.'
-			: 'The API has no such version.'
-	);
+	if (version === API_VERSION) {
+		return problem(404, 'There is no such resource in this version of the API.');
+	}
+	return problem(404, 'The API has no such version.', {
+		...(DATE_SHAPED.test(version ?? '') ? { type: UNSERVED_VERSION_TYPE } : {})
+	});
 });

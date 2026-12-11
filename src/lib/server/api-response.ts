@@ -47,6 +47,8 @@ function baseHeaders(): Headers {
 
 /** The extra parts of a problem. */
 export interface ProblemOptions {
+	/** The problem's `type`, a URI that names the kind of problem. Without it, `about:blank`. */
+	type?: string;
 	/** For a 400, one message per field that failed, keyed by field name. */
 	errors?: Record<string, string>;
 	/** Headers to add, such as `Allow` on a 405. */
@@ -64,7 +66,7 @@ export function problem(status: number, detail: string, options: ProblemOptions 
 	headers.set('content-type', PROBLEM_CONTENT_TYPE);
 	for (const [name, value] of Object.entries(options.headers ?? {})) headers.set(name, value);
 	const body: Record<string, unknown> = {
-		type: 'about:blank',
+		type: options.type ?? 'about:blank',
 		title: TITLES[status] ?? 'Error',
 		status,
 		detail,

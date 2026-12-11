@@ -4,6 +4,7 @@ import '#lib/server/test-support/platform.ts';
 import {
 	API_BASE,
 	API_VERSION,
+	UNSERVED_VERSION_TYPE,
 	flightPath,
 	flightsPath,
 	importsPath,
@@ -138,17 +139,25 @@ describe('the catch-all under /api/', () => {
 			'/api/2026-12-10/pqp-activity',
 			'2026-12-10/pqp-activity'
 		],
-		['a version in the future', '/api/2999-12-31/flights/x', '2999-12-31/flights/x'],
-		['a path with no version', '/api/flights', 'flights'],
-		['the API root', '/api/', '']
+		['a version in the future', '/api/2999-12-31/flights/x', '2999-12-31/flights/x']
 	])('answers %s with 404 as problem JSON for every method', async (_, path, rest) => {
 		const { fallback } = (await modules[catchAll]()) as { fallback: Handler };
 		for (const method of [...METHODS, 'OPTIONS', 'QUERY']) {
 			const response = await fallback(apiEvent(path, { method, params: { rest } }) as never);
-			const problem = await expectProblem(response, 404);
+			const problem = await expectProblem(response, 404, UNSERVED_VERSION_TYPE);
 			expect(problem.detail).toBe('The API has no such version.');
 			expect(corsHeaders(response)).toEqual([]);
 		}
+	});
+
+	it.each([
+		['a path with no version', '/api/flights', 'flights'],
+		['the API root', '/api/', '']
+	])('answers %s with a plain 404, with no unserved-version type', async (_, path, rest) => {
+		const { fallback } = (await modules[catchAll]()) as { fallback: Handler };
+		const response = await fallback(apiEvent(path, { params: { rest } }) as never);
+		const problem = await expectProblem(response, 404);
+		expect(problem.type).toBe('about:blank');
 	});
 
 	it('answers an unknown resource of the served version with 404 as problem JSON', async () => {

@@ -51,13 +51,17 @@ export interface Problem {
  * Checks that an answer is problem JSON with the given status, with no CORS header and `no-store`,
  * and returns its body.
  */
-export async function expectProblem(response: Response, status: number): Promise<Problem> {
+export async function expectProblem(
+	response: Response,
+	status: number,
+	type = 'about:blank'
+): Promise<Problem> {
 	expect(response.status).toBe(status);
 	expect(response.headers.get('content-type')).toBe('application/problem+json');
 	expect(response.headers.get('cache-control')).toBe('no-store');
 	expect(corsHeaders(response)).toEqual([]);
 	const body = await response.json<Problem>();
-	expect(body).toMatchObject({ type: 'about:blank', status });
+	expect(body).toMatchObject({ type, status });
 	expect(typeof body.title).toBe('string');
 	expect(typeof body.detail).toBe('string');
 	return body;
