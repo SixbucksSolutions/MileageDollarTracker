@@ -599,6 +599,10 @@ the token through to the Worker on any path under `/api/` that ends in `/export`
 `/api/2026-12-11/flights/export`, on anything under such a path, and possibly on a near miss such
 as `/api/x/exports`. It refuses the token on every other path. The Worker is the exact limit: its
 own check (card #79) admits the token only on the three export paths of the API date it serves.
+The export's application MUST NOT be given a Service Auth policy that admits an mTLS
+certificate, or any policy but the two above, by provision.yml or by hand. The Worker tells the
+service token apart only by its empty subject and its Client ID in `common_name`, which a
+certificate's common name could equal (`src/lib/server/access.ts`).
 The workflow creates the export's policy and application when they are missing, changes them only
 when they differ, and leaves the main application and the email policy as they are. It prints both AUD tags,
 which are not secrets, and checks with the service token that an export path gets past Access and
