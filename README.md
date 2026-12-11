@@ -177,7 +177,7 @@ flights, new PQP activity, duplicate PQP activity and bad rows. A non-flight row
 new PQP activity row with the file's date, description, PQP and PQF, and the parser refuses one
 whose PQF is not 0 or 1. A non-flight row that earns a PQF and no PQP is a bad row, not other
 activity, so that no PQF is dropped unseen. A flight of a carrier that is neither `UA` nor a
-United Express carrier is a partner flight: it is a new PQP activity row with the file's date,
+United Express carrier is a partner flight: it is a PQP activity row, new or a duplicate of a saved row, with the file's date,
 PQP and PQF, and a description built from its carrier, flight number and route, such as
 `ZZ 9998 NRT - CDG`, so that a later file that spaces the route differently gives the same
 description. The preview says that a partner flight is not a flight operated by `UA` or

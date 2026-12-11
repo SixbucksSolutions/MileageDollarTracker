@@ -1011,6 +1011,26 @@ describe('the partner flight note', () => {
 		expect(preview.newActivity).toHaveLength(1);
 	});
 
+	it('counts one partner flight in each group when a file holds a new one and a saved one', () => {
+		const preview = previewOf(
+			file(
+				flight('2099-02-01', 'ZZ 5678 NRT - CDG', '1.0', '75.0'),
+				flight('2099-02-03', 'Q9 0042 SYD - GRU', '1.0', '40.0')
+			),
+			[],
+			[
+				{
+					id: SAVED_ACTIVITY_ID,
+					activityDate: '2099-02-01',
+					description: 'ZZ 5678 NRT - CDG',
+					pqpTenths: 750
+				}
+			]
+		);
+		expect(partnerFlightCount(preview.newActivity)).toBe(1);
+		expect(partnerFlightCount(preview.duplicateActivity)).toBe(1);
+	});
+
 	it('does not count non-flight activity', () => {
 		expect(
 			partnerFlightCount(
