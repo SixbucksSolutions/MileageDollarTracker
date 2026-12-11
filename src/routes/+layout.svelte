@@ -65,6 +65,11 @@
 	{:else}
 		<p>Schema version unavailable: {data.schema.message}</p>
 	{/if}
+	{#if data.backup.status === 'found'}
+		<p>Latest backup: {data.backup.date} (UTC)</p>
+	{:else}
+		<p>Latest backup: {data.backup.status}</p>
+	{/if}
 </footer>
 
 <style>

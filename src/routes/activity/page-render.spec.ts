@@ -15,7 +15,11 @@ const row: PqpActivity = {
 
 function html(activity: PqpActivity[]): string {
 	const props = {
-		data: { activity, schema: { ok: true as const, version: 6 } },
+		data: {
+			activity,
+			schema: { ok: true as const, version: 6 },
+			backup: { status: 'none' as const }
+		},
 		params: {},
 		form: null
 	};

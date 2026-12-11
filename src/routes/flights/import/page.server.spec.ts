@@ -147,7 +147,12 @@ describe('the import page’s load', () => {
 describe('the import page before a file is chosen', () => {
 	const body = render(Page, {
 		props: {
-			data: { saved: [], savedActivity: [], schema: { ok: true as const, version: 5 } },
+			data: {
+				saved: [],
+				savedActivity: [],
+				schema: { ok: true as const, version: 5 },
+				backup: { status: 'none' as const }
+			},
 			params: {},
 			form: null
 		}

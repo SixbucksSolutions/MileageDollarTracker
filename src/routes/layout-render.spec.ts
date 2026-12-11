@@ -5,10 +5,15 @@ import Layout from './+layout.svelte';
 import type { LayoutProps } from './$types';
 
 type Schema = { ok: true; version: number } | { ok: false; message: string };
+type Backup = { status: 'found'; date: string } | { status: 'none' } | { status: 'unknown' };
 
-function html(schema: Schema = { ok: true, version: 4 }, path = '/flights'): string {
+function html(
+	schema: Schema = { ok: true, version: 4 },
+	path = '/flights',
+	backup: Backup = { status: 'none' }
+): string {
 	const children = createRawSnippet(() => ({ render: () => '<p>Page content</p>' }));
-	const props = { children, data: { schema }, params: {} } as unknown as LayoutProps;
+	const props = { children, data: { schema, backup }, params: {} } as unknown as LayoutProps;
 	// The layout reads the page state that SvelteKit puts in the render context. The `__request__`
 	// key is SvelteKit's private API, so a SvelteKit upgrade MAY break this test.
 	const context = new Map([
@@ -37,6 +42,18 @@ describe('the layout', () => {
 
 	it('shows the schema version in a footer', () => {
 		expect(html()).toMatch(/<footer[^>]*>[\s\S]*Schema version: 4[\s\S]*<\/footer>/);
+	});
+
+	it("shows the latest backup's date in the footer, as a date in UTC", () => {
+		const body = html(undefined, undefined, { status: 'found', date: '2099-01-01' });
+		expect(body).toMatch(/<footer[^>]*>[\s\S]*Latest backup: 2099-01-01 \(UTC\)[\s\S]*<\/footer>/);
+	});
+
+	it('says none when there is no backup, and unknown when the backups could not be read', () => {
+		expect(html()).toMatch(/<footer[^>]*>[\s\S]*Latest backup: none[\s\S]*<\/footer>/);
+		expect(html(undefined, undefined, { status: 'unknown' })).toMatch(
+			/<footer[^>]*>[\s\S]*Latest backup: unknown[\s\S]*<\/footer>/
+		);
 	});
 
 	it('shows the failure message when the schema version could not be read', () => {

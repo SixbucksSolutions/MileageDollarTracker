@@ -1,6 +1,8 @@
 import { defineConfig } from 'vitest/config';
 import adapter from '@sveltejs/adapter-cloudflare';
 import { sveltekit } from '@sveltejs/kit/vite';
+import { fileURLToPath } from 'node:url';
+import { withScheduled } from './scripts/scheduled-adapter.ts';
 // Checks src/lib/qualification-years.json as the config loads, so that a bad file fails dev, test
 // and build with a message naming the year and the field.
 import './src/lib/qualification-years.ts';
@@ -30,7 +32,17 @@ export default defineConfig({
 					filename.split(/[/\\]/).includes('node_modules') ? undefined : true
 			},
 
-			adapter: adapter(),
+			// The Worker exports the daily backup's `scheduled` beside SvelteKit's `fetch`; see
+			// scripts/scheduled-adapter.ts.
+			adapter: withScheduled(adapter(), {
+				root: fileURLToPath(new URL('.', import.meta.url)),
+				entry: 'src/scheduled.ts',
+				allowedModules: [
+					'src/scheduled.ts',
+					'src/lib/server/backup.ts',
+					'src/lib/server/backup-format.ts'
+				]
+			}),
 
 			// How often an open tab asks `/_app/version.json` for the deployed version. The version name is
 			// left at SvelteKit's default, a timestamp of the build, so every deploy has a new one. See

@@ -76,7 +76,7 @@ const none: YearReport = yearReport(2101, [flight('2101-02-01', 100)], [], null,
 
 function html(years: YearReport[]): string {
 	const props = {
-		data: { years, schema: { ok: true as const, version: 6 } },
+		data: { years, schema: { ok: true as const, version: 6 }, backup: { status: 'none' as const } },
 		params: {},
 		form: null
 	};

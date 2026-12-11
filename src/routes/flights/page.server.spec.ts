@@ -100,7 +100,11 @@ describe('the flight list page', () => {
 		}
 
 		const props = {
-			data: { ...data, schema: { ok: true as const, version: 5 } },
+			data: {
+				...data,
+				schema: { ok: true as const, version: 5 },
+				backup: { status: 'none' as const }
+			},
 			params: {},
 			form: null
 		};
