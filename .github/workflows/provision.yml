@@ -20,12 +20,15 @@
 #   9. Creates, or updates only when it differs, a second self-hosted Access application, for the
 #      export: the paths /api/*/export and /api/*/export/* of the same hostname, with the service
 #      token policy and the email policy of step 5 attached, and Google as the only login. Access
-#      picks the more specific application, so these paths answer to it and every other path
-#      answers to the application of step 6, which has no Service Auth policy. Access itself keeps
-#      the service token off every other path. A path wildcard in the middle can span more than one
-#      segment, so these paths also cover any longer path that ends in /export or has /export/ in
-#      it; the app serves none but the export's, and the Worker's own check (card #79) admits the
-#      token on the export alone. The email policy is attached by its id and is not changed.
+#      picks the more specific application, so the paths it covers answer to it and every other
+#      path answers to the application of step 6, which has no Service Auth policy. A wildcard in
+#      the middle of a path spans more than one segment, and a path's children inherit its rules,
+#      so Access lets the token through to the Worker on any path under /api/ that ends in /export,
+#      such as /api/2026-12-11/flights/export, on anything under such a path, and possibly on a
+#      near miss such as /api/x/exports. Access keeps the token off every path outside those. The
+#      Worker is the exact limit: its own check (card #79) admits the token only on the three
+#      export paths of the API date it serves. The email policy is attached by its id and is not
+#      changed.
 #  10. Writes the database id and both Access AUD tags to the job summary and the log. None is a
 #      secret.
 #  11. Checks, with the service token, that a request to an export path gets past Access and that
@@ -48,13 +51,17 @@
 #   vars.CLOUDFLARE_ACCOUNT_ID     Repository variable, as AGENTS.md says. Not a secret.
 #   vars.ACCESS_TEAM_DOMAIN        Repository variable. Not a secret. The Zero Trust team domain,
 #                                  such as "example.cloudflareaccess.com".
-#   vars.ACCESS_EXPORT_CLIENT_ID   Repository variable, as AGENTS.md says. The Client ID of the
-#                                  export's service token, which Terry creates. The workflow MUST
-#                                  NOT echo it, but GitHub shows it in each step's env block, as it
-#                                  shows every repository variable.
+#   secrets.ACCESS_EXPORT_CLIENT_ID
+#                                  Secret of the "production" environment, as AGENTS.md says. The
+#                                  Client ID of the export's service token, which Terry creates. It
+#                                  is a secret so that GitHub masks it, and it MUST NOT appear in
+#                                  the log.
 #   secrets.ACCESS_EXPORT_CLIENT_SECRET
 #                                  Secret of the "production" environment. The service token's
 #                                  Client Secret. Only the check in step 11 reads it, through env.
+#
+# The Client ID MUST NOT be a repository variable, because GitHub prints every variable, unmasked,
+# in a step's env block in the public log.
 #
 # The provision job names "environment: production", so that GitHub gives its secrets only to a
 # run from main. The "if" check on the job is a second guard, not the boundary: a branch carries
@@ -106,8 +113,8 @@
 #     the API; it runs a script from the checked-out commit with Node.
 #   - It MUST NOT print a secret. The allowed email is masked, secrets reach the script only
 #     through env, and a failed call prints only the API's error messages, never a request body.
-#   - It MUST NOT echo the export's Client ID, and MUST NOT print its Client Secret, the list of
-#     service tokens, or any response body from the Worker.
+#   - It MUST NOT print the export's Client ID, its Client Secret, the list of service tokens, or
+#     any response body from the Worker.
 #   - It MUST NOT change the application and the email policy of steps 5 and 6 in any way but the
 #     PUT of their own settings, and MUST NOT act on any service token.
 #   - The worker name below MUST match the "name" in the app's Cloudflare configuration.
@@ -149,7 +156,7 @@ jobs:
     # Its secrets belong to this environment, which is limited to main. The job MUST name it.
     environment: production
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     # The check in step 11 runs a script from this commit, so the job checks it out.
     permissions:
       contents: read
@@ -170,7 +177,7 @@ jobs:
           ACCESS_ALLOWED_EMAIL: ${{ secrets.ACCESS_ALLOWED_EMAIL }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           ACCESS_TEAM_DOMAIN: ${{ vars.ACCESS_TEAM_DOMAIN }}
-          ACCESS_EXPORT_CLIENT_ID: ${{ vars.ACCESS_EXPORT_CLIENT_ID }}
+          ACCESS_EXPORT_CLIENT_ID: ${{ secrets.ACCESS_EXPORT_CLIENT_ID }}
           D1_LOCATION_HINT: ${{ inputs.d1_location_hint }}
           WORKER_NAME: mileage-dollar-tracker
           D1_NAME: mileage-dollar-tracker
@@ -195,8 +202,11 @@ jobs:
           fi
 
           echo "::group::Check the inputs"
-          for name in CLOUDFLARE_API_TOKEN ACCESS_ALLOWED_EMAIL CLOUDFLARE_ACCOUNT_ID ACCESS_TEAM_DOMAIN ACCESS_EXPORT_CLIENT_ID; do
-            [ -n "${!name:-}" ] || fail "${name} is not set. Add it as a secret of the production environment or as a repository variable, as the workflow header says."
+          for name in CLOUDFLARE_API_TOKEN ACCESS_ALLOWED_EMAIL ACCESS_EXPORT_CLIENT_ID; do
+            [ -n "${!name:-}" ] || fail "${name} is not set. Add it as a secret of the production environment, as the workflow header says."
+          done
+          for name in CLOUDFLARE_ACCOUNT_ID ACCESS_TEAM_DOMAIN; do
+            [ -n "${!name:-}" ] || fail "${name} is not set. Add it as a repository variable, as the workflow header says."
           done
           [[ $CLOUDFLARE_ACCOUNT_ID =~ ^[0-9a-f]{32}$ ]] || fail "CLOUDFLARE_ACCOUNT_ID is not a 32-character hex account id."
           [[ $ACCESS_ALLOWED_EMAIL =~ ^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$ ]] || fail "ACCESS_ALLOWED_EMAIL is not a single email address."
@@ -548,11 +558,11 @@ jobs:
           echo "Export Access AUD tag: ${export_aud} (${export_app_action})"
           echo "Export service token policy: ${ACCESS_EXPORT_POLICY_NAME} (${export_policy_action})"
 
-      # Step 11 of the header. The Client Secret reaches the script only through env, and GitHub
-      # masks it. The script prints only paths and status codes.
+      # Step 11 of the header. The Client ID and Secret reach the script only through env, and
+      # GitHub masks both. The script prints only paths and status codes.
       - name: Check that Access lets the service token through on the export's paths only
         env:
-          ACCESS_EXPORT_CLIENT_ID: ${{ vars.ACCESS_EXPORT_CLIENT_ID }}
+          ACCESS_EXPORT_CLIENT_ID: ${{ secrets.ACCESS_EXPORT_CLIENT_ID }}
           ACCESS_EXPORT_CLIENT_SECRET: ${{ secrets.ACCESS_EXPORT_CLIENT_SECRET }}
           WORKER_HOST: ${{ steps.provision.outputs.host }}
           TEAM_DOMAIN: ${{ steps.provision.outputs.team_domain }}

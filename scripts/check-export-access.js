@@ -18,7 +18,8 @@
 import { runChecks } from './export-access-verdict.js';
 
 const TIMEOUT_MS = 10_000;
-// A new Access application can take a minute or two to reach the edge.
+// A new Access application can take a minute or two to reach the edge. Each path has its own
+// deadline, so the check takes at most four times this, plus the requests themselves.
 const DEADLINE_MS = 180_000;
 const RETRY_DELAY_MS = 5_000;
 const HOST_PATTERN = /^[a-z0-9][a-z0-9-]*\.[a-z0-9][a-z0-9-]*\.workers\.dev$/;
@@ -48,7 +49,7 @@ const clientId = process.env.ACCESS_EXPORT_CLIENT_ID ?? '';
 const clientSecret = process.env.ACCESS_EXPORT_CLIENT_SECRET ?? '';
 if (clientId === '' || clientSecret === '') {
 	console.error(
-		'ACCESS_EXPORT_CLIENT_ID or ACCESS_EXPORT_CLIENT_SECRET is not set. They are the repository variable and the production environment secret that AGENTS.md names.'
+		'ACCESS_EXPORT_CLIENT_ID or ACCESS_EXPORT_CLIENT_SECRET is not set. Both are secrets of the production environment, as AGENTS.md says.'
 	);
 	process.exit(1);
 }

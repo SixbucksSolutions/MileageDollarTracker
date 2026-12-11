@@ -11,7 +11,7 @@
 // 2026-12-11 this project's organization answered 401 with the main application's AUD tag.
 //
 // - A request to an export path MUST get past Access: only the Worker's own answer passes. A
-//   refusal by Access is retried until the deadline, in case the export's Access application has
+//   refusal by Access is retried until that path's deadline, in case the export's Access application has
 //   not reached the edge yet, and then fails.
 // - A request to any other path MUST NOT get past Access: only a refusal by Access passes, and when
 //   it names an application, that MUST be the main one. An answer from the Worker fails at once.
@@ -148,6 +148,16 @@ export function judgeLetThrough(result, expected) {
  * @returns {Verdict}
  */
 export function judgeKeptOut(result, expected) {
+	// The Worker's answer is tested first, so that it fails even if it carries a Cf-Access-Aud
+	// header, which Cloudflare does not document: only an answer that is not the Worker's can be
+	// Access's refusal.
+	const worker = workerAnswer(result);
+	if (worker) {
+		return {
+			verdict: 'fail',
+			reason: `${worker}, so Access let the service token through to a path outside the export`
+		};
+	}
 	const refusal = refusedByAccess(result, expected);
 	if (refusal?.by === 'main' || refusal?.by === 'login') {
 		return { verdict: 'pass', reason: `${refusal.reason}, so Access kept the service token out` };
@@ -156,13 +166,6 @@ export function judgeKeptOut(result, expected) {
 		return {
 			verdict: 'fail',
 			reason: `${refusal.reason}, but only the main application covers this path`
-		};
-	}
-	const worker = workerAnswer(result);
-	if (worker) {
-		return {
-			verdict: 'fail',
-			reason: `${worker}, so Access let the service token through to a path outside the export`
 		};
 	}
 	return judgeOther(result);
@@ -196,7 +199,9 @@ function judgeOther(result) {
 }
 
 /**
- * Runs every check, each path in turn, retrying a path until the deadline when its verdict says so.
+ * Runs every check, each path in turn, retrying a path when its verdict says so until deadlineMs
+ * has passed since that path's first try. Each path has its own deadline, so that one slow path
+ * does not leave the rest with a single try.
  * Returns true when every path passed.
  *
  * @param {{
@@ -225,9 +230,9 @@ export async function runChecks({
 		...LET_THROUGH_PATHS.map((path) => ({ path, judge: judgeLetThrough })),
 		...KEPT_OUT_PATHS.map((path) => ({ path, judge: judgeKeptOut }))
 	];
-	const started = now();
 	let passed = true;
 	for (const { path, judge } of checks) {
+		const started = now();
 		for (;;) {
 			const { verdict, reason } = judge(await probe(path), expected);
 			if (verdict === 'pass') {

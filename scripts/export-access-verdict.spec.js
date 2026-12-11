@@ -154,7 +154,15 @@ describe('judgeKeptOut', () => {
 
 	it.each([
 		["the Worker's own refusal", WORKER_REFUSAL],
-		["the Worker's API 404", WORKER_NOT_FOUND]
+		["the Worker's API 404", WORKER_NOT_FOUND],
+		[
+			"the Worker's own refusal with the main application's AUD tag",
+			answer(403, null, 'Forbidden', 'text/plain; charset=utf-8', MAIN_AUD)
+		],
+		[
+			"the Worker's API 404 with the main application's AUD tag",
+			answer(404, null, '{}', 'application/problem+json', MAIN_AUD)
+		]
 	])('fails %s at once, naming the leak', (_name, result) => {
 		const { verdict, reason } = judgeKeptOut(result, EXPECTED);
 		expect(verdict).toBe('fail');
@@ -241,6 +249,20 @@ describe('runChecks', () => {
 		expect(lines.some((l) => l.startsWith('::error::Failed: GET /api/2000-01-01/export '))).toBe(
 			true
 		);
+	});
+
+	it('gives each path its own deadline, so a slow path leaves the next more than one try', async () => {
+		const [first, second] = LET_THROUGH_PATHS;
+		const { passed, attempts } = await run(
+			(path, attempt) =>
+				path === first || (path === second && attempt < 4)
+					? accessRefusal(MAIN_AUD)
+					: healthy(path),
+			30_000
+		);
+		expect(passed).toBe(false);
+		expect(attempts.get(second)).toBe(4);
+		for (const path of KEPT_OUT_PATHS) expect(attempts.get(path)).toBe(1);
 	});
 
 	it('fails at once when the token reaches the Worker on /pace', async () => {
