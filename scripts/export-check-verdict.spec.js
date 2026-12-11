@@ -225,6 +225,15 @@ describe('describeFetchError', () => {
 		expect(described).toEqual({ error: 'ECONNREFUSED', permanent: false });
 	});
 
+	it("uses the first of an AggregateError cause's inner errors", () => {
+		const cause = new AggregateError([
+			Object.assign(new Error('FAKE-SECRET'), { code: 'ECONNREFUSED' }),
+			Object.assign(new Error('FAKE-SECRET'), { code: 'ENETUNREACH' })
+		]);
+		const described = describeFetchError(new TypeError('fetch failed', { cause }));
+		expect(described).toEqual({ error: 'ECONNREFUSED', permanent: false });
+	});
+
 	it("names an AggregateError cause's inner error by its name when it has no code, never its message", () => {
 		const cause = new AggregateError([new Error('FAKE-SECRET')], 'FAKE-SECRET');
 		const described = describeFetchError(new TypeError('fetch failed', { cause }));

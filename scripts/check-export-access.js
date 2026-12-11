@@ -15,7 +15,7 @@
 //
 // It MUST NOT print the Client ID, the Client Secret, a request header or a response body. It
 // prints only each path, its status and which check passed or failed.
-import { describeFetchError } from './export-check-verdict.js';
+import { credentialsProblem, describeFetchError } from './export-check-verdict.js';
 import { runChecks } from './export-access-verdict.js';
 
 const TIMEOUT_MS = 10_000;
@@ -48,10 +48,10 @@ if (
 }
 const clientId = process.env.ACCESS_EXPORT_CLIENT_ID ?? '';
 const clientSecret = process.env.ACCESS_EXPORT_CLIENT_SECRET ?? '';
-if (clientId === '' || clientSecret === '') {
-	console.error(
-		'ACCESS_EXPORT_CLIENT_ID or ACCESS_EXPORT_CLIENT_SECRET is not set. Both are secrets of the production environment, as AGENTS.md says.'
-	);
+// Checked before any request, because fetch names a header value it refuses in its error.
+const problem = credentialsProblem(clientId, clientSecret);
+if (problem !== null) {
+	console.error(problem);
 	process.exit(1);
 }
 const origin = `https://${host}`;

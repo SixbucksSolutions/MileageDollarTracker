@@ -55,11 +55,11 @@ export function credentialsProblem(clientId, clientSecret) {
 }
 
 /**
- * Describes why a fetch failed, by its cause's code or name (an AggregateError cause by its first inner error's), or its own name,
- * never a message. A
- * `TypeError` with no cause is fetch refusing the request itself, such as a header value it will
- * not send, and would fail again, so it is permanent. A timeout (`TimeoutError`) or a network
- * failure (a `TypeError` with a cause) is not.
+ * Describes why a fetch failed, by its cause's code or name, or its own name, never a message. A
+ * cause with no code of its own that is an AggregateError is described by its first inner error's
+ * code or name. A `TypeError` with no cause is fetch refusing the request itself, such as a header
+ * value it will not send, and would fail again, so it is permanent. A timeout (`TimeoutError`) or
+ * a network failure (a `TypeError` with a cause) is not.
  *
  * @param {unknown} error
  * @returns {{ error: string, permanent: boolean }}
@@ -76,7 +76,7 @@ export function describeFetchError(error) {
 			errors
 		} = /** @type {{ code?: unknown, name?: unknown, errors?: unknown }} */ (cause);
 		if (typeof code === 'string') return { error: code, permanent: false };
-		// A refused connection's cause is an AggregateError, whose code is on its first inner error.
+		// A fallback for an AggregateError cause with no code of its own: its first inner error's.
 		if (Array.isArray(errors) && errors.length > 0) {
 			const first = /** @type {unknown} */ (errors[0]);
 			if (typeof first === 'object' && first !== null) {

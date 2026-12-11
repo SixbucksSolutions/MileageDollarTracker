@@ -611,7 +611,7 @@ describe('createAccessHandle and the export', () => {
 		[
 			'an .html__data.json data request',
 			{
-				url: EXPORT_PATHS[1],
+				url: `${EXPORT_PATHS[1]}.html`,
 				requestUrl: `${EXPORT_PATHS[1]}.html__data.json`,
 				routeId: '/api/[...rest]',
 				isDataRequest: true
