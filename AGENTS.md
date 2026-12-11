@@ -118,7 +118,9 @@ either.
   `ACCESS_EXPORT_CLIENT_SECRET` and wherever Terry's own script runs, and MUST NOT be stored on
   the agentspace host; an agent MUST NOT ask for it. The token MUST reach only the export's
   resources, in Access and in the Worker. Its Client ID is the repository variable
-  `ACCESS_EXPORT_CLIENT_ID`.
+  `ACCESS_EXPORT_CLIENT_ID`. Terry keeps his own copy of both in Bitwarden, in the note "Mileage
+  Dollar Tracker Export Client ID/Secret" (Terry, 2026-12-11), and asked agents to remind him of
+  that when he needs them, such as for the token's renewal before December 11, 2027 (#81).
 - **A backup or an export MUST NOT reach GitHub**: not the repository, a workflow's log, an
   artifact or a cache, because the repository and its runs are public. Backups live only in the
   private R2 bucket `mileage-dollar-tracker-backups`, which MUST NOT be made public. A workflow
