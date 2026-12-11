@@ -19,7 +19,7 @@ set -euo pipefail
 shift 2
 echo "$*" >> "$STATE/calls"
 while IFS= read -r prefix; do
-	if [ -n "$prefix" ] && [[ "$*" == "$prefix"* ]]; then echo "Fictional API error" >&2; exit 1; fi
+	if [ -n "$prefix" ] && [[ "$*" == "$prefix"* ]]; then echo "Fictional API error for: $*" >&2; exit 1; fi
 done < "$STATE/fail"
 case "$*" in
 "r2 buckets list --name-contains $BUCKET --per-page 1000")
@@ -30,8 +30,10 @@ case "$*" in
 	[ -f "$STATE/sticky" ] || echo '{"enabled":false}' > "$STATE/managed"; cat "$STATE/managed" ;;
 "r2 buckets domains custom list --bucket-name $BUCKET") cat "$STATE/custom" ;;
 "r2 buckets domains custom delete "*" --bucket-name $BUCKET --force")
-	jq --arg d "$6" '{domains: [.domains[] | select(.domain != $d)]}' "$STATE/custom" > "$STATE/custom.new"
-	mv "$STATE/custom.new" "$STATE/custom" ;;
+	if [ ! -f "$STATE/stickyDomains" ]; then
+		jq --arg d "$6" '{domains: [.domains[] | select(.domain != $d)]}' "$STATE/custom" > "$STATE/custom.new"
+		mv "$STATE/custom.new" "$STATE/custom"
+	fi ;;
 *) echo "Unexpected command: $*" >&2; exit 2 ;;
 esac
 `;
@@ -44,6 +46,8 @@ interface State {
 	custom?: string;
 	fail?: string[];
 	sticky?: boolean;
+	/** A delete of a custom domain succeeds but leaves it attached. */
+	stickyDomains?: boolean;
 }
 
 function setUp(state: State): string {
@@ -53,6 +57,7 @@ function setUp(state: State): string {
 	chmodSync(join(dir, 'npx'), 0o755);
 	if (state.exists) writeFileSync(join(dir, 'exists'), '');
 	if (state.sticky) writeFileSync(join(dir, 'sticky'), '');
+	if (state.stickyDomains) writeFileSync(join(dir, 'stickyDomains'), '');
 	writeFileSync(
 		join(dir, 'managed'),
 		state.managed ?? '{"bucketId":"x","domain":"pub-x.r2.dev","enabled":false}'
@@ -155,6 +160,19 @@ describe('the backup bucket check', () => {
 		});
 		expect(status).toBe(1);
 		expect(out).toContain('removing it failed. The bucket is public.');
+		// The fake's error names the domain, as cf's does, and it MUST NOT reach the log.
+		expect(out).not.toContain('example.test');
+	});
+
+	it('fails, saying the bucket is public, when a custom domain is still there after its delete', () => {
+		const { status, out, calls } = run({ exists: true, custom: twoDomains, stickyDomains: true });
+		expect(status).toBe(1);
+		expect(
+			calls.filter((call) => call.startsWith('r2 buckets domains custom delete'))
+		).toHaveLength(2);
+		expect(out).toContain('still has a custom domain. The bucket is public.');
+		expect(out).not.toContain('Found public access');
+		expect(out).not.toContain('example.test');
 	});
 
 	it('fails closed on any cf error or unexpected answer', () => {

@@ -16,8 +16,9 @@
 #
 # It MUST fail closed: an error from cf, or an answer whose shape is not the expected one, exits 1.
 # cf prints a command's result as JSON on stdout and exits non-zero on any API error. It MUST run
-# cf from node_modules ("npx --no"), and MUST NOT print the token or a custom domain's name; it
-# prints only how many domains it removed. It is safe to run again.
+# cf from node_modules ("npx --no"), and MUST NOT print the token or a custom domain's name, from
+# its own messages or from cf's: it prints only how many domains it removed, and silences the
+# stderr of the one call that names a domain. Every other call names only the bucket. It is safe to run again.
 set -euo pipefail
 
 fail() {
@@ -79,7 +80,9 @@ domains=()
 [ -z "$list" ] || mapfile -t domains <<< "$list"
 removed=0
 for domain in "${domains[@]}"; do
-	cf r2 buckets domains custom delete "$domain" --bucket-name "$bucket" --force > /dev/null ||
+	# cf's error on stderr names the request path, which holds the domain, so both streams are
+	# silenced and only this fixed message is printed.
+	cf r2 buckets domains custom delete "$domain" --bucket-name "$bucket" --force > /dev/null 2>&1 ||
 		fail "The bucket has a custom domain, and removing it failed. The bucket is public."
 	removed=$((removed + 1))
 done
