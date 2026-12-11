@@ -14,6 +14,7 @@
 </svelte:head>
 
 <h1>Pace</h1>
+<div id="scratch-wide" style="width: 600px; height: 4px">Scratch wide element</div>
 
 {#if sections.length === 0}
 	<p>{NO_PACE_TEXT}</p>
