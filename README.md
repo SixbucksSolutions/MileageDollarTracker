@@ -485,11 +485,27 @@ version. Run `npm ci` once, then `npm run db:migrate:local` once, then:
 | `npm run build` | Generates the Worker types and builds the app |
 | `npm run airports:build` | Rebuilds the airport table from a downloaded `airports.csv`; see "The airport table" below |
 | `npm run preview` | Serves the built Worker in workerd, as Cloudflare runs it |
+| `npm run e2e:seed` | Adds the fictional rows of `e2e/seed.sql` to the local database, for the phone guard below |
+| `npm run e2e` | Runs the phone guard below in WebKit against `npm run dev` |
 
 CI runs `npm ci`, check, lint, test and build on every pull request and every push to `main`, then
 starts `npm run preview` and requires the built Worker to answer 403 to a request without an Access
 token, which proves the token check is live in the build. It also checks that the dev bypass below
 is in neither that build nor one made with `NODE_ENV=development`.
+
+**The phone guard** (card #74) fails when `/pace` or `/years` scrolls sideways on Terry's phone, the
+only pages that need to work there (Terry, 2026-12-11). `e2e/phone.e2e.ts` opens each in WebKit
+at the iPhone 16 Pro's 402 by 874 CSS pixels at 3 device pixels per CSS pixel (`playwright.config.ts`),
+and fails when `document.documentElement.scrollWidth` is greater than the viewport's width, naming
+the page and the widest element. It runs against `npm run dev`, which needs no Access token, and
+reads no secret. To run it, install WebKit once with `npx playwright install --with-deps webkit`,
+then run `npm run db:migrate:local`, `npm run e2e:seed` and `npm run e2e`. `e2e/seed.sql` is
+fictional: its rows are dated in 2027, because only a year with thresholds is paced, with flight
+numbers 9990 to 9999 and only the airports `NRT`, `CDG`, `SYD`, `GRU` and `JNB`, and a PQP activity
+row with a long description and PQP over 10,000, so that the widest values are on the page. It
+MUST NOT be built from real data. The test fails, and does not pass vacuously, when `/pace` shows
+no year. After 2027 ends in UTC no seeded year is paced, so the seed's dates and the thresholds
+need the next year then. CI runs the guard before the build, and its `CI` check fails with it.
 
 Every push to `main`, and a manual dispatch of the Deploy workflow from `main`, runs
 [`deploy.yml`](.github/workflows/deploy.yml). It runs CI's checks by calling `ci.yml`, builds with
