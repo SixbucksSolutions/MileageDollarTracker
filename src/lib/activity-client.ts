@@ -17,41 +17,25 @@
 //   would send the write a second time. The guard is the flight pages' own, `createGuard`.
 // - This file MUST stay usable from both the client and the server, so it MUST NOT import anything
 //   from `src/lib/server/`, and it MUST NOT reach `airports.ts`.
-import type {
-	ActivityFormErrors,
-	ActivityFormField,
-	ActivityFormResult,
-	ActivityFormValue
-} from './activity-form.ts';
+import type { ActivityFormErrors, ActivityFormResult, ActivityFormValue } from './activity-form.ts';
 import { pqpActivityItemPath, pqpActivityPath } from './api.ts';
+import { API_MESSAGES, JSON_HEADERS, REDIRECT, write, type ApiFetch } from './api-client.ts';
 import { createGuard } from './flight-client.ts';
 import { PQP_ACTIVITY_EDITABLE_FIELDS } from './pqp-activity-json.ts';
 
 /** The part of `fetch` this file uses, so that a test can pass a fake one. */
-export type ActivityFetch = (input: string, init?: RequestInit) => Promise<Response>;
+export type ActivityFetch = ApiFetch;
 
 /** The messages for an answer that has no field to blame. */
 export const ACTIVITY_CLIENT_MESSAGES = {
-	network:
-		'Could not reach the server, so the change may not have been made. Check the connection and try again. If the connection is fine, reload the page to sign in again.',
+	...API_MESSAGES,
 	// The message tells the person to check the activity list before adding the row again.
 	networkOnAdd:
 		'Could not reach the server, so the PQP activity may already have been saved. Check the activity list before adding it again. If the connection is fine, reload the page to sign in again.',
-	refused: 'The server refused the request. Reload the page to sign in again.',
 	gone: 'This PQP activity no longer exists. Go back to the activity list.',
 	goneOnDelete:
 		'This PQP activity no longer exists. Close this dialog and reload the page to see the current list.',
-	notServed: 'The server has no service for this request. Reload the page and try again.',
 	tooLarge: 'The PQP activity is too large for the server to accept.',
-	notAccepted: 'The server did not accept the format the app sent. Reload the page and try again.',
-	serverError: 'The server had a problem. Try again in a moment.',
-	// The status is in the message, because it says more than "an unexpected answer" does.
-	unexpected: (status: number) =>
-		`The server answered in a way the app did not expect (status ${status}). Reload the page and try again.`,
-	badRequest: (detail: string | undefined) =>
-		detail === undefined || detail === ''
-			? 'The server refused the request.'
-			: `The server refused the request: ${detail}`,
 	saved:
 		'The PQP activity was saved, but the activity list did not open. Open the activity list from the link on this page.',
 	deletedButStale:
@@ -86,113 +70,22 @@ export function toActivityRequestBody(value: ActivityFormValue): ActivityRequest
 
 const FORM_FIELDS: ReadonlySet<string> = new Set(PQP_ACTIVITY_EDITABLE_FIELDS);
 
-/** The part of an `application/problem+json` answer this file reads. */
-interface ProblemBody {
-	detail?: string;
-	errors?: Record<string, string>;
-}
-
-/** The media type of an answer, in lower case and without parameters. */
-function mediaType(response: Response): string | undefined {
-	return response.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase();
-}
-
-/** Reads an answer's problem JSON, or returns null for an answer that is not one. */
-async function readProblem(response: Response): Promise<ProblemBody | null> {
-	if (mediaType(response) !== 'application/problem+json') return null;
-	try {
-		const body: unknown = await response.json();
-		if (typeof body !== 'object' || body === null || Array.isArray(body)) return null;
-		const { detail, errors } = body as Record<string, unknown>;
-		const result: ProblemBody = {};
-		if (typeof detail === 'string') result.detail = detail;
-		if (typeof errors === 'object' && errors !== null && !Array.isArray(errors)) {
-			result.errors = errors as Record<string, string>;
-		}
-		return result;
-	} catch {
-		return null;
-	}
-}
-
-/** Keeps the messages that belong to a field of the form, so that no other key reaches the page. */
-function fieldErrorsOf(errors: Record<string, string> | undefined): ActivityFormErrors {
-	const kept: ActivityFormErrors = {};
-	for (const [name, message] of Object.entries(errors ?? {})) {
-		if (FORM_FIELDS.has(name) && typeof message === 'string' && message !== '') {
-			kept[name as ActivityFormField] = message;
-		}
-	}
-	return kept;
-}
-
-/**
- * Turns an answer into a result. `success` is the one status that means the write was made, and
- * only an answer that looks like the API's counts: a 200 or 201 MUST be `application/json`, and
- * none MUST have followed a redirect. A page of another kind, such as an Access login page that a
- * redirect led to, is shown as unexpected, however its status reads. An answer that is a redirect
- * the browser did not follow means the sign-in has ended.
- * `gone` says whether a 404 means the row is missing, or that the app has the wrong address.
- */
-async function resultOf(
-	response: Response,
-	success: number,
-	gone: string | null
-): Promise<ActivityWriteResult> {
-	const { status } = response;
-	if (response.type === 'opaqueredirect') {
-		return { status: 'failed', message: ACTIVITY_CLIENT_MESSAGES.refused };
-	}
-	if (status === success) {
-		const looksLikeTheApi =
-			!response.redirected && (success === 204 || mediaType(response) === 'application/json');
-		return looksLikeTheApi
-			? { status: 'ok' }
-			: { status: 'failed', message: ACTIVITY_CLIENT_MESSAGES.unexpected(status) };
-	}
-	if (status === 400) {
-		const problem = await readProblem(response);
-		const errors = fieldErrorsOf(problem?.errors);
-		if (Object.keys(errors).length > 0) return { status: 'fieldErrors', errors };
-		return { status: 'failed', message: ACTIVITY_CLIENT_MESSAGES.badRequest(problem?.detail) };
-	}
-	if (status === 401 || status === 403) {
-		return { status: 'failed', message: ACTIVITY_CLIENT_MESSAGES.refused };
-	}
-	if (status === 404) {
-		return gone === null
-			? { status: 'failed', message: ACTIVITY_CLIENT_MESSAGES.notServed }
-			: { status: 'notFound', message: gone };
-	}
-	if (status === 413) return { status: 'failed', message: ACTIVITY_CLIENT_MESSAGES.tooLarge };
-	if (status === 415) return { status: 'failed', message: ACTIVITY_CLIENT_MESSAGES.notAccepted };
-	if (status >= 500) return { status: 'failed', message: ACTIVITY_CLIENT_MESSAGES.serverError };
-	return { status: 'failed', message: ACTIVITY_CLIENT_MESSAGES.unexpected(status) };
-}
-
-/** Sends one request and reads its answer, and turns a thrown `fetch` into a result. */
-async function send(
+/** Sends a write and turns its answer into a result, with the activity's own messages. */
+function send(
 	fetchFn: ActivityFetch,
 	path: string,
 	init: RequestInit,
 	success: number,
 	gone: string | null,
-	networkMessage: string = ACTIVITY_CLIENT_MESSAGES.network
+	network: string = ACTIVITY_CLIENT_MESSAGES.network
 ): Promise<ActivityWriteResult> {
-	let response: Response;
-	try {
-		response = await fetchFn(path, init);
-	} catch {
-		return { status: 'failed', message: networkMessage };
-	}
-	return resultOf(response, success, gone);
+	return write<ActivityFormErrors>(fetchFn, path, init, {
+		success,
+		gone,
+		messages: { network, tooLarge: ACTIVITY_CLIENT_MESSAGES.tooLarge },
+		fields: FORM_FIELDS
+	});
 }
-
-const JSON_HEADERS = { 'content-type': 'application/json', accept: 'application/json' };
-
-// A redirect is not followed, so that an expired Access session, which redirects to a login page
-// on another origin, is seen as a redirect and not as a failed `fetch` or a page of HTML.
-const REDIRECT = 'manual';
 
 /** Adds a PQP activity row: `POST` to the collection, which answers 201. */
 export function createActivity(

@@ -18,39 +18,23 @@
 // - This file MUST stay usable from both the client and the server, so it MUST NOT import anything
 //   from `src/lib/server/`.
 import { flightPath, flightsPath } from './api.ts';
+import { API_MESSAGES, JSON_HEADERS, REDIRECT, write, type ApiFetch } from './api-client.ts';
 import { EDITABLE_FIELDS } from './flight-format.ts';
-import type {
-	FlightFormErrors,
-	FlightFormField,
-	FlightFormResult,
-	FlightFormValue
-} from './flight-form.ts';
+import type { FlightFormErrors, FlightFormResult, FlightFormValue } from './flight-form.ts';
 
 /** The part of `fetch` this file uses, so that a test can pass a fake one. */
-export type FlightFetch = (input: string, init?: RequestInit) => Promise<Response>;
+export type FlightFetch = ApiFetch;
 
 /** The messages for an answer that has no field to blame. */
 export const CLIENT_MESSAGES = {
-	network:
-		'Could not reach the server, so the change may not have been made. Check the connection and try again. If the connection is fine, reload the page to sign in again.',
+	...API_MESSAGES,
 	// The message tells the person to check the flight list before adding the flight again.
 	networkOnAdd:
 		'Could not reach the server, so the flight may already have been saved. Check the flight list before adding it again. If the connection is fine, reload the page to sign in again.',
-	refused: 'The server refused the request. Reload the page to sign in again.',
 	gone: 'This flight no longer exists. Go back to the flight list.',
 	goneOnDelete:
 		'This flight no longer exists. Close this dialog and reload the page to see the current list.',
-	notServed: 'The server has no service for this request. Reload the page and try again.',
 	tooLarge: 'The flight is too large for the server to accept.',
-	notAccepted: 'The server did not accept the format the app sent. Reload the page and try again.',
-	serverError: 'The server had a problem. Try again in a moment.',
-	// The status is in the message, because it says more than "an unexpected answer" does.
-	unexpected: (status: number) =>
-		`The server answered in a way the app did not expect (status ${status}). Reload the page and try again.`,
-	badRequest: (detail: string | undefined) =>
-		detail === undefined || detail === ''
-			? 'The server refused the request.'
-			: `The server refused the request: ${detail}`,
 	saved:
 		'The flight was saved, but the flight list did not open. Open the flight list from the link on this page.',
 	deletedButStale:
@@ -91,112 +75,22 @@ export function toRequestBody(value: FlightFormValue): FlightRequestBody {
 
 const FORM_FIELDS: ReadonlySet<string> = new Set(EDITABLE_FIELDS);
 
-/** The part of an `application/problem+json` answer this file reads. */
-interface ProblemBody {
-	detail?: string;
-	errors?: Record<string, string>;
-}
-
-/** Reads an answer's problem JSON, or returns null for an answer that is not one. */
-async function readProblem(response: Response): Promise<ProblemBody | null> {
-	const type = response.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase();
-	if (type !== 'application/problem+json') return null;
-	try {
-		const body: unknown = await response.json();
-		if (typeof body !== 'object' || body === null || Array.isArray(body)) return null;
-		const { detail, errors } = body as Record<string, unknown>;
-		const result: ProblemBody = {};
-		if (typeof detail === 'string') result.detail = detail;
-		if (typeof errors === 'object' && errors !== null && !Array.isArray(errors)) {
-			result.errors = errors as Record<string, string>;
-		}
-		return result;
-	} catch {
-		return null;
-	}
-}
-
-/** Keeps the messages that belong to a field of the form, so that no other key reaches the page. */
-function fieldErrorsOf(errors: Record<string, string> | undefined): FlightFormErrors {
-	const kept: FlightFormErrors = {};
-	for (const [name, message] of Object.entries(errors ?? {})) {
-		if (FORM_FIELDS.has(name) && typeof message === 'string' && message !== '') {
-			kept[name as FlightFormField] = message;
-		}
-	}
-	return kept;
-}
-
-/** True when the answer's `Content-Type` is `application/json`, with or without parameters. */
-function isJson(response: Response): boolean {
-	const type = response.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase();
-	return type === 'application/json';
-}
-
-/**
- * Turns an answer into a result. `success` is the one status that means the write was made, and
- * only an answer that looks like the API's counts: a 200 or 201 MUST be `application/json`, and
- * none MUST have followed a redirect. A page of another kind, such as an Access login page that a
- * redirect led to, is shown as unexpected, however its status reads. An answer that is a redirect
- * the browser did not follow means the sign-in has ended.
- * `gone` says whether a 404 means the flight is missing, or that the app has the wrong address.
- */
-async function resultOf(
-	response: Response,
-	success: number,
-	gone: string | null
-): Promise<WriteResult> {
-	const { status } = response;
-	if (response.type === 'opaqueredirect')
-		return { status: 'failed', message: CLIENT_MESSAGES.refused };
-	if (status === success) {
-		const looksLikeTheApi = !response.redirected && (success === 204 || isJson(response));
-		return looksLikeTheApi
-			? { status: 'ok' }
-			: { status: 'failed', message: CLIENT_MESSAGES.unexpected(status) };
-	}
-	if (status === 400) {
-		const problem = await readProblem(response);
-		const errors = fieldErrorsOf(problem?.errors);
-		if (Object.keys(errors).length > 0) return { status: 'fieldErrors', errors };
-		return { status: 'failed', message: CLIENT_MESSAGES.badRequest(problem?.detail) };
-	}
-	if (status === 401 || status === 403)
-		return { status: 'failed', message: CLIENT_MESSAGES.refused };
-	if (status === 404) {
-		return gone === null
-			? { status: 'failed', message: CLIENT_MESSAGES.notServed }
-			: { status: 'notFound', message: gone };
-	}
-	if (status === 413) return { status: 'failed', message: CLIENT_MESSAGES.tooLarge };
-	if (status === 415) return { status: 'failed', message: CLIENT_MESSAGES.notAccepted };
-	if (status >= 500) return { status: 'failed', message: CLIENT_MESSAGES.serverError };
-	return { status: 'failed', message: CLIENT_MESSAGES.unexpected(status) };
-}
-
-/** Sends one request and reads its answer, and turns a thrown `fetch` into a result. */
-async function send(
+/** Sends a write and turns its answer into a result, with the flight's own messages. */
+function send(
 	fetchFn: FlightFetch,
 	path: string,
 	init: RequestInit,
 	success: number,
 	gone: string | null,
-	networkMessage: string = CLIENT_MESSAGES.network
+	network: string = CLIENT_MESSAGES.network
 ): Promise<WriteResult> {
-	let response: Response;
-	try {
-		response = await fetchFn(path, init);
-	} catch {
-		return { status: 'failed', message: networkMessage };
-	}
-	return resultOf(response, success, gone);
+	return write<FlightFormErrors>(fetchFn, path, init, {
+		success,
+		gone,
+		messages: { network, tooLarge: CLIENT_MESSAGES.tooLarge },
+		fields: FORM_FIELDS
+	});
 }
-
-const JSON_HEADERS = { 'content-type': 'application/json', accept: 'application/json' };
-
-// A redirect is not followed, so that an expired Access session, which redirects to a login page
-// on another origin, is seen as a redirect and not as a failed `fetch` or a page of HTML.
-const REDIRECT = 'manual';
 
 /** Adds a flight: `POST` to the collection, which answers 201. */
 export function createFlight(fetchFn: FlightFetch, value: FlightFormValue): Promise<WriteResult> {
