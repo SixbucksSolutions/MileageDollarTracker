@@ -21,6 +21,7 @@ import { backupKey, serializeBackup, type BackupContent } from '../src/lib/serve
 import { readBackupContent } from '../src/lib/server/backup.ts';
 import { startTestDb, type TestDb } from '../src/lib/server/test-support/miniflare-d1.ts';
 import {
+	CF_COMMAND,
 	MAX_BATCH_BYTES,
 	MAX_BATCH_STATEMENTS,
 	SCRATCH_NAME,
@@ -38,31 +39,31 @@ const productionId = config.worker.env.DB.id as string;
 const ACCOUNT = 'f'.repeat(32);
 const TOKEN = 'fictional-token-value';
 
-// The fake cf. It logs each call's arguments to $STATE/calls, and fails a call whose arguments
-// contain a line of $STATE/fail, echoing those arguments on stdout and stderr, as a real error
-// could echo the statements it ran. Any command it does not know fails.
-const fakeNpx = `#!/usr/bin/env node
-import { appendFileSync, existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+// The fake cf, which the spec's runner gives `run` as its cfCommand. It logs each call's arguments
+// to $STATE/calls, and fails a call whose arguments contain a line of $STATE/fail, echoing those
+// arguments and the content of any --dir's files on stdout and stderr, as a real D1 error can quote
+// the SQL it ran. Any command it does not know fails.
+const fakeCf = `import { appendFileSync, existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 
 const state = process.env.STATE;
-const argv = process.argv.slice(2);
-if (argv[0] !== '--no' || argv[1] !== 'cf') { console.error('Not npx --no cf'); process.exit(2); }
-const args = argv.slice(2);
+const args = process.argv.slice(2);
 const line = args.join(' ');
 appendFileSync(join(state, 'calls'), JSON.stringify(args) + '\\n');
 const read = (name, fallback) => existsSync(join(state, name)) ? readFileSync(join(state, name), 'utf8') : fallback;
+const flag = (name) => { const i = args.indexOf(name); return i < 0 ? undefined : args[i + 1]; };
 for (const prefix of read('fail', '').split('\\n')) {
 	if (prefix !== '' && line.includes(prefix)) {
-		console.log('Fictional API error for: ' + line);
-		console.error('Fictional API error for: ' + line);
+		const dir = flag('--dir');
+		const quoted = dir ? readdirSync(dir).map((f) => readFileSync(join(dir, f), 'utf8')).join('') : '';
+		console.log('Fictional API error for: ' + line + quoted);
+		console.error('Fictional API error for: ' + line + quoted);
 		console.error('│ 500 Internal Server Error');
 		process.exit(1);
 	}
 }
-const flag = (name) => { const i = args.indexOf(name); return i < 0 ? undefined : args[i + 1]; };
 const registry = () => JSON.parse(read('d1.json', '[]'));
 const save = (dbs) => writeFileSync(join(state, 'd1.json'), JSON.stringify(dbs));
 const open = (id) => {
@@ -95,23 +96,35 @@ if (a === 'd1' && b === 'list') {
 	const dir = flag('--dir');
 	db.exec('CREATE TABLE IF NOT EXISTS d1_migrations (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE, applied_at TEXT)');
 	const done = new Set(db.prepare('SELECT name FROM d1_migrations').all().map((row) => row.name));
+	const drop = read('drop', '');
+	const applied = [];
 	for (const file of readdirSync(dir).filter((f) => f.endsWith('.sql')).sort()) {
 		if (done.has(file)) continue;
-		for (const sql of statements(readFileSync(join(dir, file), 'utf8'))) db.prepare(sql).run();
+		const text = readFileSync(join(dir, file), 'utf8');
+		if (file.startsWith('load-')) {
+			appendFileSync(join(state, 'modes'), (statSync(dir).mode & 0o777).toString(8) + ' ' + (statSync(join(dir, file)).mode & 0o777).toString(8) + '\\n');
+			// The drill's load files: one statement per line. $STATE/drop names a value whose
+			// statement is silently skipped, so that a row does not restore.
+			db.exec(text.split('\\n').filter((l) => drop === '' || !l.includes(drop)).join('\\n'));
+		} else {
+			// Migrations are split as Miniflare's test database splits them, so that a table's SQL in
+			// sqlite_master matches the backup's.
+			for (const sql of statements(text)) db.prepare(sql).run();
+		}
 		db.prepare('INSERT INTO d1_migrations (name) VALUES (?)').run(file);
+		applied.push({ name: file, status: '✅' });
 	}
-	out([]);
+	out(applied);
 } else if (a === 'd1' && b === 'query') {
 	const db = open(c);
-	const drop = read('drop', '');
-	const batch = JSON.parse(flag('--batch'));
-	db.exec('BEGIN');
-	const results = batch.map(({ sql }) => ({
-		results: drop !== '' && sql.includes(drop) ? [] : db.prepare(sql).all(),
+	const marker = read('badType', '');
+	const results = JSON.parse(flag('--batch')).map(({ sql }) => ({
+		// $STATE/badType holds a value to report as a storage class, so that the dump fails on an
+		// error that is not the drill's own and whose message holds that value.
+		results: db.prepare(sql).all().map((row) => (marker !== '' && 't0' in row ? { ...row, t0: marker } : row)),
 		success: true,
 		meta: {}
 	}));
-	db.exec('COMMIT');
 	out(results);
 } else if (a === 'r2' && b === 'objects' && c === 'list') {
 	const prefix = flag('--prefix') ?? '';
@@ -123,6 +136,12 @@ if (a === 'd1' && b === 'list') {
 	console.error('Unexpected command: ' + line);
 	process.exit(2);
 }
+`;
+
+// A tripwire on PATH: the drill MUST NOT run cf through npx, so a call to npx marks the run.
+const tripwireNpx = `#!/bin/sh
+touch "$STATE/npx-called"
+exit 1
 `;
 
 // The fake fetch, loaded with --import. It answers only the R2 objects API's GET with the key's
@@ -141,6 +160,21 @@ globalThis.fetch = async (url, init) => {
 	return failing ? new Response('Fictional error quoting ' + body, { status: 500 }) : new Response(body);
 };
 `;
+
+/**
+ * Values from inside the fictional backup's rows, as SQL would quote them. None MAY appear in any
+ * spawned command's arguments. The airport codes are quoted, because the dump's SELECTs say ORDER.
+ */
+const ROW_VALUES = [
+	'Fictional',
+	'quoted',
+	"'SFO'",
+	"'ORD'",
+	"'NRT'",
+	'2099-0',
+	'00000000-0000-4000',
+	'23456'
+];
 
 /** Values from inside the fictional backup, and the token. None MAY appear in the drill's output. */
 const SECRETS = [
@@ -213,9 +247,16 @@ function setUp(): Setup {
 	dirs.push(dir);
 	const state = join(dir, 'state');
 	mkdirSync(join(state, 'r2'), { recursive: true });
-	writeFileSync(join(dir, 'npx'), fakeNpx);
+	writeFileSync(join(dir, 'npx'), tripwireNpx);
 	chmodSync(join(dir, 'npx'), 0o755);
+	writeFileSync(join(dir, 'fake-cf.mjs'), fakeCf);
 	writeFileSync(join(dir, 'fake-fetch.mjs'), fakeFetch);
+	// The runner calls the drill's `run` with the fake cf, the seam the workflow never uses.
+	writeFileSync(
+		join(dir, 'runner.mjs'),
+		`import { run } from ${JSON.stringify(pathToFileURL(script).href)};\n` +
+			`process.exitCode = await run(process.argv.slice(2), { cfCommand: [process.execPath, ${JSON.stringify(join(dir, 'fake-cf.mjs'))}] });\n`
+	);
 	writeFileSync(join(state, 'calls'), '');
 	writeFileSync(join(dir, 'output'), '');
 	return { dir, state, work: join(dir, 'work'), output: join(dir, 'output') };
@@ -249,14 +290,33 @@ function calls(s: Setup): string[][] {
 }
 
 function writes(s: Setup): string[][] {
-	return calls(s).filter(([a, b]) => a === 'd1' && /^(create|delete|migrations|query)$/.test(b));
+	return calls(s).filter(([a, b]) => a === 'd1' && /^(create|delete|migrations)$/.test(b));
 }
 
-/** Runs one command of the drill against the fakes, and returns its status and output. */
+/**
+ * Checks that no row value is in any argument of any cf call so far, and that npx never ran. The
+ * test's own temporary paths are skipped, because their random part could spell a short value.
+ */
+function expectCleanCalls(s: Setup) {
+	expect(existsSync(join(s.state, 'npx-called')), 'npx ran').toBe(false);
+	const args = calls(s)
+		.flat()
+		.filter((arg) => !arg.startsWith(s.dir));
+	for (const value of ROW_VALUES) {
+		expect(args.join(' '), `A cf argument holds ${value}`).not.toContain(value);
+	}
+}
+
+/** Runs one command of the drill against the fakes, checks its cf calls, and returns its output. */
 function drill(s: Setup, ...args: string[]) {
 	const result = spawnSync(
 		process.execPath,
-		['--import', pathToFileURL(join(s.dir, 'fake-fetch.mjs')).href, script, ...args],
+		[
+			'--import',
+			pathToFileURL(join(s.dir, 'fake-fetch.mjs')).href,
+			join(s.dir, 'runner.mjs'),
+			...args
+		],
 		{
 			cwd: repo,
 			encoding: 'utf8',
@@ -269,6 +329,7 @@ function drill(s: Setup, ...args: string[]) {
 			}
 		}
 	);
+	expectCleanCalls(s);
 	return { status: result.status, out: result.stdout + result.stderr };
 }
 
@@ -317,10 +378,13 @@ describe('the restore drill', () => {
 		const restored = drill(s, 'restore', s.work, id);
 		expect(restored.status, restored.out).toBe(0);
 		expect(restored.out).toContain('Applied migrations 1 to 6 to the scratch database.');
-		expect(restored.out).toContain('Loaded 10 rows in 1 batch of at most 100 statements.');
+		expect(restored.out).toContain('Loaded 10 rows from 1 file of at most 100 statements.');
 		expect(restored.out).toContain(
 			"The checksums match: the scratch database dumps to the backup's checksum."
 		);
+		// The rows went to cf only in a load file, mode 0600 in a 0700 directory, removed after.
+		expect(readFileSync(join(s.state, 'modes'), 'utf8')).toBe('700 600\n');
+		expect(existsSync(join(s.work, 'load'))).toBe(false);
 		// The migrations were applied from a copy holding only 0001 to 0006.
 		const apply = calls(s).find(([a, b]) => a === 'd1' && b === 'migrations');
 		expect(apply?.[3]).toBe(id);
@@ -407,7 +471,7 @@ describe('the restore drill', () => {
 		expect(status).toBe(1);
 		expect(out).toContain('Tables that differ: zz_later.');
 		// Nothing of the backup was loaded.
-		expect(calls(s).some((args) => args.join(' ').includes('INSERT INTO'))).toBe(false);
+		expect(calls(s).some((args) => args.some((arg) => arg.endsWith('/load')))).toBe(false);
 	});
 
 	it('names only the tables whose checksums differ when a row does not restore', async () => {
@@ -428,7 +492,7 @@ describe('the restore drill', () => {
 	it('prints no value from the backup when a cf call or the download fails and echoes it', async () => {
 		// Each failure, and the command it fails: a load, any query, the migrations and the list.
 		const failures: [string, string][] = [
-			['INSERT INTO', 'restore'],
+			['/work/load', 'restore'],
 			['--batch', 'restore'],
 			['migrations apply', 'restore'],
 			['r2 objects list', 'fetch']
@@ -471,6 +535,50 @@ describe('the restore drill', () => {
 		expect(out).toContain("The backup failed parseBackup's checks");
 		expectNoLeak(out);
 	});
+});
+
+describe("the drill's unexpected errors and its cf", () => {
+	it('prints only the class of an error that is not its own, never its message', async () => {
+		const s = setUp();
+		await putBackup(s, hoursAgo(1));
+		expect(drill(s, 'fetch', s.work).status).toBe(0);
+		expect(drill(s, 'create').status).toBe(0);
+		const marker = 'Fictional-marker-Q7Z';
+		writeFileSync(join(s.state, 'badType'), marker);
+		const { status, out } = drill(s, 'restore', s.work, createdId(s));
+		expect(status).toBe(1);
+		expect(out).toContain('Error: the drill stopped on an unexpected Error.');
+		expect(out).not.toContain(marker);
+		expectNoLeak(out);
+	});
+
+	it('runs cf with node from node_modules, never through npx', () => {
+		expect(CF_COMMAND).toEqual([process.execPath, join(repo, 'node_modules', 'cf', 'bin', 'cf')]);
+		expect(existsSync(CF_COMMAND[1])).toBe(true);
+
+		// The real entry point, with no seam: with no token and an isolated home, the real cf fails
+		// before it reaches any network, and the tripwire npx on PATH is never run.
+		const s = setUp();
+		const home = join(s.dir, 'home');
+		mkdirSync(home);
+		const result = spawnSync(process.execPath, [script, 'fetch', s.work], {
+			cwd: repo,
+			encoding: 'utf8',
+			env: {
+				PATH: `${s.dir}:${process.env.PATH ?? ''}`,
+				STATE: s.state,
+				HOME: home,
+				XDG_CONFIG_HOME: join(home, 'config'),
+				XDG_CACHE_HOME: join(home, 'cache'),
+				CI: 'true',
+				CLOUDFLARE_ACCOUNT_ID: ACCOUNT,
+				CLOUDFLARE_API_BASE_URL: 'http://127.0.0.1:9/client/v4'
+			}
+		});
+		expect(result.status).toBe(1);
+		expect(result.stdout + result.stderr).toContain('Error: Listing the backups failed');
+		expect(existsSync(join(s.state, 'npx-called'))).toBe(false);
+	}, 30_000);
 });
 
 describe("the drill's guards on the scratch database", () => {
@@ -589,19 +697,20 @@ describe("the drill's helpers", () => {
 	it('chunks statements by count and by size, in order', () => {
 		const small = Array.from({ length: 250 }, (_, i) => `SELECT ${i}`);
 		const byCount = chunkStatements(small);
-		expect(byCount.map((batch) => batch.length)).toEqual([
+		expect(byCount.map((file) => file.split(';\n').length - 1)).toEqual([
 			MAX_BATCH_STATEMENTS,
 			MAX_BATCH_STATEMENTS,
 			50
 		]);
-		expect(byCount.flat().map(({ sql }) => sql)).toEqual(small);
+		expect(byCount.join('')).toBe(small.map((sql) => `${sql};\n`).join(''));
 
 		const big = Array.from({ length: 10 }, (_, i) => `SELECT '${String(i).repeat(20_000)}'`);
 		const bySize = chunkStatements(big);
-		for (const batch of bySize) {
-			expect(Buffer.byteLength(JSON.stringify(batch))).toBeLessThanOrEqual(MAX_BATCH_BYTES);
+		expect(bySize.length).toBeGreaterThan(1);
+		for (const file of bySize) {
+			expect(Buffer.byteLength(file)).toBeLessThanOrEqual(MAX_BATCH_BYTES);
 		}
-		expect(bySize.flat().map(({ sql }) => sql)).toEqual(big);
+		expect(bySize.join('')).toBe(big.map((sql) => `${sql};\n`).join(''));
 
 		expect(() => chunkStatements([`SELECT '${'x'.repeat(MAX_BATCH_BYTES)}'`])).toThrow(
 			/too large to load in one call\.$/

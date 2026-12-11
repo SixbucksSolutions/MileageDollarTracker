@@ -702,11 +702,13 @@ because it names the `production` environment. Its steps, each a command of
    and checks its format, canonical form and checksum with `parseBackup`.
 2. Deletes a scratch database left by an earlier run, then creates the D1 database
    `mileage-dollar-tracker-restore-drill`.
-3. Applies the migrations up to the backup's schema version, and no later one, loads the backup
-   with `restoreStatements`, dumps the scratch database with the backup's own reader, and requires
-   the two checksums to match.
-4. Always deletes the scratch database by the id that step 2 returned, and checks it is gone, then
-   deletes the downloaded backup.
+3. Applies the migrations up to the backup's schema version, and no later one. It writes the
+   backup's `restoreStatements` to SQL files in its temporary directory and loads them with
+   `cf d1 migrations apply --dir`, dumps the scratch database with the backup's own reader, and
+   requires the two checksums to match.
+4. Always deletes the scratch database by the id that step 2 returned, and checks it is gone. Then
+   it deletes its temporary directory, which holds the backup and every file made from it, and
+   npm's debug logs.
 
 A pass shows lines like these, with the fictional values here replaced by the real ones:
 
@@ -719,14 +721,14 @@ Downloaded it (5120 bytes). It is at schema version 6, and its checksum matches 
   schema_version: 6 rows
 Created the scratch database mileage-dollar-tracker-restore-drill, id 00000000-0000-4000-8000-000000000000.
 Applied migrations 1 to 6 to the scratch database.
-Loaded 10 rows in 1 batch of at most 100 statements.
+Loaded 10 rows from 1 file of at most 100 statements.
 Dumped the scratch database. Its tables:
   flights: 2 rows
   pqp_activity: 2 rows
   schema_version: 6 rows
 The checksums match: the scratch database dumps to the backup's checksum.
 Deleted the scratch database 00000000-0000-4000-8000-000000000000, and it is no longer listed.
-Deleted the downloaded backup and every file made from it.
+Deleted the drill's temporary directory, which held the backup and every file made from it, and npm's debug logs.
 ```
 
 The drill keeps AGENTS.md's Privacy rules:
@@ -738,6 +740,11 @@ The drill keeps AGENTS.md's Privacy rules:
   never printed, because a failed query can echo the statements it ran; a failure prints a fixed
   message and at most an HTTP status. On a mismatch it names only the tables whose checksums
   differ. The job uses no artifact and no cache of any kind.
+- **The backup's rows MUST NOT be passed on any command line**, where the runner's process list, a
+  wrapper's log or an error that echoes its arguments could keep them. They reach `cf` only as
+  files in the drill's temporary directory, mode 0700 with files 0600. The drill runs `cf` from
+  `node_modules` with node directly, never through `npx`, whose debug log in `~/.npm/_logs` records
+  every command line. `cf` 1.0.0 writes no file of its own.
 - **The scratch database MUST NOT be the production one.** Before each step that writes or deletes,
   the drill checks that its target's id is not the production database's id in
   `cloudflare.config.ts`, and that the database with that id is named
@@ -747,8 +754,8 @@ The drill keeps AGENTS.md's Privacy rules:
   name, deletes nothing if its id is the production id or if more than one database has that name.
 
 `scripts/restore-drill.spec.ts` runs every step against a fake `cf` and a fictional backup made by
-`backup.ts`, and checks that no value from the backup reaches the output, even when a fake `cf`
-error echoes the statements.
+`backup.ts`. It checks that no value from the backup reaches the output, even when a fake `cf`
+error echoes the statements, and that none is in any spawned command's arguments.
 
 ### The airport table
 

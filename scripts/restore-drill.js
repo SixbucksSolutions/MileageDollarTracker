@@ -21,10 +21,16 @@
 //     only fixed messages, the backup's name and age, its schema version, each table's name and row
 //     count (table names are the schema's, which is in this public repository, not data), whether
 //     the checksums match, and the scratch database's id, which is not secret. Every cf call's
-//     stdout and stderr go to a pipe and are never printed: a failed `cf d1 query` can echo the
-//     statements it ran, which hold the backup's values. A failure prints a fixed message, plus
-//     the HTTP status when cf's error names a standard one. An error it did not expect prints only
-//     its class and code, because a message such as JSON.parse's can quote the text it read.
+//     stdout and stderr go to a pipe and are never printed: a failed cf call can echo the API's
+//     error, which can quote the SQL it ran. A failure prints a fixed message, plus the HTTP status
+//     when cf's error names a standard one. An error it did not expect prints only its class and
+//     code, because a message such as JSON.parse's can quote the text it read.
+//   - The backup's rows MUST NOT be passed on any command line, where a process list, a wrapper's
+//     log (npm writes every npx command line to ~/.npm/_logs) or an error that echoes its
+//     arguments could keep them. The rows go to cf only as SQL files in DIR/load (the directory
+//     0700, the files 0600), applied with `cf d1 migrations apply --dir`, which sends each file as
+//     one D1 query. Every other cf call carries only ids, names, flags, paths and SELECTs of the
+//     schema's table and column names. The workflow deletes DIR whatever happens.
 //   - The scratch database MUST NOT be the production one. Every command that writes or deletes
 //     checks first that its target's id is not the production database's id in
 //     cloudflare.config.ts, that the name it uses is not the production database's name, and that
@@ -32,9 +38,12 @@
 //     only by the id that `create` returned, never by a name lookup, and deletes nothing without
 //     one. `create` finds a leftover by name, so it deletes nothing if the leftover's id is the
 //     production id or if more than one database has the scratch name.
-//   - It runs cf from node_modules (`npx --no cf`), never a copy npx would fetch.
+//   - It runs cf from this repository's node_modules with node directly, as scripts/db-migrate.js
+//     does, never through npx or npm, so no wrapper logs its arguments and nothing is fetched.
+//     cf 1.0.0 writes no file of its own, under $HOME, the XDG directories, $TMPDIR or the
+//     working directory, on success or error (checked against a local fake API, 2026-12-11).
 //
-// cf 11.21.3 percent-encodes the `/` in an object's name for `cf r2 objects get`, which its own
+// cf 1.0.0 percent-encodes the `/` in an object's name for `cf r2 objects get`, which its own
 // help says the API refuses, so `fetch` downloads the backup with one GET to the R2 objects API,
 // with the slash kept, the token in the Authorization header and the body written straight to
 // DIR/backup.json. Everything else goes through cf.
@@ -77,14 +86,14 @@ export const MAX_AGE_MS = 2 * 24 * 60 * 60 * 1000;
 const MAX_FUTURE_MS = 5 * 60 * 1000;
 
 /**
- * At most this many statements go in one `cf d1 query --batch`. D1 runs a batch as one call, and a
- * few hundred rows need only a few batches.
+ * At most this many statements go in one load file. cf sends each file as one D1 query, which D1
+ * runs as one batch, and a few hundred rows need only a few files.
  */
 export const MAX_BATCH_STATEMENTS = 100;
 
 /**
- * At most this many bytes of JSON go in one `--batch` argument. Linux refuses a single argument over
- * 128 KiB, and D1 refuses a statement over 100 KB, so a batch stays well under both.
+ * At most this many bytes of SQL go in one load file. D1 refuses a query over 100 KB, so a file and
+ * the line cf adds to record it stay well under that.
  */
 export const MAX_BATCH_BYTES = 64 * 1024;
 
@@ -96,6 +105,15 @@ const MAX_OBJECT_PAGES = 10;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 const migrationsDir = fileURLToPath(new URL('../migrations/', import.meta.url));
+
+/** How the drill runs cf: node, and the cf in this repository's node_modules. */
+export const CF_COMMAND = Object.freeze([
+	process.execPath,
+	fileURLToPath(new URL('../node_modules/cf/bin/cf', import.meta.url))
+]);
+
+/** The command `cf` runs: CF_COMMAND, unless a caller of `run`, such as the spec, gives another. */
+let cfCommand = [...CF_COMMAND];
 
 /** An error whose message holds nothing from inside a backup, so it MAY be printed. */
 export class DrillError extends Error {}
@@ -132,17 +150,20 @@ export function statusOf(stderr) {
 }
 
 /**
- * Runs `npx --no cf` with its output captured, never printed, and returns it. On failure it throws
- * a DrillError that says only `what` failed, and the HTTP status if cf names one.
+ * Runs cf (cfCommand) with its output captured, never printed, and returns it. On failure it throws
+ * a DrillError that says only `what` failed, and the HTTP status if cf names one. `args` MUST NOT
+ * hold anything from inside a backup.
  * @param {string[]} args
  * @param {string} what What the call does, for the failure message, such as "Listing the backups".
  */
 function cf(args, what) {
-	const result = spawnSync('npx', ['--no', 'cf', ...args], {
+	const [command, ...prefix] = cfCommand;
+	const result = spawnSync(command, [...prefix, ...args], {
 		encoding: 'utf8',
 		stdio: ['ignore', 'pipe', 'pipe'],
 		maxBuffer: 512 * 1024 * 1024,
-		env: { ...process.env, CF_SEND_TELEMETRY: '0' }
+		// npm is not run, but should anything under cf start it, it keeps no debug log.
+		env: { ...process.env, CF_SEND_TELEMETRY: '0', npm_config_logs_max: '0' }
 	});
 	if (result.error !== undefined || result.status !== 0) {
 		throw new DrillError(`${what} failed${statusOf(result.stderr ?? '')}.`);
@@ -329,34 +350,36 @@ export function formatAge(ms) {
 }
 
 /**
- * Splits statements into batches of at most MAX_BATCH_STATEMENTS and MAX_BATCH_BYTES of JSON each,
- * in order. It throws if one statement alone is too large, without quoting it.
+ * Splits statements into load files of at most MAX_BATCH_STATEMENTS statements and MAX_BATCH_BYTES
+ * bytes each, in order, each statement ending in `;` and a newline. It throws if one statement alone
+ * is too large, without quoting it.
  * @param {string[]} statements
- * @returns {{ sql: string }[][]}
+ * @returns {string[]} Each file's text.
  */
 export function chunkStatements(statements) {
-	/** @type {{ sql: string }[][]} */
-	const batches = [];
-	/** @type {{ sql: string }[]} */
-	let batch = [];
-	let bytes = 2; // The array's brackets.
+	/** @type {string[]} */
+	const files = [];
+	/** @type {string[]} */
+	let lines = [];
+	let bytes = 0;
 	for (const sql of statements) {
-		const size = Buffer.byteLength(JSON.stringify({ sql })) + 1; // And its comma.
-		if (size + 2 > MAX_BATCH_BYTES) {
+		const line = `${sql};\n`;
+		const size = Buffer.byteLength(line);
+		if (size > MAX_BATCH_BYTES) {
 			throw new DrillError(
 				`A statement of the restore is over ${MAX_BATCH_BYTES} bytes, too large to load in one call.`
 			);
 		}
-		if (batch.length >= MAX_BATCH_STATEMENTS || bytes + size > MAX_BATCH_BYTES) {
-			batches.push(batch);
-			batch = [];
-			bytes = 2;
+		if (lines.length >= MAX_BATCH_STATEMENTS || bytes + size > MAX_BATCH_BYTES) {
+			files.push(lines.join(''));
+			lines = [];
+			bytes = 0;
 		}
-		batch.push({ sql });
+		lines.push(line);
 		bytes += size;
 	}
-	if (batch.length > 0) batches.push(batch);
-	return batches;
+	if (lines.length > 0) files.push(lines.join(''));
+	return files;
 }
 
 /**
@@ -655,25 +678,39 @@ export async function restoreStep(dir, id) {
 		);
 	}
 
-	const batches = chunkStatements(restoreStatements(backup.content));
+	// The rows go to cf only in files, never on its command line. `migrations apply` sends each file
+	// as one D1 query and records its name in d1_migrations, which no backup or dump includes.
+	const loads = chunkStatements(restoreStatements(backup.content));
 	const rows = backup.content.tables.reduce((sum, table) => sum + table.rows.length, 0);
-	batches.forEach((batch, index) => {
-		const what = `Loading batch ${index + 1} of ${batches.length} into the scratch database`;
-		const answer = json(
-			cf(['d1', 'query', id, '--batch', JSON.stringify(batch)], what).stdout,
-			what
-		);
-		const items = arrayOf(answer);
-		if (
-			items === null ||
-			items.length !== batch.length ||
-			!items.every((item) => isRecord(item) && item.success === true)
-		) {
-			throw new DrillError(`${what} gave an answer of the wrong form.`);
-		}
-	});
+	const load = join(dir, 'load');
+	rmSync(load, { recursive: true, force: true });
+	mkdirSync(load, { recursive: true, mode: 0o700 });
+	const names = loads.map((_, index) => `load-${String(index + 1).padStart(4, '0')}.sql`);
+	loads.forEach((text, index) => writeFileSync(join(load, names[index]), text, { mode: 0o600 }));
+	const what = 'Loading the backup into the scratch database';
+	let answer;
+	try {
+		answer = cf(['d1', 'migrations', 'apply', id, '--dir', load], what).stdout;
+	} finally {
+		rmSync(load, { recursive: true, force: true });
+	}
+	const applied = arrayOf(json(answer, what));
+	// cf prints one `{ name, status }` per file it applied, with status ✅ for success.
+	if (
+		applied === null ||
+		applied.length !== names.length ||
+		!applied.every(
+			(item, index) =>
+				isRecord(item) &&
+				item.name === names[index] &&
+				typeof item.status === 'string' &&
+				item.status.startsWith('\u2705')
+		)
+	) {
+		throw new DrillError(`${what} did not apply every load file.`);
+	}
 	console.log(
-		`Loaded ${count(rows, 'row')} in ${count(batches.length, 'batch')} of at most ${MAX_BATCH_STATEMENTS} statements.`
+		`Loaded ${count(rows, 'row')} from ${count(loads.length, 'file')} of at most ${MAX_BATCH_STATEMENTS} statements.`
 	);
 
 	const dumped = await readBackupContent(db);
@@ -711,7 +748,10 @@ export async function deleteStep(id) {
 	console.log(`Deleted the scratch database ${id}, and it is no longer listed.`);
 }
 
-/** @param {string[]} argv */
+/**
+ * @param {string[]} argv
+ * @returns {Promise<void>}
+ */
 async function main([command, ...args]) {
 	switch (command) {
 		case 'fetch':
@@ -729,9 +769,19 @@ async function main([command, ...args]) {
 	}
 }
 
-if (import.meta.main) {
+/**
+ * Runs one command and returns its exit code, printing a failure only as described at the top. A
+ * caller MAY give another `cfCommand`; the spec does, to run a fake cf. The workflow runs this file
+ * directly, which always uses CF_COMMAND.
+ * @param {string[]} argv
+ * @param {{ cfCommand?: readonly string[] }} [options]
+ * @returns {Promise<number>}
+ */
+export async function run(argv, options = {}) {
+	cfCommand = [...(options.cfCommand ?? CF_COMMAND)];
 	try {
-		await main(process.argv.slice(2));
+		await main(argv);
+		return 0;
 	} catch (error) {
 		if (error instanceof DrillError) {
 			console.error(`Error: ${error.message}`);
@@ -743,6 +793,8 @@ if (import.meta.main) {
 				`Error: the drill stopped on an unexpected ${name}${typeof code === 'string' ? ` (${code})` : ''}. Its message is not shown, because it could quote the backup.`
 			);
 		}
-		process.exitCode = 1;
+		return 1;
 	}
 }
+
+if (import.meta.main) process.exitCode = await run(process.argv.slice(2));

@@ -15,11 +15,14 @@
 #      mileage-dollar-tracker-restore-drill and passes its id on as the step output "id".
 #   3. "restore" applies the migrations from 1 up to the backup's schema version, and no later
 #      one, to the scratch database, from a copy of those files. It checks that the scratch
-#      database then has the backup's tables and columns, loads the backup with restoreStatements
-#      in batches of at most 100 statements and 64 KiB, dumps it with the backup's own reader
-#      (readBackupContent), and fails unless the checksums match, naming any table that differs.
+#      database then has the backup's tables and columns. It writes restoreStatements to SQL files
+#      of at most 100 statements and 64 KiB in $RUNNER_TEMP/restore-drill/load, and loads them with
+#      "cf d1 migrations apply --dir", which sends each file as one D1 query. It dumps the scratch
+#      database with the backup's own reader (readBackupContent), and fails unless the checksums
+#      match, naming any table that differs.
 #   4. "delete", always, deletes the scratch database by the id from step 2, and checks it is gone.
-#   5. Always, deletes $RUNNER_TEMP/restore-drill: the backup and every file made from it.
+#   5. Always, deletes $RUNNER_TEMP/restore-drill, which holds the backup and every file the drill
+#      makes from it, and npm's debug logs in $HOME/.npm/_logs.
 #
 # The log shows only the backup's name, its age, its schema version, each table's name and row
 # count, whether the checksums match, the scratch database's id and fixed messages. Table names
@@ -41,8 +44,14 @@
 #     copy of this file.
 #   - A backup MUST NOT reach GitHub: not the log, an artifact or a cache. So no step prints cf's
 #     output, the job uses no actions/upload-artifact, no actions/cache and no npm cache, the
-#     backup lives only in $RUNNER_TEMP, and the last step deletes it whatever happened before.
-#     No step MAY use "set -x".
+#     backup and the files made from it live only in $RUNNER_TEMP/restore-drill, and the last step
+#     deletes it whatever happened before. No step MAY use "set -x".
+#   - The backup's rows MUST NOT be passed on any command line, where the runner's process list, a
+#     wrapper's log or an error that echoes its arguments could keep them. They reach cf only as
+#     files in $RUNNER_TEMP/restore-drill/load, the directory mode 0700 and the files 0600. cf
+#     1.0.0 writes no file of its own. npm is never run with them: cf runs with node directly, and
+#     npm_config_logs_max is 0 besides, so npm's debug log, which records each command line, is
+#     not written, and the last step deletes $HOME/.npm/_logs anyway.
 #   - The scratch database MUST NOT be the production one. Every step that writes or deletes
 #     first checks that its target's id is not the production id in cloudflare.config.ts and that
 #     the database with that id is named mileage-dollar-tracker-restore-drill. Step 4 deletes only
@@ -50,7 +59,8 @@
 #     deletes nothing if a leftover has the production id or if more than one database has the
 #     scratch name.
 #   - The token MUST reach only the steps that call Cloudflare, never "npm ci". A step that holds
-#     it MUST run cf from node_modules ("npx --no"), never a copy npx would fetch.
+#     it MUST run cf from node_modules with node, as scripts/restore-drill.js does, never through
+#     npx, which logs its command line and could fetch another copy.
 #   - Two drills MUST NOT run at once, because both would use the one scratch name.
 
 name: Restore drill
@@ -64,6 +74,8 @@ permissions:
 env:
   # The cf CLI reads this variable name; 0 turns its telemetry off.
   CF_SEND_TELEMETRY: '0'
+  # npm keeps no debug log, which would hold each command line it runs.
+  npm_config_logs_max: '0'
 
 # One drill at a time, never cancelled once it runs, so that its cleanup steps always finish.
 concurrency:
@@ -122,13 +134,13 @@ jobs:
           SCRATCH_ID: ${{ steps.create.outputs.id }}
         run: node scripts/restore-drill.js delete "$SCRATCH_ID"
 
-      - name: Delete the downloaded backup
+      - name: Delete the downloaded backup and the files made from it
         if: always()
         run: |
           set -euo pipefail
-          rm -rf "$RUNNER_TEMP/restore-drill"
-          if [ -e "$RUNNER_TEMP/restore-drill" ]; then
-            echo "Error: the downloaded backup could not be deleted."
+          rm -rf "$RUNNER_TEMP/restore-drill" "$HOME/.npm/_logs"
+          if [ -e "$RUNNER_TEMP/restore-drill" ] || [ -e "$HOME/.npm/_logs" ]; then
+            echo "Error: the drill's temporary directory or npm's debug logs could not be deleted."
             exit 1
           fi
-          echo "Deleted the downloaded backup and every file made from it."
+          echo "Deleted the drill's temporary directory, which held the backup and every file made from it, and npm's debug logs."
