@@ -1,0 +1,134 @@
+# Proves that the newest backup restores: it loads it into a scratch D1 database, dumps that
+# database again in the backup's canonical form and requires the two checksums to match.
+#
+# RFC 2119 keywords; the capitals are load-bearing.
+#
+# It runs only on a manual dispatch from main. It MUST NOT be dispatched until the first cron run
+# has written a backup, which the foot of every page shows as a date; before then it fails at its
+# first step, writing nothing. The steps, each a command of scripts/restore-drill.js:
+#   1. "fetch" lists the bucket mileage-dollar-tracker-backups, picks the newest backup by its
+#      name (backups/<UTC time>.json, checked against that pattern), and fails if there is none or
+#      if it is more than 2 days old, so that a stopped cron fails the drill. It downloads it to
+#      $RUNNER_TEMP/restore-drill/backup.json and checks it with parseBackup: format, shape,
+#      canonical form and checksum. It fails if its schema version is above the newest migration.
+#   2. "create" deletes a scratch database left by an earlier run, found by its name, then creates
+#      mileage-dollar-tracker-restore-drill and passes its id on as the step output "id".
+#   3. "restore" applies the migrations from 1 up to the backup's schema version, and no later
+#      one, to the scratch database, from a copy of those files. It checks that the scratch
+#      database then has the backup's tables and columns, loads the backup with restoreStatements
+#      in batches of at most 100 statements and 64 KiB, dumps it with the backup's own reader
+#      (readBackupContent), and fails unless the checksums match, naming any table that differs.
+#   4. "delete", always, deletes the scratch database by the id from step 2, and checks it is gone.
+#   5. Always, deletes $RUNNER_TEMP/restore-drill: the backup and every file made from it.
+#
+# The log shows only the backup's name, its age, its schema version, each table's name and row
+# count, whether the checksums match, the scratch database's id and fixed messages. Table names
+# are the schema's, which is in this repository, not data. The database id is not secret.
+#
+# Inputs:
+#   secrets.CLOUDFLARE_API_TOKEN   Secret of the "production" environment, which is limited to
+#                                  main. The drill needs D1 > Write (list, get, create, query,
+#                                  migrate and delete a database) and Workers R2 Storage > Write,
+#                                  of which it uses only the reads (list and get objects). The
+#                                  project's one token has both since card #72 (see deploy.yml),
+#                                  so the drill adds no permission.
+#   vars.CLOUDFLARE_ACCOUNT_ID     Repository variable. Not a secret.
+#
+# Rules this workflow MUST keep, from AGENTS.md:
+#   - It MUST run only on a manual dispatch, never on push, pull_request or pull_request_target.
+#     The job names "environment: production", so GitHub gives it the token only on a run from
+#     main. The "if" check is a second guard, not the boundary, because a branch carries its own
+#     copy of this file.
+#   - A backup MUST NOT reach GitHub: not the log, an artifact or a cache. So no step prints cf's
+#     output, the job uses no actions/upload-artifact, no actions/cache and no npm cache, the
+#     backup lives only in $RUNNER_TEMP, and the last step deletes it whatever happened before.
+#     No step MAY use "set -x".
+#   - The scratch database MUST NOT be the production one. Every step that writes or deletes
+#     first checks that its target's id is not the production id in cloudflare.config.ts and that
+#     the database with that id is named mileage-dollar-tracker-restore-drill. Step 4 deletes only
+#     by the id step 2 returned, never by name, and deletes nothing, failing, without one. Step 2
+#     deletes nothing if a leftover has the production id or if more than one database has the
+#     scratch name.
+#   - The token MUST reach only the steps that call Cloudflare, never "npm ci". A step that holds
+#     it MUST run cf from node_modules ("npx --no"), never a copy npx would fetch.
+#   - Two drills MUST NOT run at once, because both would use the one scratch name.
+
+name: Restore drill
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # The cf CLI reads this variable name; 0 turns its telemetry off.
+  CF_SEND_TELEMETRY: '0'
+
+# One drill at a time, never cancelled once it runs, so that its cleanup steps always finish.
+concurrency:
+  group: restore-drill
+  cancel-in-progress: false
+
+jobs:
+  drill:
+    name: Restore drill
+    # This only stops a run dispatched from another branch by mistake; see the header.
+    if: github.ref == 'refs/heads/main'
+    # The token is a secret of this environment, which is limited to main. The job MUST name it.
+    environment: production
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          # No cache of any kind in this job.
+          package-manager-cache: false
+
+      - run: npm ci
+
+      - name: Find, download and check the newest backup
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: node scripts/restore-drill.js fetch "$RUNNER_TEMP/restore-drill"
+
+      - name: Create the scratch database
+        id: create
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: node scripts/restore-drill.js create
+
+      - name: Restore the backup to the scratch database and compare the checksums
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          SCRATCH_ID: ${{ steps.create.outputs.id }}
+        run: node scripts/restore-drill.js restore "$RUNNER_TEMP/restore-drill" "$SCRATCH_ID"
+
+      # Always, so that a failed drill leaves no scratch database. It fails, deleting nothing,
+      # when step 2 did not run or gave no id.
+      - name: Delete the scratch database
+        if: always()
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          SCRATCH_ID: ${{ steps.create.outputs.id }}
+        run: node scripts/restore-drill.js delete "$SCRATCH_ID"
+
+      - name: Delete the downloaded backup
+        if: always()
+        run: |
+          set -euo pipefail
+          rm -rf "$RUNNER_TEMP/restore-drill"
+          if [ -e "$RUNNER_TEMP/restore-drill" ]; then
+            echo "Error: the downloaded backup could not be deleted."
+            exit 1
+          fi
+          echo "Deleted the downloaded backup and every file made from it."
