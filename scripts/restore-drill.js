@@ -55,6 +55,7 @@ import {
 	readdirSync,
 	readFileSync,
 	rmSync,
+	statSync,
 	writeFileSync
 } from 'node:fs';
 import { join } from 'node:path';
@@ -111,6 +112,34 @@ const OBJECT_LIST_PAGE = 1000;
 const MAX_OBJECT_PAGES = 10;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/**
+ * The file in DIR where `create` records the id of the database it created, so that `restore` can
+ * check the id it is given against a record of its own, not only against itself.
+ */
+export const CREATED_ID_FILE = 'created-id';
+
+/**
+ * The id `create` recorded in DIR/created-id. It throws, with a fixed message, if the file is
+ * missing, unreadable, or not exactly one D1 id and a newline.
+ * @param {string} dir
+ * @returns {string}
+ */
+function recordedId(dir) {
+	let text;
+	try {
+		text = readFileSync(join(dir, CREATED_ID_FILE), 'utf8');
+	} catch {
+		text = null;
+	}
+	const id = text?.endsWith('\n') ? text.slice(0, -1) : null;
+	if (id === null || !UUID.test(id)) {
+		throw new DrillError(
+			`The create step's record of the scratch database's id, ${CREATED_ID_FILE}, is missing, unreadable or not an id. The drill writes nothing.`
+		);
+	}
+	return id;
+}
 
 /** This repository's migrations. */
 export const MIGRATIONS_DIR = fileURLToPath(new URL('../migrations/', import.meta.url));
@@ -534,8 +563,9 @@ function httpStatus(status) {
  * Loads batches of SQL into the scratch database, one POST each to D1's query API, in order. D1
  * runs a request's statements as one batch, in one transaction, so a failed batch changes nothing,
  * and any failed batch fails the drill. Right before the first POST it checks the target again:
- * that `id` is the id the create step returned, which the caller passes as `createdId`, that it is
- * not the production id, and that cf reads it as the scratch database. A request's body, its
+ * that `id`, the id the workflow gave `restore` from the create step's output, equals `createdId`,
+ * the id the create step recorded in DIR/created-id (recordedId); that it is not the production
+ * id; and that cf reads it as the scratch database. If any check fails it sends nothing. A request's body, its
  * answer's body and the API's error messages are never printed; an answer counts as success only
  * when it is HTTP 2xx and its JSON says `success: true` for the request and for every statement.
  * @param {string} id
@@ -704,12 +734,25 @@ export async function fetchStep(dir, now = new Date()) {
 }
 
 /**
- * `create`: deletes a leftover scratch database, creates a new one and writes its id to
- * $GITHUB_OUTPUT as `id`.
+ * `create`: deletes a leftover scratch database, creates a new one, writes its id to
+ * $GITHUB_OUTPUT as `id`, and records it in DIR/created-id for `restore` to check.
+ * @param {string} dir The directory `fetch` made.
  */
-export async function createStep() {
+export async function createStep(dir) {
+	if (!dir) throw new DrillError('Usage: node scripts/restore-drill.js create DIR');
 	const output = process.env.GITHUB_OUTPUT;
 	if (!output) throw new DrillError('GITHUB_OUTPUT is not set, so the id could not be passed on.');
+	let made;
+	try {
+		made = statSync(dir).isDirectory();
+	} catch {
+		made = false;
+	}
+	if (!made) {
+		throw new DrillError(
+			"The drill's directory does not exist, so the fetch step did not finish. The drill creates nothing."
+		);
+	}
 	const production = productionDatabase();
 	if (SCRATCH_NAME === production.name) checkScratchTarget({ id: '' }, production);
 
@@ -730,8 +773,14 @@ export async function createStep() {
 		json(cf(['d1', 'create', '--name', SCRATCH_NAME], what).stdout, what)
 	);
 	// The id is checked before it is passed on, so the delete step never gets the production id.
+	// It goes to the step output first, so that the delete step can remove the database even if
+	// the record below cannot be written, and then to DIR/created-id, mode 0600, which restore
+	// checks the id it is given against.
 	const id = checkScratchTarget({ id: created?.uuid }, production, false);
 	appendFileSync(output, `id=${id}\n`);
+	const record = join(dir, CREATED_ID_FILE);
+	rmSync(record, { force: true });
+	writeFileSync(record, `${id}\n`, { mode: 0o600, flag: 'wx' });
 	checkScratchTarget({ id, name: created.name }, production);
 	console.log(`Created the scratch database ${SCRATCH_NAME}, id ${id}.`);
 }
@@ -743,11 +792,17 @@ export async function createStep() {
  */
 export async function restoreStep(dir, id) {
 	if (!dir || !id) throw new DrillError('Usage: node scripts/restore-drill.js restore DIR ID');
-	// The id the create step returned, which the workflow passes in. It is kept apart from `id` so
-	// that loadBatches can check, right before its first POST, that its target is still this one.
-	const createdId = id;
 	const production = productionDatabase();
 	apiCredentials();
+	// `id` comes from the create step's output, through the workflow; `createdId` from the file the
+	// create step wrote. They MUST agree before anything is written, and loadBatches checks them
+	// again right before its first POST.
+	const createdId = recordedId(dir);
+	if (id !== createdId) {
+		throw new DrillError(
+			`The id given to restore is not the id the create step recorded in ${CREATED_ID_FILE}. The drill writes nothing.`
+		);
+	}
 	const backup = await readDownloaded(dir);
 	const version = backup.content.schemaVersion;
 	const files = migrationsThrough(version);
@@ -833,14 +888,14 @@ async function main([command, ...args]) {
 		case 'fetch':
 			return fetchStep(args[0]);
 		case 'create':
-			return createStep();
+			return createStep(args[0]);
 		case 'restore':
 			return restoreStep(args[0], args[1]);
 		case 'delete':
 			return deleteStep(args[0]);
 		default:
 			throw new DrillError(
-				'Usage: node scripts/restore-drill.js <fetch DIR|create|restore DIR ID|delete ID>'
+				'Usage: node scripts/restore-drill.js <fetch DIR|create DIR|restore DIR ID|delete ID>'
 			);
 	}
 }

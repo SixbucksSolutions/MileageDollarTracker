@@ -13,6 +13,7 @@ import {
 	readdirSync,
 	readFileSync,
 	rmSync,
+	statSync,
 	writeFileSync
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -20,11 +21,17 @@ import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import config from '../cloudflare.config.ts';
-import { backupKey, serializeBackup, type BackupContent } from '../src/lib/server/backup-format.ts';
+import {
+	backupKey,
+	restoreStatements,
+	serializeBackup,
+	type BackupContent
+} from '../src/lib/server/backup-format.ts';
 import { readBackupContent } from '../src/lib/server/backup.ts';
 import { startTestDb, type TestDb } from '../src/lib/server/test-support/miniflare-d1.ts';
 import {
 	CF_COMMAND,
+	CREATED_ID_FILE,
 	MIGRATIONS_DIR,
 	loadBatches,
 	MAX_BATCH_BYTES,
@@ -189,7 +196,10 @@ globalThis.fetch = async (url, init = {}) => {
 	const { sql } = JSON.parse(init.body);
 	appendFileSync(join(state, 'bodies'), init.body + '\\n');
 	const error = { code: 7500, message: '${ERROR_MARKER} near: ' + sql };
-	const fail = read('postFail').trim();
+	// $STATE/postFailAt, if set, limits the failure to the POST with that number, counted from 1.
+	const number = read('bodies').trim().split('\\n').length;
+	const at = read('postFailAt').trim();
+	const fail = at === '' || Number(at) === number ? read('postFail').trim() : '';
 	if (fail === '500') return json({ success: false, errors: [error], messages: [], result: null }, 500);
 	if (fail === 'successFalse') return json({ success: false, errors: [error], messages: [], result: [{ results: [], success: true, meta: {} }] });
 	if (fail === 'network') throw new TypeError('fetch failed: ' + error.message);
@@ -465,13 +475,17 @@ describe('the restore drill', () => {
 		expect(fetched.out).toContain('  pqp_activity: 2 rows');
 		expect(fetched.out).toContain('  zz_markers: 1 row');
 
-		const created = drill(s, 'create');
+		const created = drill(s, 'create', s.work);
 		expect(created.status, created.out).toBe(0);
 		expect(created.out).toContain(
 			`Deleted the scratch database ${leftover}, left by an earlier run.`
 		);
 		const id = createdId(s);
 		expect(id).toMatch(/^[0-9a-f-]{36}$/);
+		// The create step recorded the id, mode 0600, for restore to check.
+		const record = join(s.work, CREATED_ID_FILE);
+		expect(readFileSync(record, 'utf8')).toBe(`${id}\n`);
+		expect((statSync(record).mode & 0o777).toString(8)).toBe('600');
 		expect(registry(s).map((db) => db.uuid)).toEqual([productionId, id]);
 
 		const restored = drill(s, 'restore', s.work, id);
@@ -493,7 +507,7 @@ describe('the restore drill', () => {
 		expect(posts(s).map(({ url }) => url)).toEqual([
 			`https://api.cloudflare.com/client/v4/accounts/${ACCOUNT}/d1/database/${id}/query`
 		]);
-		expect(readdirSync(s.work).sort()).toEqual(['backup.json', 'migrations']);
+		expect(readdirSync(s.work).sort()).toEqual(['backup.json', CREATED_ID_FILE, 'migrations']);
 		// The migrations were applied from a copy of 0001 to 0007.
 		const apply = calls(s).find(([a, b]) => a === 'd1' && b === 'migrations');
 		expect(apply?.[3]).toBe(id);
@@ -514,7 +528,7 @@ describe('the restore drill', () => {
 		await testDb!.reset();
 		await putBackup(s, hoursAgo(2), older);
 		expect(drill(s, 'fetch', s.work).status).toBe(0);
-		expect(drill(s, 'create').status).toBe(0);
+		expect(drill(s, 'create', s.work).status).toBe(0);
 		const restored = drill(s, 'restore', s.work, createdId(s));
 		expect(restored.status, restored.out).toBe(0);
 		expect(restored.out).toContain('Applied migrations 1 to 3 to the scratch database.');
@@ -575,7 +589,7 @@ describe('the restore drill', () => {
 		};
 		await putBackup(s, hoursAgo(1), extra);
 		expect(drill(s, 'fetch', s.work).status).toBe(0);
-		expect(drill(s, 'create').status).toBe(0);
+		expect(drill(s, 'create', s.work).status).toBe(0);
 		const { status, out } = drill(s, 'restore', s.work, createdId(s));
 		expect(status).toBe(1);
 		expect(out).toContain('Tables that differ: zz_later.');
@@ -588,7 +602,7 @@ describe('the restore drill', () => {
 		await putBackup(s, hoursAgo(1));
 		writeFileSync(join(s.state, 'drop'), 'Fictional refund');
 		expect(drill(s, 'fetch', s.work).status).toBe(0);
-		expect(drill(s, 'create').status).toBe(0);
+		expect(drill(s, 'create', s.work).status).toBe(0);
 		const { status, out } = drill(s, 'restore', s.work, createdId(s));
 		expect(status).toBe(1);
 		expect(out).toContain(
@@ -609,7 +623,7 @@ describe('the restore drill', () => {
 			const s = setUp();
 			await putBackup(s, hoursAgo(1));
 			expect(drill(s, 'fetch', s.work).status).toBe(0);
-			expect(drill(s, 'create').status).toBe(0);
+			expect(drill(s, 'create', s.work).status).toBe(0);
 			writeFileSync(join(s.state, 'fail'), `${failure}\n`);
 			const { status, out } =
 				command === 'fetch'
@@ -650,7 +664,7 @@ async function readyToRestore(): Promise<Setup> {
 	const s = setUp();
 	await putBackup(s, hoursAgo(1));
 	expect(drill(s, 'fetch', s.work).status).toBe(0);
-	expect(drill(s, 'create').status).toBe(0);
+	expect(drill(s, 'create', s.work).status).toBe(0);
 	return s;
 }
 
@@ -743,12 +757,139 @@ describe("the load's POSTs to D1's query API", () => {
 	});
 });
 
+describe("the create step's record of the scratch database's id", () => {
+	it('restores nothing when the id given to restore is not the recorded one', async () => {
+		const s = await readyToRestore();
+		const other = '77777777-7777-4777-8777-777777777777';
+		writeFileSync(join(s.work, CREATED_ID_FILE), `${other}\n`);
+		const { status, out } = drill(s, 'restore', s.work, createdId(s));
+		expect(status).toBe(1);
+		expect(out).toContain(
+			`Error: The id given to restore is not the id the create step recorded in ${CREATED_ID_FILE}. The drill writes nothing.`
+		);
+		expect(calls(s).some(([a, b]) => a === 'd1' && b === 'migrations')).toBe(false);
+		expect(posts(s)).toEqual([]);
+	});
+
+	it.each([
+		['missing', null],
+		['empty', ''],
+		['not an id', 'Fictional\n'],
+		['an id with no newline', '88888888-8888-4888-8888-888888888888'],
+		['two ids', '88888888-8888-4888-8888-888888888888\n88888888-8888-4888-8888-888888888888\n'],
+		['a directory', 'dir']
+	])('restores nothing when the record is %s', async (_, text) => {
+		const s = await readyToRestore();
+		const record = join(s.work, CREATED_ID_FILE);
+		rmSync(record);
+		if (text === 'dir') mkdirSync(record);
+		else if (text !== null) writeFileSync(record, text);
+		const { status, out } = drill(s, 'restore', s.work, createdId(s));
+		expect(status).toBe(1);
+		expect(out).toContain(
+			`Error: The create step's record of the scratch database's id, ${CREATED_ID_FILE}, is missing, unreadable or not an id. The drill writes nothing.`
+		);
+		expect(calls(s).some(([a, b]) => a === 'd1' && b === 'migrations')).toBe(false);
+		expect(posts(s)).toEqual([]);
+	});
+
+	it('creates nothing when the fetch step made no directory', () => {
+		const s = setUp();
+		const { status, out } = drill(s, 'create', s.work);
+		expect(status).toBe(1);
+		expect(out).toContain(
+			"Error: The drill's directory does not exist, so the fetch step did not finish. The drill creates nothing."
+		);
+		expect(calls(s)).toEqual([]);
+	});
+});
+
+describe('a backup that takes more than one batch', () => {
+	/** A fictional backup of 150 activity rows and nothing else, so over 100 statements. */
+	async function largeBackup(): Promise<BackupContent> {
+		await testDb!.reset();
+		const db = testDb!.db;
+		await db.batch(
+			Array.from({ length: 150 }, (_, n) =>
+				db.prepare(
+					`INSERT INTO pqp_activity (uuid, activity_date, description, pqp_tenths, pqf,
+						created_at, updated_at)
+					VALUES ('00000000-0000-4000-b000-${String(n).padStart(12, '0')}', '2099-04-01',
+						'Fictional batch row ${n}', ${7654321 + n}, 0, '2099-04-01 00:00:00',
+						'2099-04-01 00:00:00')`
+				)
+			)
+		);
+		const large = await readBackupContent(db);
+		await testDb!.reset();
+		return large;
+	}
+
+	it('sends every batch, in order, with every row, and the checksums match', async () => {
+		const large = await largeBackup();
+		const batches = chunkStatements(restoreStatements(large));
+		expect(batches.length).toBeGreaterThanOrEqual(2);
+		const sizes = batches.map((batch) => batch.split(';\n').length - 1);
+		expect(sizes.slice(0, -1).every((size) => size === MAX_BATCH_STATEMENTS)).toBe(true);
+		expect(sizes.at(-1)).toBeLessThan(MAX_BATCH_STATEMENTS);
+		const rows = large.tables.reduce((sum, table) => sum + table.rows.length, 0);
+
+		const s = setUp();
+		await putBackup(s, hoursAgo(1), large);
+		expect(drill(s, 'fetch', s.work).status).toBe(0);
+		expect(drill(s, 'create', s.work).status).toBe(0);
+		const id = createdId(s);
+		const { status, out } = drill(s, 'restore', s.work, id);
+		expect(status, out).toBe(0);
+		expect(out).toContain(
+			`Loaded ${rows} rows in ${batches.length} batches of at most ${MAX_BATCH_STATEMENTS} statements.`
+		);
+		expect(out).toContain('  pqp_activity: 150 rows');
+		expect(out).toContain('The checksums match');
+		// One POST per batch, to the scratch database, each body exactly its batch, in order.
+		expect(posts(s)).toHaveLength(batches.length);
+		for (const { url } of posts(s)) {
+			expect(url).toBe(
+				`https://api.cloudflare.com/client/v4/accounts/${ACCOUNT}/d1/database/${id}/query`
+			);
+		}
+		const sent = readFileSync(join(s.state, 'bodies'), 'utf8')
+			.trim()
+			.split('\n')
+			.map((line) => (JSON.parse(line) as { sql: string }).sql);
+		expect(sent).toEqual(batches);
+		for (let n = 0; n < 150; n++) expect(sent.join('')).toContain(`'Fictional batch row ${n}'`);
+		expectNoLeak(out);
+	});
+
+	it('fails, naming the batch, when a later batch fails', async () => {
+		const large = await largeBackup();
+		const count = chunkStatements(restoreStatements(large)).length;
+		const s = setUp();
+		await putBackup(s, hoursAgo(1), large);
+		expect(drill(s, 'fetch', s.work).status).toBe(0);
+		expect(drill(s, 'create', s.work).status).toBe(0);
+		writeFileSync(join(s.state, 'postFail'), '500');
+		writeFileSync(join(s.state, 'postFailAt'), '2');
+		const { status, out } = drill(s, 'restore', s.work, createdId(s));
+		expect(status).toBe(1);
+		expect(out).toContain(
+			`Error: Loading batch 2 of ${count} into the scratch database failed with HTTP 500 Internal Server Error.`
+		);
+		expect(out).not.toContain('Loaded ');
+		expect(out).not.toContain('Fictional batch row');
+		// The drill stopped at the failed batch.
+		expect(posts(s)).toHaveLength(2);
+		expectNoLeak(out);
+	});
+});
+
 describe("the drill's unexpected errors and its cf", () => {
 	it('prints only the class of an error that is not its own, never its message', async () => {
 		const s = setUp();
 		await putBackup(s, hoursAgo(1));
 		expect(drill(s, 'fetch', s.work).status).toBe(0);
-		expect(drill(s, 'create').status).toBe(0);
+		expect(drill(s, 'create', s.work).status).toBe(0);
 		const marker = 'Fictional-marker-Q7Z';
 		writeFileSync(join(s.state, 'badType'), marker);
 		const { status, out } = drill(s, 'restore', s.work, createdId(s));
@@ -790,26 +931,30 @@ describe("the drill's unexpected errors and its cf", () => {
 describe("the drill's guards on the scratch database", () => {
 	it('refuses, passing no id on, when create returns the production id', () => {
 		const s = setUp();
+		mkdirSync(s.work);
 		writeFileSync(join(s.state, 'createId'), productionId);
-		const { status, out } = drill(s, 'create');
+		const { status, out } = drill(s, 'create', s.work);
 		expect(status).toBe(1);
 		expect(out).toContain('is the production database');
 		expect(createdId(s)).toBe('');
+		expect(existsSync(join(s.work, CREATED_ID_FILE))).toBe(false);
 		expect(calls(s).some(([, b]) => b === 'delete')).toBe(false);
 	});
 
 	it('refuses to delete a leftover with the production id, or more than one leftover', () => {
 		const prod = setUp();
+		mkdirSync(prod.work);
 		writeFileSync(
 			join(prod.state, 'd1.json'),
 			JSON.stringify([{ uuid: productionId, name: SCRATCH_NAME }])
 		);
-		const refused = drill(prod, 'create');
+		const refused = drill(prod, 'create', prod.work);
 		expect(refused.status).toBe(1);
 		expect(refused.out).toContain('is the production database');
 		expect(writes(prod)).toEqual([]);
 
 		const two = setUp();
+		mkdirSync(two.work);
 		writeFileSync(
 			join(two.state, 'd1.json'),
 			JSON.stringify([
@@ -817,7 +962,7 @@ describe("the drill's guards on the scratch database", () => {
 				{ uuid: '22222222-2222-4222-8222-222222222222', name: SCRATCH_NAME }
 			])
 		);
-		const both = drill(two, 'create');
+		const both = drill(two, 'create', two.work);
 		expect(both.status).toBe(1);
 		expect(both.out).toContain(`2 databases are named ${SCRATCH_NAME}, so the drill deletes none`);
 		expect(writes(two)).toEqual([]);
@@ -864,6 +1009,8 @@ describe("the drill's guards on the scratch database", () => {
 			join(s.state, 'd1.json'),
 			JSON.stringify([{ uuid: productionId, name: SCRATCH_NAME }])
 		);
+		// Even with the production id in the create step's record, so that the record agrees.
+		writeFileSync(join(s.work, CREATED_ID_FILE), `${productionId}\n`);
 		const { status, out } = drill(s, 'restore', s.work, productionId);
 		expect(status).toBe(1);
 		expect(out).toContain('is the production database');

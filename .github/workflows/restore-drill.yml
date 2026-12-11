@@ -12,7 +12,9 @@
 #      $RUNNER_TEMP/restore-drill/backup.json and checks it with parseBackup: format, shape,
 #      canonical form and checksum. It fails if its schema version is above the newest migration.
 #   2. "create" deletes a scratch database left by an earlier run, found by its name, then creates
-#      mileage-dollar-tracker-restore-drill and passes its id on as the step output "id".
+#      mileage-dollar-tracker-restore-drill and passes its id on as the step output "id". It also
+#      records the id in $RUNNER_TEMP/restore-drill/created-id, mode 0600, and step 3 fails,
+#      writing nothing, unless the id it is given matches that record.
 #   3. "restore" applies the migrations from 1 up to the backup's schema version, and no later
 #      one, to the scratch database, from a copy of those files. It checks that the scratch
 #      database then has the backup's tables and columns. It builds restoreStatements in memory, in
@@ -118,7 +120,7 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
-        run: node scripts/restore-drill.js create
+        run: node scripts/restore-drill.js create "$RUNNER_TEMP/restore-drill"
 
       - name: Restore the backup to the scratch database and compare the checksums
         env:
