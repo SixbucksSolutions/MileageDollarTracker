@@ -11,6 +11,7 @@ import {
 	buildImportPreview,
 	fileSizeMessage,
 	MAX_IMPORT_FILE_BYTES,
+	partnerFlightCount,
 	partnerNoPqpReason,
 	previewSummary,
 	type ImportPreview,
@@ -977,5 +978,45 @@ describe('flights whose PQP or PQF changed (card #66)', () => {
 		expect(previewSummary(previewOf(file(posted), [savedFlight(450, true)]))).toBe(
 			'Preview ready: 0 new flights, 1 flight whose PQP or PQF changed, 0 duplicate flights, 0 new PQP activity rows, 0 duplicate PQP activity rows and 0 bad rows.'
 		);
+	});
+});
+
+describe('the partner flight note', () => {
+	const text = file(
+		flight('2099-02-01', 'ZZ 5678 NRT - CDG', '1.0', '75.0'),
+		row('2099-02-02', 'Non-Air', 'Fictional seat purchase', '0.0', '60.0')
+	);
+
+	it('counts a partner flight under new activity, and none under duplicate activity, when it is new', () => {
+		const preview = previewOf(text);
+		expect(partnerFlightCount(preview.newActivity)).toBe(1);
+		expect(partnerFlightCount(preview.duplicateActivity)).toBe(0);
+	});
+
+	it('counts a saved partner flight under duplicate activity only, so new activity shows no note', () => {
+		const preview = previewOf(
+			text,
+			[],
+			[
+				{
+					id: SAVED_ACTIVITY_ID,
+					activityDate: '2099-02-01',
+					description: 'ZZ 5678 NRT - CDG',
+					pqpTenths: 750
+				}
+			]
+		);
+		expect(partnerFlightCount(preview.newActivity)).toBe(0);
+		expect(partnerFlightCount(preview.duplicateActivity)).toBe(1);
+		expect(preview.newActivity).toHaveLength(1);
+	});
+
+	it('does not count non-flight activity', () => {
+		expect(
+			partnerFlightCount(
+				previewOf(file(row('2099-02-02', 'Non-Air', 'Fictional seat purchase', '0.0', '60.0')))
+					.newActivity
+			)
+		).toBe(0);
 	});
 });

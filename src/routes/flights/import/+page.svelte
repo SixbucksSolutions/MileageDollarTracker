@@ -17,6 +17,7 @@
 	import {
 		buildImportPreview,
 		fileSizeMessage,
+		partnerFlightCount,
 		previewSummary,
 		type ChangedFlight,
 		type DuplicateActivity,
@@ -172,12 +173,9 @@
 				).length
 	);
 
-	let partnerCount = $derived(
-		preview === null
-			? 0
-			: [...preview.newActivity, ...preview.duplicateActivity].filter(
-					(entry) => entry.partnerCarrier !== null
-				).length
+	let newPartnerCount = $derived(preview === null ? 0 : partnerFlightCount(preview.newActivity));
+	let duplicatePartnerCount = $derived(
+		preview === null ? 0 : partnerFlightCount(preview.duplicateActivity)
 	);
 
 	let newCount = $derived(
@@ -306,9 +304,9 @@
 				false
 			)}
 		{/if}
-		{#if partnerCount > 0}
+		{#if newPartnerCount > 0}
 			<p>
-				{plural(partnerCount, 'row was', 'rows were')} read as a partner flight, a flight of a carrier
+				{plural(newPartnerCount, 'row was', 'rows were')} read as a partner flight, a flight of a carrier
 				that is neither {AIRLINE} nor United Express, as the Read as column shows. A partner flight is
 				saved as PQP activity with its PQP and PQF, and does not count toward the flights operated by
 				{AIRLINE}
@@ -335,6 +333,16 @@
 				'PQP activity that is not saved again',
 				true
 			)}
+			{#if duplicatePartnerCount > 0}
+				<p>
+					{plural(duplicatePartnerCount, 'row was', 'rows were')} read as a partner flight, a flight of
+					a carrier that is neither {AIRLINE} nor United Express, as the Read as column shows. A partner
+					flight is saved as PQP activity with its PQP and PQF, and does not count toward the flights
+					operated by
+					{AIRLINE}
+					or United Express.
+				</p>
+			{/if}
 		{/if}
 	</section>
 
