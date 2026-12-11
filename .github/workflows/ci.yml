@@ -6,8 +6,10 @@
 # then a check that every page answers a POST with 405 on a running dev server (the pages write
 # through the API and have no form actions), then the phone guard (WebKit at the iPhone 16 Pro's
 # size must find no sideways scroll on /pace or /years), then build, then a check that the dev bypass is not in
-# the build, then a check that the built client has no down-levelled syntax (vite.config.ts builds
-# for ES2025), then a smoke test of the built Worker under "npm run preview", then a
+# the build, then a check of the Access rule through the built server with fictional tokens
+# (scripts/check-built-access.js, card #79), then a check that the built client has no
+# down-levelled syntax (vite.config.ts builds for ES2025), then a smoke test of the built Worker
+# under "npm run preview", then a
 # NODE_ENV=development build and the same bypass check on it. Between the smoke test and that build,
 # it fires the built Worker's scheduled handler under "npm run preview" and requires a backup in
 # local R2. "npm run dev" runs server code in Node, but "npm run preview" runs the build in workerd,
@@ -100,6 +102,8 @@ jobs:
       - run: npm run build
       - name: Check the dev bypass is not in the build
         run: node scripts/check-no-dev-bypass.js
+      - name: Check the Access rule through the built server
+        run: node scripts/check-built-access.js
       - name: Check the built client has no down-levelled syntax
         run: node scripts/check-es2025-build.js
 

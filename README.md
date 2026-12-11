@@ -429,18 +429,22 @@ table. An export holds personal data, so it MUST NOT be committed, as the Privac
 
 An unattended script fetches the export with the export's Access service token (card #79), which
 Terry creates and keeps: it sends the token's Client ID and Client Secret in the
-`CF-Access-Client-Id` and `CF-Access-Client-Secret` headers, such as
-`curl -H "CF-Access-Client-Id: $ID" -H "CF-Access-Client-Secret: $SECRET" https://<host>/api/2026-12-12/export`,
-and Access then adds a token for the export's Access application. The token reaches nothing else.
-Access lets it through only on paths under `/api/` that end in `/export` and on anything under
-them, and the Worker admits it only on a `GET` or `HEAD` of exactly one of the three export paths of
-the served date, with no query string, matched on the parsed path and SvelteKit's route. Every other
-path, method or query string is a 403, and so is a service token with another Client ID. The Worker
-knows the Client ID from its secret `ACCESS_EXPORT_CLIENT_ID`, and admits no service token without
-it. When the API date changes, the script's path MUST change with it, because a retired date's
-export is refused like any other path. Terry's own sign-in works on the export's paths as
-everywhere else: there Access gives his browser a token for the export's application, which the
-Worker accepts on the export only.
+`CF-Access-Client-Id` and `CF-Access-Client-Secret` headers, and Access then adds a token for the
+export's Access application. The script SHOULD read the two headers from a file only its user can
+read, such as `curl -H @export-headers.txt https://<host>/api/2026-12-12/export`, where the file
+holds the line `CF-Access-Client-Id: <Client ID>` and the line `CF-Access-Client-Secret: <Client
+Secret>`, so that the Client Secret is never on a command line, where other processes can see it.
+The token reaches nothing else. Access lets it through only on paths under `/api/` that end in
+`/export` and on anything under them, and refuses it everywhere else before the Worker runs. On the
+paths Access lets it through, the Worker admits it only on a `GET` or `HEAD` of exactly one of the
+three export paths of the served date, with no `?` in the URL, matched on the parsed path and
+SvelteKit's route, and refuses it with a 403 on any other path, method or query string, and with
+any other Client ID. The Worker knows the Client ID from its secret `ACCESS_EXPORT_CLIENT_ID`, and
+admits no service token without it. When the API date changes, the script's path MUST change with
+it, because a retired date's export is refused like any other path. On the export's paths, Access
+gives Terry's browser a token for the export's application, which the Worker accepts on the export
+only; that his sign-in keeps working on the export's paths and everywhere else is checked by his
+signed-in step in card #79's Done when.
 
 A PQP activity row is `{ "id", "activityDate", "description", "pqp", "pqf" }`: `pqp` is a JSON
 number of PQP whose value has at most one decimal place, converted from the stored tenths, and `pqf`

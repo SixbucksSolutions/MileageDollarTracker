@@ -13,13 +13,70 @@
 //   export with a query string. These test the Worker's exact limit (card #79) on the deployed app.
 // - The export with no credentials MUST be redirected to the Access login, as
 //   scripts/deploy-access-verdict.js judges it.
-// - Nothing here puts a response body, a header or a secret in a reason or a log line.
+// - Nothing here puts a response body, a header or a secret in a reason or a log line. A fetch
+//   error is named by its `cause.code` or its `name` only, never its message, because Node's message
+//   for a header it refuses contains the header's value.
+// - The Client ID and Client Secret MUST be checked before any request, so that a malformed one
+//   fails with a fixed message and never reaches fetch.
 
 import { judge as judgeNoLogin, isWorkerRefusal } from './deploy-access-verdict.js';
 import { judgeKeptOut } from './export-access-verdict.js';
 
 /** Answers that a Worker or Cloudflare's edge can give for a moment. */
 const RETRY_STATUSES = new Set([500, 502, 503, 504, 520, 521, 522, 523, 524, 530]);
+
+/** A Client ID, as deploy.yml and provision.yml require it. */
+const CLIENT_ID_PATTERN = /^[A-Za-z0-9._-]{1,256}$/;
+
+/** A Client Secret: printable ASCII with no space, so nothing a header could refuse. */
+const CLIENT_SECRET_PATTERN = /^[\x21-\x7e]{1,1024}$/;
+
+const AUD_PATTERN = /^[0-9a-f]{64}$/;
+
+/**
+ * Returns a fixed message if the Client ID or the Client Secret is missing or malformed, or null if
+ * both may be sent. The message never contains either value.
+ *
+ * @param {string} clientId
+ * @param {string} clientSecret
+ * @returns {string | null}
+ */
+export function credentialsProblem(clientId, clientSecret) {
+	if (clientId === '' || clientSecret === '') {
+		return 'ACCESS_EXPORT_CLIENT_ID or ACCESS_EXPORT_CLIENT_SECRET is not set. Both are secrets of the production environment, as AGENTS.md says.';
+	}
+	if (!CLIENT_ID_PATTERN.test(clientId)) {
+		return 'ACCESS_EXPORT_CLIENT_ID is not a single Client ID.';
+	}
+	if (!CLIENT_SECRET_PATTERN.test(clientSecret)) {
+		return 'ACCESS_EXPORT_CLIENT_SECRET has a character that a header cannot carry, such as a space or a line break.';
+	}
+	return null;
+}
+
+/**
+ * Describes why a fetch failed, by its cause's code or name, or its own name, never a message. A
+ * `TypeError` with no cause is fetch refusing the request itself, such as a header value it will
+ * not send, and would fail again, so it is permanent. A timeout (`TimeoutError`) or a network
+ * failure (a `TypeError` with a cause) is not.
+ *
+ * @param {unknown} error
+ * @returns {{ error: string, permanent: boolean }}
+ */
+export function describeFetchError(error) {
+	if (typeof error !== 'object' || error === null) {
+		return { error: 'unknown error', permanent: false };
+	}
+	const { name, cause } = /** @type {{ name?: unknown, cause?: unknown }} */ (error);
+	if (typeof cause === 'object' && cause !== null) {
+		const { code, name: causeName } = /** @type {{ code?: unknown, name?: unknown }} */ (cause);
+		if (typeof code === 'string') return { error: code, permanent: false };
+		if (typeof causeName === 'string') return { error: causeName, permanent: false };
+		return { error: 'unknown error', permanent: false };
+	}
+	const errorName = typeof name === 'string' ? name : 'unknown error';
+	return { error: errorName, permanent: errorName === 'TypeError' };
+}
 
 /**
  * @typedef {{
@@ -28,11 +85,13 @@ const RETRY_STATUSES = new Set([500, 502, 503, 504, 520, 521, 522, 523, 524, 530
  *   contentType?: string | null,
  *   accessAud?: string | null,
  *   body: string,
+ *   cacheControl?: string | null,
  *   bytes?: number,
- *   error?: string
+ *   error?: string,
+ *   permanent?: boolean
  * }} ProbeResult
- *   One answer. Status 0 means the request itself failed, accessAud is the Cf-Access-Aud header and
- *   bytes is the body's size.
+ *   One answer. Status 0 means the request itself failed, and permanent that it would fail again.
+ *   accessAud is the Cf-Access-Aud header and bytes is the body's size.
  * @typedef {{
  *   origin: string,
  *   teamDomain: string,
@@ -119,15 +178,45 @@ export function judgeExport(result, expected) {
 }
 
 /**
- * Judges a path that Access lets the service token through to but that is not an export resource:
- * only the Worker's own refusal passes.
+ * Whether Access answered instead of the Worker: a 401 or 403 that names an application in its
+ * Cf-Access-Aud header, or a redirect to the team domain.
  *
  * @param {ProbeResult} result
+ * @param {Expected} expected
+ */
+function isAccessAnswer(result, { origin, teamDomain }) {
+	if (result.status === 401 || result.status === 403) {
+		return AUD_PATTERN.test((result.accessAud ?? '').trim().toLowerCase());
+	}
+	if (result.status >= 300 && result.status < 400) {
+		try {
+			const url = new URL(result.location ?? '', origin);
+			return url.protocol === 'https:' && url.host === teamDomain.toLowerCase();
+		} catch {
+			return false;
+		}
+	}
+	return false;
+}
+
+/**
+ * Judges a path that Access lets the service token through to but that is not an export resource:
+ * only the Worker's own refusal passes. A refusal by Access fails too, because it means Access does
+ * not let the token through where provision.yml says it does, so the Worker's check was not tested.
+ *
+ * @param {ProbeResult} result
+ * @param {Expected} expected
  * @returns {Verdict}
  */
-export function judgeWorkerRefusal(result) {
+export function judgeWorkerRefusal(result, expected) {
 	if (isWorkerRefusal(result)) {
 		return { verdict: 'pass', reason: "status 403 from the Worker's own token check" };
+	}
+	if (isAccessAnswer(result, expected)) {
+		return {
+			verdict: 'fail',
+			reason: `status ${result.status} from Access, not the Worker, so Access did not let the service token through here as provision.yml expects, and the Worker's check was not reached`
+		};
 	}
 	const transient = judgeTransient(result);
 	if (transient) return transient;
@@ -190,7 +279,12 @@ export async function runExportChecks({
 		const what = `GET ${path} with ${credentials === 'none' ? 'no credentials' : 'the service token'}`;
 		const started = now();
 		for (;;) {
-			const { verdict, reason } = judge(await probe(path, credentials), expected);
+			const result = await probe(path, credentials);
+			// A request that fetch refused to send would be refused again, so it is not retried.
+			const { verdict, reason } =
+				result.status === 0 && result.permanent
+					? { verdict: 'fail', reason: `no request was sent (${result.error ?? 'unknown error'})` }
+					: judge(result, expected);
 			if (verdict === 'pass') {
 				log(`Passed: ${what} got ${reason}.`);
 				break;

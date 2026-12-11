@@ -416,8 +416,10 @@ describe('verifyAccess with the export application', () => {
 
 /** What SvelteKit puts on the event for one request, as `vite preview` showed it on 2026-12-11. */
 interface Target {
-	/** The URL as sent. It is parsed with `new URL`, as SvelteKit parses the request's URL. */
+	/** `event.url`, parsed with `new URL`, as SvelteKit parses the request's URL. */
 	url: string;
+	/** The request's own URL, when SvelteKit's `event.url` differs from it; `url` otherwise. */
+	requestUrl?: string;
 	/** The route SvelteKit chose, or null for none. */
 	routeId: string | null;
 	method?: string;
@@ -431,6 +433,7 @@ function eventFor(target: Target) {
 	const url = new URL(target.url, ORIGIN);
 	return {
 		url,
+		requestUrl: new URL(target.requestUrl ?? target.url, ORIGIN).href,
 		route: { id: target.routeId },
 		isDataRequest: target.isDataRequest ?? false,
 		isRemoteRequest: target.isRemoteRequest ?? false,
@@ -445,11 +448,11 @@ async function runHandle(
 	target: Target = { url: '/', routeId: '/' }
 ) {
 	const handle = createAccessHandle({ env, keySetFor });
-	const { url, route, isDataRequest, isRemoteRequest, method } = eventFor(target);
+	const { url, requestUrl, route, isDataRequest, isRemoteRequest, method } = eventFor(target);
 	const headers = new Headers();
 	if (token !== undefined) headers.set(ACCESS_TOKEN_HEADER, token);
 	const event = {
-		request: new Request(url, { method, headers }),
+		request: new Request(requestUrl, { method, headers }),
 		url,
 		route,
 		isDataRequest,
@@ -539,14 +542,14 @@ describe('isExportResource', () => {
 		'is true for %s %s',
 		(method, path) => {
 			const event = eventFor({ url: path, routeId: path, method });
-			expect(isExportResource({ ...event, request: { method } })).toBe(true);
+			expect(isExportResource({ ...event, request: { method, url: event.requestUrl } })).toBe(true);
 		}
 	);
 
 	it('is false when a flag is missing, as for an event that is not from SvelteKit', () => {
 		const event = {
 			...eventFor({ url: EXPORT_JSON, routeId: EXPORT_JSON }),
-			request: { method: 'GET' }
+			request: { method: 'GET', url: `${ORIGIN}${EXPORT_JSON}` }
 		};
 		const withoutFlag: Partial<typeof event> = { ...event };
 		delete withoutFlag.isDataRequest;
@@ -587,14 +590,41 @@ describe('createAccessHandle and the export', () => {
 		['a segment in another case', { url: `/api/${API_VERSION}/Export`, routeId: '/api/[...rest]' }],
 		["a retired date's export", { url: retired, routeId: '/api/[...rest]' }],
 		['a query string', { url: `${EXPORT_JSON}?x=1`, routeId: EXPORT_JSON }],
+		// `event.url.search` is empty for a bare `?`, so only the request's own URL shows it.
+		['an empty query string', { url: `${EXPORT_JSON}?`, routeId: EXPORT_JSON }],
 		['an escaped letter', { url: `/api/${API_VERSION}/%65xport`, routeId: EXPORT_JSON }],
 		['a doubled slash', { url: `/api/${API_VERSION}//export`, routeId: '/api/[...rest]' }],
 		['a leading doubled slash', { url: `/${EXPORT_JSON}`, routeId: null }],
 		['an escaped slash', { url: `${EXPORT_JSON}/%2Fflights.csv`, routeId: '/api/[...rest]' }],
 		// SvelteKit strips `/__data.json` from `event.url` and keeps the route of the path before it.
-		['a data request', { url: EXPORT_JSON, routeId: EXPORT_JSON, isDataRequest: true }],
+		[
+			'a data request',
+			{
+				url: EXPORT_JSON,
+				requestUrl: `${EXPORT_JSON}/__data.json`,
+				routeId: EXPORT_JSON,
+				isDataRequest: true
+			}
+		],
+		[
+			'an .html__data.json data request',
+			{
+				url: EXPORT_PATHS[1],
+				requestUrl: `${EXPORT_PATHS[1]}.html__data.json`,
+				routeId: EXPORT_PATHS[1],
+				isDataRequest: true
+			}
+		],
 		// A remote function request's `event.url` comes from its x-sveltekit-pathname header.
-		['a remote function request', { url: EXPORT_JSON, routeId: EXPORT_JSON, isRemoteRequest: true }]
+		[
+			'a remote function request',
+			{
+				url: EXPORT_JSON,
+				requestUrl: '/_app/remote/abc',
+				routeId: EXPORT_JSON,
+				isRemoteRequest: true
+			}
+		]
 	];
 
 	/** Requires a refusal that leaks nothing: no token, Client ID or email in the body or the log. */
@@ -650,6 +680,70 @@ describe('createAccessHandle and the export', () => {
 		expect(eventFor(target).url.pathname).toBe(EXPORT_JSON);
 		const { response } = await runHandle(ENV, await makeServiceToken(), target);
 		expect(response.status).toBe(200);
+	});
+
+	// The WHATWG URL parser turns a backslash into a slash and drops a tab, so each of these is the
+	// export's own path by the time SvelteKit and the check see it.
+	it.each([
+		['a backslash', `/api/${API_VERSION}\\export`],
+		['a tab', `/api/${API_VERSION}/ex\tport`]
+	])('admits a path with %s that the URL parser maps to the export', async (_, raw) => {
+		vi.spyOn(console, 'info').mockImplementation(() => {});
+		const target = { url: raw, routeId: EXPORT_JSON };
+		expect(eventFor(target).url.pathname).toBe(EXPORT_JSON);
+		const { response } = await runHandle(ENV, await makeServiceToken(), target);
+		expect(response.status).toBe(200);
+	});
+
+	describe('a token whose audience holds both AUD tags', () => {
+		const BOTH = [AUD, EXPORT_AUD];
+
+		it('admits it with an empty subject and the Client ID on the export, by rule c', async () => {
+			vi.spyOn(console, 'info').mockImplementation(() => {});
+			const token = await makeServiceToken({ audience: BOTH });
+			const { response, locals } = await runHandle(ENV, token, {
+				url: EXPORT_JSON,
+				routeId: EXPORT_JSON
+			});
+			expect(response.status).toBe(200);
+			expect(locals.identity).toEqual({ subject: '', email: null, serviceToken: true });
+		});
+
+		it('refuses it with an empty subject outside the export', async () => {
+			const token = await makeServiceToken({ audience: BOTH });
+			const target = { url: flightsPath(), routeId: `/api/${API_VERSION}/flights` };
+			await expectRefusal(ENV, token, target, 'service token outside the export');
+		});
+
+		it("admits it with a person's subject everywhere, by rule a", async () => {
+			const token = await makeToken({ audience: BOTH });
+			const target = { url: flightsPath(), routeId: `/api/${API_VERSION}/flights` };
+			const { response, locals } = await runHandle(ENV, token, target);
+			expect(response.status).toBe(200);
+			expect(locals.identity).toEqual({ subject: SUBJECT, email: EMAIL });
+		});
+	});
+
+	describe("a person's token that also carries the Client ID in common_name", () => {
+		it('is treated as the person, by rule b, on the export', async () => {
+			const token = await makeToken({ audience: EXPORT_AUD, commonName: CLIENT_ID });
+			const { response, locals } = await runHandle(ENV, token, {
+				url: EXPORT_JSON,
+				routeId: EXPORT_JSON
+			});
+			expect(response.status).toBe(200);
+			expect(locals.identity).toEqual({ subject: SUBJECT, email: EMAIL });
+		});
+
+		it('is refused outside the export, as any export token is', async () => {
+			const token = await makeToken({ audience: EXPORT_AUD, commonName: CLIENT_ID });
+			await expectRefusal(
+				ENV,
+				token,
+				{ url: '/pace', routeId: '/pace' },
+				'export audience outside the export'
+			);
+		});
 	});
 
 	it.each(NOT_THE_EXPORT)('refuses the service token on %s', async (_, target) => {

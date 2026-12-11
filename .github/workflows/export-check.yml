@@ -69,6 +69,7 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
+          package-manager-cache: false
 
       # The script reads cloudflare.config.ts, which imports cf/config.
       - run: npm ci

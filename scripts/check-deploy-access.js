@@ -60,6 +60,7 @@ async function probe(url) {
 			status: response.status,
 			location: response.headers.get('location'),
 			contentType: response.headers.get('content-type'),
+			cacheControl: response.headers.get('cache-control'),
 			server: response.headers.get('server'),
 			cfMitigated: response.headers.get('cf-mitigated'),
 			cfRay: response.headers.get('cf-ray'),

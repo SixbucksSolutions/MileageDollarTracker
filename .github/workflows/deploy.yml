@@ -4,11 +4,14 @@
 #
 # Steps:
 #   1. The "checks" job calls ci.yml, so a deploy runs exactly the checks that CI runs: check,
-#      lint, test, build, the dev bypass check and the smoke test that requires 403.
+#      lint, test, build, the dev bypass check, the Access rule through the built server and the
+#      smoke test that requires 403.
 #   2. The "deploy" job, only after the checks pass:
 #      a. Builds with "cf build", which runs "vite build" and writes .cloudflare/output/v1, and
-#         checks that the dev bypass is not in that build. Neither needs the token, and both run
-#         before anything changes, so a failed build leaves the remote database alone.
+#         checks that the dev bypass is not in that build. It then requires the production
+#         environment's secret ACCESS_EXPORT_CLIENT_ID to be set and well formed, without printing
+#         it (card #79). None of these needs the token, and all run before anything changes, so a
+#         failure leaves the remote database alone.
 #      b. Looks up the account's workers.dev subdomain, which also proves the token and account
 #         id work before anything changes.
 #      c. Creates the R2 bucket of the BACKUPS binding in cloudflare.config.ts if it is missing,
@@ -27,9 +30,11 @@
 #         that name, through --secrets-file (card #79).
 #      f. Reads the Worker back from the API and requires its workers.dev route to be on, at the
 #         expected URL, and its preview URLs to be off, because Access covers only that hostname.
-#      g. Requires the workers.dev URL to answer a request with no Access login by redirecting to
-#         the Access team domain (scripts/check-deploy-access.js). The run fails otherwise,
-#         including on the Worker's own 403, which means Access does not cover the hostname.
+#      g. Requires the workers.dev URL to answer requests with no Access login, to "/", to another
+#         path and to the JSON export of the served API date, by redirecting to the Access team
+#         domain (scripts/check-deploy-access.js). The export path answers to the export's own
+#         Access application. The run fails otherwise, including on the Worker's own 403, which
+#         means Access does not cover the hostname.
 #
 # A pass in f and g shows that the route is live and Access is in front of it. Access answers
 # before the Worker runs, so g alone does not show that the new code serves requests; that needs

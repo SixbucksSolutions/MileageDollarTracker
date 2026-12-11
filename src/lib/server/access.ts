@@ -18,12 +18,15 @@
 //      export resource. This is the export's service token: Cloudflare's application token
 //      documentation says `common_name` carries a service token's Client ID and `sub` is empty.
 // - An export resource is a `GET` or `HEAD` of exactly one of the served date's export paths,
-//   `EXPORT_PATHS` in src/lib/api.ts, with no query string, that SvelteKit routed to that path's own
+//   `EXPORT_PATHS` in src/lib/api.ts, with no `?` at all, that SvelteKit routed to that path's own
 //   route (`event.route.id`) and that is not a data or remote function request. It is matched on
 //   the parsed `event.url.pathname`, never on the raw URL or a pattern, because Access lets the
 //   service token through on more paths than these.
 // - An empty or malformed export AUD tag MUST turn rules b and c off without affecting rule a, and
 //   an empty or malformed Client ID MUST turn rule c off.
+// - Rule c tells the service token apart only by its empty subject and its `common_name`, so the
+//   export's Access application MUST NOT get an mTLS Service Auth policy, whose certificate's common
+//   name could equal the Client ID.
 // - This module MUST NOT have a way past the check. The bypass for `npm run dev` lives in
 //   dev-access.ts, which hooks.server.ts uses only when `dev` from `$app/env` is true, so
 //   `vite build` leaves it out of the built Worker.
@@ -164,11 +167,16 @@ export function readAccessConfig(env: AccessEnv | undefined): AccessConfig | nul
 
 /** The parts of SvelteKit's request event that `isExportResource` reads. */
 export interface ExportResourceEvent {
-	request: Pick<Request, 'method'>;
+	request: Pick<Request, 'method' | 'url'>;
 	url: Pick<URL, 'pathname' | 'search'>;
 	route: { id: string | null };
 	isDataRequest: boolean;
 	isRemoteRequest: boolean;
+}
+
+/** Whether a serialized URL has a query, even an empty one. A `#` starts its fragment. */
+function hasQuery(url: string): boolean {
+	return url.split('#', 1)[0].includes('?');
 }
 
 /**
@@ -181,7 +189,9 @@ export interface ExportResourceEvent {
  * - `event.route.id` is set by SvelteKit before `handle` runs, from the decoded path. It MUST be
  *   the same export path, which the export's routes are, having no parameters, so a request that
  *   reached another route is refused even if its path looks right.
- * - A query string is refused, because the export takes none. A data request (`__data.json`), whose
+ * - A request whose URL has a `?` is refused, an empty query included, because the export takes
+ *   none. The request's own URL is checked as well as `event.url`, whose `search` is empty for a
+ *   bare `?`. A data request (`__data.json`), whose
  *   suffix SvelteKit strips from `event.url`, and a remote function request, whose `event.url`
  *   comes from a request header, are refused too.
  */
@@ -189,7 +199,7 @@ export function isExportResource(event: ExportResourceEvent): boolean {
 	const method = event.request.method;
 	if (method !== 'GET' && method !== 'HEAD') return false;
 	if (event.isDataRequest !== false || event.isRemoteRequest !== false) return false;
-	if (event.url.search !== '') return false;
+	if (event.url.search !== '' || hasQuery(event.request.url)) return false;
 	const routeId = event.route.id;
 	return routeId !== null && EXPORT_PATHS.includes(routeId) && event.url.pathname === routeId;
 }
@@ -253,6 +263,9 @@ export async function verifyAccess(
 	if (config.exportClientId === null) {
 		return { ok: false, reason: 'invalid-token', detail: 'no service token is configured' };
 	}
+	// Rule c tells a service token from anything else only by its empty subject and its
+	// `common_name`. An Access mTLS certificate's common name could equal the Client ID, so the
+	// export's Access application MUST NOT get a Service Auth policy that admits a certificate.
 	if (payload.common_name !== config.exportClientId) {
 		return { ok: false, reason: 'invalid-token', detail: 'another service token' };
 	}

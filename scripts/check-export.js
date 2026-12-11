@@ -16,7 +16,7 @@
 //   of flights and of activity rows and the size in bytes.
 // - A response body MUST stay in memory: it is never written to a file, uploaded or cached.
 import { API_VERSION } from '../src/lib/api.ts';
-import { runExportChecks } from './export-check-verdict.js';
+import { credentialsProblem, describeFetchError, runExportChecks } from './export-check-verdict.js';
 
 const TIMEOUT_MS = 30_000;
 // The app is already deployed, so only a passing edge or Worker error is retried, briefly.
@@ -34,10 +34,10 @@ if (!subdomain || !SUBDOMAIN_PATTERN.test(subdomain)) {
 }
 const clientId = process.env.ACCESS_EXPORT_CLIENT_ID ?? '';
 const clientSecret = process.env.ACCESS_EXPORT_CLIENT_SECRET ?? '';
-if (clientId === '' || clientSecret === '') {
-	console.error(
-		'ACCESS_EXPORT_CLIENT_ID or ACCESS_EXPORT_CLIENT_SECRET is not set. Both are secrets of the production environment, as AGENTS.md says.'
-	);
+// Checked before any request, because fetch names a header value it refuses in its error.
+const problem = credentialsProblem(clientId, clientSecret);
+if (problem !== null) {
+	console.error(problem);
 	process.exit(1);
 }
 
@@ -88,14 +88,14 @@ async function probe(path, credentials) {
 			status: response.status,
 			location: response.headers.get('location'),
 			contentType: response.headers.get('content-type'),
+			cacheControl: response.headers.get('cache-control'),
 			accessAud: response.headers.get('cf-access-aud'),
 			body: new TextDecoder().decode(buffer),
 			bytes: buffer.byteLength
 		};
 	} catch (error) {
-		// A fetch error names the URL and its cause, never the request's headers.
-		const cause = error instanceof Error && error.cause !== undefined ? error.cause : error;
-		return { status: 0, location: null, body: '', error: String(cause) };
+		// Only the error's code or name: its message can hold a header's value.
+		return { status: 0, location: null, body: '', ...describeFetchError(error) };
 	}
 }
 

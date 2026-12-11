@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+	credentialsProblem,
+	describeFetchError,
 	exportChecks,
 	judgeExport,
 	judgeWorkerRefusal,
@@ -21,7 +23,7 @@ const EXPECTED = {
 const MARK = 'Fictional seat purchase';
 /**
  * @param {number} status
- * @param {{ location?: string | null, body?: string, contentType?: string | null, accessAud?: string | null, bytes?: number }} [rest]
+ * @param {{ location?: string | null, body?: string, contentType?: string | null, cacheControl?: string | null, accessAud?: string | null, bytes?: number }} [rest]
  */
 const answer = (status, rest = {}) => ({
 	status,
@@ -46,7 +48,11 @@ const EXPORT_OK = answer(200, {
 	contentType: 'application/json',
 	bytes: new TextEncoder().encode(exportBody).byteLength
 });
-const WORKER_REFUSAL = answer(403, { body: 'Forbidden', contentType: 'text/plain; charset=utf-8' });
+const WORKER_REFUSAL = answer(403, {
+	body: 'Forbidden',
+	contentType: 'text/plain; charset=utf-8',
+	cacheControl: 'no-store'
+});
 const ACCESS_LOGIN = answer(302, {
 	location: 'https://example-team.cloudflareaccess.com/cdn-cgi/access/login/worker?x=1'
 });
@@ -120,27 +126,103 @@ describe('judgeExport', () => {
 
 describe('judgeWorkerRefusal', () => {
 	it("passes the Worker's own refusal", () => {
-		expect(judgeWorkerRefusal(WORKER_REFUSAL).verdict).toBe('pass');
+		expect(judgeWorkerRefusal(WORKER_REFUSAL, EXPECTED).verdict).toBe('pass');
 	});
 
 	it('fails a 200, naming the leak, without the body', () => {
-		const { verdict, reason } = judgeWorkerRefusal(EXPORT_OK);
+		const { verdict, reason } = judgeWorkerRefusal(EXPORT_OK, EXPECTED);
 		expect(verdict).toBe('fail');
 		expect(reason).toContain('admitted the service token outside the export');
 		expect(reason).not.toContain(MARK);
 	});
 
 	it.each([
-		['a refusal by Access', MAIN_REFUSAL],
-		["Access's redirect to its login", ACCESS_LOGIN],
+		['a 401 refusal by the main application', MAIN_REFUSAL],
+		[
+			'a 403 refusal by the export application',
+			{ ...MAIN_REFUSAL, status: 403, accessAud: EXPORT_AUD }
+		],
+		["Access's redirect to its login", ACCESS_LOGIN]
+	])('fails %s, naming Access and not the Worker', (_, result) => {
+		const { verdict, reason } = judgeWorkerRefusal(result, EXPECTED);
+		expect(verdict).toBe('fail');
+		expect(reason).toContain('from Access, not the Worker');
+		expect(reason).toContain("the Worker's check was not reached");
+	});
+
+	it.each([
 		['an API 404', answer(404, { body: '{}', contentType: 'application/problem+json' })],
-		['a 403 with another body', answer(403, { body: 'Access denied', contentType: 'text/plain' })]
+		['a 403 with another body', answer(403, { body: 'Access denied', contentType: 'text/plain' })],
+		['a plain-text Forbidden without no-store', { ...WORKER_REFUSAL, cacheControl: null }],
+		['a redirect elsewhere', answer(302, { location: 'https://evil.example/' })]
 	])('fails %s', (_, result) => {
-		expect(judgeWorkerRefusal(result).verdict).toBe('fail');
+		const { verdict, reason } = judgeWorkerRefusal(result, EXPECTED);
+		expect(verdict).toBe('fail');
+		expect(reason).not.toContain('from Access');
 	});
 
 	it.each([0, 503])('retries status %i', (status) => {
-		expect(judgeWorkerRefusal(answer(status)).verdict).toBe('retry');
+		expect(judgeWorkerRefusal(answer(status), EXPECTED).verdict).toBe('retry');
+	});
+});
+
+describe('credentialsProblem', () => {
+	const ID = '00000000000000000000000000000000.access';
+	const SECRET = 'f'.repeat(64);
+
+	it('accepts a Client ID and a Client Secret that a header can carry', () => {
+		expect(credentialsProblem(ID, SECRET)).toBeNull();
+	});
+
+	it.each([
+		['no Client ID', '', SECRET],
+		['no Client Secret', ID, ''],
+		['a Client ID with a line feed', `${ID}\n`, SECRET],
+		['a Client ID with a space', `${ID} `, SECRET],
+		['a Client ID with a NUL', `${ID}\0`, SECRET],
+		['a Client Secret with a carriage return', ID, `${SECRET}\rFAKE`],
+		['a Client Secret with a line feed', ID, `${SECRET}\nFAKE`],
+		['a Client Secret with a NUL', ID, `${SECRET}\0FAKE`],
+		['a Client Secret with a space', ID, `${SECRET} FAKE`],
+		['a Client Secret with a non-ASCII letter', ID, `${SECRET}\u00e9`]
+	])('refuses %s with a fixed message that names neither value', (_, id, secret) => {
+		const message = credentialsProblem(id, secret);
+		expect(message).toMatch(/^ACCESS_EXPORT_CLIENT_/);
+		expect(message).not.toContain(SECRET);
+		expect(message).not.toContain(ID);
+		expect(message).not.toContain('FAKE');
+	});
+});
+
+describe('describeFetchError', () => {
+	it("names a header value fetch refuses by the error's name, as permanent, without its message", async () => {
+		const error = await fetch('https://example.invalid/', {
+			headers: { 'x-fictional': 'a\nFAKE-SECRET' }
+		}).catch((/** @type {unknown} */ e) => e);
+		const described = describeFetchError(error);
+		expect(described).toEqual({ error: 'TypeError', permanent: true });
+		expect(JSON.stringify(described)).not.toContain('FAKE-SECRET');
+	});
+
+	it("names a network failure by its cause's code, as not permanent", () => {
+		const error = new TypeError('fetch failed FAKE-SECRET', {
+			cause: Object.assign(new Error('FAKE-SECRET'), { code: 'ECONNRESET' })
+		});
+		expect(describeFetchError(error)).toEqual({ error: 'ECONNRESET', permanent: false });
+	});
+
+	it("names a network failure with no code by its cause's name", () => {
+		const error = new TypeError('fetch failed', { cause: new Error('FAKE-SECRET') });
+		expect(describeFetchError(error)).toEqual({ error: 'Error', permanent: false });
+	});
+
+	it('names a timeout by its name, as not permanent', () => {
+		const error = new DOMException('FAKE-SECRET', 'TimeoutError');
+		expect(describeFetchError(error)).toEqual({ error: 'TimeoutError', permanent: false });
+	});
+
+	it('names anything else as an unknown error', () => {
+		expect(describeFetchError('FAKE-SECRET')).toEqual({ error: 'unknown error', permanent: false });
 	});
 });
 
@@ -226,6 +308,19 @@ describe('runExportChecks', () => {
 		);
 		expect(passed).toBe(true);
 		expect(attempts.get(`service token /api/${API_VERSION}/export`)).toBe(2);
+	});
+
+	it('fails a request fetch refused to send at once, without retrying it', async () => {
+		const { passed, errors, attempts } = await run((path, credentials) =>
+			credentials !== 'none' && path === `/api/${API_VERSION}/export`
+				? { ...answer(0), error: 'TypeError', permanent: true }
+				: healthy(path, credentials)
+		);
+		expect(passed).toBe(false);
+		expect(attempts.get(`service token /api/${API_VERSION}/export`)).toBe(1);
+		expect(errors).toEqual([
+			`::error::Failed: GET /api/${API_VERSION}/export with the service token got no request was sent (TypeError).`
+		]);
 	});
 
 	it('gives up on a path that keeps failing after the deadline', async () => {

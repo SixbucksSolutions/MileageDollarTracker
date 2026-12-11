@@ -15,7 +15,7 @@ const RETRY_STATUSES = new Set([404, 500, 502, 503, 504, 520, 521, 522, 523, 524
  * Returns { verdict, reason }, where verdict is "pass", "fail" or "retry".
  * Only an https redirect to the Access team domain passes.
  *
- * @param {{ status: number, location: string | null, contentType?: string | null, body: string, error?: string }} result
+ * @param {{ status: number, location: string | null, contentType?: string | null, cacheControl?: string | null, body: string, error?: string }} result
  *   The answer; status 0 means the request itself failed.
  * @param {{ origin: string, teamDomain: string }} expected
  * @returns {{ verdict: 'pass' | 'fail' | 'retry', reason: string }}
@@ -73,14 +73,16 @@ export function judge(result, { origin, teamDomain }) {
 
 /**
  * Whether the answer is the refusal that src/lib/server/access.ts sends: status 403 with the
- * plain-text body "Forbidden". scripts/export-check-verdict.js uses it too.
+ * plain-text body "Forbidden" and `Cache-Control: no-store`. scripts/export-check-verdict.js uses
+ * it too.
  *
- * @param {{ status: number, contentType?: string | null, body: string }} result
+ * @param {{ status: number, contentType?: string | null, cacheControl?: string | null, body: string }} result
  */
 export function isWorkerRefusal(result) {
 	return (
 		result.status === 403 &&
 		result.body === 'Forbidden' &&
-		(result.contentType ?? '').toLowerCase().startsWith('text/plain')
+		(result.contentType ?? '').toLowerCase().startsWith('text/plain') &&
+		(result.cacheControl ?? '').toLowerCase().includes('no-store')
 	);
 }
