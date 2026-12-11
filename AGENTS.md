@@ -107,8 +107,8 @@ either.
   host or the laptop. The account id is not secret and SHOULD be the repository variable
   `CLOUDFLARE_ACCOUNT_ID`. Repository copies of the token or of `ACCESS_ALLOWED_EMAIL`, if any
   remain before card #60 deletes them, MUST NOT be read by any workflow.
-- **Every job that reads `CLOUDFLARE_API_TOKEN`, `ACCESS_ALLOWED_EMAIL` or `ACCESS_EXPORT_CLIENT_SECRET` MUST name
-  `environment: production`**, so that GitHub gives the secrets only to a run from `main`, and
+- **Every job that reads `CLOUDFLARE_API_TOKEN`, `ACCESS_ALLOWED_EMAIL`, `ACCESS_EXPORT_CLIENT_ID` or
+  `ACCESS_EXPORT_CLIENT_SECRET` MUST name `environment: production`**, so that GitHub gives the secrets only to a run from `main`, and
   no other job SHOULD name it. `ci.yml` MUST NOT read either secret. A workflow's own
   `github.ref` check SHOULD stay, because it keeps a dispatch from another branch skipped rather
   than failed by the environment's branch policy, but it is not the boundary, because a branch
@@ -117,8 +117,9 @@ either.
   Its Client Secret MUST live only in the `production` environment's secret
   `ACCESS_EXPORT_CLIENT_SECRET` and wherever Terry's own script runs, and MUST NOT be stored on
   the agentspace host; an agent MUST NOT ask for it. The token MUST reach only the export's
-  resources, in Access and in the Worker. Its Client ID is the repository variable
-  `ACCESS_EXPORT_CLIENT_ID`. Terry keeps his own copy of both in Bitwarden, in the note "Mileage
+  resources, in Access and in the Worker. Its Client ID is the `production` environment's secret
+  `ACCESS_EXPORT_CLIENT_ID`, not a repository variable, so that GitHub masks it, and it MUST NOT
+  appear in a public log (architect, 2026-12-11, during #76). Terry keeps his own copy of both in Bitwarden, in the note "Mileage
   Dollar Tracker Export Client ID/Secret" (Terry, 2026-12-11), and asked agents to remind him of
   that when he needs them, such as for the token's renewal before December 11, 2027 (#81).
 - **A backup or an export MUST NOT reach GitHub**: not the repository, a workflow's log, an
