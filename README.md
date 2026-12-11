@@ -702,10 +702,11 @@ because it names the `production` environment. Its steps, each a command of
    and checks its format, canonical form and checksum with `parseBackup`.
 2. Deletes a scratch database left by an earlier run, then creates the D1 database
    `mileage-dollar-tracker-restore-drill`.
-3. Applies the migrations up to the backup's schema version, and no later one. It writes the
-   backup's `restoreStatements` to SQL files in its temporary directory and loads them with
-   `cf d1 migrations apply --dir`, dumps the scratch database with the backup's own reader, and
-   requires the two checksums to match.
+3. Applies the migrations up to the backup's schema version, and no later one. It builds the
+   backup's `restoreStatements` in memory, in batches of at most 100 statements and 64 KiB, and
+   POSTs each batch to D1's query API, which runs it as one batch; any failed batch fails the
+   drill. It then dumps the scratch database with the backup's own reader, and requires the two
+   checksums to match.
 4. Always deletes the scratch database by the id that step 2 returned, and checks it is gone. Then
    it deletes its temporary directory, which holds the backup and every file made from it, and
    npm's debug logs.
@@ -721,7 +722,7 @@ Downloaded it (5120 bytes). It is at schema version 6, and its checksum matches 
   schema_version: 6 rows
 Created the scratch database mileage-dollar-tracker-restore-drill, id 00000000-0000-4000-8000-000000000000.
 Applied migrations 1 to 6 to the scratch database.
-Loaded 10 rows from 1 file of at most 100 statements.
+Loaded 10 rows in 1 batch of at most 100 statements.
 Dumped the scratch database. Its tables:
   flights: 2 rows
   pqp_activity: 2 rows
@@ -737,14 +738,22 @@ The drill keeps AGENTS.md's Privacy rules:
   backup's name and age, its schema version, each table's name and row count, whether the
   checksums match, and the scratch database's id, which is not secret. Table names are the
   schema's, which is in this repository, not data. Every `cf` call's output goes to a pipe and is
-  never printed, because a failed query can echo the statements it ran; a failure prints a fixed
-  message and at most an HTTP status. On a mismatch it names only the tables whose checksums
+  never printed, because a failed query can echo the statements it ran, and nor are a load
+  request's body, its answer's body or the API's error message; a failure prints a fixed message
+  and at most an HTTP status and, for the load, the batch's number. On a mismatch it names only the tables whose checksums
   differ. The job uses no artifact and no cache of any kind.
 - **The backup's rows MUST NOT be passed on any command line**, where the runner's process list, a
-  wrapper's log or an error that echoes its arguments could keep them. They reach `cf` only as
-  files in the drill's temporary directory, mode 0700 with files 0600. The drill runs `cf` from
-  `node_modules` with node directly, never through `npx`, whose debug log in `~/.npm/_logs` records
-  every command line. `cf` 1.0.0 writes no file of its own.
+  wrapper's log or an error that echoes its arguments could keep them, and MUST NOT be written to
+  any file but the downloaded backup. They reach D1 only in the bodies of POSTs to its query API,
+  built in memory, with the token only in the `Authorization` header and never in a URL. `cf`
+  never carries them. The drill runs `cf` from `node_modules` with node directly, never through
+  `npx`, whose debug log in `~/.npm/_logs` records every command line. `cf` 1.0.0 writes no file of
+  its own.
+- **Each load request MUST stay inside D1's limits**
+  ([D1 limits](https://developers.cloudflare.com/d1/platform/limits/)): a statement is at most
+  100,000 bytes, and a request to the Cloudflare API must resolve in 30 seconds, for a whole batch.
+  The drill sends at most 100 statements and 64 KiB in one request, so that a batch is under
+  100,000 bytes even if counted as one statement, and gives up on a request after 25 seconds.
 - **The scratch database MUST NOT be the production one.** Before each step that writes or deletes,
   the drill checks that its target's id is not the production database's id in
   `cloudflare.config.ts`, and that the database with that id is named
@@ -753,9 +762,12 @@ The drill keeps AGENTS.md's Privacy rules:
   when there is none. The leftover delete before the create, which has to find the leftover by
   name, deletes nothing if its id is the production id or if more than one database has that name.
 
-`scripts/restore-drill.spec.ts` runs every step against a fake `cf` and a fictional backup made by
-`backup.ts`. It checks that no value from the backup reaches the output, even when a fake `cf`
-error echoes the statements, and that none is in any spawned command's arguments.
+`scripts/restore-drill.spec.ts` runs every step against a fake `cf`, a fake `fetch` and a fictional
+backup made by `backup.ts`, which holds a distinctive marker of each storage class: TEXT, INTEGER,
+REAL and BLOB. It checks that no value from the backup reaches the output, even when a fake error
+echoes the statements, and that none is in any spawned command's arguments or any request's URL;
+that the token is only ever in the `Authorization` header; and that a failed, unsuccessful or
+timed-out load request fails the drill, and a load aimed at the production id sends nothing.
 
 ### The airport table
 

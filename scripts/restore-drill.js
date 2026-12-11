@@ -25,28 +25,28 @@
 //     error, which can quote the SQL it ran. A failure prints a fixed message, plus the HTTP status
 //     when cf's error names a standard one. An error it did not expect prints only its class and
 //     code, because a message such as JSON.parse's can quote the text it read.
-//   - The backup's rows MUST NOT be passed on any command line, where a process list, a wrapper's
-//     log (npm writes every npx command line to ~/.npm/_logs) or an error that echoes its
-//     arguments could keep them. The rows go to cf only as SQL files in DIR/load (the directory
-//     0700, the files 0600), applied with `cf d1 migrations apply --dir`, which sends each file as
-//     one D1 query. Every other cf call carries only ids, names, flags, paths and SELECTs of the
-//     schema's table and column names. The workflow deletes DIR whatever happens.
-//   - The scratch database MUST NOT be the production one. Every command that writes or deletes
-//     checks first that its target's id is not the production database's id in
-//     cloudflare.config.ts, that the name it uses is not the production database's name, and that
-//     the database with that id is named mileage-dollar-tracker-restore-drill. `delete` deletes
-//     only by the id that `create` returned, never by a name lookup, and deletes nothing without
-//     one. `create` finds a leftover by name, so it deletes nothing if the leftover's id is the
-//     production id or if more than one database has the scratch name.
+//   - The backup's rows MUST NOT be passed on any command line, where a process list, a
+//     wrapper's log (npm writes every npx command line to ~/.npm/_logs) or an error that echoes its
+//     arguments could keep them, and MUST NOT be written to any file but the downloaded backup.
+//     They go to D1 only in the bodies of POSTs to its query API, built in memory, with the token
+//     only in the Authorization header (loadBatches). Every cf call carries only ids, names,
+//     flags, paths and SELECTs of the schema's table and column names. The workflow deletes DIR
+//     whatever happens.
+//   - A load request's body, its answer's body and the API's error messages MUST NOT be printed.
+//     A failed request prints a fixed message with the batch's number and the HTTP status, and its
+//     answer's body is cancelled unread.
 //   - It runs cf from this repository's node_modules with node directly, as scripts/db-migrate.js
 //     does, never through npx or npm, so no wrapper logs its arguments and nothing is fetched.
 //     cf 1.0.0 writes no file of its own, under $HOME, the XDG directories, $TMPDIR or the
 //     working directory, on success or error (checked against a local fake API, 2026-12-11).
 //
-// cf 1.0.0 percent-encodes the `/` in an object's name for `cf r2 objects get`, which its own
-// help says the API refuses, so `fetch` downloads the backup with one GET to the R2 objects API,
-// with the slash kept, the token in the Authorization header and the body written straight to
-// DIR/backup.json. Everything else goes through cf.
+// Two calls go to the Cloudflare API with fetch() instead of cf, both with the token only in the
+// Authorization header and `redirect: 'error'`:
+//   - The download. cf 1.0.0 percent-encodes the `/` in an object's name for `cf r2 objects get`,
+//     which its own help says the API refuses, so `fetch` makes one GET to the R2 objects API, with
+//     the slash kept, and writes the body straight to DIR/backup.json.
+//   - The load. cf 1.0.0 takes SQL for `d1 query` only on its command line, so `restore` POSTs
+//     each batch to D1's query API (loadBatches).
 import { spawnSync } from 'node:child_process';
 import {
 	appendFileSync,
@@ -86,16 +86,24 @@ export const MAX_AGE_MS = 2 * 24 * 60 * 60 * 1000;
 const MAX_FUTURE_MS = 5 * 60 * 1000;
 
 /**
- * At most this many statements go in one load file. cf sends each file as one D1 query, which D1
- * runs as one batch, and a few hundred rows need only a few files.
+ * At most this many statements go in one POST to D1's query API, which runs them as one batch. D1
+ * documents no limit on a batch's statements over its API; a few hundred rows need only a few.
  */
 export const MAX_BATCH_STATEMENTS = 100;
 
 /**
- * At most this many bytes of SQL go in one load file. D1 refuses a query over 100 KB, so a file and
- * the line cf adds to record it stay well under that.
+ * At most this many bytes of SQL go in one POST. D1 refuses a statement over 100,000 bytes
+ * (https://developers.cloudflare.com/d1/platform/limits/), and documents no limit on a request's
+ * body, so a whole batch stays under 100,000 bytes even if D1 counted it as one statement.
  */
 export const MAX_BATCH_BYTES = 64 * 1024;
+
+/**
+ * How long one POST of a batch MAY take. A request to the Cloudflare API must resolve in 30
+ * seconds, which for D1 covers a whole batch (https://developers.cloudflare.com/d1/platform/limits/,
+ * footnote 3), so the drill gives up a little sooner and fails.
+ */
+export const BATCH_TIMEOUT_MS = 25_000;
 
 /** cf's list commands are asked for this many items, and fail closed if a page is full. */
 const LIST_PAGE = 100;
@@ -104,7 +112,11 @@ const MAX_OBJECT_PAGES = 10;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-const migrationsDir = fileURLToPath(new URL('../migrations/', import.meta.url));
+/** This repository's migrations. */
+export const MIGRATIONS_DIR = fileURLToPath(new URL('../migrations/', import.meta.url));
+
+/** The migrations the drill uses: MIGRATIONS_DIR, unless a caller of `run`, such as the spec, gives another. */
+let migrationsDir = MIGRATIONS_DIR;
 
 /** How the drill runs cf: node, and the cf in this repository's node_modules. */
 export const CF_COMMAND = Object.freeze([
@@ -350,11 +362,11 @@ export function formatAge(ms) {
 }
 
 /**
- * Splits statements into load files of at most MAX_BATCH_STATEMENTS statements and MAX_BATCH_BYTES
+ * Splits statements into batches of at most MAX_BATCH_STATEMENTS statements and MAX_BATCH_BYTES
  * bytes each, in order, each statement ending in `;` and a newline. It throws if one statement alone
  * is too large, without quoting it.
  * @param {string[]} statements
- * @returns {string[]} Each file's text.
+ * @returns {string[]} Each batch's SQL.
  */
 export function chunkStatements(statements) {
 	/** @type {string[]} */
@@ -492,6 +504,98 @@ function listBackupNames(bucket) {
 	throw new DrillError(`${what} gave more pages than expected.`);
 }
 
+/** The Cloudflare API's base URL. */
+const API = 'https://api.cloudflare.com/client/v4';
+
+/**
+ * The account id and token from the environment, checked. The token MUST go only in an
+ * Authorization header, never in a URL, an argument or the output.
+ */
+function apiCredentials() {
+	const account = process.env.CLOUDFLARE_ACCOUNT_ID ?? '';
+	const token = process.env.CLOUDFLARE_API_TOKEN ?? '';
+	if (!/^[0-9a-f]{32}$/.test(account)) {
+		throw new DrillError('CLOUDFLARE_ACCOUNT_ID is not a 32-character hex account id.');
+	}
+	if (token === '') throw new DrillError('The CLOUDFLARE_API_TOKEN secret is not set.');
+	return { account, token };
+}
+
+/**
+ * An HTTP status for a message: the code, and its standard text if STATUS_TEXTS has it.
+ * @param {number} status
+ */
+function httpStatus(status) {
+	const text = STATUS_TEXTS.get(String(status));
+	return `HTTP ${status}${text ? ` ${text}` : ''}`;
+}
+
+/**
+ * Loads batches of SQL into the scratch database, one POST each to D1's query API, in order. D1
+ * runs a request's statements as one batch, in one transaction, so a failed batch changes nothing,
+ * and any failed batch fails the drill. Right before the first POST it checks the target again:
+ * that `id` is the id the create step returned, which the caller passes as `createdId`, that it is
+ * not the production id, and that cf reads it as the scratch database. A request's body, its
+ * answer's body and the API's error messages are never printed; an answer counts as success only
+ * when it is HTTP 2xx and its JSON says `success: true` for the request and for every statement.
+ * @param {string} id
+ * @param {string} createdId
+ * @param {string[]} batches
+ * @param {{ name: string, id: string }} production
+ */
+export async function loadBatches(id, createdId, batches, production) {
+	if (id !== createdId) {
+		throw new DrillError(
+			'The load target is not the database the create step returned. Nothing is sent.'
+		);
+	}
+	checkScratchTarget({ id }, production, false);
+	const { account, token } = apiCredentials();
+	guardScratch(id, production);
+	const url = `${API}/accounts/${account}/d1/database/${id}/query`;
+	for (const [index, sql] of batches.entries()) {
+		const what = `Loading batch ${index + 1} of ${batches.length} into the scratch database`;
+		let response;
+		try {
+			response = await fetch(url, {
+				method: 'POST',
+				headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+				body: JSON.stringify({ sql }),
+				redirect: 'error',
+				signal: AbortSignal.timeout(BATCH_TIMEOUT_MS)
+			});
+		} catch (error) {
+			throw new DrillError(
+				error instanceof Error && error.name === 'TimeoutError'
+					? `${what} timed out after ${BATCH_TIMEOUT_MS / 1000} seconds.`
+					: `${what} failed before an answer came.`
+			);
+		}
+		if (!response.ok) {
+			// The body is not read: the API's error can quote the SQL it ran.
+			await response.body?.cancel();
+			throw new DrillError(`${what} failed with ${httpStatus(response.status)}.`);
+		}
+		/** @type {unknown} */
+		let answer;
+		try {
+			answer = await response.json();
+		} catch {
+			throw new DrillError(
+				`${what} gave an answer that is not JSON (${httpStatus(response.status)}).`
+			);
+		}
+		const results = isRecord(answer) && answer.success === true ? arrayOf(answer.result) : null;
+		if (
+			results === null ||
+			results.length === 0 ||
+			!results.every((result) => isRecord(result) && result.success === true)
+		) {
+			throw new DrillError(`${what} gave an unsuccessful answer (${httpStatus(response.status)}).`);
+		}
+	}
+}
+
 /**
  * Downloads one object from the bucket to a file, with the token from the environment.
  * @param {string} bucket
@@ -499,15 +603,10 @@ function listBackupNames(bucket) {
  * @param {string} file
  */
 async function downloadBackup(bucket, key, file) {
-	const account = process.env.CLOUDFLARE_ACCOUNT_ID ?? '';
-	const token = process.env.CLOUDFLARE_API_TOKEN ?? '';
-	if (!/^[0-9a-f]{32}$/.test(account)) {
-		throw new DrillError('CLOUDFLARE_ACCOUNT_ID is not a 32-character hex account id.');
-	}
-	if (token === '') throw new DrillError('The CLOUDFLARE_API_TOKEN secret is not set.');
+	const { account, token } = apiCredentials();
 	// The key's slash is kept, as the API requires; its other characters need no escaping, because
 	// backupTime has checked that it is the prefix, digits, letters, dashes and `.json`.
-	const url = `https://api.cloudflare.com/client/v4/accounts/${account}/r2/buckets/${bucket}/objects/${key}`;
+	const url = `${API}/accounts/${account}/r2/buckets/${bucket}/objects/${key}`;
 	let response;
 	try {
 		response = await fetch(url, {
@@ -644,7 +743,11 @@ export async function createStep() {
  */
 export async function restoreStep(dir, id) {
 	if (!dir || !id) throw new DrillError('Usage: node scripts/restore-drill.js restore DIR ID');
+	// The id the create step returned, which the workflow passes in. It is kept apart from `id` so
+	// that loadBatches can check, right before its first POST, that its target is still this one.
+	const createdId = id;
 	const production = productionDatabase();
+	apiCredentials();
 	const backup = await readDownloaded(dir);
 	const version = backup.content.schemaVersion;
 	const files = migrationsThrough(version);
@@ -678,39 +781,12 @@ export async function restoreStep(dir, id) {
 		);
 	}
 
-	// The rows go to cf only in files, never on its command line. `migrations apply` sends each file
-	// as one D1 query and records its name in d1_migrations, which no backup or dump includes.
-	const loads = chunkStatements(restoreStatements(backup.content));
+	// The rows go to D1 only in the bodies of POSTs, never on a command line or in a file.
+	const batches = chunkStatements(restoreStatements(backup.content));
 	const rows = backup.content.tables.reduce((sum, table) => sum + table.rows.length, 0);
-	const load = join(dir, 'load');
-	rmSync(load, { recursive: true, force: true });
-	mkdirSync(load, { recursive: true, mode: 0o700 });
-	const names = loads.map((_, index) => `load-${String(index + 1).padStart(4, '0')}.sql`);
-	loads.forEach((text, index) => writeFileSync(join(load, names[index]), text, { mode: 0o600 }));
-	const what = 'Loading the backup into the scratch database';
-	let answer;
-	try {
-		answer = cf(['d1', 'migrations', 'apply', id, '--dir', load], what).stdout;
-	} finally {
-		rmSync(load, { recursive: true, force: true });
-	}
-	const applied = arrayOf(json(answer, what));
-	// cf prints one `{ name, status }` per file it applied, with status ✅ for success.
-	if (
-		applied === null ||
-		applied.length !== names.length ||
-		!applied.every(
-			(item, index) =>
-				isRecord(item) &&
-				item.name === names[index] &&
-				typeof item.status === 'string' &&
-				item.status.startsWith('\u2705')
-		)
-	) {
-		throw new DrillError(`${what} did not apply every load file.`);
-	}
+	await loadBatches(id, createdId, batches, production);
 	console.log(
-		`Loaded ${count(rows, 'row')} from ${count(loads.length, 'file')} of at most ${MAX_BATCH_STATEMENTS} statements.`
+		`Loaded ${count(rows, 'row')} in ${count(batches.length, 'batch')} of at most ${MAX_BATCH_STATEMENTS} statements.`
 	);
 
 	const dumped = await readBackupContent(db);
@@ -771,14 +847,16 @@ async function main([command, ...args]) {
 
 /**
  * Runs one command and returns its exit code, printing a failure only as described at the top. A
- * caller MAY give another `cfCommand`; the spec does, to run a fake cf. The workflow runs this file
- * directly, which always uses CF_COMMAND.
+ * caller MAY give another `cfCommand` and `migrationsDir`; the spec does, to run a fake cf and a
+ * fictional migration. The workflow runs this file directly, which always uses CF_COMMAND and
+ * MIGRATIONS_DIR.
  * @param {string[]} argv
- * @param {{ cfCommand?: readonly string[] }} [options]
+ * @param {{ cfCommand?: readonly string[], migrationsDir?: string }} [options]
  * @returns {Promise<number>}
  */
 export async function run(argv, options = {}) {
 	cfCommand = [...(options.cfCommand ?? CF_COMMAND)];
+	migrationsDir = options.migrationsDir ?? MIGRATIONS_DIR;
 	try {
 		await main(argv);
 		return 0;

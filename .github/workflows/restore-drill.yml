@@ -15,11 +15,12 @@
 #      mileage-dollar-tracker-restore-drill and passes its id on as the step output "id".
 #   3. "restore" applies the migrations from 1 up to the backup's schema version, and no later
 #      one, to the scratch database, from a copy of those files. It checks that the scratch
-#      database then has the backup's tables and columns. It writes restoreStatements to SQL files
-#      of at most 100 statements and 64 KiB in $RUNNER_TEMP/restore-drill/load, and loads them with
-#      "cf d1 migrations apply --dir", which sends each file as one D1 query. It dumps the scratch
-#      database with the backup's own reader (readBackupContent), and fails unless the checksums
-#      match, naming any table that differs.
+#      database then has the backup's tables and columns. It builds restoreStatements in memory, in
+#      batches of at most 100 statements and 64 KiB, and POSTs each batch to D1's query API with
+#      fetch, the token only in the Authorization header. D1 runs each request's statements as one
+#      batch, and any failed batch fails the drill. It dumps the scratch database with the
+#      backup's own reader (readBackupContent), and fails unless the checksums match, naming any
+#      table that differs.
 #   4. "delete", always, deletes the scratch database by the id from step 2, and checks it is gone.
 #   5. Always, deletes $RUNNER_TEMP/restore-drill, which holds the backup and every file the drill
 #      makes from it, and npm's debug logs in $HOME/.npm/_logs.
@@ -47,11 +48,13 @@
 #     backup and the files made from it live only in $RUNNER_TEMP/restore-drill, and the last step
 #     deletes it whatever happened before. No step MAY use "set -x".
 #   - The backup's rows MUST NOT be passed on any command line, where the runner's process list, a
-#     wrapper's log or an error that echoes its arguments could keep them. They reach cf only as
-#     files in $RUNNER_TEMP/restore-drill/load, the directory mode 0700 and the files 0600. cf
-#     1.0.0 writes no file of its own. npm is never run with them: cf runs with node directly, and
-#     npm_config_logs_max is 0 besides, so npm's debug log, which records each command line, is
-#     not written, and the last step deletes $HOME/.npm/_logs anyway.
+#     wrapper's log or an error that echoes its arguments could keep them, and MUST NOT be written
+#     to any file but the downloaded backup. They reach D1 only in the bodies of the restore step's
+#     POSTs to its query API, which are never printed, nor are the answers' bodies or the API's
+#     error messages. cf never carries them, and 1.0.0 writes no file of its own. cf runs with
+#     node directly, not npx, and npm_config_logs_max is 0 besides, so npm's debug log, which
+#     records each command line, is not written, and the last step deletes $HOME/.npm/_logs
+#     anyway.
 #   - The scratch database MUST NOT be the production one. Every step that writes or deletes
 #     first checks that its target's id is not the production id in cloudflare.config.ts and that
 #     the database with that id is named mileage-dollar-tracker-restore-drill. Step 4 deletes only

@@ -1,13 +1,16 @@
-// Runs scripts/restore-drill.js end to end against a fake `npx --no cf` and a fake `fetch`, with a
-// fictional backup that the merged backup.ts made from Miniflare's D1. The fake keeps each D1
-// database in a real SQLite file (node:sqlite), and R2's objects in files, so the drill migrates,
-// loads and dumps real tables. Every value is fictional.
+// Runs scripts/restore-drill.js end to end against a fake cf and a fake `fetch`, with a fictional
+// backup that the merged backup.ts made from Miniflare's D1. The fakes keep each D1 database in a
+// real SQLite file (node:sqlite), and R2's objects in files, so the drill migrates, loads and dumps
+// real tables. The drill runs with the repository's migrations plus a fictional 0007, which adds a
+// table that holds a REAL and a BLOB, which no real column can. Every value is fictional.
 import { spawnSync } from 'node:child_process';
 import {
 	chmodSync,
+	copyFileSync,
 	existsSync,
 	mkdirSync,
 	mkdtempSync,
+	readdirSync,
 	readFileSync,
 	rmSync,
 	writeFileSync
@@ -15,13 +18,15 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import config from '../cloudflare.config.ts';
 import { backupKey, serializeBackup, type BackupContent } from '../src/lib/server/backup-format.ts';
 import { readBackupContent } from '../src/lib/server/backup.ts';
 import { startTestDb, type TestDb } from '../src/lib/server/test-support/miniflare-d1.ts';
 import {
 	CF_COMMAND,
+	MIGRATIONS_DIR,
+	loadBatches,
 	MAX_BATCH_BYTES,
 	MAX_BATCH_STATEMENTS,
 	SCRATCH_NAME,
@@ -41,8 +46,8 @@ const TOKEN = 'fictional-token-value';
 
 // The fake cf, which the spec's runner gives `run` as its cfCommand. It logs each call's arguments
 // to $STATE/calls, and fails a call whose arguments contain a line of $STATE/fail, echoing those
-// arguments and the content of any --dir's files on stdout and stderr, as a real D1 error can quote
-// the SQL it ran. Any command it does not know fails.
+// arguments on stdout and stderr, as a real error can quote the SQL it ran. Any command it does not
+// know fails.
 const fakeCf = `import { appendFileSync, existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -56,10 +61,8 @@ const read = (name, fallback) => existsSync(join(state, name)) ? readFileSync(jo
 const flag = (name) => { const i = args.indexOf(name); return i < 0 ? undefined : args[i + 1]; };
 for (const prefix of read('fail', '').split('\\n')) {
 	if (prefix !== '' && line.includes(prefix)) {
-		const dir = flag('--dir');
-		const quoted = dir ? readdirSync(dir).map((f) => readFileSync(join(dir, f), 'utf8')).join('') : '';
-		console.log('Fictional API error for: ' + line + quoted);
-		console.error('Fictional API error for: ' + line + quoted);
+		console.log('Fictional API error for: ' + line);
+		console.error('Fictional API error for: ' + line);
 		console.error('│ 500 Internal Server Error');
 		process.exit(1);
 	}
@@ -96,23 +99,19 @@ if (a === 'd1' && b === 'list') {
 	const dir = flag('--dir');
 	db.exec('CREATE TABLE IF NOT EXISTS d1_migrations (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE, applied_at TEXT)');
 	const done = new Set(db.prepare('SELECT name FROM d1_migrations').all().map((row) => row.name));
-	const drop = read('drop', '');
 	const applied = [];
 	for (const file of readdirSync(dir).filter((f) => f.endsWith('.sql')).sort()) {
 		if (done.has(file)) continue;
-		const text = readFileSync(join(dir, file), 'utf8');
-		if (file.startsWith('load-')) {
-			appendFileSync(join(state, 'modes'), (statSync(dir).mode & 0o777).toString(8) + ' ' + (statSync(join(dir, file)).mode & 0o777).toString(8) + '\\n');
-			// The drill's load files: one statement per line. $STATE/drop names a value whose
-			// statement is silently skipped, so that a row does not restore.
-			db.exec(text.split('\\n').filter((l) => drop === '' || !l.includes(drop)).join('\\n'));
-		} else {
-			// Migrations are split as Miniflare's test database splits them, so that a table's SQL in
-			// sqlite_master matches the backup's.
-			for (const sql of statements(text)) db.prepare(sql).run();
-		}
+		// Split as Miniflare's test database splits them, so that a table's SQL in sqlite_master
+		// matches the backup's.
+		for (const sql of statements(readFileSync(join(dir, file), 'utf8'))) db.prepare(sql).run();
 		db.prepare('INSERT INTO d1_migrations (name) VALUES (?)').run(file);
 		applied.push({ name: file, status: '✅' });
+	}
+	// $STATE/renameOnApply renames the database to the production name once it is migrated, so
+	// that the check right before the first load finds it is no longer the scratch database.
+	if (existsSync(join(state, 'renameOnApply'))) {
+		save(registry().map((d) => (d.uuid === args[3] ? { ...d, name: 'mileage-dollar-tracker' } : d)));
 	}
 	out(applied);
 } else if (a === 'd1' && b === 'query') {
@@ -144,49 +143,99 @@ touch "$STATE/npx-called"
 exit 1
 `;
 
-// The fake fetch, loaded with --import. It answers only the R2 objects API's GET with the key's
-// slash kept and the fictional token, from the files the fake cf lists. If $STATE/fail has a line
-// "r2 get", it answers 500 with a body that quotes the object, as an error could.
-const fakeFetch = `import { existsSync, readFileSync } from 'node:fs';
+/** A fictional value of each storage class, distinctive enough that nothing else contains it. */
+const MARKERS = {
+	text: 'Fictional-text-marker-QX7',
+	integer: '731415926535',
+	real: '2718.28182845',
+	blob: 'DEADBEEFCAFEF00D'
+};
+
+/** A fictional marker in the fake D1's error messages. It MUST NOT reach the output. */
+const ERROR_MARKER = 'Fictional-error-marker-ZK9';
+
+// The fake fetch, loaded with --import. It logs each request's method, URL and Authorization
+// header to $STATE/fetches, and each D1 POST's body to $STATE/bodies, and answers only:
+//   - The R2 objects API's GET, with the key's slash kept and the fictional token, from the files
+//     the fake cf lists. If $STATE/fail has a line "r2 get", it answers 500 with a body that quotes
+//     the object, as an error could.
+//   - D1's query API's POST, with the fictional token and a JSON body {sql}, against the database's
+//     SQLite file, in one transaction. $STATE/drop names a value whose statement is silently
+//     skipped, so that a row does not restore. $STATE/postFail makes it fail as D1 can, with an
+//     error message that holds ERROR_MARKER and the SQL: "500" answers HTTP 500, "successFalse"
+//     answers 200 with success false but every statement's success true, "statementFalse" answers
+//     200 with one statement's success false, "timeout" throws the TimeoutError that
+//     AbortSignal.timeout raises, and "network" throws a TypeError that quotes the error.
+const fakeFetch = `import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 const state = process.env.STATE;
-globalThis.fetch = async (url, init) => {
-	const match = /^https:\\/\\/api\\.cloudflare\\.com\\/client\\/v4\\/accounts\\/${ACCOUNT}\\/r2\\/buckets\\/mileage-dollar-tracker-backups\\/objects\\/(backups\\/[^%]+)$/.exec(String(url));
-	if (!match || init?.headers?.Authorization !== 'Bearer ${TOKEN}') return new Response('{}', { status: 400 });
-	const file = join(state, 'r2', encodeURIComponent(match[1]));
-	if (!existsSync(file)) return new Response('{}', { status: 404 });
-	const body = readFileSync(file, 'utf8');
-	const failing = existsSync(join(state, 'fail')) && readFileSync(join(state, 'fail'), 'utf8').split('\\n').includes('r2 get');
-	return failing ? new Response('Fictional error quoting ' + body, { status: 500 }) : new Response(body);
+const read = (name) => existsSync(join(state, name)) ? readFileSync(join(state, name), 'utf8') : '';
+const json = (value, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'content-type': 'application/json' } });
+globalThis.fetch = async (url, init = {}) => {
+	const headers = init.headers ?? {};
+	appendFileSync(join(state, 'fetches'), JSON.stringify({ method: init.method ?? 'GET', url: String(url), authorization: headers.Authorization ?? null }) + '\\n');
+	if (headers.Authorization !== 'Bearer ${TOKEN}' || init.redirect !== 'error') return json({ success: false }, 400);
+	const r2 = /^https:\\/\\/api\\.cloudflare\\.com\\/client\\/v4\\/accounts\\/${ACCOUNT}\\/r2\\/buckets\\/mileage-dollar-tracker-backups\\/objects\\/(backups\\/[^%]+)$/.exec(String(url));
+	if (r2 && (init.method ?? 'GET') === 'GET') {
+		const file = join(state, 'r2', encodeURIComponent(r2[1]));
+		if (!existsSync(file)) return new Response('{}', { status: 404 });
+		const body = readFileSync(file, 'utf8');
+		return read('fail').split('\\n').includes('r2 get') ? new Response('Fictional error quoting ' + body, { status: 500 }) : new Response(body);
+	}
+	const d1 = /^https:\\/\\/api\\.cloudflare\\.com\\/client\\/v4\\/accounts\\/${ACCOUNT}\\/d1\\/database\\/([0-9a-f-]{36})\\/query$/.exec(String(url));
+	if (!d1 || init.method !== 'POST' || headers['Content-Type'] !== 'application/json') return json({ success: false }, 400);
+	if (!JSON.parse(read('d1.json') || '[]').some((db) => db.uuid === d1[1])) return json({ success: false }, 404);
+	const { sql } = JSON.parse(init.body);
+	appendFileSync(join(state, 'bodies'), init.body + '\\n');
+	const error = { code: 7500, message: '${ERROR_MARKER} near: ' + sql };
+	const fail = read('postFail').trim();
+	if (fail === '500') return json({ success: false, errors: [error], messages: [], result: null }, 500);
+	if (fail === 'successFalse') return json({ success: false, errors: [error], messages: [], result: [{ results: [], success: true, meta: {} }] });
+	if (fail === 'network') throw new TypeError('fetch failed: ' + error.message);
+	if (fail === 'timeout') throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+	if (fail === 'statementFalse') return json({ success: true, errors: [], messages: [], result: [{ success: false, error: error.message }] });
+	const drop = read('drop');
+	const db = new DatabaseSync(join(state, 'db-' + d1[1] + '.sqlite'));
+	try {
+		db.exec('BEGIN');
+		db.exec(sql.split('\\n').filter((line) => drop === '' || !line.includes(drop)).join('\\n'));
+		db.exec('COMMIT');
+	} catch {
+		db.exec('ROLLBACK');
+		return json({ success: false, errors: [error], messages: [], result: null }, 400);
+	} finally {
+		db.close();
+	}
+	return json({ success: true, errors: [], messages: [], result: [{ results: [], success: true, meta: {} }] });
 };
 `;
 
 /**
- * Values from inside the fictional backup's rows, as SQL would quote them. None MAY appear in any
- * spawned command's arguments. The airport codes are quoted, because the dump's SELECTs say ORDER.
+ * Values from inside the fictional backup's rows: the four markers, the fictional amounts, which
+ * are long enough that nothing else holds them, and the rows' text, airport codes, dates and ids.
+ * The fixture leaves every other column NULL or a 0 or 1 flag. None MAY appear in any spawned
+ * command's arguments, any fetch URL or the output; they MAY appear only in a POST's body.
  */
 const ROW_VALUES = [
+	...Object.values(MARKERS),
 	'Fictional',
-	'quoted',
-	"'SFO'",
-	"'ORD'",
-	"'NRT'",
+	'QQQ',
+	'ZZZ',
 	'2099-0',
 	'00000000-0000-4000',
-	'23456'
+	'86753091',
+	'7654321',
+	'4815162',
+	'3141592'
 ];
 
 /** Values from inside the fictional backup, and the token. None MAY appear in the drill's output. */
 const SECRETS = [
-	'Fictional',
+	...ROW_VALUES,
+	ERROR_MARKER,
 	'quoted',
-	'SFO',
-	'ORD',
-	'NRT',
 	'2099-',
-	'00000000-0000-4000',
-	'23456',
-	'2345',
 	'INSERT',
 	'VALUES',
 	'SELECT',
@@ -195,6 +244,11 @@ const SECRETS = [
 
 let testDb: TestDb | undefined;
 let content: BackupContent;
+/** The repository's migrations plus the fictional 0007. */
+let migrations = '';
+
+/** The fictional table of 0007: a column of each storage class, with no type check. */
+const MARKERS_TABLE = 'CREATE TABLE zz_markers (n INTEGER, r REAL, b BLOB, t TEXT)';
 const dirs: string[] = [];
 
 beforeAll(async () => {
@@ -202,32 +256,49 @@ beforeAll(async () => {
 	const db = testDb.db;
 	await db.batch([
 		db.prepare(
-			`INSERT INTO flights (uuid, departure_date, origin, destination, flight_number, cabin,
-				fare_class, price_cents, pqp, pqf, created_at, updated_at)
-			VALUES ('00000000-0000-4000-8000-00000000000b', '2099-01-01', 'SFO', 'ORD', 1234,
-				'economy', 'K', 23456, 2345, 1, '2099-01-01 09:00:00', '2099-01-02 10:00:00')`
+			`INSERT INTO flights (uuid, departure_date, origin, destination, operating_carrier,
+				marketing_carrier, currency, price_cents, pqp, pqf, created_at, updated_at)
+			VALUES ('00000000-0000-4000-8000-00000000000b', '2099-01-01', 'QQQ', 'ZZZ', NULL, NULL,
+				NULL, 86753091, 4815162, 1, '2099-01-01 09:00:00', '2099-01-02 10:00:00')`
 		),
 		db.prepare(
 			`INSERT INTO flights (uuid, departure_date, origin, destination, operating_carrier,
 				marketing_carrier, currency, pqp, pqf, created_at, updated_at)
-			VALUES ('00000000-0000-4000-8000-00000000000a', '2099-02-03', 'SFO', 'NRT', NULL, NULL,
-				NULL, 0, 0, '2099-02-03 00:00:00', '2099-02-03 00:00:00')`
+			VALUES ('00000000-0000-4000-8000-00000000000a', '2099-02-03', 'ZZZ', 'QQQ', NULL, NULL,
+				NULL, 7654321, 0, '2099-02-03 00:00:00', '2099-02-03 00:00:00')`
 		),
 		db.prepare(
 			`INSERT INTO pqp_activity (uuid, activity_date, description, pqp_tenths, pqf, created_at,
 				updated_at)
 			VALUES ('00000000-0000-4000-9000-000000000001', '2099-03-04',
-				'Fictional seat purchase, "quoted" and it''s fine', 125, 0, '2099-03-04 01:02:03',
+				'Fictional seat purchase, "quoted" and it''s fine', 3141592, 0, '2099-03-04 01:02:03',
 				'2099-03-04 01:02:03'),
-				('00000000-0000-4000-a000-000000000002', '2099-03-05', 'Fictional refund', -125, 0,
+				('00000000-0000-4000-a000-000000000002', '2099-03-05', 'Fictional refund', -3141592, 0,
 				'2099-03-05 01:02:03', '2099-03-05 01:02:03')`
 		)
 	]);
+	// The fictional migration 0007, as the fake cf will apply it to the scratch database.
+	await db.batch([
+		db.prepare(MARKERS_TABLE),
+		db.prepare(
+			`INSERT INTO zz_markers VALUES (${MARKERS.integer}, ${MARKERS.real}, X'${MARKERS.blob}', '${MARKERS.text}')`
+		),
+		db.prepare('INSERT INTO schema_version (version) VALUES (7)')
+	]);
 	content = await readBackupContent(db);
+	migrations = mkdtempSync(join(tmpdir(), 'restore-drill-migrations-'));
+	for (const file of readdirSync(MIGRATIONS_DIR)) {
+		copyFileSync(join(MIGRATIONS_DIR, file), join(migrations, file));
+	}
+	writeFileSync(
+		join(migrations, '0007_fictional_markers.sql'),
+		`${MARKERS_TABLE};\nINSERT INTO schema_version (version) VALUES (7);\n`
+	);
 });
 
 afterAll(async () => {
 	await testDb?.dispose();
+	if (migrations) rmSync(migrations, { recursive: true, force: true });
 });
 
 afterEach(() => {
@@ -243,8 +314,13 @@ interface Setup {
 
 /** A fresh fake: the two fakes, an empty bucket and no database. */
 function setUp(): Setup {
-	const dir = mkdtempSync(join(tmpdir(), 'restore-drill-'));
+	let dir = mkdtempSync(join(tmpdir(), 'restore-drill-'));
 	dirs.push(dir);
+	// The directory's random part MUST NOT spell a row value, or the argument checks would misfire.
+	while (ROW_VALUES.some((value) => dir.includes(value))) {
+		dir = mkdtempSync(join(tmpdir(), 'restore-drill-'));
+		dirs.push(dir);
+	}
 	const state = join(dir, 'state');
 	mkdirSync(join(state, 'r2'), { recursive: true });
 	writeFileSync(join(dir, 'npx'), tripwireNpx);
@@ -255,7 +331,7 @@ function setUp(): Setup {
 	writeFileSync(
 		join(dir, 'runner.mjs'),
 		`import { run } from ${JSON.stringify(pathToFileURL(script).href)};\n` +
-			`process.exitCode = await run(process.argv.slice(2), { cfCommand: [process.execPath, ${JSON.stringify(join(dir, 'fake-cf.mjs'))}] });\n`
+			`process.exitCode = await run(process.argv.slice(2), { cfCommand: [process.execPath, ${JSON.stringify(join(dir, 'fake-cf.mjs'))}], migrationsDir: ${JSON.stringify(migrations)} });\n`
 	);
 	writeFileSync(join(state, 'calls'), '');
 	writeFileSync(join(dir, 'output'), '');
@@ -294,17 +370,39 @@ function writes(s: Setup): string[][] {
 }
 
 /**
- * Checks that no row value is in any argument of any cf call so far, and that npx never ran. The
- * test's own temporary paths are skipped, because their random part could spell a short value.
+ * Checks that npx never ran, and that no row value and no token is in any argument of any cf call
+ * or in any fetch URL so far.
  */
 function expectCleanCalls(s: Setup) {
 	expect(existsSync(join(s.state, 'npx-called')), 'npx ran').toBe(false);
-	const args = calls(s)
-		.flat()
-		.filter((arg) => !arg.startsWith(s.dir));
-	for (const value of ROW_VALUES) {
-		expect(args.join(' '), `A cf argument holds ${value}`).not.toContain(value);
+	const args = calls(s).flat().join(' ');
+	const urls = fetches(s)
+		.map(({ url }) => url)
+		.join(' ');
+	for (const value of [...ROW_VALUES, TOKEN]) {
+		expect(args, `A cf argument holds ${value}`).not.toContain(value);
+		expect(urls, `A fetch URL holds ${value}`).not.toContain(value);
 	}
+	// The token went only in the Authorization header, on every request.
+	for (const { authorization } of fetches(s)) expect(authorization).toBe(`Bearer ${TOKEN}`);
+}
+
+/** Every request the fake fetch saw. */
+function fetches(s: Setup): { method: string; url: string; authorization: string | null }[] {
+	const file = join(s.state, 'fetches');
+	if (!existsSync(file)) return [];
+	return readFileSync(file, 'utf8')
+		.trim()
+		.split('\n')
+		.filter(Boolean)
+		.map(
+			(line) => JSON.parse(line) as { method: string; url: string; authorization: string | null }
+		);
+}
+
+/** The POSTs to D1's query API the fake fetch saw. */
+function posts(s: Setup) {
+	return fetches(s).filter(({ method }) => method === 'POST');
 }
 
 /** Runs one command of the drill against the fakes, checks its cf calls, and returns its output. */
@@ -362,9 +460,10 @@ describe('the restore drill', () => {
 		expect(fetched.status, fetched.out).toBe(0);
 		expect(fetched.out).toContain(`The newest backup is ${key}.`);
 		expect(fetched.out).toMatch(/It is (1 hour and 0 minutes|59 minutes) old\./);
-		expect(fetched.out).toContain('It is at schema version 6');
+		expect(fetched.out).toContain('It is at schema version 7');
 		expect(fetched.out).toContain('  flights: 2 rows');
 		expect(fetched.out).toContain('  pqp_activity: 2 rows');
+		expect(fetched.out).toContain('  zz_markers: 1 row');
 
 		const created = drill(s, 'create');
 		expect(created.status, created.out).toBe(0);
@@ -377,15 +476,25 @@ describe('the restore drill', () => {
 
 		const restored = drill(s, 'restore', s.work, id);
 		expect(restored.status, restored.out).toBe(0);
-		expect(restored.out).toContain('Applied migrations 1 to 6 to the scratch database.');
-		expect(restored.out).toContain('Loaded 10 rows from 1 file of at most 100 statements.');
+		expect(restored.out).toContain('Applied migrations 1 to 7 to the scratch database.');
+		expect(restored.out).toContain('Loaded 12 rows in 1 batch of at most 100 statements.');
 		expect(restored.out).toContain(
 			"The checksums match: the scratch database dumps to the backup's checksum."
 		);
-		// The rows went to cf only in a load file, mode 0600 in a 0700 directory, removed after.
-		expect(readFileSync(join(s.state, 'modes'), 'utf8')).toBe('700 600\n');
-		expect(existsSync(join(s.work, 'load'))).toBe(false);
-		// The migrations were applied from a copy holding only 0001 to 0006.
+		// Every row value is in the backup and went to D1 in the body of one POST to the scratch
+		// database's query API, and nowhere else. The first half shows the leak checks look at
+		// values that are there to find.
+		const backupText = readFileSync(join(s.work, 'backup.json'), 'utf8');
+		const bodies = readFileSync(join(s.state, 'bodies'), 'utf8');
+		for (const value of ROW_VALUES) {
+			expect(backupText).toContain(value.replaceAll("'", ''));
+			expect(bodies).toContain(value);
+		}
+		expect(posts(s).map(({ url }) => url)).toEqual([
+			`https://api.cloudflare.com/client/v4/accounts/${ACCOUNT}/d1/database/${id}/query`
+		]);
+		expect(readdirSync(s.work).sort()).toEqual(['backup.json', 'migrations']);
+		// The migrations were applied from a copy of 0001 to 0007.
 		const apply = calls(s).find(([a, b]) => a === 'd1' && b === 'migrations');
 		expect(apply?.[3]).toBe(id);
 
@@ -450,7 +559,7 @@ describe('the restore drill', () => {
 		const { status, out } = drill(s, 'fetch', s.work);
 		expect(status).toBe(1);
 		expect(out).toContain(
-			'The backup is at schema version 99, and the migrations here run from 1 to 6'
+			'The backup is at schema version 99, and the migrations here run from 1 to 7'
 		);
 		expect(writes(s)).toEqual([]);
 	});
@@ -471,7 +580,7 @@ describe('the restore drill', () => {
 		expect(status).toBe(1);
 		expect(out).toContain('Tables that differ: zz_later.');
 		// Nothing of the backup was loaded.
-		expect(calls(s).some((args) => args.some((arg) => arg.endsWith('/load')))).toBe(false);
+		expect(posts(s)).toEqual([]);
 	});
 
 	it('names only the tables whose checksums differ when a row does not restore', async () => {
@@ -492,7 +601,6 @@ describe('the restore drill', () => {
 	it('prints no value from the backup when a cf call or the download fails and echoes it', async () => {
 		// Each failure, and the command it fails: a load, any query, the migrations and the list.
 		const failures: [string, string][] = [
-			['/work/load', 'restore'],
 			['--batch', 'restore'],
 			['migrations apply', 'restore'],
 			['r2 objects list', 'fetch']
@@ -534,6 +642,104 @@ describe('the restore drill', () => {
 		expect(status).toBe(1);
 		expect(out).toContain("The backup failed parseBackup's checks");
 		expectNoLeak(out);
+	});
+});
+
+/** A fake with a fresh backup fetched and a scratch database created, ready for `restore`. */
+async function readyToRestore(): Promise<Setup> {
+	const s = setUp();
+	await putBackup(s, hoursAgo(1));
+	expect(drill(s, 'fetch', s.work).status).toBe(0);
+	expect(drill(s, 'create').status).toBe(0);
+	return s;
+}
+
+describe("the load's POSTs to D1's query API", () => {
+	it('fails on a non-2xx answer, printing only the batch and the status', async () => {
+		const s = await readyToRestore();
+		writeFileSync(join(s.state, 'postFail'), '500');
+		const { status, out } = drill(s, 'restore', s.work, createdId(s));
+		expect(status).toBe(1);
+		expect(out).toContain(
+			'Error: Loading batch 1 of 1 into the scratch database failed with HTTP 500 Internal Server Error.'
+		);
+		expect(out).not.toContain('Loaded ');
+		expect(posts(s)).toHaveLength(1);
+		expectNoLeak(out);
+	});
+
+	it('fails on a 200 whose JSON says success false, without its error message', async () => {
+		const s = await readyToRestore();
+		writeFileSync(join(s.state, 'postFail'), 'successFalse');
+		const { status, out } = drill(s, 'restore', s.work, createdId(s));
+		expect(status).toBe(1);
+		expect(out).toContain(
+			'Error: Loading batch 1 of 1 into the scratch database gave an unsuccessful answer (HTTP 200).'
+		);
+		expectNoLeak(out);
+	});
+
+	it('fails on a 200 in which one statement says success false', async () => {
+		const s = await readyToRestore();
+		writeFileSync(join(s.state, 'postFail'), 'statementFalse');
+		const { status, out } = drill(s, 'restore', s.work, createdId(s));
+		expect(status).toBe(1);
+		expect(out).toContain(
+			'Error: Loading batch 1 of 1 into the scratch database gave an unsuccessful answer'
+		);
+		expectNoLeak(out);
+	});
+
+	it('fails with the batch number when a POST times out', async () => {
+		const s = await readyToRestore();
+		writeFileSync(join(s.state, 'postFail'), 'timeout');
+		const { status, out } = drill(s, 'restore', s.work, createdId(s));
+		expect(status).toBe(1);
+		expect(out).toContain(
+			'Error: Loading batch 1 of 1 into the scratch database timed out after 25 seconds.'
+		);
+		expectNoLeak(out);
+	});
+
+	it('fails without the error when a POST gets no answer', async () => {
+		const s = await readyToRestore();
+		writeFileSync(join(s.state, 'postFail'), 'network');
+		const { status, out } = drill(s, 'restore', s.work, createdId(s));
+		expect(status).toBe(1);
+		expect(out).toContain(
+			'Error: Loading batch 1 of 1 into the scratch database failed before an answer came.'
+		);
+		expectNoLeak(out);
+	});
+
+	it('sends nothing when, right before the first POST, the target is no longer the scratch database', async () => {
+		const s = await readyToRestore();
+		writeFileSync(join(s.state, 'renameOnApply'), '');
+		const { status, out } = drill(s, 'restore', s.work, createdId(s));
+		expect(status).toBe(1);
+		expect(out).toContain(`is not named ${SCRATCH_NAME}. The drill changes nothing.`);
+		expect(posts(s)).toEqual([]);
+	});
+
+	it('sends nothing to the production id, or to an id the create step did not return', async () => {
+		const production = { name: 'mileage-dollar-tracker', id: productionId };
+		const spy = vi.spyOn(globalThis, 'fetch');
+		try {
+			await expect(
+				loadBatches(productionId, productionId, ['SELECT 1;\n'], production)
+			).rejects.toThrow('is the production database');
+			await expect(
+				loadBatches(
+					'55555555-5555-4555-8555-555555555555',
+					'66666666-6666-4666-8666-666666666666',
+					['SELECT 1;\n'],
+					production
+				)
+			).rejects.toThrow('is not the database the create step returned');
+			expect(spy).not.toHaveBeenCalled();
+		} finally {
+			spy.mockRestore();
+		}
 	});
 });
 
