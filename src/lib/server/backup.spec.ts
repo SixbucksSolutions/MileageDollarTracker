@@ -188,6 +188,28 @@ describe('reading the database', () => {
 		expect(await readBackupContent(db)).toEqual(before);
 	});
 
+	it('throws, rather than miss it, when a migration changes the schema during the read', async () => {
+		const changes = [
+			'ALTER TABLE pqp_activity ADD COLUMN zz_note TEXT',
+			'CREATE TABLE zz_added (k INTEGER PRIMARY KEY)'
+		];
+		for (const change of changes) {
+			await testDb?.reset();
+			await addFictionalRows();
+			let batches = 0;
+			// The second batch is the one that reads the rows; the change commits just before it.
+			const racing = {
+				prepare: (sql: string) => db.prepare(sql),
+				batch: async (statements: D1PreparedStatement[]) => {
+					batches += 1;
+					if (batches === 2) await db.prepare(change).run();
+					return db.batch(statements);
+				}
+			} as unknown as D1Database;
+			await expect(readBackupContent(racing)).rejects.toThrow(/schema changed/);
+		}
+	});
+
 	it('throws when schema_version has no row', async () => {
 		await db.prepare('DELETE FROM schema_version').run();
 		await expect(readBackupContent(db)).rejects.toThrow(/schema_version/);

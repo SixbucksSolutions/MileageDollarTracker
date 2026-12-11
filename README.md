@@ -647,11 +647,15 @@ scratch database, which Time Travel cannot do because it restores only in place.
 - **What:** every row, with every column, of every table in the database except SQLite's own
   (`sqlite_*`), D1's (`_cf_*`) and `d1_migrations`, which `cf d1 migrations apply` keeps. The tables
   are found when the backup runs, so a table a later migration adds is backed up with no code
-  change. The tables are read in one D1 batch, which is one transaction.
+  change. The rows are read in one D1 batch, which D1 runs as one transaction, and that batch
+  reads the list of tables again first: if a migration changed the schema after the backup was
+  planned, the run fails rather than write a backup that misses the change.
 - **Where:** one object per run in the R2 bucket `mileage-dollar-tracker-backups`, bound as
   `BACKUPS`, named by the run's UTC time, such as `backups/2099-01-01T09-17-00Z.json`. After each
-  successful write, every backup but the newest 90 is deleted. A run that fails writes nothing and
-  deletes nothing, and shows as failed in the Worker's logs.
+  successful write, every backup but the newest 90 is deleted. A run whose read fails writes
+  nothing and deletes nothing. A run that fails after its write, such as when the list or a delete
+  fails, keeps the new backup and deletes nothing more. Either way it shows as failed in the
+  Worker's logs.
 - **Format:** `src/lib/server/backup-format.ts`, which has no imports, so that the Worker and the
   restore drill (card #78) share it. It describes the format in full: the schema version, then
   each table's SQL, columns and rows ordered by primary key, with each value's SQLite storage
@@ -668,14 +672,18 @@ The rules, which `AGENTS.md`'s Privacy section also states:
   No workflow reads an object from the bucket, and CI's check runs against local R2 with no real
   data and prints only a name and a size.
 - **The bucket MUST stay private.** `deploy.yml` creates it when it is missing, before the deploy,
-  and fails unless its r2.dev URL is off and it has no custom domain. R2 creates a bucket that
-  way, and nothing in this repository turns either on. No route serves a backup.
+  with `scripts/ensure-backup-bucket.sh`. R2 creates a bucket with its r2.dev URL off and no custom
+  domain, and nothing in this repository turns either on. If the script finds either, it turns the
+  r2.dev URL off and removes every custom domain, then fails the run, saying it found public access
+  and closed it, so the deploy does not happen until someone has looked at how. If it cannot close
+  them, it fails saying the bucket is public. No route serves a backup.
 - **`@sveltejs/adapter-cloudflare` MUST stay pinned to an exact version in `package.json`.** The
   Worker exports `scheduled` beside SvelteKit's `fetch` through a wrapper around the adapter,
   `scripts/scheduled-adapter.ts`, which checks the adapter's entry before it wraps it and fails the
   build if that entry is not what it expects, so an upgrade comes in its own pull request. The
   `scheduled` entry, `src/scheduled.ts`, MUST import only `backup.ts` and `backup-format.ts`, and
-  the build fails if its bundle holds anything else.
+  the build fails if its bundle holds any other module or imports anything, such as a Node
+  built-in.
 
 Under `npm run dev` and `npm run preview` the bucket is local, in `.cloudflare/state/`, and the
 footer says `none` until a backup is taken. `npm run preview` serves the Local Explorer API on

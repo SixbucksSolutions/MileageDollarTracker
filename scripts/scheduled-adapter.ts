@@ -10,8 +10,9 @@
 //      cron. The adapter rewrites `index.js` when a server instrumentation file exists, so that
 //      case fails too. Any failure fails the build and removes `index.js`, so that no entry is left.
 //   2. Bundles src/scheduled.ts with Vite's own build, and fails if the bundle holds any module but
-//      the allowed ones: the entry, backup.ts and backup-format.ts, so that it never pulls in
-//      SvelteKit or a route. It writes the bundle as `scheduled.js` in the same directory.
+//      the allowed ones (the entry, backup.ts and backup-format.ts) or imports anything at all,
+//      such as a Node built-in, so that it never pulls in SvelteKit, a route or anything else. It
+//      writes the bundle as `scheduled.js` in the same directory.
 //   3. Renames `index.js` to `sveltekit.js` and writes a new `index.js` exporting
 //      `{ fetch: sveltekit.fetch, scheduled }`.
 //
@@ -22,7 +23,7 @@
 // upgrade, which could change the entry this checks, comes in its own pull request.
 
 import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { join, relative, resolve } from 'node:path';
+import { isAbsolute, join, relative, resolve } from 'node:path';
 import type { Adapter } from '@sveltejs/kit';
 import { build, type Rolldown } from 'vite';
 
@@ -105,16 +106,27 @@ export function checkAdapterOutput(workerDir: string): void {
 
 /**
  * Bundles the `scheduled` entry and returns the code of `scheduled.js`. It writes nothing, and
- * throws if the bundle is not one file holding only the allowed modules.
+ * throws if the bundle is not one file holding only the allowed modules, or if it imports anything
+ * at all, such as a Node built-in or `cloudflare:workers`, which a bundle leaves as an import.
  */
-async function bundleScheduled(options: ScheduledAdapterOptions): Promise<string> {
+export async function bundleScheduled(options: ScheduledAdapterOptions): Promise<string> {
+	// Every module in the build's graph, including one whose code was tree-shaken or inlined
+	// away, which the chunk's own list of modules leaves out.
+	let graph: string[] = [];
 	const output = await build({
 		configFile: false,
 		envDir: false,
 		root: options.root,
 		publicDir: false,
 		logLevel: 'warn',
-		plugins: [],
+		plugins: [
+			{
+				name: 'mileage-dollar-tracker-scheduled-graph',
+				generateBundle() {
+					graph = [...this.getModuleIds()];
+				}
+			}
+		],
 		// Bundle everything: an import that is not a file of this project fails the check below.
 		ssr: { noExternal: true, target: 'webworker' },
 		build: {
@@ -137,12 +149,20 @@ async function bundleScheduled(options: ScheduledAdapterOptions): Promise<string
 		throw new Error(`The scheduled bundle is not the one file ${SCHEDULED}.`);
 	}
 	const allowed = new Set(options.allowedModules.map((file) => resolve(options.root, file)));
-	const extra = chunk.moduleIds.filter((id) => !allowed.has(id));
+	const extra = [...new Set([...graph, ...chunk.moduleIds])].filter((id) => !allowed.has(id));
 	if (extra.length > 0) {
 		throw new Error(
 			`The scheduled bundle holds modules it MUST NOT: ${extra
-				.map((id) => relative(options.root, id))
+				.map((id) => (isAbsolute(id) ? relative(options.root, id) : id))
 				.join(', ')}.`
+		);
+	}
+	if (chunk.imports.length > 0 || chunk.dynamicImports.length > 0) {
+		throw new Error(
+			`The scheduled bundle imports modules it MUST NOT: ${[
+				...chunk.imports,
+				...chunk.dynamicImports
+			].join(', ')}.`
 		);
 	}
 	return chunk.code;
@@ -159,11 +179,10 @@ export function withScheduled(adapter: Adapter, options: ScheduledAdapterOptions
 						'and scripts/scheduled-adapter.ts cannot add scheduled to it.'
 				);
 			}
-			await adapter.adapt(builder);
-
 			const workerDir = resolve(options.root, WORKER_DIR);
 			const bundleDir = join(workerDir, 'bundle');
 			try {
+				await adapter.adapt(builder);
 				checkAdapterOutput(workerDir);
 				const code = await bundleScheduled(options);
 				renameSync(join(bundleDir, ENTRY), join(bundleDir, SVELTEKIT));

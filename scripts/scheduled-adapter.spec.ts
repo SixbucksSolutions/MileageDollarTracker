@@ -1,8 +1,16 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { checkAdapterOutput, isPlainFetchEntry, WRAPPED_ENTRY } from './scheduled-adapter.ts';
+import type { Adapter, Builder } from '@sveltejs/kit';
+import {
+	bundleScheduled,
+	checkAdapterOutput,
+	isPlainFetchEntry,
+	WORKER_DIR,
+	withScheduled,
+	WRAPPED_ENTRY
+} from './scheduled-adapter.ts';
 
 /** The adapter's entry template, with its placeholders filled in as the adapter fills them. */
 const adapterEntry = readFileSync(
@@ -99,5 +107,93 @@ describe('the wrapped entry', () => {
 		expect(WRAPPED_ENTRY.match(/^export .*$/gm)).toEqual([
 			'export default { fetch: sveltekit.fetch, scheduled };'
 		]);
+	});
+});
+
+/** Makes a project root holding the given files, for a bundle of `entry.ts`. */
+function project(files: Record<string, string>): string {
+	const root = mkdtempSync(join(tmpdir(), 'scheduled-bundle-'));
+	dirs.push(root);
+	for (const [name, text] of Object.entries(files)) writeFileSync(join(root, name), text);
+	return root;
+}
+
+describe('the scheduled bundle', () => {
+	const allowed = ['entry.ts', 'helper.ts'];
+
+	it('bundles allowed modules into one file with no imports', async () => {
+		const root = project({
+			'entry.ts':
+				"import { twice } from './helper.ts';\nexport const scheduled = () => twice(2);\n",
+			'helper.ts': 'export const twice = (n: number): number => n * 2;\n'
+		});
+		const code = await bundleScheduled({ root, entry: 'entry.ts', allowedModules: allowed });
+		expect(code).toMatch(/export \{ scheduled \}/);
+		expect(code).not.toMatch(/^import /m);
+	});
+
+	it('fails when the bundle holds a module that is not allowed', async () => {
+		const root = project({
+			'entry.ts': "import { other } from './other.ts';\nexport const scheduled = other;\n",
+			'other.ts': 'export const other = 1;\n'
+		});
+		await expect(
+			bundleScheduled({ root, entry: 'entry.ts', allowedModules: allowed })
+		).rejects.toThrow(/holds modules it MUST NOT: other\.ts/);
+	});
+
+	it('fails when the bundle imports a Node built-in, statically or dynamically', async () => {
+		const staticRoot = project({
+			'entry.ts':
+				"import { readFileSync } from 'node:fs';\nexport const scheduled = () => readFileSync;\n"
+		});
+		await expect(
+			bundleScheduled({ root: staticRoot, entry: 'entry.ts', allowedModules: allowed })
+		).rejects.toThrow(/MUST NOT: node:fs\./);
+		const dynamicRoot = project({
+			'entry.ts': "export const scheduled = () => import('node:fs');\n"
+		});
+		await expect(
+			bundleScheduled({ root: dynamicRoot, entry: 'entry.ts', allowedModules: allowed })
+		).rejects.toThrow(/MUST NOT: node:fs\./);
+	});
+});
+
+describe('the wrapper', () => {
+	const builder = {
+		hasServerInstrumentationFile: () => false,
+		log: { minor: () => {} }
+	} as unknown as Builder;
+
+	it('removes index.js when the adapter writes it and then throws', async () => {
+		const root = project({});
+		const bundleDir = join(root, WORKER_DIR, 'bundle');
+		const failing = {
+			name: 'fictional-adapter',
+			adapt: () => {
+				mkdirSync(bundleDir, { recursive: true });
+				writeFileSync(join(bundleDir, 'index.js'), adapterEntry);
+				throw new Error('Fictional adapter failure');
+			}
+		} as unknown as Adapter;
+		const wrapped = withScheduled(failing, { root, entry: 'entry.ts', allowedModules: [] });
+		await expect(wrapped.adapt(builder)).rejects.toThrow('Fictional adapter failure');
+		expect(existsSync(join(bundleDir, 'index.js'))).toBe(false);
+	});
+
+	it('removes index.js when the check of the adapter output fails', async () => {
+		const root = project({});
+		const workerDirectory = join(root, WORKER_DIR);
+		const instrumented = {
+			name: 'fictional-adapter',
+			adapt: () => {
+				mkdirSync(join(workerDirectory, 'bundle'), { recursive: true });
+				writeFileSync(join(workerDirectory, 'bundle', 'index.js'), instrumentedEntry);
+				writeFileSync(join(workerDirectory, 'worker.config.json'), JSON.stringify(validConfig));
+			}
+		} as unknown as Adapter;
+		const wrapped = withScheduled(instrumented, { root, entry: 'entry.ts', allowedModules: [] });
+		await expect(wrapped.adapt(builder)).rejects.toThrow(/plain fetch entry/);
+		expect(existsSync(join(workerDirectory, 'bundle', 'index.js'))).toBe(false);
 	});
 });

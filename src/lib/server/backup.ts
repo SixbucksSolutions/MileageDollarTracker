@@ -39,14 +39,20 @@ interface ColumnInfo {
 	pk: number;
 }
 
+/** The schema's tables, read once to plan the backup and again inside the batch that reads it. */
+const TABLES_SQL = "SELECT name, sql FROM sqlite_master WHERE type = 'table' ORDER BY name";
+
 /**
- * Reads every backed-up table, every column and every row, in one D1 batch so that the tables
- * are read as one transaction. It throws if anything cannot be read, or if `schema_version` has no
- * row, so that nothing is written.
+ * Reads every backed-up table, every column and every row. The tables and their columns are read
+ * first, to build the SELECTs. The rows are then read in one D1 batch, which D1 runs as one
+ * transaction, and that batch starts by reading the tables again: if a migration changed the schema
+ * in between, such as by adding a table or a column, the two differ and it throws, rather than
+ * return a backup that lacks the change under the new schema version. It also throws if anything
+ * cannot be read, or if `schema_version` has no row, so that nothing is written.
  */
 export async function readBackupContent(db: D1Database): Promise<BackupContent> {
 	const { results: tables } = await db
-		.prepare("SELECT name, sql FROM sqlite_master WHERE type = 'table' ORDER BY name")
+		.prepare(TABLES_SQL)
 		.all<{ name: string; sql: string | null }>();
 	const backedUp = tables.filter(({ name }) => isBackedUpTable(name));
 	if (backedUp.length === 0) throw new Error('The database has no tables to back up.');
@@ -59,9 +65,15 @@ export async function readBackupContent(db: D1Database): Promise<BackupContent> 
 		return results.map(({ name, pk }) => ({ name, pk }));
 	});
 
-	const selects = await db.batch<Record<string, unknown>>(
-		backedUp.map(({ name }, index) => db.prepare(selectAll(name, columnsOf[index])))
-	);
+	const [again, ...selects] = await db.batch<Record<string, unknown>>([
+		db.prepare(TABLES_SQL),
+		...backedUp.map(({ name }, index) => db.prepare(selectAll(name, columnsOf[index])))
+	]);
+	if (JSON.stringify(again.results) !== JSON.stringify(tables)) {
+		throw new Error(
+			'The schema changed while the backup was being planned, so nothing is written.'
+		);
+	}
 
 	const result: BackupTable[] = backedUp.map(({ name, sql }, index) => {
 		const columns = columnsOf[index];
