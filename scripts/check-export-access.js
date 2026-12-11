@@ -15,6 +15,7 @@
 //
 // It MUST NOT print the Client ID, the Client Secret, a request header or a response body. It
 // prints only each path, its status and which check passed or failed.
+import { describeFetchError } from './export-check-verdict.js';
 import { runChecks } from './export-access-verdict.js';
 
 const TIMEOUT_MS = 10_000;
@@ -83,9 +84,8 @@ async function probe(path) {
 			body
 		};
 	} catch (error) {
-		// A fetch error names the URL and its cause, never the request's headers.
-		const cause = error instanceof Error && error.cause !== undefined ? error.cause : error;
-		return { status: 0, location: null, body: '', error: String(cause) };
+		// Only a code or a name, never a message, which can echo a URL or a header value.
+		return { status: 0, location: null, body: '', error: describeFetchError(error).error };
 	}
 }
 

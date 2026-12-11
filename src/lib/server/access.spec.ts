@@ -606,12 +606,14 @@ describe('createAccessHandle and the export', () => {
 				isDataRequest: true
 			}
 		],
+		// SvelteKit strips `.html__data.json` to `.html`, which no export route matches, so the
+		// request reaches the catch-all API route.
 		[
 			'an .html__data.json data request',
 			{
 				url: EXPORT_PATHS[1],
 				requestUrl: `${EXPORT_PATHS[1]}.html__data.json`,
-				routeId: EXPORT_PATHS[1],
+				routeId: '/api/[...rest]',
 				isDataRequest: true
 			}
 		],

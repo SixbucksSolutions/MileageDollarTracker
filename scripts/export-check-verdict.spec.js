@@ -216,6 +216,22 @@ describe('describeFetchError', () => {
 		expect(describeFetchError(error)).toEqual({ error: 'Error', permanent: false });
 	});
 
+	it("names a refused connection by its AggregateError cause's first inner code", () => {
+		const cause = new AggregateError(
+			[Object.assign(new Error('FAKE-SECRET'), { code: 'ECONNREFUSED' })],
+			'FAKE-SECRET'
+		);
+		const described = describeFetchError(new TypeError('fetch failed FAKE-SECRET', { cause }));
+		expect(described).toEqual({ error: 'ECONNREFUSED', permanent: false });
+	});
+
+	it("names an AggregateError cause's inner error by its name when it has no code, never its message", () => {
+		const cause = new AggregateError([new Error('FAKE-SECRET')], 'FAKE-SECRET');
+		const described = describeFetchError(new TypeError('fetch failed', { cause }));
+		expect(described).toEqual({ error: 'Error', permanent: false });
+		expect(JSON.stringify(described)).not.toContain('FAKE-SECRET');
+	});
+
 	it('names a timeout by its name, as not permanent', () => {
 		const error = new DOMException('FAKE-SECRET', 'TimeoutError');
 		expect(describeFetchError(error)).toEqual({ error: 'TimeoutError', permanent: false });
