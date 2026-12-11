@@ -23,7 +23,11 @@ const flight: Flight = {
 
 function html(flights: Flight[]): string {
 	const props = {
-		data: { flights, schema: { ok: true as const, version: 4 } },
+		data: {
+			flights,
+			schema: { ok: true as const, version: 4 },
+			backup: { status: 'none' as const }
+		},
 		params: {},
 		form: null
 	};

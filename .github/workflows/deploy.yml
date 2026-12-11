@@ -11,17 +11,22 @@
 #         before anything changes, so a failed build leaves the remote database alone.
 #      b. Looks up the account's workers.dev subdomain, which also proves the token and account
 #         id work before anything changes.
-#      c. Applies the migrations in migrations/ to the remote D1 database, whose id is set only in
+#      c. Creates the R2 bucket of the BACKUPS binding in cloudflare.config.ts if it is missing,
+#         then requires it to be private: its r2.dev URL off and no custom domain. Any other error
+#         fails the run. R2 creates a bucket with its r2.dev URL off and no domain, and nothing in
+#         this repository turns either on, so the check catches a change made by hand.
+#      d. Applies the migrations in migrations/ to the remote D1 database, whose id is set only in
 #         cloudflare.config.ts (npm run db:migrate:remote).
-#      d. Deploys the build with "cf deploy --prebuilt --no-provision". --no-provision makes a
-#         binding without an id fail instead of creating a new resource.
-#      e. Reads the Worker back from the API and requires its workers.dev route to be on, at the
+#      e. Deploys the build with "cf deploy --prebuilt --no-provision". --no-provision makes a
+#         binding without an id fail instead of creating a new resource. The deploy also sets the
+#         Worker's cron trigger from cloudflare.config.ts, which runs the daily backup.
+#      f. Reads the Worker back from the API and requires its workers.dev route to be on, at the
 #         expected URL, and its preview URLs to be off, because Access covers only that hostname.
-#      f. Requires the workers.dev URL to answer a request with no Access login by redirecting to
+#      g. Requires the workers.dev URL to answer a request with no Access login by redirecting to
 #         the Access team domain (scripts/check-deploy-access.js). The run fails otherwise,
 #         including on the Worker's own 403, which means Access does not cover the hostname.
 #
-# A pass in e and f shows that the route is live and Access is in front of it. Access answers
+# A pass in f and g shows that the route is live and Access is in front of it. Access answers
 # before the Worker runs, so f alone does not show that the new code serves requests; that needs
 # a signed-in browser.
 #
@@ -33,8 +38,10 @@
 #
 # Inputs:
 #   secrets.CLOUDFLARE_API_TOKEN   Secret of the "production" environment, which is limited to
-#                                  main. Needs Workers > Admin, D1 > Write and Account Settings
-#                                  > Read, which the project's one token holds (see provision.yml).
+#                                  main. Needs Workers > Admin, D1 > Write, Workers R2 Storage
+#                                  > Write and Account Settings > Read, which the project's one
+#                                  token holds (see provision.yml; R2 > Write was added for the
+#                                  backups on 2026-12-11, card #72).
 #   vars.CLOUDFLARE_ACCOUNT_ID     Repository variable. Not a secret.
 #
 # The deploy job names "environment: production", so that GitHub gives the token only to a run
@@ -50,6 +57,8 @@
 #     dependencies' install scripts could read it. A step that holds it MUST run cf from
 #     node_modules ("npx --no"), never a copy npx would fetch from the registry.
 #   - Two deploys MUST NOT run at once, and a deploy MUST NOT be cancelled partway through.
+#   - The backup bucket MUST stay private: no step MAY turn on its r2.dev URL or give it a custom
+#     domain, and a backup MUST NOT reach GitHub, so no step reads an object from it.
 
 name: Deploy
 
@@ -125,6 +134,38 @@ jobs:
           fi
           echo "subdomain=${subdomain}" >> "$GITHUB_OUTPUT"
           echo "The account's workers.dev subdomain is ${subdomain}."
+
+      # cf prints a command's result as JSON on stdout and exits non-zero on any API error, so a
+      # failure anywhere here fails the step. The list is filtered to names containing the
+      # bucket's, and jq then requires an exact match. A bucket that exists but is not listed
+      # makes the create fail with a conflict, which fails the step rather than passing it.
+      - name: Create the backup bucket if it is missing, and check that it is private
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          bucket=$(node -e "import('./cloudflare.config.ts').then((m) => console.log(m.default.worker.env.BACKUPS.name))")
+          [[ $bucket =~ ^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$ ]] || { echo "The BACKUPS bucket name in cloudflare.config.ts is malformed."; exit 1; }
+          found=$(npx --no cf r2 buckets list --name-contains "$bucket" --per-page 1000 |
+            jq --arg name "$bucket" '[.buckets[] | select(.name == $name)] | length')
+          if [ "$found" = "0" ]; then
+            npx --no cf r2 buckets create --name "$bucket" > /dev/null
+            echo "Created the R2 bucket ${bucket}."
+          else
+            echo "The R2 bucket ${bucket} exists."
+          fi
+          managed=$(npx --no cf r2 buckets domains managed get "$bucket")
+          if ! jq -e '.enabled == false' <<< "$managed" > /dev/null; then
+            echo "The bucket's r2.dev URL is on, or its state could not be read. It MUST be off."
+            exit 1
+          fi
+          custom=$(npx --no cf r2 buckets domains custom list --bucket-name "$bucket")
+          if ! jq -e '(.domains | type) == "array" and (.domains | length) == 0' <<< "$custom" > /dev/null; then
+            echo "The bucket has a custom domain, or its domains could not be read. It MUST have none."
+            exit 1
+          fi
+          echo "The R2 bucket ${bucket} has its r2.dev URL off and no custom domain."
 
       - name: Apply migrations to the remote D1 database
         run: npm run db:migrate:remote

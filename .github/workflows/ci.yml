@@ -8,9 +8,11 @@
 # size must find no sideways scroll on /pace or /years), then build, then a check that the dev bypass is not in
 # the build, then a check that the built client has no down-levelled syntax (vite.config.ts builds
 # for ES2025), then a smoke test of the built Worker under "npm run preview", then a
-# NODE_ENV=development build and the same bypass check on it. "npm run dev" runs server code in
-# Node, but "npm run preview" runs the build in workerd, as Cloudflare does, so only the smoke test
-# catches code that works in Node and fails on Workers.
+# NODE_ENV=development build and the same bypass check on it. Between the smoke test and that build,
+# it fires the built Worker's scheduled handler under "npm run preview" and requires a backup in
+# local R2. "npm run dev" runs server code in Node, but "npm run preview" runs the build in workerd,
+# as Cloudflare does, so only the smoke test and the backup check catch code that works in Node and
+# fails on Workers.
 #
 # This workflow MUST NOT use any secret, and MUST NOT run on pull_request_target, because the
 # repository is public and takes pull requests from forks.
@@ -150,6 +152,12 @@ jobs:
           echo "Preview server log:"
           cat "$log"
           exit 1
+
+      # Fires the built Worker's scheduled handler, the daily backup, under npm run preview against
+      # the local D1 database and local R2, and requires it to write a backup that parses with a
+      # valid checksum. It prints only the object's name and size.
+      - name: Check the backup handler writes a backup under npm run preview
+        run: node scripts/check-preview-backup.js 4174
 
       - name: Build with NODE_ENV=development
         run: npm run build

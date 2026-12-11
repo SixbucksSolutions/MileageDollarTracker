@@ -96,7 +96,7 @@ const booked: YearReport = yearReport(
 
 function html(years: YearReport[]): string {
 	const props = {
-		data: { years, schema: { ok: true as const, version: 6 } },
+		data: { years, schema: { ok: true as const, version: 6 }, backup: { status: 'none' as const } },
 		params: {},
 		form: null
 	};

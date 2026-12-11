@@ -21,7 +21,8 @@ function html(overrides: Partial<typeof values> = {}, currency = 'USD'): string 
 		data: {
 			values: { ...values, ...overrides },
 			currency,
-			schema: { ok: true as const, version: 5 }
+			schema: { ok: true as const, version: 5 },
+			backup: { status: 'none' as const }
 		},
 		params: { id: '3f2b8c1e-9d4a-4e7b-8a6c-0b1d2e3f4a5b' },
 		// There are no form actions, so a page has no action result.

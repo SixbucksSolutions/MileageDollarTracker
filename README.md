@@ -137,11 +137,12 @@ Planned by Terry for after v1.0, and not part of any epic until he says so:
 RFC 2119 keywords; the capitals are load-bearing.
 
 The SvelteKit app runs on a Worker whose root address redirects to `/pace` (307), with the D1 database's schema version
-at the foot of every page, and the Worker checks the Cloudflare Access token on every request that reaches
+and the latest backup's date at the foot of every page, and the Worker checks the Cloudflare Access token on every request that reaches
 SvelteKit. Static files and prerendered pages are served before that check, as the Development
 section says. The configuration carries the remote D1 database's id and the Access application's
 AUD tag, and every push to `main` migrates the remote database and deploys the Worker to its
-`workers.dev` URL, behind Access.
+`workers.dev` URL, behind Access. The Worker's own cron backs up every table to a private R2
+bucket once a day, as "Backups" in the Development section says.
 
 The airport table (card #41) is committed as `src/lib/airports-data.ts`: 4,134 airports worldwide with an IATA
 code and scheduled service, from OurAirports' public-domain data, and `src/lib/airports.ts` looks a
@@ -516,7 +517,9 @@ version. Run `npm ci` once, then `npm run db:migrate:local` once, then:
 
 CI runs `npm ci`, check, lint, test and build on every pull request and every push to `main`, then
 starts `npm run preview` and requires the built Worker to answer 403 to a request without an Access
-token, which proves the token check is live in the build. It also checks that the dev bypass below
+token, which proves the token check is live in the build. It then fires the built Worker's
+`scheduled` handler under `npm run preview` and requires a valid backup in local R2
+(`scripts/check-preview-backup.js`). It also checks that the dev bypass below
 is in neither that build nor one made with `NODE_ENV=development`.
 
 **The phone guard** (card #74) fails when `/pace` or `/years` scrolls sideways on Terry's phone, the
@@ -632,6 +635,51 @@ activity row no longer exists (card #71). The `type` is a contract with every ta
 it MUST NOT change, and every later API date MUST keep sending it. A tab opened before the deploy
 that added it still says "no longer exists" when a later deploy retires the date, which is accepted,
 and is why that deploy came first.
+
+### Backups
+
+The Worker backs up the database once a day (card #75), so that a bad import or a mistaken delete
+can be undone past D1's Time Travel window of 30 days, and so that a restore can be tried on a
+scratch database, which Time Travel cannot do because it restores only in place.
+
+- **When:** the cron trigger in `cloudflare.config.ts`, `17 9 * * *`, which is 9:17am UTC: night in
+  every US time zone, and off the hour, when cron triggers are busiest.
+- **What:** every row, with every column, of every table in the database except SQLite's own
+  (`sqlite_*`), D1's (`_cf_*`) and `d1_migrations`, which `cf d1 migrations apply` keeps. The tables
+  are found when the backup runs, so a table a later migration adds is backed up with no code
+  change. The tables are read in one D1 batch, which is one transaction.
+- **Where:** one object per run in the R2 bucket `mileage-dollar-tracker-backups`, bound as
+  `BACKUPS`, named by the run's UTC time, such as `backups/2099-01-01T09-17-00Z.json`. After each
+  successful write, every backup but the newest 90 is deleted. A run that fails writes nothing and
+  deletes nothing, and shows as failed in the Worker's logs.
+- **Format:** `src/lib/server/backup-format.ts`, which has no imports, so that the Worker and the
+  restore drill (card #78) share it. It describes the format in full: the schema version, then
+  each table's SQL, columns and rows ordered by primary key, with each value's SQLite storage
+  class kept, in a canonical JSON form whose SHA-256 is the backup's checksum. The same database
+  gives the same bytes and checksum, apart from the time taken.
+- **Seeing that it runs:** the foot of every page shows the latest backup's date, such as
+  `Latest backup: 2099-01-01 (UTC)`, `Latest backup: none` before the first, or
+  `Latest backup: unknown` when R2 cannot be read. A date that stops moving means the cron has
+  stopped. The date comes from the newest object's name; no page reads a backup's contents.
+
+The rules, which `AGENTS.md`'s Privacy section also states:
+
+- **A backup MUST NOT reach GitHub**: not the repository, a workflow's log, an artifact or a cache.
+  No workflow reads an object from the bucket, and CI's check runs against local R2 with no real
+  data and prints only a name and a size.
+- **The bucket MUST stay private.** `deploy.yml` creates it when it is missing, before the deploy,
+  and fails unless its r2.dev URL is off and it has no custom domain. R2 creates a bucket that
+  way, and nothing in this repository turns either on. No route serves a backup.
+- **`@sveltejs/adapter-cloudflare` MUST stay pinned to an exact version in `package.json`.** The
+  Worker exports `scheduled` beside SvelteKit's `fetch` through a wrapper around the adapter,
+  `scripts/scheduled-adapter.ts`, which checks the adapter's entry before it wraps it and fails the
+  build if that entry is not what it expects, so an upgrade comes in its own pull request. The
+  `scheduled` entry, `src/scheduled.ts`, MUST import only `backup.ts` and `backup-format.ts`, and
+  the build fails if its bundle holds anything else.
+
+Under `npm run dev` and `npm run preview` the bucket is local, in `.cloudflare/state/`, and the
+footer says `none` until a backup is taken. `npm run preview` serves the Local Explorer API on
+`127.0.0.1`, through which `scripts/check-preview-backup.js` fires the handler.
 
 ### The airport table
 
