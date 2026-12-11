@@ -73,11 +73,11 @@ export function judge(result, { origin, teamDomain }) {
 
 /**
  * Whether the answer is the refusal that src/lib/server/access.ts sends: status 403 with the
- * plain-text body "Forbidden".
+ * plain-text body "Forbidden". scripts/export-check-verdict.js uses it too.
  *
  * @param {{ status: number, contentType?: string | null, body: string }} result
  */
-function isWorkerRefusal(result) {
+export function isWorkerRefusal(result) {
 	return (
 		result.status === 403 &&
 		result.body === 'Forbidden' &&

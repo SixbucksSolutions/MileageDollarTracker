@@ -22,7 +22,9 @@
 #         cloudflare.config.ts (npm run db:migrate:remote).
 #      e. Deploys the build with "cf deploy --prebuilt --no-provision". --no-provision makes a
 #         binding without an id fail instead of creating a new resource. The deploy also sets the
-#         Worker's cron trigger from cloudflare.config.ts, which runs the daily backup.
+#         Worker's cron trigger from cloudflare.config.ts, which runs the daily backup. The same
+#         command uploads the Worker secret ACCESS_EXPORT_CLIENT_ID from the environment secret of
+#         that name, through --secrets-file (card #79).
 #      f. Reads the Worker back from the API and requires its workers.dev route to be on, at the
 #         expected URL, and its preview URLs to be off, because Access covers only that hostname.
 #      g. Requires the workers.dev URL to answer a request with no Access login by redirecting to
@@ -46,6 +48,13 @@
 #                                  token holds (see provision.yml; R2 > Write was added for the
 #                                  backups on 2026-12-11, card #72).
 #   vars.CLOUDFLARE_ACCOUNT_ID     Repository variable. Not a secret.
+#   secrets.ACCESS_EXPORT_CLIENT_ID
+#                                  Secret of the "production" environment. The Client ID of the
+#                                  export's Access service token, which the Worker admits on the
+#                                  export only. It becomes a Worker secret, not a text binding,
+#                                  because cf deploy prints a text binding's value, cut short, in
+#                                  its list of bindings, and a cut value escapes GitHub's masking;
+#                                  it prints a secret as "(hidden)". It MUST NOT be printed.
 #
 # The deploy job names "environment: production", so that GitHub gives the token only to a run
 # from main. The "if" check below is a second guard, not the boundary: a branch carries its own
@@ -101,8 +110,7 @@ jobs:
     # boundary against anyone who can push a branch.
     if: github.ref == 'refs/heads/main'
     # The token is a secret of this environment, which is limited to main. The job MUST name it.
-    # Only this job and the "provision" job in provision.yml name it, because they are the only
-    # jobs that read a secret.
+    # Only jobs that read a secret name it.
     environment: production
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -123,6 +131,18 @@ jobs:
 
       - name: Check the dev bypass is not in the build
         run: node scripts/check-no-dev-bypass.js
+
+      # Before anything changes, so that a missing Client ID fails the run with the remote database
+      # untouched. The value is tested, never printed.
+      - name: Check the export token's Client ID is set
+        env:
+          ACCESS_EXPORT_CLIENT_ID: ${{ secrets.ACCESS_EXPORT_CLIENT_ID }}
+        run: |
+          if [[ ! ${ACCESS_EXPORT_CLIENT_ID:-} =~ ^[A-Za-z0-9._-]{1,256}$ ]]; then
+            echo "ACCESS_EXPORT_CLIENT_ID, a secret of the production environment, is missing or is not a single Client ID."
+            exit 1
+          fi
+          echo "ACCESS_EXPORT_CLIENT_ID is set and well formed."
 
       - name: Look up the workers.dev subdomain
         id: subdomain
@@ -163,11 +183,19 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
 
+      # The secrets file names ACCESS_EXPORT_CLIENT_ID with no value. cf deploy uploads only the
+      # names a secrets file declares, and takes each value from the environment when it is set
+      # there, so the Client ID reaches cf only through env and is never written to a file.
       - name: Deploy the build
-        run: npx --no cf deploy --prebuilt --no-provision --message "Deploy of ${GITHUB_SHA}"
+        run: |
+          set -euo pipefail
+          secrets_file="${RUNNER_TEMP}/worker-secrets.env"
+          printf 'ACCESS_EXPORT_CLIENT_ID=\n' > "$secrets_file"
+          npx --no cf deploy --prebuilt --no-provision --secrets-file "$secrets_file" --message "Deploy of ${GITHUB_SHA}"
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          ACCESS_EXPORT_CLIENT_ID: ${{ secrets.ACCESS_EXPORT_CLIENT_ID }}
 
       - name: Check the Worker's workers.dev route is on and preview URLs are off
         env:

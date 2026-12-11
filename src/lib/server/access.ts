@@ -6,15 +6,32 @@
 //   signing keys, with the team domain as issuer and the application's AUD tag as audience.
 // - A missing or invalid token, or a missing or malformed team domain or AUD tag, MUST get 403,
 //   so a Worker deployed before Access is set up serves nothing.
-// - A verified token MUST also name a subject (`sub`). Access service tokens have an empty one,
-//   and they MUST be refused, because only a person signed in with Google is meant to get in.
+// - A verified token is admitted only by one of these three rules, and every other token MUST get
+//   403 (card #79):
+//   a. Its audience is the main application's AUD tag (`ACCESS_AUD`) and it names a person, with a
+//      non-empty subject (`sub`), on every path, as before the export.
+//   b. Its audience is the export application's AUD tag (`ACCESS_EXPORT_AUD`) and it names a person,
+//      only on an export resource. This is Terry's browser on the export's paths, where Access
+//      issues a token for the export application.
+//   c. Its audience is the export application's AUD tag, its subject is the empty string and its
+//      `common_name` equals the configured Client ID (`ACCESS_EXPORT_CLIENT_ID`), only on an
+//      export resource. This is the export's service token: Cloudflare's application token
+//      documentation says `common_name` carries a service token's Client ID and `sub` is empty.
+// - An export resource is a `GET` or `HEAD` of exactly one of the served date's export paths,
+//   `EXPORT_PATHS` in src/lib/api.ts, with no query string, that SvelteKit routed to that path's own
+//   route (`event.route.id`) and that is not a data or remote function request. It is matched on
+//   the parsed `event.url.pathname`, never on the raw URL or a pattern, because Access lets the
+//   service token through on more paths than these.
+// - An empty or malformed export AUD tag MUST turn rules b and c off without affecting rule a, and
+//   an empty or malformed Client ID MUST turn rule c off.
 // - This module MUST NOT have a way past the check. The bypass for `npm run dev` lives in
 //   dev-access.ts, which hooks.server.ts uses only when `dev` from `$app/env` is true, so
 //   `vite build` leaves it out of the built Worker.
-// - The 403 body and the log MUST NOT contain the token or the signed-in email.
+// - The 403 body and the log MUST NOT contain the token, the signed-in email or the Client ID.
 
 import { createRemoteJWKSet, jwtVerify, type JWTPayload, type JWTVerifyGetKey } from 'jose';
 import type { Handle } from '@sveltejs/kit/hooks';
+import { EXPORT_PATHS } from '#lib/api.ts';
 
 /** The header Cloudflare Access adds to each request it lets through. */
 export const ACCESS_TOKEN_HEADER = 'cf-access-jwt-assertion';
@@ -35,23 +52,46 @@ const TEAM_DOMAIN_PATTERN = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.cloudflareac
 /** An Access application's AUD tag is 64 hexadecimal digits. */
 const AUD_PATTERN = /^[0-9a-f]{64}$/;
 
+/**
+ * A service token's Client ID, as provision.yml also requires it: one word of letters, digits,
+ * dots, underscores and hyphens, such as Cloudflare's `<32 hexadecimal digits>.access`.
+ */
+const CLIENT_ID_PATTERN = /^[A-Za-z0-9._-]{1,256}$/;
+
 /** Who the verified token says is signed in. */
 export interface AccessIdentity {
+	/** The person's subject, or the empty string for the export's service token. */
 	subject: string;
 	email: string | null;
+	/** True only for the export's service token, which names no person. */
+	serviceToken?: true;
 }
 
 /** The Worker variables the check reads. */
 export interface AccessEnv {
 	ACCESS_TEAM_DOMAIN?: unknown;
 	ACCESS_AUD?: unknown;
+	ACCESS_EXPORT_AUD?: unknown;
+	ACCESS_EXPORT_CLIENT_ID?: unknown;
 }
 
-/** A team domain and AUD tag that have passed validation. */
+/** A team domain and AUD tags that have passed validation. */
 export interface AccessConfig {
 	teamDomain: string;
 	aud: string;
+	/** The export application's AUD tag, or null, which turns rules b and c off. */
+	exportAud: string | null;
+	/** The export service token's Client ID, or null, which turns rule c off. */
+	exportClientId: string | null;
 }
+
+/** What the check needs to know about the request beyond its token. */
+export interface AccessScope {
+	/** Whether the request is for an export resource, as `isExportResource` decides. */
+	exportResource: boolean;
+}
+
+const OUTSIDE_THE_EXPORT: AccessScope = { exportResource: false };
 
 /** Why a request was refused. It is logged, never sent to the client. */
 export type RefusalReason = 'config' | 'missing-token' | 'invalid-token' | 'error';
@@ -99,31 +139,83 @@ export const remoteKeySetFor: KeySetFor = (teamDomain) => {
 	return keySet;
 };
 
-/** Returns the validated config, or null if either value is missing or malformed. */
+/**
+ * Returns the validated config, or null if the team domain or the main AUD tag is missing or
+ * malformed. A missing or malformed export AUD tag, or one equal to the main one, becomes null, and
+ * so does a missing or malformed Client ID; neither makes the whole config null.
+ */
 export function readAccessConfig(env: AccessEnv | undefined): AccessConfig | null {
 	const teamDomain = env?.ACCESS_TEAM_DOMAIN;
 	const aud = env?.ACCESS_AUD;
 	if (typeof teamDomain !== 'string' || !TEAM_DOMAIN_PATTERN.test(teamDomain)) return null;
 	if (typeof aud !== 'string' || !AUD_PATTERN.test(aud)) return null;
-	return { teamDomain, aud };
+	const exportAudValue = env?.ACCESS_EXPORT_AUD;
+	const exportAud =
+		typeof exportAudValue === 'string' && AUD_PATTERN.test(exportAudValue) && exportAudValue !== aud
+			? exportAudValue
+			: null;
+	const clientIdValue = env?.ACCESS_EXPORT_CLIENT_ID;
+	const exportClientId =
+		typeof clientIdValue === 'string' && CLIENT_ID_PATTERN.test(clientIdValue)
+			? clientIdValue
+			: null;
+	return { teamDomain, aud, exportAud, exportClientId };
 }
 
-/** Verifies the request's Access token against the config. It never throws. */
+/** The parts of SvelteKit's request event that `isExportResource` reads. */
+export interface ExportResourceEvent {
+	request: Pick<Request, 'method'>;
+	url: Pick<URL, 'pathname' | 'search'>;
+	route: { id: string | null };
+	isDataRequest: boolean;
+	isRemoteRequest: boolean;
+}
+
+/**
+ * Whether the request is a `GET` or `HEAD` of exactly one of the served date's export resources.
+ *
+ * - `event.url.pathname` is the WHATWG-parsed path, so dot segments, `%2e%2e` included, are already
+ *   resolved, and every other percent-escape is still encoded. It MUST equal an entry of
+ *   `EXPORT_PATHS` exactly, so an escaped letter, a doubled or trailing slash, another case, a
+ *   longer or shorter path, and another API date are all refused.
+ * - `event.route.id` is set by SvelteKit before `handle` runs, from the decoded path. It MUST be
+ *   the same export path, which the export's routes are, having no parameters, so a request that
+ *   reached another route is refused even if its path looks right.
+ * - A query string is refused, because the export takes none. A data request (`__data.json`), whose
+ *   suffix SvelteKit strips from `event.url`, and a remote function request, whose `event.url`
+ *   comes from a request header, are refused too.
+ */
+export function isExportResource(event: ExportResourceEvent): boolean {
+	const method = event.request.method;
+	if (method !== 'GET' && method !== 'HEAD') return false;
+	if (event.isDataRequest !== false || event.isRemoteRequest !== false) return false;
+	if (event.url.search !== '') return false;
+	const routeId = event.route.id;
+	return routeId !== null && EXPORT_PATHS.includes(routeId) && event.url.pathname === routeId;
+}
+
+/**
+ * Verifies the request's Access token against the config, and admits it by rule a, b or c of this
+ * file's header. `scope` says whether the request is for an export resource; without it, the
+ * request is taken to be outside the export, so only rule a can admit it. It never throws.
+ */
 export async function verifyAccess(
 	request: Request,
 	config: AccessConfig | null,
-	keySetFor: KeySetFor = remoteKeySetFor
+	keySetFor: KeySetFor = remoteKeySetFor,
+	scope: AccessScope = OUTSIDE_THE_EXPORT
 ): Promise<AccessResult> {
 	if (!config) return { ok: false, reason: 'config' };
 
 	const token = request.headers.get(ACCESS_TOKEN_HEADER);
 	if (!token) return { ok: false, reason: 'missing-token' };
 
+	const audiences = config.exportAud === null ? [config.aud] : [config.aud, config.exportAud];
 	let payload: JWTPayload;
 	try {
 		({ payload } = await jwtVerify(token, keySetFor(config.teamDomain), {
 			issuer: `https://${config.teamDomain}`,
-			audience: config.aud,
+			audience: audiences,
 			algorithms: ALGORITHMS,
 			clockTolerance: CLOCK_TOLERANCE_SECONDS,
 			requiredClaims: ['exp']
@@ -132,16 +224,39 @@ export async function verifyAccess(
 		return { ok: false, reason: 'invalid-token', detail: describeError(error) };
 	}
 
-	if (typeof payload.sub !== 'string' || payload.sub === '') {
-		return { ok: false, reason: 'invalid-token', detail: 'no subject' };
-	}
-	return {
-		ok: true,
-		identity: {
+	// jose has checked that the token's audience includes one of `audiences`. Which one decides
+	// the rule.
+	const tokenAudiences =
+		typeof payload.aud === 'string' ? [payload.aud] : Array.isArray(payload.aud) ? payload.aud : [];
+	const forMain = tokenAudiences.includes(config.aud);
+	const forExport = config.exportAud !== null && tokenAudiences.includes(config.exportAud);
+
+	if (typeof payload.sub === 'string' && payload.sub !== '') {
+		const identity = {
 			subject: payload.sub,
 			email: typeof payload.email === 'string' ? payload.email : null
-		}
-	};
+		};
+		// Rule a, then rule b.
+		if (forMain) return { ok: true, identity };
+		if (forExport && scope.exportResource) return { ok: true, identity };
+		return { ok: false, reason: 'invalid-token', detail: 'export audience outside the export' };
+	}
+
+	// No person is named, so only rule c can admit the token. A missing or non-string subject, or
+	// an empty one for the main application, is refused as before the export.
+	if (payload.sub !== '' || !forExport) {
+		return { ok: false, reason: 'invalid-token', detail: 'no subject' };
+	}
+	if (!scope.exportResource) {
+		return { ok: false, reason: 'invalid-token', detail: 'service token outside the export' };
+	}
+	if (config.exportClientId === null) {
+		return { ok: false, reason: 'invalid-token', detail: 'no service token is configured' };
+	}
+	if (payload.common_name !== config.exportClientId) {
+		return { ok: false, reason: 'invalid-token', detail: 'another service token' };
+	}
+	return { ok: true, identity: { subject: '', email: null, serviceToken: true } };
 }
 
 /**
@@ -177,7 +292,8 @@ export function createAccessHandle(options: AccessHandleOptions): Handle {
 	return async ({ event, resolve }) => {
 		let result: AccessResult;
 		try {
-			result = await verifyAccess(event.request, readAccessConfig(env), keySetFor);
+			const scope = { exportResource: isExportResource(event) };
+			result = await verifyAccess(event.request, readAccessConfig(env), keySetFor, scope);
 		} catch {
 			// Reading the config or verifying threw something unexpected. The request is still
 			// refused, and the error is not logged in case it holds part of the token.
@@ -192,6 +308,13 @@ export function createAccessHandle(options: AccessHandleOptions): Handle {
 			return forbidden();
 		}
 
+		if (result.identity.serviceToken) {
+			// Each use of the service token is logged, without the Client ID, so that an unattended
+			// export can be seen in the Worker's logs.
+			console.info(
+				`Access: admitted the export's service token for ${event.request.method} ${event.url.pathname}.`
+			);
+		}
 		event.locals.identity = result.identity;
 		return resolve(event);
 	};
