@@ -14,14 +14,18 @@
 //   requires the seed year's section and a figure that only the seed produces and that does not
 //   move with the date, so that a database the seed missed fails instead of passing. The seed year
 //   is the activity year that contains today in UTC if it has thresholds, and otherwise the
-//   earliest later one (`scripts/seed-year.js`, shared with the seed script), so the guard does
-//   not depend on a calendar date, and fails only when no year from today on has thresholds. The
-//   seed's latest flight is December 31, which pins the pace's date there on every day of the year.
-//   `/pace` says `As of your latest flight, December 31:`, or `As of today, December 31:` on that
-//   day itself, and `/years` says `10,700.6` for the PQP in all. The thresholds alone give the
-//   sections of the other years, and the seed year's section too, so a heading proves nothing.
+//   earliest later one (`scripts/seed-year.js`). The seed script writes the year it used to
+//   `.cloudflare/e2e-seed-year.txt` and this file reads it, rather than work it out again, so a
+//   job that crosses midnight UTC on December 31 does not seed one year and test the next. The
+//   date makes the guard fail only when no year from today on has thresholds. The seed's latest
+//   flight is December 31, which pins the pace's date there on every day of the year. `/pace`
+//   says `As of your latest flight, December 31:`, or `As of today, December 31:` on that day
+//   itself, and an unseeded paced year says the latter that day too, so `/pace` also requires that
+//   the section does not say `No PQP yet this year.`, which an unseeded year always says and the
+//   seeded one never does. `/years` says `10,700.6` for the PQP in all. The thresholds alone give
+//   the sections of the other years, and the seed year's section too, so a heading proves nothing.
 import { expect, test, type Page } from '@playwright/test';
-import { currentSeedYear } from '../scripts/seed-year.js';
+import { readFileSync } from 'node:fs';
 
 interface Overflow {
 	scrollWidth: number;
@@ -69,19 +73,40 @@ async function expectSeeded(page: Page, year: number, figure: string | RegExp): 
 	).toContainText(figure);
 }
 
-// Throws the message that names the year to add when no year from today on has thresholds.
-const year = currentSeedYear();
+/** The year the seed script seeded, from the file it wrote, so that this run does not work it out again. */
+function seededYear(): number {
+	const file = new URL('../.cloudflare/e2e-seed-year.txt', import.meta.url);
+	let text: string;
+	try {
+		text = readFileSync(file, 'utf8').trim();
+	} catch {
+		throw new Error(
+			'The seed year file .cloudflare/e2e-seed-year.txt is missing: run npm run db:migrate:local and npm run e2e:seed first.'
+		);
+	}
+	const value = Number(text);
+	if (!Number.isInteger(value)) {
+		throw new Error(
+			`The seed year file holds ${JSON.stringify(text)}, not a year: run npm run e2e:seed.`
+		);
+	}
+	return value;
+}
+
+const year = seededYear();
 
 for (const path of ['/pace', '/years']) {
 	test(`${path} does not scroll sideways on the phone`, async ({ page }) => {
 		const response = await page.goto(path);
 		expect(response?.status(), `${path} did not answer 200`).toBe(200);
 
-		// The seeded content, so that an empty or failed page cannot pass. 2027 is paced until 2027 ends
-		// in UTC; after that, the pace page shows no year and this fails, and the seed's dates and the
-		// thresholds in src/lib/qualification-years.json need the next year.
+		// The seeded content, so that an empty or failed page cannot pass.
 		if (path === '/pace') {
 			await expectSeeded(page, year, /As of (your latest flight|today), December 31:/);
+			await expect(
+				page.locator(`section[aria-labelledby="year-${year}"]`),
+				`The ${year} section says no PQP yet, so the seed is not in the database that the app reads`
+			).not.toContainText('No PQP yet this year.');
 		} else {
 			await expectSeeded(page, year, '10,700.6');
 		}

@@ -17,7 +17,7 @@
 // each local database, and the migrations create the only one this project has, so the script fails
 // if it finds none or more than one, rather than guess. It MUST NOT run while the dev server writes.
 import { DatabaseSync } from 'node:sqlite';
-import { readdirSync, readFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { currentSeedYear } from './seed-year.js';
 
 const dir = new URL('../.cloudflare/state/v3/d1/miniflare-D1DatabaseObject/', import.meta.url);
@@ -44,6 +44,11 @@ try {
 			String(year)
 		)
 	);
+	// The test reads the year from this file, so that it tests the year seeded here even when a run
+	// crosses midnight UTC on December 31. `.cloudflare/` is gitignored.
+	const yearFile = new URL('../.cloudflare/e2e-seed-year.txt', import.meta.url);
+	mkdirSync(new URL('./', yearFile), { recursive: true });
+	writeFileSync(yearFile, `${year}\n`);
 	const flights = db
 		.prepare("SELECT count(*) AS n FROM flights WHERE uuid LIKE '00000000-%'")
 		.get();

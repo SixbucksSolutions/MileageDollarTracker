@@ -4,10 +4,11 @@
 //
 // - The year is the activity year that contains today in UTC, if `src/lib/qualification-years.json`
 //   has thresholds for it, and otherwise the earliest later year that has them. Only a year with
-//   thresholds is paced, and a year from today on keeps its pace once it has a flight, so the guard
-//   never depends on a calendar date and a year that ends does not break CI or a deploy.
-// - The guard fails only when no year from today on has thresholds, which is a gap in the product,
-//   because /pace would show nothing. The message names the year to add.
+//   thresholds is paced, and a year from today on keeps its pace once it has a flight, so a year
+//   that ends does not break CI or a deploy.
+// - The date makes the guard fail only when no year from today on has thresholds, which is a gap in
+//   the product, because /pace would show nothing. The message names the year to add. The seed
+//   script writes the year it used to `.cloudflare/e2e-seed-year.txt`, and the test reads it.
 import { readFileSync } from 'node:fs';
 
 /**

@@ -508,11 +508,15 @@ so the rows exercise a paced year with a PQP total over 10,000. **The seed's yea
 `src/lib/qualification-years.json` has thresholds for it, and otherwise the earliest later year that
 has them, and the seed script and the test both use it. The latest seeded flight is dated December
 31, so the pace's date is December 31 on every day of the year and its figures do not move with the
-date. The test requires that year's section on each page and a figure only the seed produces,
-`As of your latest flight, December 31:` (or `As of today, December 31:` on that day) on `/pace` and
-`10,700.6` on `/years`, so a database the seed did not reach fails. It does not count an overflow
+date. The seed script writes the year it used to `.cloudflare/e2e-seed-year.txt`, and the test reads
+that file instead of working the year out again, so a run that crosses midnight UTC on December 31
+tests the year it seeded. The test requires that year's section on each page. On `/years` it also
+requires `10,700.6`, a figure only the seed produces. On `/pace` it requires the date line `As of
+your latest flight, December 31:` (or `As of today, December 31:` on that day, which an unseeded
+year says too) and that the section does not say `No PQP yet this year.`, which an unseeded paced
+year always says and the seeded one never does, so a database the seed did not reach fails. It does not count an overflow
 that `overflow-x: clip` or an inner scroller hides, because only the page's own sideways scroll is
-the guard's test. The guard fails only when no year from today on has thresholds, which means
+the guard's test. The date makes the guard fail only when no year from today on has thresholds, which means
 `/pace` would show nothing, and its message names the activity year to add to
 `src/lib/qualification-years.json`. CI runs the guard before the build, and its `CI` check fails with it.
 
