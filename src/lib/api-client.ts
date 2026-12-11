@@ -1,0 +1,218 @@
+// What the browser's clients share about the API's answers: sending a request, telling what an
+// answer means, and the messages for the answers that every resource treats alike. The flight,
+// activity and import clients each keep only what is particular to their resource.
+//
+// RFC 2119 keywords; the capitals are load-bearing.
+//
+// - Every answer MUST be classified here, by `classifyAnswer`, and nowhere else, so that a rule
+//   about an answer, such as how a 404 is read, is changed in one place.
+// - A function here takes the `fetch` to use and never throws: a network failure is a result.
+// - This file MUST stay usable from both the client and the server, so it MUST NOT import anything
+//   from `src/lib/server/`.
+
+/** The part of `fetch` the clients use, so that a test can pass a fake one. */
+export type ApiFetch = (input: string, init?: RequestInit) => Promise<Response>;
+
+/** The headers of a write that has a JSON body. */
+export const JSON_HEADERS = { 'content-type': 'application/json', accept: 'application/json' };
+
+// A redirect is not followed, so that an expired Access session, which redirects to a login page
+// on another origin, is seen as a redirect and not as a failed `fetch` or a page of HTML.
+export const REDIRECT = 'manual';
+
+/** The messages for the answers that have no field to blame and that no resource words its own way. */
+export const API_MESSAGES = {
+	network:
+		'Could not reach the server, so the change may not have been made. Check the connection and try again. If the connection is fine, reload the page to sign in again.',
+	refused: 'The server refused the request. Reload the page to sign in again.',
+	notServed: 'The server has no service for this request. Reload the page and try again.',
+	notAccepted: 'The server did not accept the format the app sent. Reload the page and try again.',
+	serverError: 'The server had a problem. Try again in a moment.',
+	// The status is in the message, because it says more than "an unexpected answer" does.
+	unexpected: (status: number) =>
+		`The server answered in a way the app did not expect (status ${status}). Reload the page and try again.`,
+	badRequest: (detail: string | undefined) =>
+		detail === undefined || detail === ''
+			? 'The server refused the request.'
+			: `The server refused the request: ${detail}`
+} as const;
+
+/** The media type of an answer, in lower case and without parameters. */
+export function mediaType(response: Response): string | undefined {
+	return response.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase();
+}
+
+/** The part of an `application/problem+json` answer the clients read. */
+export interface Problem {
+	/** The problem's `type`, when it is a string. */
+	type?: string;
+	detail?: string;
+	/** The server's message for each field it refused, as the body gave them. */
+	errors?: Record<string, string>;
+	/** The whole body, for the import's lists of refused items. */
+	body: Record<string, unknown>;
+}
+
+/** Reads an answer's problem JSON, or returns null for an answer that is not one. */
+export async function readProblem(response: Response): Promise<Problem | null> {
+	if (mediaType(response) !== 'application/problem+json') return null;
+	try {
+		const body: unknown = await response.json();
+		if (typeof body !== 'object' || body === null || Array.isArray(body)) return null;
+		const { type, detail, errors } = body as Record<string, unknown>;
+		const result: Problem = { body: body as Record<string, unknown> };
+		if (typeof type === 'string') result.type = type;
+		if (typeof detail === 'string') result.detail = detail;
+		if (typeof errors === 'object' && errors !== null && !Array.isArray(errors)) {
+			result.errors = errors as Record<string, string>;
+		}
+		return result;
+	} catch {
+		return null;
+	}
+}
+
+/** What an answer means. A client maps each kind to its own result. */
+export type Answer =
+	/** The one status that means the write was made, and the answer looks like the API's. */
+	| { kind: 'success' }
+	/** A redirect the browser did not follow, a 401 or a 403: the sign-in has ended. */
+	| { kind: 'signedOut' }
+	/** A 400, with its problem JSON when it has one. */
+	| { kind: 'badRequest'; problem: Problem | null }
+	/** A 404, with its problem JSON when it has one. */
+	| { kind: 'notFound'; problem: Problem | null }
+	/** A 409, with its problem JSON when it has one. */
+	| { kind: 'conflict'; problem: Problem | null }
+	| { kind: 'tooLarge' }
+	| { kind: 'notAccepted' }
+	| { kind: 'serverError' }
+	/** Any other answer, including a success status that does not look like the API's. */
+	| { kind: 'unexpected'; status: number };
+
+/**
+ * Tells what an answer means. `success` is the one status that means the write was made, and only
+ * an answer that looks like the API's counts: a 200 or 201 MUST be `application/json`, and none
+ * MUST have followed a redirect. A page of another kind, such as an Access login page that a
+ * redirect led to, is `unexpected`, however its status reads. An answer that is a redirect the
+ * browser did not follow means the sign-in has ended.
+ */
+export async function classifyAnswer(response: Response, success: number): Promise<Answer> {
+	const { status } = response;
+	if (response.type === 'opaqueredirect') return { kind: 'signedOut' };
+	if (status === success) {
+		const looksLikeTheApi =
+			!response.redirected && (success === 204 || mediaType(response) === 'application/json');
+		return looksLikeTheApi ? { kind: 'success' } : { kind: 'unexpected', status };
+	}
+	if (status === 400) return { kind: 'badRequest', problem: await readProblem(response) };
+	if (status === 401 || status === 403) return { kind: 'signedOut' };
+	if (status === 404) return { kind: 'notFound', problem: await readProblem(response) };
+	if (status === 409) return { kind: 'conflict', problem: await readProblem(response) };
+	if (status === 413) return { kind: 'tooLarge' };
+	if (status === 415) return { kind: 'notAccepted' };
+	if (status >= 500) return { kind: 'serverError' };
+	return { kind: 'unexpected', status };
+}
+
+/**
+ * The message for an answer that has no field to blame, for the kinds every resource words alike.
+ * `tooLarge` is the resource's own sentence. A 404 here means the app has the wrong address, and a
+ * resource that has a row to be missing handles `notFound` before it calls this. A 409 that the
+ * resource does not read is unexpected. It returns null for `success` and `badRequest`, which a
+ * client reads itself.
+ */
+export function failureMessage(answer: Answer, status: number, tooLarge: string): string | null {
+	switch (answer.kind) {
+		case 'success':
+		case 'badRequest':
+			return null;
+		case 'signedOut':
+			return API_MESSAGES.refused;
+		case 'notFound':
+			return API_MESSAGES.notServed;
+		case 'conflict':
+			return API_MESSAGES.unexpected(status);
+		case 'tooLarge':
+			return tooLarge;
+		case 'notAccepted':
+			return API_MESSAGES.notAccepted;
+		case 'serverError':
+			return API_MESSAGES.serverError;
+		case 'unexpected':
+			return API_MESSAGES.unexpected(answer.status);
+	}
+}
+
+/** Sends one request, and returns its answer or null when `fetch` threw. */
+export async function sendRequest(
+	fetchFn: ApiFetch,
+	path: string,
+	init: RequestInit
+): Promise<Response | null> {
+	try {
+		return await fetchFn(path, init);
+	} catch {
+		return null;
+	}
+}
+
+/** Keeps the messages that belong to a field of the form, so that no other key reaches the page. */
+export function fieldErrorsOf<F extends string>(
+	errors: Record<string, string> | undefined,
+	fields: ReadonlySet<string>
+): Partial<Record<F, string>> {
+	const kept: Partial<Record<F, string>> = {};
+	for (const [name, message] of Object.entries(errors ?? {})) {
+		if (fields.has(name) && typeof message === 'string' && message !== '') {
+			kept[name as F] = message;
+		}
+	}
+	return kept;
+}
+
+/** What a write to a resource with rows came to; each client types `errors` as its form's. */
+export interface WriteMessages {
+	/** The message for a network failure. */
+	network: string;
+	/** The resource's sentence for a 413. */
+	tooLarge: string;
+}
+
+/** The kinds of result a write to a resource with rows can have. */
+export type WriteOutcome<E> =
+	| { status: 'ok' }
+	| { status: 'fieldErrors'; errors: E }
+	| { status: 'notFound'; message: string }
+	| { status: 'failed'; message: string };
+
+/**
+ * Sends a write and turns its answer into a result, for a resource whose 400 names form fields.
+ * `gone` says whether a 404 means the row is missing, or that the app has the wrong address.
+ */
+export async function write<E extends object>(
+	fetchFn: ApiFetch,
+	path: string,
+	init: RequestInit,
+	options: {
+		success: number;
+		gone: string | null;
+		messages: WriteMessages;
+		fields: ReadonlySet<string>;
+	}
+): Promise<WriteOutcome<E>> {
+	const response = await sendRequest(fetchFn, path, init);
+	if (response === null) return { status: 'failed', message: options.messages.network };
+	const answer = await classifyAnswer(response, options.success);
+	if (answer.kind === 'success') return { status: 'ok' };
+	if (answer.kind === 'badRequest') {
+		const errors = fieldErrorsOf(answer.problem?.errors, options.fields) as E;
+		if (Object.keys(errors).length > 0) return { status: 'fieldErrors', errors };
+		return { status: 'failed', message: API_MESSAGES.badRequest(answer.problem?.detail) };
+	}
+	if (answer.kind === 'notFound' && options.gone !== null) {
+		return { status: 'notFound', message: options.gone };
+	}
+	const message = failureMessage(answer, response.status, options.messages.tooLarge);
+	return { status: 'failed', message: message ?? API_MESSAGES.unexpected(response.status) };
+}

@@ -23,7 +23,16 @@
 // - This file MUST stay usable from both the client and the server, so it MUST NOT import anything
 //   from `src/lib/server/`.
 import { importsPath } from './api.ts';
-import { CLIENT_MESSAGES, createGuard, type FlightFetch } from './flight-client.ts';
+import {
+	API_MESSAGES,
+	JSON_HEADERS,
+	REDIRECT,
+	classifyAnswer,
+	failureMessage,
+	sendRequest,
+	type Problem
+} from './api-client.ts';
+import { createGuard, type FlightFetch } from './flight-client.ts';
 import { importActivityJson, MAX_IMPORT_ITEMS } from './flight-import.ts';
 import {
 	ACTIVITY_FIELD_LABELS,
@@ -69,19 +78,6 @@ export const UPDATE_FIELD_LABELS: Record<string, string> = {
 
 /** What a Save came to. */
 export type ImportResult = { status: 'ok' } | { status: 'failed'; message: string };
-
-/** Reads a problem JSON answer's body as an object, or returns null for an answer that is not one. */
-async function readProblem(response: Response): Promise<Record<string, unknown> | null> {
-	const type = response.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase();
-	if (type !== 'application/problem+json') return null;
-	try {
-		const body: unknown = await response.json();
-		if (typeof body !== 'object' || body === null || Array.isArray(body)) return null;
-		return body as Record<string, unknown>;
-	} catch {
-		return null;
-	}
-}
 
 /** The entries of a problem's list, such as `invalid` or `duplicates`, that are objects. */
 function entriesOf(value: unknown): Record<string, unknown>[] {
@@ -162,23 +158,14 @@ function conflictSentences(kind: Kind, conflicts: Record<string, unknown>[]): st
 	);
 }
 
-/** True when the answer's `Content-Type` is `application/json`, with or without parameters. */
-function isJson(response: Response): boolean {
-	const type = response.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase();
-	return type === 'application/json';
-}
-
 /** Turns the import's answer into a result. Only a 201 of JSON that followed no redirect is ok. */
 async function resultOf(response: Response, items: ImportItems): Promise<ImportResult> {
-	const { status } = response;
-	if (response.type === 'opaqueredirect')
-		return { status: 'failed', message: CLIENT_MESSAGES.refused };
-	if (status === 201) {
-		return !response.redirected && isJson(response)
-			? { status: 'ok' }
-			: { status: 'failed', message: CLIENT_MESSAGES.unexpected(status) };
-	}
-	if (status === 400 || status === 409) {
+	const answer = await classifyAnswer(response, 201);
+	if (answer.kind === 'success') return { status: 'ok' };
+	if (answer.kind === 'badRequest' || answer.kind === 'conflict') {
+		const problem: Problem | null = answer.problem;
+		const body = problem?.body;
+		const status = answer.kind === 'badRequest' ? 400 : 409;
 		const flights: Kind = {
 			items: items.flights,
 			unknown: 'A flight',
@@ -197,22 +184,21 @@ async function resultOf(response: Response, items: ImportItems): Promise<ImportR
 			another: 'another correction',
 			labels: UPDATE_FIELD_LABELS
 		};
-		const problem = await readProblem(response);
 		if (status === 400) {
 			const sentences = [
-				...invalidSentences(flights, entriesOf(problem?.invalid)),
-				...invalidSentences(updates, entriesOf(problem?.invalidUpdates)),
-				...invalidSentences(activity, entriesOf(problem?.invalidActivity))
+				...invalidSentences(flights, entriesOf(body?.invalid)),
+				...invalidSentences(updates, entriesOf(body?.invalidUpdates)),
+				...invalidSentences(activity, entriesOf(body?.invalidActivity))
 			];
 			if (sentences.length > 0) {
 				return { status: 'failed', message: IMPORT_CLIENT_MESSAGES.invalid(joinNamed(sentences)) };
 			}
 		} else {
-			const changed = conflictSentences(updates, entriesOf(problem?.updateConflicts));
+			const changed = conflictSentences(updates, entriesOf(body?.updateConflicts));
 			const sentences = [
-				...duplicateSentences(flights, entriesOf(problem?.duplicates)),
+				...duplicateSentences(flights, entriesOf(body?.duplicates)),
 				...changed,
-				...duplicateSentences(activity, entriesOf(problem?.activityDuplicates))
+				...duplicateSentences(activity, entriesOf(body?.activityDuplicates))
 			];
 			if (sentences.length > 0) {
 				const message =
@@ -220,16 +206,10 @@ async function resultOf(response: Response, items: ImportItems): Promise<ImportR
 				return { status: 'failed', message: message(joinNamed(sentences)) };
 			}
 		}
-		const detail = typeof problem?.detail === 'string' ? problem.detail : undefined;
-		return { status: 'failed', message: CLIENT_MESSAGES.badRequest(detail) };
+		return { status: 'failed', message: API_MESSAGES.badRequest(problem?.detail) };
 	}
-	if (status === 401 || status === 403)
-		return { status: 'failed', message: CLIENT_MESSAGES.refused };
-	if (status === 404) return { status: 'failed', message: CLIENT_MESSAGES.notServed };
-	if (status === 413) return { status: 'failed', message: IMPORT_CLIENT_MESSAGES.tooLarge };
-	if (status === 415) return { status: 'failed', message: CLIENT_MESSAGES.notAccepted };
-	if (status >= 500) return { status: 'failed', message: CLIENT_MESSAGES.serverError };
-	return { status: 'failed', message: CLIENT_MESSAGES.unexpected(status) };
+	const message = failureMessage(answer, response.status, IMPORT_CLIENT_MESSAGES.tooLarge);
+	return { status: 'failed', message: message ?? API_MESSAGES.unexpected(response.status) };
 }
 
 /** The update that corrects a changed flight's saved flight, as the import's body carries it. */
@@ -250,8 +230,8 @@ export function updateJson(entry: ChangedFlight) {
 export async function saveImport(fetchFn: FlightFetch, items: ImportItems): Promise<ImportResult> {
 	const init = {
 		method: 'POST',
-		headers: { 'content-type': 'application/json', accept: 'application/json' },
-		redirect: 'manual',
+		headers: JSON_HEADERS,
+		redirect: REDIRECT,
 		body: JSON.stringify({
 			flights: items.flights.map((entry) => entry.flight),
 			updates: items.updates.map(updateJson),
@@ -261,12 +241,8 @@ export async function saveImport(fetchFn: FlightFetch, items: ImportItems): Prom
 			}))
 		})
 	} satisfies RequestInit;
-	let response: Response;
-	try {
-		response = await fetchFn(importsPath(), init);
-	} catch {
-		return { status: 'failed', message: IMPORT_CLIENT_MESSAGES.network };
-	}
+	const response = await sendRequest(fetchFn, importsPath(), init);
+	if (response === null) return { status: 'failed', message: IMPORT_CLIENT_MESSAGES.network };
 	return resultOf(response, items);
 }
 
