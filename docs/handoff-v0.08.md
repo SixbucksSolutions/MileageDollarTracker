@@ -44,6 +44,32 @@ to #80 hold the work. This section supersedes the rest of the file wherever they
 - **One dev lead for the epic, "MDT v0.08 dev lead (EC2)", at Opus/high**, started by the
   architect on 2026-12-11.
 
+## Where v0.08 stood at the end of 2026-12-11
+
+RFC 2119 keywords; the capitals are load-bearing.
+
+- **Done and in Ready For Review:** #62 (PR #56), #71 (PR #58), #72 (Terry), #73 (PR #55), #74
+  (PR #57), #76 (PR #61, Provision run 48783689387), #77 (PR #60, API `2026-12-12` live) and #79
+  (PR #62, export check run 48793033134 and Terry's signed-in step both passed; no cookie clash).
+- **#75, the daily backup (PR #59, merged as c979002 and deployed at 8:02am EST), stays In
+  Progress** until the first cron, at 9:17 UTC on 2026-12-12, writes a backup. The deploy log does
+  not show the cron trigger being set, so that backup is the check. The architect MUST confirm it
+  from the footer or the bucket's object names before moving #75, and if no backup appears, MUST
+  treat the trigger as unset and look there first.
+- **#78, the restore drill (PR #63), is in review fixes.** The first review found the backup's
+  rows reaching npm's debug log through `npx`. The architect required that the rows MUST NOT be on
+  any command line: they go in SQL files in the drill's own temp directory, passed by path. The
+  delete step that always runs MUST delete only by the id its own create step returned, after
+  re-checking it is not production's. The drill MAY be merged before a backup exists, and MUST NOT
+  be dispatched until one does.
+- **A cleanup PR under #79's ID** follows #78: a wrong route id in one `access.spec.ts` case,
+  `check-export-access.js` logging `String(cause)`, and a better fetch-error description. The
+  mTLS rule for the export's Access application is already in the README (9dbf4a3).
+- **Backlog card #82** (not in the epic): Provision logs "Updated" for the main Access application
+  and owner policy even when nothing changed, because v0.01's step always PUTs them.
+- **Left after those:** #80, Terry's check of the epic, which the architect walks him through one
+  step per turn.
+
 ## Where things stand
 
 - **v0.06, Pace and projection, is done and closed.** Terry passed every step of his check (#68)
