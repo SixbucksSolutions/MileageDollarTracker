@@ -188,6 +188,17 @@ describe.each(routes)('GET of %s', (_, path, mod, fileName, contentType) => {
 		}
 	);
 
+	// SvelteKit answers HEAD with the GET handler and the runtime drops the body; neither runs
+	// here, because these tests call the handlers directly. This checks the GET handler answers a
+	// HEAD request with the same status and headers, and npm run preview checked the rest.
+	it('answers a HEAD request through GET with the same status and headers', async () => {
+		await seed();
+		const get = await call(mod.GET, path);
+		const head = await call(mod.GET, path, 'HEAD');
+		expect(head.status).toBe(200);
+		expect([...head.headers]).toEqual([...get.headers]);
+	});
+
 	it('is not prerendered, and has only GET and the fallback', () => {
 		expect(mod.prerender).toBe(false);
 		expect(Object.keys(mod).sort()).toEqual(['GET', 'fallback', 'prerender']);
@@ -312,6 +323,63 @@ describe(`GET ${exportPath()}`, () => {
 		const withoutIds = (items: Item[]) => items.map((item) => omit(item, 'id'));
 		expect(withoutIds(again.flights)).toEqual(withoutIds(exported.flights));
 		expect(withoutIds(again.activity)).toEqual(withoutIds(exported.activity));
+	});
+});
+
+/** Posts the export's lists to the bulk import, as they are. */
+function importLists(exported: ExportBody) {
+	return imports.POST(
+		apiEvent(importsPath(), {
+			method: 'POST',
+			json: { flights: exported.flights, activity: exported.activity }
+		}) as never
+	);
+}
+
+// The limits of the import that stop an export from going back in as it is, pinned so that a
+// change to either is seen here and in the README.
+describe('the limits of a round trip through the import', () => {
+	it('refuses an export with two flights a POST saved alike, and saves nothing', async () => {
+		await createFlight(db, flight);
+		await createFlight(db, flight);
+		const exported = await (await getJson()).json<ExportBody>();
+		expect(exported.flights).toHaveLength(2);
+		await testDb?.reset();
+
+		const response = await importLists(exported);
+		const problem = await expectProblem(response, 409);
+		expect(problem).toMatchObject({ duplicates: [{ index: 1, duplicateOf: 0 }] });
+		const after = await (await getJson()).json<ExportBody>();
+		expect(after.flights).toEqual([]);
+		expect(after.activity).toEqual([]);
+	});
+
+	it('saves each copy of repeated activity rows', async () => {
+		await createPqpActivity(db, purchase);
+		await createPqpActivity(db, purchase);
+		const exported = await (await getJson()).json<ExportBody>();
+		await testDb?.reset();
+
+		const response = await importLists(exported);
+		expect(response.status).toBe(201);
+		const after = await (await getJson()).json<ExportBody>();
+		expect(after.activity.map((row) => omit(row, 'id'))).toEqual(
+			exported.activity.map((row) => omit(row, 'id'))
+		);
+	});
+
+	it('refuses a flight saved with no flight number, as a POST does', async () => {
+		await createFlight(db, { ...flight, flightNumber: null });
+		const exported = await (await getJson()).json<ExportBody>();
+		expect(exported.flights[0].flightNumber).toBeNull();
+		await testDb?.reset();
+
+		const response = await importLists(exported);
+		const problem = (await expectProblem(response, 400)) as {
+			invalid?: { index: number; errors: Record<string, string> }[];
+		};
+		expect(problem.invalid?.map((item) => item.index)).toEqual([0]);
+		expect(Object.keys(problem.invalid?.[0].errors ?? {})).toEqual(['flightNumber']);
 	});
 });
 

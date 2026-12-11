@@ -407,8 +407,13 @@ as `GET .../flights` gives it and `activity` every row as `GET .../pqp-activity`
 same order, read with the schema version in one D1 batch, so that a write cannot land between them,
 and `exportedAt` is the time in UTC. `flights` and `activity` are accepted as they are by the bulk
 import, which ignores their ids, airline and currency, and a test checks that; the whole file is not
-an import body, because the import refuses other top-level keys. A flight saved before migration
-0003 has no flight number, and the import refuses it, as a `POST` does. `GET
+an import body, because the import refuses other top-level keys. Three limits of the import stop
+some exports from going back in as they are. A flight saved before migration 0003 has no flight
+number, and the import refuses it, as a `POST` does. Two flights with the same departure date,
+flight number, origin and destination, which a `POST` saves, are repeats of each other to the
+import, so it answers 409 and saves nothing; repeated activity rows are each saved. And an import
+holds at most 1,000 flights, activity rows and updates in all, and 1 MiB of body, so a larger
+export has to be split to go back in. `GET
 /api/2026-12-12/export/flights.csv` and `GET /api/2026-12-12/export/pqp-activity.csv` are
 `text/csv; charset=utf-8`: a header row of the JSON's field names, then one row per item in the
 JSON's order, with RFC 4180 quoting and CRLF line ends, a null as an empty field, booleans as `true`

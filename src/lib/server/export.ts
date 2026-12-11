@@ -2,13 +2,20 @@
 //
 // RFC 2119 keywords; the capitals are load-bearing.
 //
-// - The JSON is `{ "apiVersion", "schemaVersion", "exportedAt", "flights", "activity" }`. `flights`
-//   is every flight exactly as `GET .../flights` sends it, and `activity` every row exactly as
-//   `GET .../pqp-activity` sends it, each in that endpoint's order, because both go through the same
-//   statement and the same JSON functions. A test checks that equality.
+// - The JSON is `{ "apiVersion", "schemaVersion", "exportedAt", "flights", "activity" }`.
+//   `flights` is every flight exactly as `GET .../flights` sends it, and `activity` every row
+//   exactly as `GET .../pqp-activity` sends it, each in that endpoint's order, because both go
+//   through the same statement and the same JSON functions. A test checks that equality.
 // - `flights` and `activity` MUST stay accepted as they are by the bulk import, which ignores the
 //   read-only `id`, `airline` and `currency`. The whole file is not an import body, because the
 //   import refuses other top-level keys.
+// - Three limits of the import stop some exports from going back in as they are, and a test pins
+//   the first two. A flight saved before migration 0003 has no flight number, which the import
+//   refuses, as a `POST` does. Two flights with the same departure date, flight number, origin and
+//   destination, which a `POST` saves, are refused by the import as repeats of each other, so the
+//   whole import is a 409 that saves nothing; repeated activity rows are saved, each copy. An
+//   import holds at most `MAX_IMPORT_ITEMS` items in all and `MAX_IMPORT_BODY_BYTES` of body, so a
+//   larger export has to be split to go back in.
 // - The JSON MUST come from one D1 batch of its three reads, which D1 runs as one transaction, so
 //   that a write landing between them cannot give a file whose flights, activity and schema version
 //   are of different moments.
@@ -89,7 +96,10 @@ export async function flightsCsvResponse(db: D1Database, now: Date): Promise<Res
 	);
 }
 
-/** The answer of `GET .../export/pqp-activity.csv`: every PQP activity row as CSV, in the list's order. */
+/**
+ * The answer of `GET .../export/pqp-activity.csv`: every PQP activity row as CSV, in the list's
+ * order.
+ */
 export async function pqpActivityCsvResponse(db: D1Database, now: Date): Promise<Response> {
 	const activity = (await listPqpActivity(db)).map(pqpActivityJson);
 	return attachment(
