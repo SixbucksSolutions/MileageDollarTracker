@@ -116,8 +116,11 @@ either.
 - **The export's Access service token (v0.08, Terry, 2026-12-11) is Terry's to create and keep.**
   Its Client Secret MUST live only in the `production` environment's secret
   `ACCESS_EXPORT_CLIENT_SECRET` and wherever Terry's own script runs, and MUST NOT be stored on
-  the agentspace host; an agent MUST NOT ask for it. The token MUST reach only the export's
-  resources, in Access and in the Worker. Its Client ID is the `production` environment's secret
+  the agentspace host; an agent MUST NOT ask for it. Access MUST let the token through only on
+  export paths under `/api/`, which Cloudflare's path wildcards make broader than the export's three
+  resources, and the Worker MUST admit it only on exactly the served API date's three export
+  resources, matched on the route and method and the normalized path, never the raw URL (architect,
+  2026-12-11, during #76). Its Client ID is the `production` environment's secret
   `ACCESS_EXPORT_CLIENT_ID`, not a repository variable, so that GitHub masks it, and it MUST NOT
   appear in a public log (architect, 2026-12-11, during #76). Terry keeps his own copy of both in Bitwarden, in the note "Mileage
   Dollar Tracker Export Client ID/Secret" (Terry, 2026-12-11), and asked agents to remind him of
