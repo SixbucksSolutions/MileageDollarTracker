@@ -21,10 +21,13 @@
 		"format": "prettier --write .",
 		"test:unit": "vitest",
 		"test": "npm run test:unit -- --run",
-		"types": "cf workers types"
+		"types": "cf workers types",
+		"e2e:seed": "node scripts/db-seed-e2e.js",
+		"e2e": "playwright test"
 	},
 	"devDependencies": {
 		"@eslint/js": "^10.0.1",
+		"@playwright/test": "^1.66.0",
 		"@sveltejs/adapter-cloudflare": "^10.0.0",
 		"@sveltejs/kit": "^3.5.2",
 		"@sveltejs/vite-plugin-svelte": "^7.3.3",

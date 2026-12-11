@@ -485,11 +485,40 @@ version. Run `npm ci` once, then `npm run db:migrate:local` once, then:
 | `npm run build` | Generates the Worker types and builds the app |
 | `npm run airports:build` | Rebuilds the airport table from a downloaded `airports.csv`; see "The airport table" below |
 | `npm run preview` | Serves the built Worker in workerd, as Cloudflare runs it |
+| `npm run e2e:seed` | Adds the fictional rows of `e2e/seed.sql` to the local database, for the phone guard below |
+| `npm run e2e` | Runs the phone guard below in WebKit against `npm run dev` |
 
 CI runs `npm ci`, check, lint, test and build on every pull request and every push to `main`, then
 starts `npm run preview` and requires the built Worker to answer 403 to a request without an Access
 token, which proves the token check is live in the build. It also checks that the dev bypass below
 is in neither that build nor one made with `NODE_ENV=development`.
+
+**The phone guard** (card #74) fails when `/pace` or `/years` scrolls sideways on Terry's phone, the
+only pages that need to work there (Terry, 2026-12-11). `e2e/phone.e2e.ts` opens each in WebKit
+at the iPhone 16 Pro's 402 by 874 CSS pixels at 3 device pixels per CSS pixel (`playwright.config.ts`),
+and fails when `document.documentElement.scrollWidth` is greater than the viewport's width, naming
+the page and the widest element. It runs against `npm run dev`, which needs no Access token, and
+reads no secret. To run it, install WebKit once with `npx playwright install --with-deps webkit`,
+then run `npm run db:migrate:local`, `npm run e2e:seed` and `npm run e2e`. `e2e/seed.sql` is
+fictional, with flight numbers 9990 to 9999 and only the airports `NRT`, `CDG`, `SYD`, `GRU` and
+`JNB`, and a PQP activity row with a long description and PQP over 10,000. It MUST NOT be built from
+real data. Neither page shows a flight's number, airport or carrier, or an activity's description,
+so the rows exercise a paced year with a PQP total over 10,000. **The seed's year is not fixed:**
+`scripts/seed-year.js` takes the activity year that contains today in UTC if
+`src/lib/qualification-years.json` has thresholds for it, and otherwise the earliest later year that
+has them, and the seed script and the test both use it. The latest seeded flight is dated December
+31, so the pace's date is December 31 on every day of the year and its figures do not move with the
+date. The seed script writes the year it used to `.cloudflare/e2e-seed-year.txt`, and the test reads
+that file instead of working the year out again, so a run that crosses midnight UTC on December 31
+tests the year it seeded. The test requires that year's section on each page. On `/years` it also
+requires `10,700.6`, a figure only the seed produces. On `/pace` it requires the date line `As of
+your latest flight, December 31:` (or `As of today, December 31:` on that day, which an unseeded
+year says too) and that the section does not say `No PQP yet this year.`, which an unseeded paced
+year always says and the seeded one never does, so a database the seed did not reach fails. It does not count an overflow
+that `overflow-x: clip` or an inner scroller hides, because only the page's own sideways scroll is
+the guard's test. The date makes the guard fail only when no year from today on has thresholds, which means
+`/pace` would show nothing, and its message names the activity year to add to
+`src/lib/qualification-years.json`. CI runs the guard before the build, and its `CI` check fails with it.
 
 Every push to `main`, and a manual dispatch of the Deploy workflow from `main`, runs
 [`deploy.yml`](.github/workflows/deploy.yml). It runs CI's checks by calling `ci.yml`, builds with
