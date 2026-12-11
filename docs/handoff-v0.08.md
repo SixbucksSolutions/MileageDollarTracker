@@ -56,15 +56,20 @@ RFC 2119 keywords; the capitals are load-bearing.
   not show the cron trigger being set, so that backup is the check. The architect MUST confirm it
   from the footer or the bucket's object names before moving #75, and if no backup appears, MUST
   treat the trigger as unset and look there first.
-- **#78, the restore drill (PR #63), is in review fixes.** The first review found the backup's
-  rows reaching npm's debug log through `npx`. The architect required that the rows MUST NOT be on
-  any command line: they go in SQL files in the drill's own temp directory, passed by path. The
-  delete step that always runs MUST delete only by the id its own create step returned, after
-  re-checking it is not production's. The drill MAY be merged before a backup exists, and MUST NOT
-  be dispatched until one does.
-- **A cleanup PR under #79's ID** follows #78: a wrong route id in one `access.spec.ts` case,
-  `check-export-access.js` logging `String(cause)`, and a better fetch-error description. The
-  mTLS rule for the export's Access application is already in the README (9dbf4a3).
+- **#78, the restore drill (PR #63), is merged as 92fb330 and not yet run.** Its loader POSTs the
+  rows to D1's query API from memory, as the architect ruled, after the first review found them
+  reaching npm's debug log through `npx`. It MUST NOT be dispatched until the first cron backup
+  exists; then the architect dispatches `restore-drill.yml` from `main`, reads its log, and moves
+  #78 to Ready For Review if it passes. Card #78's comment 3d0964fa holds the dev lead's notes.
+- **#79's cleanup (PR #64) is merged as aeca549:** a corrected `access.spec.ts` case, and
+  `check-export-access.js` no longer prints a fetch error's text, which on Node 26 could have
+  quoted a malformed Client Secret. The architect checked that the one Provision run that used it,
+  48783689387, printed no such line. The mTLS rule is in the README (9dbf4a3).
+- **The epic report's facts** (turns, PRs, merge commits, peak subagents) are card #9's comment
+  aef78ce7, from the dev lead. The report itself waits for #75, #78 and #80.
+- **The host was stopped for the night** at Terry's request, after the dev lead reported nothing
+  open. The dev lead's session ends with it; tomorrow's architect MAY start a new one if work
+  remains beyond #80.
 - **Backlog card #82** (not in the epic): Provision logs "Updated" for the main Access application
   and owner policy even when nothing changed, because v0.01's step always PUTs them.
 - **Left after those:** #80, Terry's check of the epic, which the architect walks him through one
