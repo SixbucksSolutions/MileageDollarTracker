@@ -172,3 +172,24 @@ describe('the years page', () => {
 		expect([...reached].filter((file) => file.startsWith(server))).toEqual([]);
 	});
 });
+
+describe('the export page', () => {
+	it('reaches the API paths, so this check follows the page’s imports', () => {
+		const reached = reach(resolve(ROOT, 'src/routes/export/+page.svelte'));
+		expect(reached.has(resolve(ROOT, 'src/lib/api.ts'))).toBe(true);
+	});
+
+	it('does not reach airports.ts or the airport table from the page or its server module', () => {
+		for (const file of ['src/routes/export/+page.svelte', 'src/routes/export/+page.server.ts']) {
+			const reached = reach(resolve(ROOT, file));
+			expect(reached.has(resolve(ROOT, 'src/lib/airports.ts'))).toBe(false);
+			expect(reached.has(resolve(ROOT, 'src/lib/airports-data.ts'))).toBe(false);
+		}
+	});
+
+	it('imports nothing under src/lib/server/ into the page', () => {
+		const reached = reach(resolve(ROOT, 'src/routes/export/+page.svelte'));
+		const server = resolve(ROOT, 'src/lib/server') + '/';
+		expect([...reached].filter((file) => file.startsWith(server))).toEqual([]);
+	});
+});

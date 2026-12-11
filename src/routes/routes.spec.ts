@@ -31,6 +31,10 @@ describe('the routes', () => {
 		expect(routes).toEqual(expect.arrayContaining(['/pace']));
 	});
 
+	it('include the export page', () => {
+		expect(routes).toEqual(expect.arrayContaining(['/export']));
+	});
+
 	it('have no delete route, so that /flights/<id>/delete answers 404', () => {
 		expect(routes.filter((route) => /delete/.test(route))).toEqual([]);
 	});

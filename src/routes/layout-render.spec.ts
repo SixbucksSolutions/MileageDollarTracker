@@ -56,13 +56,14 @@ describe('the layout', () => {
 		expect(body).toMatch(/<a href="\/flights">Flights<\/a>/);
 	});
 
-	it('lists Pace, then Flights, then Activity, then Years, in the main navigation', () => {
+	it('lists Pace, then Flights, then Activity, then Years, then Export, in the main navigation', () => {
 		const nav = /<nav aria-label="Main">([\s\S]*?)<\/nav>/.exec(html())?.[1] ?? '';
 		expect([...nav.matchAll(/<a\b[^>]*>([^<]*)<\/a>/g)].map((match) => match[1].trim())).toEqual([
 			'Pace',
 			'Flights',
 			'Activity',
-			'Years'
+			'Years',
+			'Export'
 		]);
 	});
 
@@ -81,6 +82,14 @@ describe('the layout', () => {
 		expect(body).toMatch(/<a href="\/flights">Flights<\/a>/);
 		expect(body).toMatch(/<a href="\/activity">Activity<\/a>/);
 		expect(html(undefined, '/flights')).not.toMatch(/aria-current="page">Years/);
+	});
+
+	it('links Export to /export and marks only it as the current page there', () => {
+		const body = html(undefined, '/export');
+		expect(body).toMatch(/<a href="\/export" aria-current="page">Export<\/a>/);
+		expect(body).toMatch(/<a href="\/years">Years<\/a>/);
+		expect(html(undefined, '/years')).not.toMatch(/aria-current="page">Export/);
+		expect(html(undefined, '/years')).toMatch(/<a href="\/export">Export<\/a>/);
 	});
 
 	it('does not mark Activity as current on /flights or below /activity', () => {

@@ -145,11 +145,23 @@ const writeColumns = [
  * Throws when the database fails, so a caller sees the failure instead of an empty list.
  */
 export async function listFlights(db: D1Database): Promise<Flight[]> {
-	const { results } = await db
+	return flightsOf(await prepareListFlights(db).all());
+}
+
+/**
+ * Prepares the read of {@link listFlights}, without running it, so that a caller can put it in one
+ * D1 batch with other reads, such as the export does, and read every table at one moment. Its
+ * result is turned into flights by {@link flightsOf}.
+ */
+export function prepareListFlights(db: D1Database): D1PreparedStatement {
+	return db
 		.prepare(`SELECT ${columns} FROM flights ORDER BY departure_date DESC, created_at DESC, uuid`)
-		.bind()
-		.all<FlightRow>();
-	return results.map(toFlight);
+		.bind();
+}
+
+/** The flights of the result of {@link prepareListFlights}'s statement, in its order. */
+export function flightsOf(result: D1Result<unknown>): Flight[] {
+	return (result.results as FlightRow[]).map(toFlight);
 }
 
 /**

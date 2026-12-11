@@ -89,6 +89,21 @@ export function json(
 	return new Response(JSON.stringify(body), { status: init.status ?? 200, headers });
 }
 
+/**
+ * Builds a 200 answer that a browser saves as a file named `fileName`, such as an export, with
+ * `Content-Disposition: attachment`. The name MUST be plain ASCII with no double quote, backslash or
+ * control character, because it is sent as a quoted string as it is.
+ */
+export function attachment(body: string, contentType: string, fileName: string): Response {
+	if (!/^[\x20-\x7e]+$/.test(fileName) || /["\\]/.test(fileName)) {
+		throw new Error('The file name is not plain ASCII without quotes or backslashes.');
+	}
+	const headers = baseHeaders();
+	headers.set('content-type', contentType);
+	headers.set('content-disposition', `attachment; filename="${fileName}"`);
+	return new Response(body, { status: 200, headers });
+}
+
 /** Builds a 204 answer, which has no body. */
 export function noContent(): Response {
 	return new Response(null, { status: 204, headers: baseHeaders() });

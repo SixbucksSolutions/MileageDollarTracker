@@ -18,8 +18,9 @@
 // - The pace is dated by the latest departure date of a flight in the year, flown or booked. The
 //   flight query reads every flight of the year with its departure date, and `yearReport` takes the
 //   latest of them, so no other query is needed for it.
-// - `yearReportJson` is the API's JSON of a year, the contract of API version `2026-12-11`: a field
-//   MUST NOT be renamed, removed or given another type under that date. PQP is a JSON number of
+// - `yearReportJson` is the API's JSON of a year, the contract of API version `2026-12-11`, which
+//   `2026-12-12` keeps unchanged: a field MUST NOT be renamed, removed or given another type under
+//   the served date. PQP is a JSON number of
 //   PQP with at most one decimal place, converted from the exact tenths by `pqpFromTenths`, as the
 //   PQP activity resource shows it, so that the API speaks of PQP one way throughout. A caller that
 //   adds PQP SHOULD add the tenths of `yearReport`, as the years page of card #57 does, and not these numbers.

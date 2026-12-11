@@ -76,7 +76,7 @@ Decided 2026-12-08:
 | Sign-in | Cloudflare Access with Google login, in front of every route |
 | Tooling | SvelteKit 3 with `@sveltejs/adapter-cloudflare`, and Cloudflare's `cf` CLI rather than `wrangler`, which Cloudflare's docs now describe as replaced (added 2026-12-09) |
 | Deploys | GitHub Actions only, with the Cloudflare token kept as a secret of the `production` environment, limited to `main` |
-| API | A JSON API under `/api/<version>/`, where the version is the date its contract was set, such as `/api/2026-12-11/` (Terry, 2026-12-09: "date rev the API. /api/YYYY-MM-DD/..."), with HTTP verbs on resources: `GET` and `POST .../flights`, `GET`, `PUT` and `DELETE .../flights/<id>`, `POST .../flights/imports` for a bulk import, and `GET` and `POST .../pqp-activity` with `GET`, `PUT` and `DELETE .../pqp-activity/<id>`, and `GET .../years` and `GET .../years/<yyyy>`. A new method or a breaking change MUST get a new date, and a deployed version's contract MUST NOT change in a way that breaks a caller. A backwards-compatible change, such as a new optional field, keeps the date (Terry, 2026-12-09: "Only bump date on new methods or breaking changes, backwards compat can keep same date"). The pages write through it, and later work such as the import and the export builds on it (Terry, 2026-12-09: "Let's pull API enhancements in as early as possible, a lot of work falls out of that"). It sits behind the same Access check as every page |
+| API | A JSON API under `/api/<version>/`, where the version is the date its contract was set, such as `/api/2026-12-12/` (Terry, 2026-12-09: "date rev the API. /api/YYYY-MM-DD/..."), with HTTP verbs on resources: `GET` and `POST .../flights`, `GET`, `PUT` and `DELETE .../flights/<id>`, `POST .../flights/imports` for a bulk import, and `GET` and `POST .../pqp-activity` with `GET`, `PUT` and `DELETE .../pqp-activity/<id>`, `GET .../years` and `GET .../years/<yyyy>`, and `GET .../export`, `GET .../export/flights.csv` and `GET .../export/pqp-activity.csv` for the export. A new method or a breaking change MUST get a new date, and a deployed version's contract MUST NOT change in a way that breaks a caller. A backwards-compatible change, such as a new optional field, keeps the date (Terry, 2026-12-09: "Only bump date on new methods or breaking changes, backwards compat can keep same date"). The pages write through it, and later work such as the import and the export builds on it (Terry, 2026-12-09: "Let's pull API enhancements in as early as possible, a lot of work falls out of that"). It sits behind the same Access check as every page |
 | Browser | JavaScript is required, through v1.0 (Terry, 2026-12-09: "let's require JS for v1.0. as I'm the only user it's very safe. Simplifies a lot"). Pages need not work without it, and show a notice when it is off. The browsers are current Chrome on Terry's PC and Chrome on iOS 27.2, which runs Safari's engine, on an iPhone 16 Pro (402 by 874 CSS pixels in portrait, at 3 device pixels per CSS pixel), and the app is built for ECMAScript 2025 and refuses an older browser with a notice (Terry, 2026-12-09: "Not just ANY JS but recent JS"). The server still checks every request in full, because a request does not have to come from the app's own pages |
 
 **Why Cloudflare over AWS serverless:** the app has one user and a few dozen visits a year, so load
@@ -170,8 +170,7 @@ sends every new flight to the bulk import, with cabin, fare class, price and flo
 then opens `/flights`. A 400 or 409 saves nothing and names the rows by line. Importing the same
 file again saves nothing, because every flight shows as a duplicate. The logic is in
 `src/lib/import-preview.ts` and `src/lib/import-client.ts`, which send the write through the shared
-`src/lib/api-client.ts`. Card #55 changed what it does with
-activity, as the next paragraph says.
+`src/lib/api-client.ts`. Card #55 changed what it does with activity, as the next paragraph says.
 
 The import saves PQP activity (card #55). The preview now has five groups: new flights, duplicate
 flights, new PQP activity, duplicate PQP activity and bad rows. A non-flight row that earns PQP is a
@@ -243,9 +242,9 @@ calendar year and works out each year's totals, with PQP in whole tenths, and it
 tier: met or not, by which path, and by how much each threshold is exceeded or short. The years API
 below uses them.
 
-The years API (card #56) serves `GET /api/2026-12-11/years`, every activity year that has a flight,
+The years API (card #56) serves `GET /api/2026-12-12/years`, every activity year that has a flight,
 a PQP activity row or an entry in the thresholds file, newest first, and `GET
-/api/2026-12-11/years/<yyyy>` for one year; both are read-only, so any other method is a 405 with
+/api/2026-12-12/years/<yyyy>` for one year; both are read-only, so any other method is a 405 with
 `Allow`, and a year that is not four digits, or has none of the three, is a 404. A year is
 `{ "activityYear", "asOf", "thresholds", "totals", "tiers", "flownTiers", "pace" }`; `pace`, below,
 was added under the same date, because a new field breaks no caller. A booked flight is a
@@ -389,15 +388,37 @@ checks. The logic is in `src/lib/activity-client.ts`, which sends its writes thr
 `src/lib/api-client.ts`, `src/lib/activity-form.ts` and
 `src/lib/activity-display.ts`, and the form and the dialog are in `src/lib/components/`.
 
-The JSON API of version `2026-12-11` serves the flights at `/api/2026-12-11/flights` (`GET` and
-`POST`) and `/api/2026-12-11/flights/<id>` (`GET`, `PUT` and `DELETE`), a bulk import at
-`/api/2026-12-11/flights/imports` (`POST`) for flights and PQP activity together, and PQP activity
-rows at `/api/2026-12-11/pqp-activity` (`GET` and `POST`) and `/api/2026-12-11/pqp-activity/<id>`
-(`GET`, `PUT` and `DELETE`). Version
-`2026-12-11` was set on 2026-12-10 for the PQP activity resources (card #52), and every flight
-resource keeps the contract it had under `2026-12-10`. Versions `2026-12-09` and `2026-12-10` are
-retired, because the app's pages were their only caller, and answer 404 like any other version the
-app does not serve.
+The JSON API of version `2026-12-12` serves the flights at `/api/2026-12-12/flights` (`GET` and
+`POST`) and `/api/2026-12-12/flights/<id>` (`GET`, `PUT` and `DELETE`), a bulk import at
+`/api/2026-12-12/flights/imports` (`POST`) for flights and PQP activity together, PQP activity rows
+at `/api/2026-12-12/pqp-activity` (`GET` and `POST`) and `/api/2026-12-12/pqp-activity/<id>`
+(`GET`, `PUT` and `DELETE`), the years, and the export below. Version `2026-12-11` was set on
+2026-12-10 for the PQP activity resources (card #52), and every flight resource kept the contract it
+had under `2026-12-10`. Version `2026-12-12` was set on 2026-12-11 for the export (card #77), and
+every other resource keeps the contract it had under `2026-12-11`. Versions `2026-12-09`,
+`2026-12-10` and `2026-12-11` are retired, because the app's pages were their only caller, and
+answer 404 like any other version the app does not serve, with the problem `type` that tells an old
+tab the app was updated.
+
+The export (card #77) is three read-only files, each `GET` and `HEAD` only, so any other method is a
+405 with `Allow`. `GET /api/2026-12-12/export` is JSON,
+`{ "apiVersion", "schemaVersion", "exportedAt", "flights", "activity" }`: `flights` is every flight
+as `GET .../flights` gives it and `activity` every row as `GET .../pqp-activity` gives it, in the
+same order, read with the schema version in one D1 batch, so that a write cannot land between them,
+and `exportedAt` is the time in UTC. `flights` and `activity` are accepted as they are by the bulk
+import, which ignores their ids, airline and currency, and a test checks that; the whole file is not
+an import body, because the import refuses other top-level keys. A flight saved before migration
+0003 has no flight number, and the import refuses it, as a `POST` does. `GET
+/api/2026-12-12/export/flights.csv` and `GET /api/2026-12-12/export/pqp-activity.csv` are
+`text/csv; charset=utf-8`: a header row of the JSON's field names, then one row per item in the
+JSON's order, with RFC 4180 quoting and CRLF line ends, a null as an empty field, booleans as `true`
+and `false`, and numbers as the JSON gives them. A field is not changed to guard a spreadsheet
+against a formula, because that would change the data on a round trip. Each answers
+`Content-Disposition: attachment` with a file name dated in UTC, such as
+`mileage-dollar-tracker-flights-2099-01-01.csv`, and `Cache-Control: no-store`. The three paths are
+`EXPORT_PATHS` in `src/lib/api.ts`. The page `/export`, last in the main navigation, links to each;
+it is not prerendered, has no form action, so a `POST` to it is a 405, and does not load the airport
+table. An export holds personal data, so it MUST NOT be committed, as the Privacy section says.
 
 A PQP activity row is `{ "id", "activityDate", "description", "pqp", "pqf" }`: `pqp` is a JSON
 number of PQP whose value has at most one decimal place, converted from the stored tenths, and `pqf`
@@ -566,22 +587,23 @@ in the console at each poll and each focus or visibility check, `updated` stays 
 lost.
 
 Once a newer version is known, the layout shows a notice with a Reload button, and every link
-followed, and every `goto`, loads the new version as a full page load. SvelteKit falls back to a full
-page load by itself only when a page fails to load, so the layout's `beforeNavigate` does it for
-every link and cancels SvelteKit's own navigation. The save handlers' `onSaved` then waits on
+followed, and every `goto`, loads the new version as a full page load. SvelteKit falls back to a
+full page load by itself only when a page fails to load, so the layout's `beforeNavigate` does it
+for every link and cancels SvelteKit's own navigation. The save handlers' `onSaved` then waits on
 `holdIfLeaving`, which never resolves once that full load has started, so that Save stays disabled
 until the new page arrives and a second click cannot send the write again. A tab that is open and
 idle MUST NOT reload by itself, because it may hold an import preview or an unsaved form. A link
 followed while a save is in flight after a deploy can abort that save's request, as in any
 multi-page app. A deploy that changes the API only additively keeps the API's date, so a save from
-an old tab still works; after one that changes the date, an old tab's add, edit, delete and import get a 404
-whose problem `type` is `urn:mileage-dollar-tracker:problem:unserved-api-version` (`UNSERVED_VERSION_TYPE` in
-`src/lib/api.ts`, sent by `src/routes/api/[...rest]/+server.ts` for any date-shaped version the app does
-not serve), and `src/lib/api-client.ts` reads that `type` and shows "This app was updated. Reload the
-page and try again." instead of saying that the flight or PQP activity row no longer exists (card #71).
-The `type` is a contract with every tab already open, so it MUST NOT change, and every later API
-date MUST keep sending it. A tab opened before the deploy that added it still says "no longer
-exists" when a later deploy retires the date, which is accepted, and is why that deploy came first.
+an old tab still works; after one that changes the date, an old tab's add, edit, delete and import
+get a 404 whose problem `type` is `urn:mileage-dollar-tracker:problem:unserved-api-version`
+(`UNSERVED_VERSION_TYPE` in `src/lib/api.ts`, sent by `src/routes/api/[...rest]/+server.ts` for any
+date-shaped version the app does not serve), and `src/lib/api-client.ts` reads that `type` and shows
+"This app was updated. Reload the page and try again." instead of saying that the flight or PQP
+activity row no longer exists (card #71). The `type` is a contract with every tab already open, so
+it MUST NOT change, and every later API date MUST keep sending it. A tab opened before the deploy
+that added it still says "no longer exists" when a later deploy retires the date, which is accepted,
+and is why that deploy came first.
 
 ### The airport table
 

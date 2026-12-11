@@ -50,6 +50,9 @@
 	<a href={resolve('/years')} aria-current={page.url.pathname === '/years' ? 'page' : undefined}>
 		Years
 	</a>
+	<a href={resolve('/export')} aria-current={page.url.pathname === '/export' ? 'page' : undefined}>
+		Export
+	</a>
 </nav>
 
 <main>

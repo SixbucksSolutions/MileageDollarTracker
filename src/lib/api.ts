@@ -9,8 +9,9 @@
 //   the date.
 // - The app serves one version. `2026-12-09` was retired when `2026-12-10` replaced it, because the
 //   app's own pages were its only caller (Terry, 2026-12-09), and `2026-12-10` was retired the same
-//   way when `2026-12-11` added the PQP activity resources. Each answers 404 like any other version
-//   the app does not serve. `2026-12-11` keeps every flight resource's contract unchanged.
+//   way when `2026-12-11` added the PQP activity resources, and `2026-12-11` when `2026-12-12` added
+//   the export (card #77). Each answers 404 like any other version the app does not serve.
+//   `2026-12-12` keeps the contract of every resource of `2026-12-11` unchanged.
 // - `API_VERSION` is the one place the date is written in code. A caller, such as a page or a
 //   test, MUST build a path with the functions here and MUST NOT spell the date out.
 // - The one exception is the name of the folder under `src/routes/api/`, which SvelteKit reads as
@@ -30,10 +31,10 @@
 export const UNSERVED_VERSION_TYPE = 'urn:mileage-dollar-tracker:problem:unserved-api-version';
 
 /** The version of the API this app serves, which is the date its contract was set. */
-export const API_VERSION = '2026-12-11';
+export const API_VERSION = '2026-12-12';
 
 /** The path every call of this version starts with. */
-export const API_BASE = `/api/${API_VERSION}`;
+export const API_BASE = `/api/${API_VERSION}` as const;
 
 /** The path of the flight collection: `GET` lists, `POST` creates. */
 export function flightsPath(): string {
@@ -69,3 +70,29 @@ export function yearsPath(): string {
 export function yearPath(year: number | string): string {
 	return `${yearsPath()}/${encodeURIComponent(String(year))}`;
 }
+
+/** The path of the JSON export: `GET` reads every flight and every PQP activity row at once. */
+export function exportPath() {
+	return `${API_BASE}/export` as const;
+}
+
+/** The path of the flights' CSV export: `GET` reads every flight as CSV. */
+export function flightsCsvExportPath() {
+	return `${exportPath()}/flights.csv` as const;
+}
+
+/** The path of the PQP activity's CSV export: `GET` reads every PQP activity row as CSV. */
+export function pqpActivityCsvExportPath() {
+	return `${exportPath()}/pqp-activity.csv` as const;
+}
+
+/**
+ * Every path of the export at the served version, which answer only `GET` and `HEAD`. An
+ * unattended script calls exactly these with an Access service token, so a check that admits that
+ * token MUST match on this list and nothing wider.
+ */
+export const EXPORT_PATHS: readonly string[] = Object.freeze([
+	exportPath(),
+	flightsCsvExportPath(),
+	pqpActivityCsvExportPath()
+]);

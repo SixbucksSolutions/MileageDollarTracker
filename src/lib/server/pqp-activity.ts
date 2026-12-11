@@ -58,13 +58,25 @@ function toParams(input: PqpActivityInput): (string | number)[] {
  * Throws when the database fails, so a caller sees the failure instead of an empty list.
  */
 export async function listPqpActivity(db: D1Database): Promise<PqpActivity[]> {
-	const { results } = await db
+	return pqpActivityOf(await prepareListPqpActivity(db).all());
+}
+
+/**
+ * Prepares the read of {@link listPqpActivity}, without running it, so that a caller can put it in
+ * one D1 batch with other reads, such as the export does, and read every table at one moment. Its
+ * result is turned into rows by {@link pqpActivityOf}.
+ */
+export function prepareListPqpActivity(db: D1Database): D1PreparedStatement {
+	return db
 		.prepare(
 			`SELECT ${columns} FROM pqp_activity ORDER BY activity_date DESC, created_at DESC, rowid DESC`
 		)
-		.bind()
-		.all<PqpActivityRow>();
-	return results.map(toActivity);
+		.bind();
+}
+
+/** The rows of the result of {@link prepareListPqpActivity}'s statement, in its order. */
+export function pqpActivityOf(result: D1Result<unknown>): PqpActivity[] {
+	return (result.results as PqpActivityRow[]).map(toActivity);
 }
 
 /**
