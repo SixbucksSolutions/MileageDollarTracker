@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { API_VERSION } from './api.ts';
+import { API_VERSION, UNSERVED_VERSION_TYPE } from './api.ts';
 import { CLIENT_MESSAGES, type FlightFetch } from './flight-client.ts';
 import { IMPORT_MESSAGES, MAX_IMPORT_ITEMS, parseImportJson } from './flight-import.ts';
 import { MESSAGES } from './flight-rules.ts';
@@ -379,6 +379,24 @@ describe('saveImport', () => {
 	])('fails with a message on a %i', async (status, message) => {
 		const { fn } = fakeFetch(problem(status));
 		expect(await saveImport(fn, items)).toEqual({ status: 'failed', message });
+	});
+});
+
+describe('saveImport on a 404', () => {
+	it('says the app was updated when the API version is not served', async () => {
+		const { fn } = fakeFetch(problem(404, { type: UNSERVED_VERSION_TYPE }));
+		expect(await saveImport(fn, items)).toEqual({
+			status: 'failed',
+			message: CLIENT_MESSAGES.updated
+		});
+	});
+
+	it('keeps the wrong-address message for any other 404', async () => {
+		const { fn } = fakeFetch(problem(404));
+		expect(await saveImport(fn, items)).toEqual({
+			status: 'failed',
+			message: CLIENT_MESSAGES.notServed
+		});
 	});
 });
 

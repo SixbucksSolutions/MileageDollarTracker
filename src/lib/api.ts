@@ -19,6 +19,16 @@
 // - This file MUST stay usable from both the client and the server, so it MUST NOT import anything
 //   from `src/lib/server/`.
 
+/**
+ * The problem `type` of the 404 for an API date the app does not serve. Both the route that sends
+ * it and the browser's clients, which read it to say that the app was updated, import it from here.
+ * It is a contract with every tab already open: it MUST NOT change, and every later date MUST keep
+ * sending it, or a tab of an older version would read the 404 as a missing row. It is a `urn:`
+ * because it names a kind of problem and is not an address anyone fetches, and it does not hold
+ * the app's host name, which could change.
+ */
+export const UNSERVED_VERSION_TYPE = 'urn:mileage-dollar-tracker:problem:unserved-api-version';
+
 /** The version of the API this app serves, which is the date its contract was set. */
 export const API_VERSION = '2026-12-11';
 

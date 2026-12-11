@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { API_VERSION } from './api.ts';
+import { API_VERSION, UNSERVED_VERSION_TYPE } from './api.ts';
 import {
 	CLIENT_MESSAGES,
 	createDeleteSubmitter,
@@ -339,6 +339,15 @@ describe('updateFlight', () => {
 			status: 'failed',
 			message: CLIENT_MESSAGES.refused
 		});
+	});
+
+	it('says the app was updated on a 404 for an unserved API version', async () => {
+		const { fn } = fakeFetch(problem(404, { type: UNSERVED_VERSION_TYPE }));
+		const failed = { status: 'failed', message: CLIENT_MESSAGES.updated };
+		expect(await createFlight(fn, value)).toEqual(failed);
+		expect(await updateFlight(fn, ID, value)).toEqual(failed);
+		expect(await deleteFlight(fn, ID)).toEqual(failed);
+		expect(CLIENT_MESSAGES.updated).not.toContain('no longer exists');
 	});
 
 	it('is not found on a 404', async () => {

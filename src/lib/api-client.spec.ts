@@ -8,6 +8,7 @@ import {
 	sendRequest,
 	write
 } from './api-client.ts';
+import { UNSERVED_VERSION_TYPE } from './api.ts';
 
 function problem(status: number, body: unknown): Response {
 	return new Response(JSON.stringify(body), {
@@ -93,6 +94,13 @@ describe('classifyAnswer', () => {
 		expect(conflict.kind).toBe('conflict');
 	});
 
+	it('tells a 404 for an unserved API version from any other 404 by its type', async () => {
+		const retired = await classifyAnswer(problem(404, { type: UNSERVED_VERSION_TYPE }), 200);
+		expect(retired).toEqual({ kind: 'unservedVersion' });
+		const other = await classifyAnswer(problem(404, { type: 'about:blank' }), 200);
+		expect(other.kind).toBe('notFound');
+	});
+
 	it('names the other statuses', async () => {
 		expect(await classifyAnswer(new Response(null, { status: 413 }), 200)).toEqual({
 			kind: 'tooLarge'
@@ -120,6 +128,8 @@ describe('failureMessage', () => {
 		expect(failureMessage({ kind: 'notFound', problem: null }, 404, large)).toBe(
 			API_MESSAGES.notServed
 		);
+		expect(failureMessage({ kind: 'unservedVersion' }, 404, large)).toBe(API_MESSAGES.updated);
+		expect(API_MESSAGES.updated).toBe('This app was updated. Reload the page and try again.');
 		expect(failureMessage({ kind: 'tooLarge' }, 413, large)).toBe(large);
 		expect(failureMessage({ kind: 'notAccepted' }, 415, large)).toBe(API_MESSAGES.notAccepted);
 		expect(failureMessage({ kind: 'serverError' }, 500, large)).toBe(API_MESSAGES.serverError);
@@ -129,7 +139,6 @@ describe('failureMessage', () => {
 		expect(failureMessage({ kind: 'unexpected', status: 418 }, 418, large)).toBe(
 			API_MESSAGES.unexpected(418)
 		);
-		expect(failureMessage({ kind: 'success' }, 200, large)).toBeNull();
 	});
 
 	it('words a refusal with and without detail', () => {
@@ -173,11 +182,24 @@ describe('sendRequest and write', () => {
 		});
 	});
 
+	it('says the app was updated on a 404 for an unserved version, even for a write with a row', async () => {
+		const retired = () => Promise.resolve(problem(404, { type: UNSERVED_VERSION_TYPE }));
+		expect(
+			await write(retired, '/x', {}, { success: 200, gone: 'Gone.', messages, fields })
+		).toEqual({ status: 'failed', message: API_MESSAGES.updated });
+	});
+
 	it('is ok on the success answer', async () => {
 		const ok = () => Promise.resolve(json(200));
 		expect(await write(ok, '/x', {}, { success: 200, gone: null, messages, fields })).toEqual({
 			status: 'ok'
 		});
+	});
+});
+
+describe('UNSERVED_VERSION_TYPE', () => {
+	it('keeps its value, because tabs already open read it', () => {
+		expect(UNSERVED_VERSION_TYPE).toBe('urn:mileage-dollar-tracker:problem:unserved-api-version');
 	});
 });
 

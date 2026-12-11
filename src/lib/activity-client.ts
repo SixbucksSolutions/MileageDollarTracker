@@ -68,7 +68,7 @@ export function toActivityRequestBody(value: ActivityFormValue): ActivityRequest
 	};
 }
 
-const FORM_FIELDS: ReadonlySet<string> = new Set(PQP_ACTIVITY_EDITABLE_FIELDS);
+const FORM_FIELDS = new Set(PQP_ACTIVITY_EDITABLE_FIELDS);
 
 /** Sends a write and turns its answer into a result, with the activity's own messages. */
 function send(
@@ -79,7 +79,7 @@ function send(
 	gone: string | null,
 	network: string = ACTIVITY_CLIENT_MESSAGES.network
 ): Promise<ActivityWriteResult> {
-	return write<ActivityFormErrors>(fetchFn, path, init, {
+	return write(fetchFn, path, init, {
 		success,
 		gone,
 		messages: { network, tooLarge: ACTIVITY_CLIENT_MESSAGES.tooLarge },

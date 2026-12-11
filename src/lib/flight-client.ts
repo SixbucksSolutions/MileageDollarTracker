@@ -73,7 +73,7 @@ export function toRequestBody(value: FlightFormValue): FlightRequestBody {
 	};
 }
 
-const FORM_FIELDS: ReadonlySet<string> = new Set(EDITABLE_FIELDS);
+const FORM_FIELDS = new Set(EDITABLE_FIELDS);
 
 /** Sends a write and turns its answer into a result, with the flight's own messages. */
 function send(
@@ -84,7 +84,7 @@ function send(
 	gone: string | null,
 	network: string = CLIENT_MESSAGES.network
 ): Promise<WriteResult> {
-	return write<FlightFormErrors>(fetchFn, path, init, {
+	return write(fetchFn, path, init, {
 		success,
 		gone,
 		messages: { network, tooLarge: CLIENT_MESSAGES.tooLarge },
