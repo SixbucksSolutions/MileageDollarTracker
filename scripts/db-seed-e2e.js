@@ -4,6 +4,10 @@
 //
 // Usage: node scripts/db-seed-e2e.js
 //
+// The rows are dated in the seed year of scripts/seed-year.js, which the script puts in place of
+// `{{YEAR}}` in the seed. It fails, naming the year to add to `src/lib/qualification-years.json`,
+// when no year from today on has thresholds.
+//
 // It MUST touch the local database only, and has no argument that chooses another, so it needs no
 // Cloudflare token. Run `npm run db:migrate:local` first. It is safe to run again, because the
 // seed removes its own rows before it inserts them.
@@ -11,9 +15,10 @@
 // The cf CLI has no local `d1 query`, so this opens the SQLite file that the local simulation
 // keeps under `.cloudflare/state/v3/d1/miniflare-D1DatabaseObject/`. That folder holds one file for
 // each local database, and the migrations create the only one this project has, so the script fails
-// if it finds none or more than one, rather than guess. Do not run it while the dev server writes.
+// if it finds none or more than one, rather than guess. It MUST NOT run while the dev server writes.
 import { DatabaseSync } from 'node:sqlite';
 import { readdirSync, readFileSync } from 'node:fs';
+import { currentSeedYear } from './seed-year.js';
 
 const dir = new URL('../.cloudflare/state/v3/d1/miniflare-D1DatabaseObject/', import.meta.url);
 /** @type {string[]} */
@@ -32,11 +37,19 @@ if (files.length !== 1) {
 
 const db = new DatabaseSync(new URL(files[0], dir));
 try {
-	db.exec(readFileSync(new URL('../e2e/seed.sql', import.meta.url), 'utf8'));
+	const year = currentSeedYear();
+	db.exec(
+		readFileSync(new URL('../e2e/seed.sql', import.meta.url), 'utf8').replaceAll(
+			'{{YEAR}}',
+			String(year)
+		)
+	);
 	const flights = db
 		.prepare("SELECT count(*) AS n FROM flights WHERE uuid LIKE '00000000-%'")
 		.get();
-	console.log(`The local database holds ${String(flights?.n)} fictional flights.`);
+	console.log(
+		`Seeded the year ${year}. The local database holds ${String(flights?.n)} fictional flights.`
+	);
 } finally {
 	db.close();
 }

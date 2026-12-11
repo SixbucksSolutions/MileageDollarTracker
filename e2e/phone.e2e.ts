@@ -5,10 +5,23 @@
 // - A page scrolls sideways when `document.documentElement.scrollWidth` is greater than the
 //   viewport's width, which `playwright.config.ts` sets to the iPhone 16 Pro's 402 CSS pixels. The
 //   failure names the page and the widest element, so that the cause is not a hunt.
-// - The pages read the local database, which `npm run e2e` seeds with the fictional rows of
-//   `e2e/seed.sql`, so the widest real values are on the page. A page that shows nothing would pass
-//   vacuously, so each test also requires the seeded content, and fails loudly without it.
+// - Only the page's own scroll counts: `overflow-x: clip` on html or body, or an inner
+//   `overflow-x: auto` scroller, hides an overflow without the page scrolling sideways, and is not
+//   counted, because the card's test is whether the page itself scrolls sideways.
+// - The pages read the local database, which `npm run e2e:seed` fills with the fictional rows of
+//   `e2e/seed.sql`. Neither page shows a flight's number, airport or carrier, or an activity's
+//   description, so what the rows exercise is a paced year with PQP totals over 10,000. Each test
+//   requires the seed year's section and a figure that only the seed produces and that does not
+//   move with the date, so that a database the seed missed fails instead of passing. The seed year
+//   is the activity year that contains today in UTC if it has thresholds, and otherwise the
+//   earliest later one (`scripts/seed-year.js`, shared with the seed script), so the guard does
+//   not depend on a calendar date, and fails only when no year from today on has thresholds. The
+//   seed's latest flight is December 31, which pins the pace's date there on every day of the year.
+//   `/pace` says `As of your latest flight, December 31:`, or `As of today, December 31:` on that
+//   day itself, and `/years` says `10,700.6` for the PQP in all. The thresholds alone give the
+//   sections of the other years, and the seed year's section too, so a heading proves nothing.
 import { expect, test, type Page } from '@playwright/test';
+import { currentSeedYear } from '../scripts/seed-year.js';
 
 interface Overflow {
 	scrollWidth: number;
@@ -23,7 +36,7 @@ async function measure(page: Page): Promise<Overflow> {
 		let widest = { right: 0, text: 'no element' };
 		for (const element of document.body.querySelectorAll('*')) {
 			const right = element.getBoundingClientRect().right + window.scrollX;
-			if (right > widest.right) {
+			if (right >= widest.right) {
 				const id = element.id ? `#${element.id}` : '';
 				const classes = [...element.classList].map((name) => `.${name}`).join('');
 				const text = (element.textContent ?? '').trim().replace(/\s+/g, ' ').slice(0, 60);
@@ -41,6 +54,24 @@ async function measure(page: Page): Promise<Overflow> {
 	});
 }
 
+/** Requires the seed year's section and a figure that only the seed produces. */
+async function expectSeeded(page: Page, year: number, figure: string | RegExp): Promise<void> {
+	const section = page.locator(`section[aria-labelledby="year-${year}"]`);
+	await expect(
+		section,
+		`The ${year} section is missing, so the seed is not in the database that the app reads: run ` +
+			'npm run db:migrate:local and npm run e2e:seed'
+	).toBeVisible();
+	await expect(
+		section,
+		`The ${year} section lacks ${String(figure)}, so the seed is not in the database that the app ` +
+			'reads, or e2e/seed.sql and this figure disagree'
+	).toContainText(figure);
+}
+
+// Throws the message that names the year to add when no year from today on has thresholds.
+const year = currentSeedYear();
+
 for (const path of ['/pace', '/years']) {
 	test(`${path} does not scroll sideways on the phone`, async ({ page }) => {
 		const response = await page.goto(path);
@@ -50,13 +81,9 @@ for (const path of ['/pace', '/years']) {
 		// in UTC; after that, the pace page shows no year and this fails, and the seed's dates and the
 		// thresholds in src/lib/qualification-years.json need the next year.
 		if (path === '/pace') {
-			await expect(
-				page.locator('section[aria-labelledby^="year-"]').first(),
-				'/pace shows no paced year'
-			).toBeVisible();
+			await expectSeeded(page, year, /As of (your latest flight|today), December 31:/);
 		} else {
-			await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
-			await expect(page.locator('body')).toContainText('2027');
+			await expectSeeded(page, year, '10,700.6');
 		}
 
 		const { scrollWidth, viewportWidth, widest } = await measure(page);

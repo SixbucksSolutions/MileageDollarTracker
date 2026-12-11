@@ -500,12 +500,21 @@ and fails when `document.documentElement.scrollWidth` is greater than the viewpo
 the page and the widest element. It runs against `npm run dev`, which needs no Access token, and
 reads no secret. To run it, install WebKit once with `npx playwright install --with-deps webkit`,
 then run `npm run db:migrate:local`, `npm run e2e:seed` and `npm run e2e`. `e2e/seed.sql` is
-fictional: its rows are dated in 2027, because only a year with thresholds is paced, with flight
-numbers 9990 to 9999 and only the airports `NRT`, `CDG`, `SYD`, `GRU` and `JNB`, and a PQP activity
-row with a long description and PQP over 10,000, so that the widest values are on the page. It
-MUST NOT be built from real data. The test fails, and does not pass vacuously, when `/pace` shows
-no year. After 2027 ends in UTC no seeded year is paced, so the seed's dates and the thresholds
-need the next year then. CI runs the guard before the build, and its `CI` check fails with it.
+fictional, with flight numbers 9990 to 9999 and only the airports `NRT`, `CDG`, `SYD`, `GRU` and
+`JNB`, and a PQP activity row with a long description and PQP over 10,000. It MUST NOT be built from
+real data. Neither page shows a flight's number, airport or carrier, or an activity's description,
+so the rows exercise a paced year with a PQP total over 10,000. **The seed's year is not fixed:**
+`scripts/seed-year.js` takes the activity year that contains today in UTC if
+`src/lib/qualification-years.json` has thresholds for it, and otherwise the earliest later year that
+has them, and the seed script and the test both use it. The latest seeded flight is dated December
+31, so the pace's date is December 31 on every day of the year and its figures do not move with the
+date. The test requires that year's section on each page and a figure only the seed produces,
+`As of your latest flight, December 31:` (or `As of today, December 31:` on that day) on `/pace` and
+`10,700.6` on `/years`, so a database the seed did not reach fails. It does not count an overflow
+that `overflow-x: clip` or an inner scroller hides, because only the page's own sideways scroll is
+the guard's test. The guard fails only when no year from today on has thresholds, which means
+`/pace` would show nothing, and its message names the activity year to add to
+`src/lib/qualification-years.json`. CI runs the guard before the build, and its `CI` check fails with it.
 
 Every push to `main`, and a manual dispatch of the Deploy workflow from `main`, runs
 [`deploy.yml`](.github/workflows/deploy.yml). It runs CI's checks by calling `ci.yml`, builds with
