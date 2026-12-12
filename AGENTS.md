@@ -82,7 +82,8 @@ in its README. Agentspace's own AGENTS.md and handoffs are not rules for this pr
 ## The board
 
 The project's localswim board is **MileageDollarTracker** (id
-`1b4fa946-1b22-493d-8927-df805bb07f22`). Its epics, v0.01 to v1.0, are cards #1 and #3 to #10.
+`1b4fa946-1b22-493d-8927-df805bb07f22`). Its epics, v0.01 to v1.0, are cards #1 and #3 to #10, and v1.1 to v1.6 are cards #83 to #88 (grouped
+on 2026-12-12 at Terry's request; every open card sits under an epic).
 Card #2, the old v0.02 Sign-in epic, is archived because it was merged into v0.01, so a card's
 numbers no longer match its version: #3 to #9 are v0.02 to v0.08, and #10 is v1.0. Card #5, v0.04
 Flown miles, is archived too, because Terry moved flown miles after v1.0 on 2026-12-10; the
