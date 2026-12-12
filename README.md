@@ -642,8 +642,17 @@ The export's application MUST NOT be given a Service Auth policy that admits an 
 certificate, or any policy but the two above, by provision.yml or by hand. The Worker tells the
 service token apart only by its empty subject and its Client ID in `common_name`, which a
 certificate's common name could equal (`src/lib/server/access.ts`).
-The workflow creates the export's policy and application when they are missing, changes them only
-when they differ, and leaves the main application and the email policy as they are. It prints both AUD tags,
+The workflow treats all four alike, the email policy, the main application, the export's policy and
+the export's application (card #82): it creates each when it is missing, and otherwise compares the
+settings it sets with the stored ones, using `scripts/access-settings-diff.jq`, and changes it only
+when one differs. For each it logs "Created", "Updated" or "Unchanged", and the job summary's table
+gives the same word. An update also logs the names of the settings that differed, such as
+`destinations` or `session_duration`, and never their values, because the email policy's settings
+hold Terry's email. A second run on unchanged settings therefore logs "Unchanged" for every
+application and policy, and an "Updated" means a setting had changed, such as by hand in the
+dashboard, and the run put it back. An update keeps the application's AUD tag. The hostnames the two
+applications cover are one list in the workflow, and the compare treats each application's
+destinations as a set, so a second hostname is added in that one place. It prints both AUD tags,
 which are not secrets, and checks with the service token that an export path gets past Access and
 that `/pace` and a non-export API path do not. It MUST NOT print the Client ID or the Client
 Secret, which come from the `production` environment's secrets `ACCESS_EXPORT_CLIENT_ID` and
