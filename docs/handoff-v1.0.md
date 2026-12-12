@@ -9,6 +9,37 @@ file holds the state and the working knowledge that neither records. The earlier
 
 RFC 2119 keywords; the capitals are load-bearing.
 
+## v1.0 laid out, 2026-12-12
+
+Terry said go on v1.0 on 2026-12-12 and settled the "Starting v1.0" questions below one at a time,
+in the architect's session. Epic card #10's comments record the four decisions, and stories #82
+and #89 to #95 hold the work. This section supersedes the rest of the file wherever they differ.
+
+- **The domain is `statustracker.sixbuckssolutions.com`.** Terry owns sixbuckssolutions.com, which
+  was registered with Route 53, with its DNS there. He is moving the zone to the Cloudflare account
+  that hosts the Worker (#89), because a Workers custom domain needs the zone active in that
+  account and Cloudflare hosts a subdomain alone only on Enterprise, and the registration to
+  Cloudflare (#92). The zone's other records belong to his mail and other projects, and their names
+  and values MUST NOT appear in this repository, on the board or in a message. The Agentspace
+  Inception keeper confirmed that agentspace neither creates nor depends on any record in the zone.
+- **`workers.dev` goes off within v1.0**, once Terry has signed in on the custom domain (#93), so
+  that Access covers one hostname (#94).
+- **Terry's history is fully entered**, so v1.0 has no data-entry story.
+- **The footer warns when the latest backup is more than 2 days old** (#90), the restore drill's
+  limit, in plain text.
+- **The turns:** T01 #89 (Terry: zone to Cloudflare, token's zone permission), #82 (Provision
+  compares the main Access application before it PUTs), #90 (footer warning); T02 #91 (custom
+  domain on, behind Access, `workers.dev` still on) and #92 (Terry: registration transfer, which
+  blocks nothing); T03 #93 (Terry signs in on the new domain and moves his export script); T04 #94
+  (`workers.dev` off, Access on the custom domain alone); T05 #95, Terry's demo on his phone, the
+  epic's last story for the dev lead. The epic waits for #92 too before Ready For Review.
+- **#91 and #94 each land as two PRs in a fixed order**, so that neither hostname is ever served
+  without Access: on the way in, Access covers the custom domain before the Worker answers there;
+  on the way out, the `workers.dev` route goes off before Access stops covering it. The architect
+  dispatches Provision after each Access PR merges.
+- **The token needs Zone, Zone, Read and Zone, Workers Routes, Edit** on sixbuckssolutions.com
+  alone, which Terry adds in #89 without changing its value.
+
 ## Where things stand
 
 - **v0.01 to v0.08 are approved and in Completed.** Terry approved v0.08, epic #9 with #62, #71
