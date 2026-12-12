@@ -652,7 +652,11 @@ hold Terry's email. A second run on unchanged settings therefore logs "Unchanged
 application and policy, and an "Updated" means a setting had changed, such as by hand in the
 dashboard, and the run put it back. An update keeps the application's AUD tag. The hostnames the two
 applications cover are one list in the workflow, and the compare treats each application's
-destinations as a set, so a second hostname is added in that one place. It prints both AUD tags,
+destinations as a set, so a second hostname is added in that one place. A setting the workflow
+does not send, such as CORS headers, is not compared, so it is left as it is unless another setting
+differs, in which case the PUT resets it to Cloudflare's default. A path override on a destination,
+which would make that path public, counts as a difference, and the run fails if one remains after
+its write. It prints both AUD tags,
 which are not secrets, and checks with the service token that an export path gets past Access and
 that `/pace` and a non-export API path do not. It MUST NOT print the Client ID or the Client
 Secret, which come from the `production` environment's secrets `ACCESS_EXPORT_CLIENT_ID` and

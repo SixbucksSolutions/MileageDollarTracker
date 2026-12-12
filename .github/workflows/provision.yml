@@ -46,7 +46,10 @@
 # allowed email. A second run on unchanged settings therefore logs "Unchanged" for all four and
 # changes nothing. A PUT keeps the application's id, so its AUD tag stays the same. The hostnames
 # the applications cover are one list, "hosts", and the compare treats each application's
-# destinations as a set, so adding a hostname to that list is the whole change for both.
+# destinations as a set, so adding a hostname to that list is the whole change for both. A setting
+# the workflow does not send, such as CORS headers or options_preflight_bypass, is not compared, so a
+# run that finds nothing else differing leaves it as it is, and a run that PUTs resets it to
+# Cloudflare's default, because a PUT replaces the whole object.
 #
 # Inputs, all of which MUST be set before the first run:
 #   secrets.CLOUDFLARE_API_TOKEN   Secret of the "production" environment, which is limited to
@@ -421,6 +424,9 @@ jobs:
             and .auto_redirect_to_identity == true
             and ([.policies[]?.id] | index($policy) != null)
           ' <<< "$result" > /dev/null || fail "The Access application the API returned does not have the settings that were sent."
+          # A destination's override can make a path public, which bypasses Access there. The workflow
+          # sends none, so a stored one means the write did not take.
+          jq -e 'all((.destinations // [])[]; ((.overrides // []) | length) == 0)' <<< "$result" > /dev/null || fail "The Access application ${ACCESS_APP_NAME} has a destination with an override, which the workflow does not set."
           echo "The Access application has the expected hostname, login and policy."
           echo "::endgroup::"
 
@@ -474,7 +480,6 @@ jobs:
           # destinations on each hostname. The first hostname's export path is also the
           # application's domain.
           export_suffix="/api/*/export"
-          export_path="${host}${export_suffix}"
           export_paths=$(jq -c --arg s "$export_suffix" '[.[] | . + $s]' <<< "$hosts")
           apps=$(cf GET "/access/apps?per_page=1000")
           matches=$(jq -c --arg n "$ACCESS_EXPORT_APP_NAME" --argjson paths "$export_paths" '[(. // [])[] | select(.name == $n or (.domain as $d | any($paths[]; . == $d)))]' <<< "$apps" 2> /dev/null) || fail "The Access application list has an unexpected shape."
@@ -514,7 +519,11 @@ jobs:
             and .auto_redirect_to_identity == true
             and ([(.policies // [])[] | .id] | sort) == ([$token_policy, $email_policy] | sort)
           ' <<< "$result" > /dev/null || fail "The export's Access application the API returned does not have the settings that were sent."
-          echo "The export's Access application covers ${export_path} and ${export_path}/*, with the service token and email policies."
+          # A destination's override can make a path public, which bypasses Access there. The workflow
+          # sends none, so a stored one means the write did not take.
+          jq -e 'all((.destinations // [])[]; ((.overrides // []) | length) == 0)' <<< "$result" > /dev/null || fail "The Access application ${ACCESS_EXPORT_APP_NAME} has a destination with an override, which the workflow does not set."
+          export_covers=$(jq -r '[.[] | ., . + "/*"] | join(", ")' <<< "$export_paths")
+          echo "The export's Access application covers ${export_covers}, with the service token and email policies."
           echo "::endgroup::"
 
           # The check step needs the hostname, the team domain and both AUD tags. None is a secret.

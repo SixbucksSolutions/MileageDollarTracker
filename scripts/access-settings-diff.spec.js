@@ -174,4 +174,43 @@ describe('access-settings-diff.jq', () => {
 		expect(diff(stored, want).out).toBe('');
 		expect(diff({ ...stored, decision: 'allow' }, want).out).toBe('decision');
 	});
+
+	it('names destinations when a stored destination of the main application has an override', () => {
+		const want = appBody([HOST]);
+		const stored = {
+			...storedApp(want),
+			destinations: [
+				{ type: 'public', uri: HOST, overrides: [{ behavior: 'public', path_pattern: '/_app/*' }] }
+			]
+		};
+		expect(diff(stored, want).out).toBe('destinations');
+	});
+
+	it('names destinations when a stored destination of the export application has an override', () => {
+		const path = `${HOST}/api/*/export`;
+		const want = {
+			...appBody([path]),
+			destinations: [
+				{ type: 'public', uri: path },
+				{ type: 'public', uri: `${path}/*` }
+			]
+		};
+		const stored = {
+			...storedApp(want),
+			destinations: [
+				{ type: 'public', uri: path },
+				{ type: 'public', uri: `${path}/*`, overrides: [{ behavior: 'public', path_pattern: '*' }] }
+			]
+		};
+		expect(diff(stored, want).out).toBe('destinations');
+	});
+
+	it('takes a missing or empty overrides list as no override', () => {
+		const want = appBody([HOST]);
+		const stored = {
+			...storedApp(want),
+			destinations: [{ type: 'public', uri: HOST, overrides: [] }]
+		};
+		expect(diff(stored, want).out).toBe('');
+	});
 });

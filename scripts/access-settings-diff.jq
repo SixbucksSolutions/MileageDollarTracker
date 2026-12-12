@@ -9,11 +9,13 @@
 # Only the settings named in $want are compared, so an id, a timestamp, an AUD tag or a field the
 # workflow does not set never counts as a difference. Each setting is normalised the same way on
 # both sides, for what Cloudflare fills in or reorders:
-#   - destinations are compared as a set of {type, uri}, so a second hostname is one more element
-#     and the order Cloudflare returns them in does not matter;
+#   - destinations are compared as a set of {type, uri, overrides}, so a second hostname is one
+#     more element and the order Cloudflare returns them in does not matter. A missing overrides
+#     list counts as empty, and the workflow sends none, so an override added by hand, such as a
+#     public path_pattern that bypasses Access on part of a hostname, counts as a difference;
 #   - allowed_idps are compared as a set;
-#   - an application's policies are compared as {id, precedence}, ordered by precedence;
-#   - a policy's include, exclude and require rules are compared as sets, with an email in a rule
+#   - An application's policies are compared as {id, precedence}, ordered by precedence;
+#   - A policy's include, exclude and require rules are compared as sets, with an email in a rule
 #     in lower case, and a missing list counts as empty;
 #   - auto_redirect_to_identity defaults to false and app_launcher_visible to true when absent.
 #     The default is applied only to null, not with jq's "//", which would also replace a false.
@@ -25,7 +27,8 @@ def lower_emails:
   walk(if type == "object" and (.email | type) == "string" then .email |= ascii_downcase else . end);
 
 def normal($key):
-  if $key == "destinations" then [(. // [])[] | {type, uri}] | unique
+  if $key == "destinations" then
+    [(. // [])[] | {type, uri, overrides: ((.overrides // []) | sort)}] | unique
   elif $key == "allowed_idps" then (. // []) | unique
   elif $key == "policies" then [(. // [])[] | {id, precedence}] | sort_by(.precedence, .id)
   elif $key == "include" or $key == "exclude" or $key == "require" then
