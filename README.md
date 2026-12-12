@@ -124,7 +124,7 @@ Sign-in is part of v0.01 rather than an epic of its own, so that nothing is ever
 
 Planned by Terry for after v1.0. At his request on 2026-12-12 ("Get all cards into epic cards"), the
 architect grouped them into the epics v1.1 to v1.6 in the milestone table above, cards #83 to #88.
-That order is the architect's proposal, and Terry MAY reorder or renumber them. An epic's stories
+Terry kept that order on 2026-12-12. An epic's stories
 MUST NOT be laid out until Terry says so for that epic.
 
 | Idea | Epic |
