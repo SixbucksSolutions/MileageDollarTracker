@@ -66,7 +66,14 @@
 		<p>Schema version unavailable: {data.schema.message}</p>
 	{/if}
 	{#if data.backup.status === 'found'}
-		<p>Latest backup: {data.backup.date} (UTC)</p>
+		{#if data.backup.stale}
+			<p>
+				Latest backup: {data.backup.date} (UTC). Backups have stopped: the latest is more than 2 days
+				old.
+			</p>
+		{:else}
+			<p>Latest backup: {data.backup.date} (UTC)</p>
+		{/if}
 	{:else}
 		<p>Latest backup: {data.backup.status}</p>
 	{/if}

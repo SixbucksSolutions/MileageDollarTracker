@@ -64,6 +64,7 @@ import { fileURLToPath } from 'node:url';
 import config from '../cloudflare.config.ts';
 import {
 	BACKUP_PREFIX,
+	MAX_AGE_MS,
 	backupKey,
 	canonicalJson,
 	contentChecksum,
@@ -80,8 +81,12 @@ export const SCRATCH_NAME = 'mileage-dollar-tracker-restore-drill';
 /** The backup bucket, which MUST be the BACKUPS bucket in cloudflare.config.ts. */
 export const BUCKET = 'mileage-dollar-tracker-backups';
 
-/** A backup older than this fails the drill, because it means the daily cron has stopped. */
-export const MAX_AGE_MS = 2 * 24 * 60 * 60 * 1000;
+/**
+ * A backup older than MAX_AGE_MS fails the drill, because it means the daily cron has stopped. The
+ * constant is in backup-format.ts, which the footer's warning uses too, and Node runs that `.ts`
+ * file directly, as this script already does for it.
+ */
+export { MAX_AGE_MS };
 
 /** A backup whose name is this far in the future fails the drill: its name or the clock is wrong. */
 const MAX_FUTURE_MS = 5 * 60 * 1000;

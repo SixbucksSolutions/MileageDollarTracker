@@ -13,7 +13,7 @@ export const prerender = false;
 export const load: LayoutServerLoad = async () => {
 	const [schema, backup] = await Promise.all([
 		readSchemaVersion(env.DB),
-		readLatestBackup(env.BACKUPS)
+		readLatestBackup(env.BACKUPS, new Date())
 	]);
 	return { schema, backup };
 };

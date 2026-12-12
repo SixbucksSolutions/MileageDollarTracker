@@ -741,8 +741,13 @@ scratch database, which Time Travel cannot do because it restores only in place.
   gives the same bytes and checksum, apart from the time taken.
 - **Seeing that it runs:** the foot of every page shows the latest backup's date, such as
   `Latest backup: 2099-01-01 (UTC)`, `Latest backup: none` before the first, or
-  `Latest backup: unknown` when R2 cannot be read. A date that stops moving means the cron has
-  stopped. The date comes from the newest object's name; no page reads a backup's contents.
+  `Latest backup: unknown` when R2 cannot be read or the newest object's name is not a real time.
+  A date that stops moving means the cron has stopped, and when the newest backup is more than 2
+  days older than the request, the footer says so in plain text after the date: `Latest backup:
+  2099-01-01 (UTC). Backups have stopped: the latest is more than 2 days old.` Exactly 2 days is
+  no warning. The limit is `MAX_AGE_MS` in `src/lib/server/backup-format.ts`, which the restore
+  drill uses too, and the age comes from the full time in the object's name, not its date. The
+  time comes from the newest object's name; no page reads a backup's contents.
 
 The rules, which `AGENTS.md`'s Privacy section also states:
 

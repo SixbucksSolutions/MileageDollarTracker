@@ -5,7 +5,8 @@ import Layout from './+layout.svelte';
 import type { LayoutProps } from './$types';
 
 type Schema = { ok: true; version: number } | { ok: false; message: string };
-type Backup = { status: 'found'; date: string } | { status: 'none' } | { status: 'unknown' };
+type Backup =
+	{ status: 'found'; date: string; stale: boolean } | { status: 'none' } | { status: 'unknown' };
 
 function html(
 	schema: Schema = { ok: true, version: 4 },
@@ -45,8 +46,26 @@ describe('the layout', () => {
 	});
 
 	it("shows the latest backup's date in the footer, as a date in UTC", () => {
-		const body = html(undefined, undefined, { status: 'found', date: '2099-01-01' });
+		const body = html(undefined, undefined, {
+			status: 'found',
+			date: '2099-01-01',
+			stale: false
+		});
 		expect(body).toMatch(/<footer[^>]*>[\s\S]*Latest backup: 2099-01-01 \(UTC\)[\s\S]*<\/footer>/);
+		expect(body).not.toContain('Backups have stopped');
+	});
+
+	it('warns in plain text after the date when the latest backup is stale', () => {
+		const body = html(undefined, undefined, { status: 'found', date: '2099-01-01', stale: true });
+		const footer = /<footer[^>]*>([\s\S]*?)<\/footer>/.exec(body)?.[1] ?? '';
+		expect(footer.replace(/\s+/g, ' ')).toContain(
+			'Latest backup: 2099-01-01 (UTC). Backups have stopped: the latest is more than 2 days old.'
+		);
+	});
+
+	it('does not warn when there is no backup or the backups could not be read', () => {
+		expect(html()).not.toContain('Backups have stopped');
+		expect(html(undefined, undefined, { status: 'unknown' })).not.toContain('Backups have stopped');
 	});
 
 	it('says none when there is no backup, and unknown when the backups could not be read', () => {

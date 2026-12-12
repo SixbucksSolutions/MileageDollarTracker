@@ -48,8 +48,25 @@ describe('the layout server load', () => {
 		setWorkerEnv({ DB: testDb?.db, BACKUPS: testBucket?.bucket });
 		expect(await callLoad()).toEqual({
 			schema: { ok: true, version: 6 },
-			backup: { status: 'found', date: '2099-01-01' }
+			backup: { status: 'found', date: '2099-01-01', stale: false }
 		});
+	});
+
+	it("is not stale when the request's time is within 2 days of the newest backup's name", async () => {
+		await testBucket?.empty();
+		await testBucket?.bucket.put('backups/2099-01-01T09-17-00Z.json', '{}');
+		setWorkerEnv({ DB: testDb?.db, BACKUPS: testBucket?.bucket });
+		vi.useFakeTimers({ toFake: ['Date'] });
+		try {
+			vi.setSystemTime(new Date('2099-01-03T09:17:00Z'));
+			expect(await callLoad()).toMatchObject({
+				backup: { status: 'found', date: '2099-01-01', stale: false }
+			});
+			vi.setSystemTime(new Date('2099-01-03T09:17:01Z'));
+			expect(await callLoad()).toMatchObject({ backup: { stale: true } });
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it('returns an unknown backup date, and does not throw, when the bucket binding is missing', async () => {
