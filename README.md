@@ -94,6 +94,26 @@ Cloudflare wins on both:
 - **Cost.** The account already has a Workers Paid plan. This app's usage fits within that plan's
   included Workers and D1 allowances and Access's free tier, so it adds no hosting cost.
 
+**Why the pages are not a static site rebuilt on each write** (considered and turned down,
+2026-12-12, Terry agreeing with the architect). The pages are read far more often than written, so
+building them as static HTML after every save was weighed. Four things decided against it:
+
+- **It would drop the Worker's check.** A static file is served before the Worker runs, so a built
+  page holding Terry's data would have only Access in front of it, which the Privacy rules in
+  AGENTS.md forbid. Making the Worker check the token before every file would run the Worker on
+  every read anyway.
+- **The build has nowhere safe to run.** Only GitHub Actions holds the Cloudflare token, and its
+  logs and caches are public, so personal data MUST NOT be built there, as with an export or a
+  backup. Rendering into R2 from the Worker on each save would be a cache, not a static site.
+- **`/pace` and `/years` change with the date, not only with a save,** so they would need a nightly
+  rebuild too, and a save would show stale figures until each rebuild ended.
+- **Nothing is slow.** One user and a few hundred rows read from D1 in milliseconds.
+
+The single-page app (epic v1.1, #83) gets most of the benefit: a static app shell with no personal
+data, and the data through the token-checked API. If reads ever do become slow, the next step is
+to cache the computed figures on the server, keyed to the last save and the date, not to build
+pages ahead of time.
+
 ## Milestones
 
 Each milestone is one epic, ending in a demo Terry can see. Its stories are laid out when the epic
