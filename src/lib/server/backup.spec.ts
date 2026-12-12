@@ -313,7 +313,50 @@ describe('the latest backup, for the footer', () => {
 	it("is the newest backup's UTC date", async () => {
 		await runBackup({ db, bucket, time: new Date('2099-01-01T23:59:59Z') });
 		await runBackup({ db, bucket, time: new Date('2098-12-31T09:17:00Z') });
-		expect(await readLatestBackup(bucket)).toEqual({ status: 'found', date: '2099-01-01' });
+		expect(await readLatestBackup(bucket, new Date('2099-01-01T23:59:59Z'))).toEqual({
+			status: 'found',
+			date: '2099-01-01',
+			stale: false
+		});
+	});
+
+	describe('is stale only when its name is strictly more than 2 days before the request', () => {
+		const name = 'backups/2099-01-01T09-17-00Z.json';
+		const taken = Date.parse('2099-01-01T09:17:00Z');
+		const twoDays = 2 * 24 * 60 * 60 * 1000;
+
+		async function staleAt(offsetMs: number): Promise<unknown> {
+			await bucket.put(name, 'Fictional');
+			return readLatestBackup(bucket, new Date(taken + offsetMs));
+		}
+
+		it('is not stale just under 2 days', async () => {
+			expect(await staleAt(twoDays - 1000)).toMatchObject({ status: 'found', stale: false });
+		});
+
+		it('is not stale at exactly 2 days', async () => {
+			expect(await staleAt(twoDays)).toMatchObject({ status: 'found', stale: false });
+		});
+
+		it('is stale just over 2 days, from the time in the name and not its date', async () => {
+			expect(await staleAt(twoDays + 1000)).toEqual({
+				status: 'found',
+				date: '2099-01-01',
+				stale: true
+			});
+		});
+	});
+
+	it('is unknown, never stale or a date, when the newest name is not a real time', async () => {
+		await bucket.put('backups/2099-02-31T09-17-00Z.json', 'Fictional');
+		const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+		try {
+			expect(await readLatestBackup(bucket, new Date('2100-01-01T00:00:00Z'))).toEqual({
+				status: 'unknown'
+			});
+		} finally {
+			log.mockRestore();
+		}
 	});
 
 	it('is unknown, without throwing, when the binding is missing or the list fails', async () => {

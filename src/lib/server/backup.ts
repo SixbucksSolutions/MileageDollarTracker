@@ -14,8 +14,10 @@
 import {
 	BACKUP_PREFIX,
 	BACKUPS_KEPT,
+	MAX_AGE_MS,
 	backupDate,
 	backupKey,
+	backupTimeMs,
 	cellFrom,
 	contentChecksum,
 	isBackedUpTable,
@@ -194,23 +196,36 @@ async function listBackupKeys(bucket: R2Bucket, maxPages: number): Promise<strin
 	throw new Error('There are more backups than expected to list.');
 }
 
-/** The footer's view of the backups: the newest one's UTC date, none, or unknown. */
+/**
+ * The footer's view of the backups: the newest one's UTC date, and whether it is stale, that is,
+ * strictly more than MAX_AGE_MS older than the request's time; or none; or unknown.
+ */
 export type LatestBackup =
-	{ status: 'found'; date: string } | { status: 'none' } | { status: 'unknown' };
+	{ status: 'found'; date: string; stale: boolean } | { status: 'none' } | { status: 'unknown' };
 
 /**
- * Reads the newest backup's date from its name, for the footer. It never throws: a missing binding
- * or a failed list is `unknown`, and the error is logged on the server.
+ * Reads the newest backup's time from its name, for the footer, and compares it with `now`. It
+ * never throws: a missing binding, a failed list or a name that is not a real time is `unknown`,
+ * and the error is logged on the server.
  */
-export async function readLatestBackup(bucket: R2Bucket | undefined): Promise<LatestBackup> {
+export async function readLatestBackup(
+	bucket: R2Bucket | undefined,
+	now: Date = new Date()
+): Promise<LatestBackup> {
 	if (!bucket) {
 		console.error('The R2 binding BACKUPS is missing.');
 		return { status: 'unknown' };
 	}
 	try {
 		const latest = latestBackupKey(await listBackupKeys(bucket, MAX_LIST_PAGES));
-		const date = latest === null ? null : backupDate(latest);
-		return date === null ? { status: 'none' } : { status: 'found', date };
+		if (latest === null) return { status: 'none' };
+		const date = backupDate(latest);
+		const time = backupTimeMs(latest);
+		if (date === null || time === null) {
+			console.error('The newest backup has a name that is not a time.');
+			return { status: 'unknown' };
+		}
+		return { status: 'found', date, stale: now.getTime() - time > MAX_AGE_MS };
 	} catch (error) {
 		console.error('Listing the backups failed:', error);
 		return { status: 'unknown' };

@@ -41,6 +41,12 @@ export const BACKUP_PREFIX = 'backups/';
 /** How many backups are kept; older ones are deleted after each successful write. */
 export const BACKUPS_KEPT = 90;
 
+/**
+ * A backup older than this is stale: the restore drill fails on it and the footer warns of it,
+ * because it means the daily cron has stopped. One constant, so that the two cannot disagree.
+ */
+export const MAX_AGE_MS = 2 * 24 * 60 * 60 * 1000;
+
 /** A backup's name: the prefix, its UTC time to the second with `-` for `:`, then `.json`. */
 const BACKUP_KEY_PATTERN = /^backups\/(\d{4}-\d{2}-\d{2})T(\d{2})-(\d{2})-(\d{2})Z\.json$/;
 
@@ -106,6 +112,18 @@ export function isBackupKey(key: string): boolean {
 /** The UTC date, `YYYY-MM-DD`, in a backup's name, or null if it is not a backup's name. */
 export function backupDate(key: string): string | null {
 	return BACKUP_KEY_PATTERN.exec(key)?.[1] ?? null;
+}
+
+/**
+ * The time in a backup's name, in milliseconds since the epoch, to the second, or null if the name
+ * is not a backup's or its date or time is not a real one, such as `2099-02-31` or hour 25.
+ */
+export function backupTimeMs(key: string): number | null {
+	const match = BACKUP_KEY_PATTERN.exec(key);
+	if (!match) return null;
+	const iso = `${match[1]}T${match[2]}:${match[3]}:${match[4]}.000Z`;
+	const time = Date.parse(iso);
+	return Number.isNaN(time) || new Date(time).toISOString() !== iso ? null : time;
 }
 
 /**
