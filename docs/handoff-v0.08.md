@@ -44,6 +44,13 @@ to #80 hold the work. This section supersedes the rest of the file wherever they
 - **One dev lead for the epic, "MDT v0.08 dev lead (EC2)", at Opus/high**, started by the
   architect on 2026-12-11.
 
+## v0.08 ready for Terry's approval, 2026-12-12
+
+Every story, #62, #71 and #72 to #80, and epic #9 are in Ready For Review, waiting for Terry to
+move them to Completed. On 2026-12-12 the first cron backup ran at 9:17 UTC, the restore drill
+passed twice (runs 48979118872 and 48980451211), and Terry's check (#80) passed all five steps.
+Card #9 holds the epic's report. The next epic MUST NOT be laid out until Terry says so.
+
 ## Where v0.08 stood at the end of 2026-12-11
 
 RFC 2119 keywords; the capitals are load-bearing.
