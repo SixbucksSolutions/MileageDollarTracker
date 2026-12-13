@@ -4,13 +4,13 @@
 #
 # What it does, idempotently, so that running it again converges and never duplicates:
 #   1. Looks up the D1 database "mileage-dollar-tracker" and creates it only when it is absent.
-#   2. Looks up the account's workers.dev subdomain, which gives the Worker's former hostname
-#      "mileage-dollar-tracker.<subdomain>.workers.dev", and reads the app's custom domain from
-#      custom-domain.json, the one place in the repository that sets it (card #91). Both Access
-#      applications still cover both hostnames: the Worker's workers.dev route is off (card #94),
-#      and the route went off before Access stops covering the hostname, which is card #94's
-#      second pull request. It then asks the API whether the custom domain is attached to the
-#      Worker, as a Workers Custom Domain (GET /workers/domains, filtered on that one hostname).
+#   2. Reads the app's custom domain from custom-domain.json, the one place in the repository that
+#      sets it (card #91). It is the app's only hostname, and both Access applications cover it
+#      alone: the Worker's workers.dev route is off (card #94), and it went off, by an earlier
+#      pull request, before Access stopped covering that hostname, so that the hostname was never
+#      served without Access in front of it. It then asks the API whether the custom domain is
+#      attached to the Worker, as a Workers Custom Domain (GET /workers/domains, filtered on that
+#      one hostname).
 #      The API MUST say it is attached to this Worker, once, and enabled, because the custom domain
 #      is the only hostname the Worker serves and the only one step 11 checks. A failed call, an
 #      answer of an unexpected shape, or any other answer fails the run before any Access setting
@@ -20,15 +20,15 @@
 #   4. Finds the one Google identity provider in Zero Trust.
 #   5. Creates, or updates only when it differs, a reusable Access policy: Allow, with one Emails
 #      rule from ACCESS_ALLOWED_EMAIL.
-#   6. Creates, or updates only when it differs, a self-hosted Access application for both
-#      hostnames, each whole, with the policy attached and Google as the only login.
+#   6. Creates, or updates only when it differs, a self-hosted Access application for the whole of
+#      the custom domain, with the policy attached and Google as the only login.
 #   7. Finds the export's Access service token by its Client ID, ACCESS_EXPORT_CLIENT_ID, and
 #      fails unless exactly one token matches. The account holds other projects' tokens too, so the
 #      lookup matches on the Client ID alone, and no other token is printed, changed or used.
 #   8. Creates, or updates only when it differs, a reusable Access policy: Service Auth (decision
 #      non_identity), with one Service Token rule for that token.
 #   9. Creates, or updates only when it differs, a second self-hosted Access application, for the
-#      export: the paths /api/*/export and /api/*/export/* of each hostname, with the service
+#      export: the paths /api/*/export and /api/*/export/* of the custom domain, with the service
 #      token policy and the email policy of step 5 attached, and Google as the only login. Access
 #      picks the more specific application, so the paths it covers answer to it and every other
 #      path answers to the application of step 6, which has no Service Auth policy. A wildcard in
@@ -43,9 +43,9 @@
 #      log. None is a secret.
 #  11. Checks, with the service token, on the custom domain alone, that a request to an export path
 #      gets past Access and that requests to /pace and to a non-export API path are refused by the
-#      main Access application. The workers.dev hostname is not checked, because its route is off
-#      (card #94), so no request there reaches the Worker; deploy.yml checks that. A failure fails
-#      the run.
+#      main Access application. The Worker's former workers.dev hostname is not checked, because
+#      its route is off (card #94), so no request there reaches the Worker; deploy.yml checks that.
+#      A failure fails the run.
 #      Access refuses a request with service token headers that no Service Auth policy admits with
 #      its own 401 page, which names the application in a Cf-Access-Aud header, rather than with a
 #      redirect to its login: it did so for the workers.dev hostname on 2026-12-11, as Cloudflare's
@@ -65,10 +65,12 @@
 # allowed email. A second run on unchanged settings therefore logs "Unchanged" for all four and
 # changes nothing. A PUT keeps the application's id, so its AUD tag stays the same. The hostnames
 # the applications cover are one list, "hosts", and the compare treats each application's
-# destinations as a set, so adding a hostname to that list is the whole change for both. The
-# workers.dev hostname is first in it, so each application's domain stays what it was before the
-# custom domain was added. Each application is found by its name, its domain or any destination it
-# would have, so it is still found, and never created twice, as its list of destinations grows. A
+# destinations as a set, so a change to that list is the whole change for both. The list's first
+# hostname is each application's domain. Card #94 took the Worker's workers.dev hostname out of
+# it, which leaves the custom domain alone, so the first run after that updates only each
+# application's destinations and domain, by a PUT that keeps its id and AUD tag. Each application
+# is found by its name, its domain or any destination it would have, so it is still found, and
+# never created twice, as its destinations change. A
 # setting the workflow does not send, such as CORS headers or options_preflight_bypass, is not
 # compared, so a run that finds nothing else differing leaves it as it is, and a run that PUTs
 # resets it to Cloudflare's default, because a PUT replaces the whole object.
@@ -98,8 +100,7 @@
 # its own copy of this file, which can drop the check, but it cannot make the environment release
 # its secrets to a branch.
 #
-# The two repository variables, and the Worker's workers.dev hostname, are not secrets and appear
-# in the run's log, which is public. GitHub prints a step's env block before its script runs, so
+# The two repository variables, and the custom domain, are not secrets and appear in the run's log, which is public. GitHub prints a step's env block before its script runs, so
 # masking a variable cannot hide it. A value that MUST stay out of the log MUST be a secret.
 #
 # The token MUST be an account-owned API token with at least these permissions, named as
@@ -124,7 +125,6 @@
 # The pages are under https://developers.cloudflare.com/api/.
 #   GET  /d1/database?name=              d1/methods/list/
 #   POST /d1/database                    d1/methods/create/
-#   GET  /workers/subdomain              workers/subdomains/methods/get/
 #   GET  /access/organizations           zero-trust/organization/methods/get/
 #   GET  /access/identity_providers      zero-trust/identity-providers/methods/list/
 #   GET  /access/policies                zero-trust/access/policies/methods/list/
@@ -407,11 +407,7 @@ jobs:
           [[ $d1_id =~ ^[0-9a-f-]{36}$ ]] || fail "The D1 database has no usable id in the API response."
           echo "::endgroup::"
 
-          echo "::group::Worker hostnames"
-          subdomain=$(cf GET "/workers/subdomain" | jq -r '.subdomain // empty')
-          [[ $subdomain =~ ^[a-z0-9][a-z0-9-]*$ ]] || fail "The workers.dev subdomain in the API response is empty or malformed."
-          host="${WORKER_NAME}.${subdomain}.workers.dev"
-          echo "The Worker's former workers.dev hostname, whose route is off, is ${host}."
+          echo "::group::Custom domain"
           # The custom domain is set only in this file, which scripts/app-hosts.js reads too.
           [ -f "$CUSTOM_DOMAIN_FILE" ] || fail "${CUSTOM_DOMAIN_FILE} is missing."
           custom_host=$(jq -r '.hostname // empty' "$CUSTOM_DOMAIN_FILE" 2> /dev/null) || fail "${CUSTOM_DOMAIN_FILE} is not a JSON object."
@@ -420,11 +416,8 @@ jobs:
           echo "The app's custom domain is ${custom_host}."
           # Every hostname the Access applications cover, as a JSON list, the first of which is each
           # application's domain. Both applications build their destinations from this one list, and
-          # the compare treats the destinations as a set, so a hostname is added or removed here
-          # alone. The workers.dev hostname stays first, so that each application keeps the domain
-          # it had before the custom domain was added, until card #94's second pull request removes
-          # it.
-          hosts=$(jq -nc --arg h "$host" --arg c "$custom_host" '[$h, $c]')
+          # the compare treats the destinations as a set. The custom domain is the only one.
+          hosts=$(jq -nc --arg c "$custom_host" '[$c]')
           echo "::endgroup::"
 
           echo "::group::Custom domain on the Worker"
@@ -510,8 +503,8 @@ jobs:
           echo "::group::Access application"
           apps=$(cf GET "/access/apps?per_page=1000")
           # Found by its name, its domain or any destination it would have, so that it is found
-          # whichever of the hostnames it covers now, and a second application on these hostnames
-          # fails the run instead of being left beside this one.
+          # whatever hostnames it covered before, and a second application on this hostname fails the
+          # run instead of being left beside this one.
           matches=$(jq -c --arg n "$ACCESS_APP_NAME" --argjson hosts "$hosts" '[.[] | select(.name == $n or (.domain as $d | any($hosts[]; . == $d)) or any((.destinations // [])[]; .uri as $u | any($hosts[]; . == $u)))]' <<< "$apps" 2> /dev/null) || fail "The Access application list has an unexpected shape."
           existing=$(one_or_none "$matches" "the Access application ${ACCESS_APP_NAME}")
           # A PUT replaces the whole application, so every setting is stated here. It keeps the
@@ -551,7 +544,7 @@ jobs:
           # sends none, so a stored one means the write did not take.
           jq -e 'all((.destinations // [])[]; ((.overrides // []) | length) == 0)' <<< "$result" > /dev/null || fail "The Access application ${ACCESS_APP_NAME} has a destination with an override, which the workflow does not set."
           app_covers=$(jq -r 'join(", ")' <<< "$hosts")
-          echo "The Access application covers ${app_covers}, with the expected login and policy."
+          echo "The Access application covers ${app_covers} alone, with the expected login and policy."
           echo "::endgroup::"
 
           echo "::group::Export service token"
@@ -601,7 +594,7 @@ jobs:
 
           echo "::group::Export Access application"
           # A wildcard path does not cover its parent, so the export and the files under it are two
-          # destinations on each hostname. The first hostname's export path is also the
+          # destinations on the custom domain. The first, the export path, is also the
           # application's domain.
           export_suffix="/api/*/export"
           export_paths=$(jq -c --arg s "$export_suffix" '[.[] | . + $s]' <<< "$hosts")
@@ -650,10 +643,10 @@ jobs:
           # sends none, so a stored one means the write did not take.
           jq -e 'all((.destinations // [])[]; ((.overrides // []) | length) == 0)' <<< "$result" > /dev/null || fail "The Access application ${ACCESS_EXPORT_APP_NAME} has a destination with an override, which the workflow does not set."
           export_covers=$(jq -r '[.[] | ., . + "/*"] | join(", ")' <<< "$export_paths")
-          echo "The export's Access application covers ${export_covers}, with the service token and email policies."
+          echo "The export's Access application covers ${export_covers} alone, with the service token and email policies."
           echo "::endgroup::"
 
-          # The check step needs the hostnames, the team domain and both AUD tags. None is a secret.
+          # The check step needs the custom domain, the team domain and both AUD tags. None is a secret.
           {
             echo "custom_host=${custom_host}"
             echo "team_domain=${team_domain}"

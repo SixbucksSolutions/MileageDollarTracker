@@ -6,8 +6,8 @@ import { describe, expect, it } from 'vitest';
 
 const program = fileURLToPath(new URL('./access-settings-diff.jq', import.meta.url));
 const EMAIL = 'someone@example.com';
-const HOST = 'fictional-worker.example-subdomain.workers.dev';
-const SECOND_HOST = 'fictional.example.com';
+const HOST = 'fictional.example.com';
+const SECOND_HOST = 'second.example.com';
 const IDP = '11111111-1111-4111-8111-111111111111';
 const POLICY = '22222222-2222-4222-8222-222222222222';
 const TOKEN_POLICY = '33333333-3333-4333-8333-333333333333';
@@ -96,6 +96,13 @@ describe('access-settings-diff.jq', () => {
 
 	it('names destinations when a hostname is added, so a second hostname needs no new compare', () => {
 		expect(diff(storedApp(appBody([HOST])), appBody([HOST, SECOND_HOST])).out).toBe('destinations');
+	});
+
+	it('names the domain and destinations when the first of two hostnames is removed', () => {
+		// As card #94 removed the workers.dev hostname, which was first and so each domain.
+		expect(diff(storedApp(appBody([HOST, SECOND_HOST])), appBody([SECOND_HOST])).out).toBe(
+			'domain, destinations'
+		);
 	});
 
 	it('names every application setting that differs, and only those', () => {

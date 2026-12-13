@@ -640,16 +640,15 @@ deploys never run at once, and none is cancelled once it starts.
 The Cloudflare resources themselves come from
 [`provision.yml`](.github/workflows/provision.yml), which runs only by a manual dispatch from
 `main` and is safe to run again. It finds or creates the D1 database, the reusable Access policy
-that allows Terry's email, and the main self-hosted Access application, which covers two whole
-hostnames, the Worker's former `workers.dev` hostname and the custom domain
-`statustracker.sixbuckssolutions.com` (card #91), with Google as its only login. The `workers.dev`
-route is off, and Access stops covering its hostname in card #94's second pull request, so that the
-hostname was never served without Access in front of it. For the export
+that allows Terry's email, and the main self-hosted Access application, which covers the whole of
+the custom domain `statustracker.sixbuckssolutions.com` (card #91) alone, with Google as its only
+login. Card #94 turned the Worker's `workers.dev` route off before Access stopped covering that
+hostname, so that it was never served without Access in front of it. For the export
 (v0.08, card #76) it also finds the Access service token whose Client ID is the `production`
 environment's secret `ACCESS_EXPORT_CLIENT_ID`, and fails unless exactly one token matches. It then
 keeps a second reusable policy, Service Auth for that token alone, and a second self-hosted
 application, "Mileage Dollar Tracker export", on the paths `/api/*/export` and `/api/*/export/*` of
-each of those hostnames.
+the custom domain.
 That application has both policies, Terry's email and the service token, and the same Google login.
 Access answers a request with the more specific application. A wildcard in the middle of an
 Access path spans more than one segment, and a path's children inherit its rules, so Access lets
@@ -671,7 +670,7 @@ hold Terry's email. A second run on unchanged settings therefore logs "Unchanged
 application and policy, and an "Updated" means a setting had changed, such as by hand in the
 dashboard, and the run put it back. An update keeps the application's AUD tag. The hostnames the two
 applications cover are one list in the workflow, and the compare treats each application's
-destinations as a set, so a second hostname is added in that one place. A setting the workflow
+destinations as a set, so a hostname is added or removed in that one place. A setting the workflow
 does not send, such as CORS headers, is not compared, so it is left as it is unless another setting
 differs, in which case the PUT resets it to Cloudflare's default. A path override on a destination,
 which would make that path public, counts as a difference, and the run fails if one remains after
