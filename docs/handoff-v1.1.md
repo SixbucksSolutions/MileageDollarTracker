@@ -102,8 +102,8 @@ Everything under this heading in the earlier handoffs still holds. These are new
   identity`. A check of an edge answer SHOULD be run from the host with the same client as the
   workflow before it is trusted.
 - **A check that sends a request to the live app SHOULD be tried from the host before its PR
-  merges**, with no credentials, when it needs none. That caught nothing on #72 only because #71's
-  first live run had already failed; running #71's check from the host first would have saved a PR.
+  merges**, with no credentials, when it needs none. #71's no-login check failed on its first live
+  run although the state was right; trying it from the host first would have saved PR #72.
 - **Terry's own steps are walked one per turn**, each with a screenshot back, and recorded on the
   card with no value from the screen. His iPhone browser is Chrome.
 - **The laptop's time zone was Eastern on 2026-12-13.** Times shown to Terry are read from the
