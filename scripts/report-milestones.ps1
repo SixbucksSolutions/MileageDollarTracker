@@ -25,8 +25,8 @@
 #   without it, the first run starts from the wall-clock time since `start`.
 # - The file MUST be edited as text, never rewritten from ConvertFrom-Json, which would turn each
 #   `start` into a DateTime and lose its ISO 8601 form.
-# - When Terry says a milestone is complete, it MUST be removed from the file before
-#   `swimcoach stop` is sent: the running reporter re-reads the file each pass.
+# - When a milestone ends (AGENTS.md, "Status on Terry's phone"), it MUST be removed from the
+#   file before `swimcoach stop` is sent: the running reporter re-reads the file each pass.
 param([switch]$Watch, [switch]$DryRun)
 
 $ErrorActionPreference = 'Stop'
@@ -35,6 +35,7 @@ $Board = '1b4fa946-1b22-493d-8927-df805bb07f22'
 $Localswim = 'C:\Projects\localswim\localswim.exe'
 $Swimcoach = 'C:\Projects\swimcoach\bin\swimcoach.cmd'
 $Config = Join-Path $PSScriptRoot 'milestones.json'
+
 function Get-Cards {
   . C:\Projects\claude-localswim-watcher\lib\env.ps1
   Set-LocalswimEnv
