@@ -22,9 +22,9 @@
 //   `2026-12-12` and `2026-12-14` keep unchanged: a field MUST NOT be renamed, removed or given
 //   another type under the served date. PQP is a JSON number of PQP with at most one decimal place,
 //   converted from the exact tenths by `pqpFromTenths`, as the PQP activity resource shows it, so
-//   that the API speaks of PQP one way throughout. A caller that adds PQP SHOULD add the tenths of `yearReport`, as the
-//   years page of card #57 does, and not these numbers. The `pace` field was added under the same
-//   date, because a new field breaks no caller (Terry, 2026-12-10).
+//   that the API speaks of PQP one way throughout. A caller that adds PQP SHOULD add the tenths of
+//   `yearReport`, as the years page of card #57 does, and not these numbers. The `pace` field was
+//   added under the same date, because a new field breaks no caller (Terry, 2026-12-10).
 import { pqpFromTenths } from '#lib/pqp-activity-rules.ts';
 import { QUALIFICATION_YEARS, type QualificationYear } from '#lib/qualification-years.ts';
 import {

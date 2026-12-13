@@ -78,9 +78,15 @@ describe(`GET ${flightsPath()}`, () => {
 	});
 
 	it('lists the flights of one date most recently saved first, which is part of the contract', async () => {
-		const savedFirst = await createFlight(db, { ...sample, flightNumber: 1 });
-		const savedSecond = await createFlight(db, { ...sample, flightNumber: 2 });
-		const savedThird = await createFlight(db, { ...sample, flightNumber: 3 });
+		// The uuids ascend in the order saved, so an order by uuid would list the first two of one
+		// second oldest first.
+		const [savedFirst, savedSecond, savedThird] = ['1', '2', '3'].map(
+			(n) => `00000000-0000-4000-8000-00000000000${n}`
+		);
+		for (const [i, id] of [savedFirst, savedSecond, savedThird].entries()) {
+			const created = await createFlight(db, { ...sample, flightNumber: i + 1 });
+			await db.prepare('UPDATE flights SET uuid = ? WHERE uuid = ?').bind(id, created).run();
+		}
 		// The first two saved in one second, and the third a second later.
 		await db
 			.prepare('UPDATE flights SET created_at = ? WHERE uuid IN (?, ?)')

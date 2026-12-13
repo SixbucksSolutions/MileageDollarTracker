@@ -450,8 +450,12 @@ the newest departure date first, then, within a date, the most recently saved fi
 .../pqp-activity` lists the newest activity date first, then, within a date, the most recently saved
 first, which is exactly the reverse of the oldest-first order that the import page reads. `GET
 .../years` lists the newest year first. The most recently saved is the later `created_at`, which
-has a resolution of one second, and, within a second, the later row written, so that a flight or a
-row later in an import comes first. Before `2026-12-14`, flights saved in the same second were
+has a resolution of one second, and, within a second, the higher rowid of the table, so that a
+flight or a row later in an import comes first. The rowid follows the order the rows were written
+only until the table's rows are written again. A restore from a backup writes them in the order of
+their ids, so after one, rows saved in the same second are listed in the reverse order of their
+ids, and a migration that rebuilds the table sets the rowids in the order it copies the rows. The
+order is the same on every call either way. Before `2026-12-14`, flights saved in the same second were
 listed by id. Tests in `src/lib/server/flights.spec.ts`, `src/lib/server/pqp-activity.spec.ts` and
 the endpoints' specs pin each order.
 
@@ -462,8 +466,10 @@ which leaves `latestBackup` as it is. `asOf` is the Worker's time in UTC, ISO 86
 milliseconds. `latestBackup` is `{ "state", "takenAt" }`: `state` is `none` when the bucket holds
 no backup, `unknown` when its list or the newest backup's name cannot be read, `future` when the
 time in the newest name is more than 5 minutes after `asOf`, `stale` when it is more than 2 days
-before `asOf`, and `current` otherwise, and `takenAt` is the time in the newest name in ISO 8601
-UTC to the second, such as `2099-01-01T09:17:00Z`, or null for `none` and `unknown`. The 2 days
+before `asOf`, and `current` otherwise. `state` is one of these five values under this date, and a
+new one MUST get a new date, because a caller that handles every state cannot handle another.
+`takenAt` is the time in the newest name in ISO 8601 UTC to the second, such as
+`2099-01-01T09:17:00Z`, or null for `none` and `unknown`. The 2 days
 and the 5 minutes are `MAX_AGE_MS` and `MAX_FUTURE_MS` in `src/lib/server/backup-format.ts`, which
 the restore drill uses too. It reads only the backup bucket's list of names, never a backup. The
 export's service token is refused on it, because it is not one of `EXPORT_PATHS`. The logic is in

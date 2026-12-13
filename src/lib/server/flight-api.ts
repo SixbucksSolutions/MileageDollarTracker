@@ -3,9 +3,9 @@
 // RFC 2119 keywords; the capitals are load-bearing.
 //
 // The shape is the contract of API version `2026-12-10`, which `2026-12-11`, `2026-12-12` and
-// `2026-12-14` keep unchanged (see `src/lib/api.ts`): a field MUST NOT be renamed, removed or given another type
-// under the served date, and a new optional field MAY be added to it. The fields are listed here by
-// name, so that a field added to the stored `Flight` does not reach the API unseen.
+// `2026-12-14` keep unchanged (see `src/lib/api.ts`): a field MUST NOT be renamed, removed or given
+// another type under the served date, and a new optional field MAY be added to it. The fields are
+// listed here by name, so that a field added to the stored `Flight` does not reach the API unseen.
 //
 // `flightNumber` is null for a flight saved before migration 0003, which added the column. A `GET`
 // shows that null, and a `POST` or `PUT` MUST carry a flight number, so a `PUT` of such a flight's

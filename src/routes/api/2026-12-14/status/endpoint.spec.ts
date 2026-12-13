@@ -163,10 +163,10 @@ describe(`GET ${statusPath()}`, () => {
 
 	describe('is stale only when its name is strictly more than 2 days before asOf', () => {
 		it.each([
-			['just under 2 days', -(MAX_AGE_MS - 1000), 'current', '2099-06-13T12:00:01Z'],
-			['at exactly 2 days', -MAX_AGE_MS, 'current', '2099-06-13T12:00:00Z'],
-			['just over 2 days', -(MAX_AGE_MS + 1000), 'stale', '2099-06-13T11:59:59Z']
-		])('%s old is %s', async (_, offsetMs, state, takenAt) => {
+			['just under 2 days', 'current', -(MAX_AGE_MS - 1000), '2099-06-13T12:00:01Z'],
+			['at exactly 2 days', 'current', -MAX_AGE_MS, '2099-06-13T12:00:00Z'],
+			['just over 2 days', 'stale', -(MAX_AGE_MS + 1000), '2099-06-13T11:59:59Z']
+		])('%s old is %s', async (_, state, offsetMs, takenAt) => {
 			await put(nameAt(offsetMs));
 			expect((await status()).latestBackup).toEqual({ state, takenAt });
 		});
@@ -174,10 +174,10 @@ describe(`GET ${statusPath()}`, () => {
 
 	describe('is future only when its name is strictly more than 5 minutes after asOf', () => {
 		it.each([
-			['just under 5 minutes', MAX_FUTURE_MS - 1000, 'current', '2099-06-15T12:04:59Z'],
-			['at exactly 5 minutes', MAX_FUTURE_MS, 'current', '2099-06-15T12:05:00Z'],
-			['just over 5 minutes', MAX_FUTURE_MS + 1000, 'future', '2099-06-15T12:05:01Z']
-		])('%s ahead is %s', async (_, offsetMs, state, takenAt) => {
+			['just under 5 minutes', 'current', MAX_FUTURE_MS - 1000, '2099-06-15T12:04:59Z'],
+			['at exactly 5 minutes', 'current', MAX_FUTURE_MS, '2099-06-15T12:05:00Z'],
+			['just over 5 minutes', 'future', MAX_FUTURE_MS + 1000, '2099-06-15T12:05:01Z']
+		])('%s ahead is %s', async (_, state, offsetMs, takenAt) => {
 			await put(nameAt(offsetMs));
 			expect((await status()).latestBackup).toEqual({ state, takenAt });
 		});
