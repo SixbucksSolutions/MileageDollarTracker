@@ -248,7 +248,7 @@ jobs:
           # policy bypasses Access or lets everyone in. Each policy is read on its own (GET
           # /access/policies/{id}), whatever the application's answer carries, and is never printed,
           # because its include holds the allowed email.
-          policy_ids=$(jq -r 'if (.policies | type) == "array" and (.policies | length) > 0 then [.policies[].id | strings] | join(" ") else error("no policies") end' <<< "$app" 2> /dev/null) || fail "The main Access application, AUD tag ${aud}, has no policies."
+          policy_ids=$(jq -r 'if (.policies | type) == "array" and (.policies | length) > 0 then (if ([.policies[] | .id? | strings] | length) == (.policies | length) then [.policies[].id] | join(" ") else error("a policy without an id") end) else error("no policies") end' <<< "$app" 2> /dev/null) || fail "The main Access application, AUD tag ${aud}, has no policies, or a policy without an id."
           unset app
           read -r -a policy_ids <<< "$policy_ids"
           [ "${#policy_ids[@]}" -gt 0 ] || fail "The main Access application, AUD tag ${aud}, has no policy ids."
@@ -260,7 +260,7 @@ jobs:
               and ((.include | type) == "array")
               and all(.include[]; type == "object" and (has("everyone") | not))
             ' <<< "$policy" > /dev/null 2>&1; then
-              fail "The Access policy ${policy_id} on the main Access application is not Allow, or lets everyone in. Every policy on it MUST be Allow for named people only."
+              fail "The Access policy ${policy_id} on the main Access application is not Allow, or lets everyone in. Every policy on it MUST be Allow, with no Everyone rule."
             fi
             unset policy
           done

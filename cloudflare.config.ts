@@ -12,7 +12,7 @@ export default defineConfig({
 		// "attached" decides it, so that Provision knows to require the domain attached. Access MUST
 		// cover it before a deploy attaches it, and deploy.yml checks that the main Access
 		// application does.
-		domains: customDomain.attached ? [customDomain.hostname] : [],
+		domains: customDomain.attached === true ? [customDomain.hostname] : [],
 		// The workers.dev URL stays on until Terry has signed in on the custom domain (card #94).
 		// Setting it explicitly matters: with domains set, cf turns it off by default.
 		workersDev: true,

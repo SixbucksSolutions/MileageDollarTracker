@@ -424,7 +424,7 @@ jobs:
           custom_host=$(jq -r '.hostname // empty' "$CUSTOM_DOMAIN_FILE" 2> /dev/null) || fail "${CUSTOM_DOMAIN_FILE} is not a JSON object."
           # Whether cloudflare.config.ts attaches the custom domain to the Worker, which reads the
           # same key. Absent means false; anything but true or false fails.
-          custom_attached=$(jq -r 'if (.attached // false | type) == "boolean" then (.attached // false) else error("not a boolean") end' "$CUSTOM_DOMAIN_FILE" 2> /dev/null) || fail "${CUSTOM_DOMAIN_FILE} has an attached that is not true or false."
+          custom_attached=$(jq -r 'if has("attached") | not then false elif (.attached | type) == "boolean" then .attached else error("not a boolean") end' "$CUSTOM_DOMAIN_FILE" 2> /dev/null) || fail "${CUSTOM_DOMAIN_FILE} has an attached that is not true or false."
           [[ $custom_host =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$ ]] || fail "${CUSTOM_DOMAIN_FILE} has no hostname that is a lower-case DNS hostname."
           [[ $custom_host != *.workers.dev ]] || fail "${CUSTOM_DOMAIN_FILE} names a workers.dev hostname, which is not a custom domain."
           if [ "$custom_attached" = true ]; then
