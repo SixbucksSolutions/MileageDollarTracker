@@ -13,9 +13,11 @@ export default defineConfig({
 		// cover it before a deploy attaches it, and deploy.yml checks that the main Access
 		// application does.
 		domains: customDomain.attached === true ? [customDomain.hostname] : [],
-		// The workers.dev URL stays on until Terry has signed in on the custom domain (card #94).
-		// Setting it explicitly matters: with domains set, cf turns it off by default.
-		workersDev: true,
+		// The workers.dev route is off (card #94): the app is served on the custom domain alone. cf
+		// deploy sends both settings to the Worker's subdomain endpoint on every deploy, so a route
+		// turned on by hand goes off again, and deploy.yml requires both off afterwards. Preview URLs
+		// MUST stay off, because Access does not cover them.
+		workersDev: false,
 		previewUrls: false,
 		// The daily backup (src/lib/server/backup.ts): 9:17am UTC, which is night in every US time zone
 		// and off the hour, when cron triggers are busiest.

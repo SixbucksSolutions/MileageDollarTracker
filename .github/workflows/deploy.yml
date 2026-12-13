@@ -12,8 +12,8 @@
 #         environment's secret ACCESS_EXPORT_CLIENT_ID to be set and well formed, without printing
 #         it (card #79). None of these needs the token, and all run before anything changes, so a
 #         failure leaves the remote database alone.
-#      b. Looks up the account's workers.dev subdomain, which also proves the token and account
-#         id work before anything changes.
+#      b. (Removed in card #94: the lookup of the account's workers.dev subdomain, which only built
+#         the workers.dev hostname.)
 #      c. Requires the main Access application, the one whose AUD tag is ACCESS_AUD in
 #         cloudflare.config.ts, to cover the custom domain in custom-domain.json as a whole
 #         hostname, with no path override, and every policy on it to be Allow with no Everyone
@@ -40,31 +40,44 @@
 #         attaches the custom domain to the Worker as a Workers Custom Domain, for which Cloudflare
 #         makes the DNS record and the certificate. The same command uploads the Worker secret
 #         ACCESS_EXPORT_CLIENT_ID from the environment secret of that name, through
-#         --secrets-file (card #79).
-#      g. Reads the Worker back from the API and requires its workers.dev route to be on, at the
-#         expected URL, and its preview URLs to be off, because Access covers the workers.dev
-#         hostname and the custom domain, not the preview URLs.
+#         --secrets-file (card #79). cloudflare.config.ts sets workersDev and previewUrls to false,
+#         and cf deploy sends both to the Worker's subdomain endpoint (POST
+#         /workers/scripts/<name>/subdomain with enabled and previews_enabled false, as cf 1.0.0's
+#         code does on every deploy), so the Worker's workers.dev route is off (card #94).
+#      g. Reads the Worker's workers.dev settings back from the subdomain endpoint that cf deploy
+#         writes (GET /workers/scripts/<name>/subdomain), and requires "enabled" and
+#         "previews_enabled" both to be present and false, so that the Worker is served on the
+#         custom domain alone, which Access covers, and on no workers.dev or preview hostname. A
+#         missing key fails the run. This step proves the route off from Cloudflare's state alone:
+#         Deploy sends no request to the workers.dev hostname. While Access still covers that
+#         hostname, a request with no login there gets Access's redirect whether or not a Worker
+#         is behind it, so it would prove nothing. Provision checks by a request, once Access no
+#         longer covers the hostname (card #94).
 #      h. Requires the custom domain to be attached to the Worker, once, enabled and with
 #         previews off, by the Workers custom domains API, asked for that one hostname.
-#      i. Requires both hostnames, the workers.dev URL and the custom domain, to answer requests
-#         with no Access login, to "/", to another path and to the JSON export of the served API
-#         date, by redirecting to the Access team domain (scripts/check-deploy-access.js, once for
-#         each hostname). The export path answers to the export's own Access application. The run
-#         fails otherwise, including on the Worker's own 403, which means Access does not cover the
-#         hostname. Both hostnames are checked even when the first fails.
+#      i. Requires the custom domain to answer requests with no Access login, to "/", to another
+#         path and to the JSON export of the served API date, by redirecting to the Access team
+#         domain (scripts/check-deploy-access.js). The export path answers to the export's own
+#         Access application. The run fails otherwise, including on the Worker's own 403, which
+#         means Access does not cover the hostname.
 #      Steps g, h and i only read, so they also run after a deploy that failed partway, to show
-#      whether both hostnames still answer through Access. They do not run when an earlier failure
-#      skipped the deploy. No step after the deploy changes anything.
+#      whether the custom domain still answers through Access and the workers.dev route is still
+#      off. They do not run when an earlier failure skipped the deploy. No step after the deploy
+#      changes anything.
 #
-# A pass in g, h and i shows that both hostnames are live and Access is in front of them. Access
-# answers before the Worker runs, so i alone does not show that the new code serves requests; that
-# needs a signed-in browser.
+# A pass in g, h and i shows that the custom domain is live with Access in front of it, and that
+# Cloudflare's state has the Worker's workers.dev route and preview URLs off. Access answers
+# before the Worker runs, so i alone does not show that the new code serves requests; that needs a
+# signed-in browser.
 #
 # The cf commands and flags were checked on 2026-12-09 against cf 1.0.0's --help and
-# https://developers.cloudflare.com/cf/ci/, /cf/projects/ and /d1/reference/migrations/, and the
-# API path in step g against https://developers.cloudflare.com/api/resources/workers/ (Get
-# Worker). The "domains" setting of cloudflare.config.ts was checked on 2026-12-13 against cf
-# 1.0.0's types, and the API paths of steps c and h against Cloudflare's API reference, under
+# https://developers.cloudflare.com/cf/ci/, /cf/projects/ and /d1/reference/migrations/. The
+# subdomain endpoint of step g was checked on 2026-12-13 against
+# https://developers.cloudflare.com/api/resources/workers/subresources/scripts/subresources/subdomain/methods/get/,
+# whose result is an object with the booleans "enabled" and "previews_enabled". The page marks the
+# endpoint deprecated; cf 1.0.0 still writes it on every deploy. The "domains" setting of
+# cloudflare.config.ts was checked on 2026-12-13 against cf 1.0.0's types, and the API paths of
+# steps c and h against Cloudflare's API reference, under
 # https://developers.cloudflare.com/api/resources/: zero-trust/subresources/access/subresources/
 # applications/methods/list/ and workers/subresources/domains/methods/list/. cf reads
 # CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID, and in CI (CI=true) a prompt takes its default
@@ -103,6 +116,10 @@
 #   - Two deploys MUST NOT run at once, and a deploy MUST NOT be cancelled partway through.
 #   - The deploy MUST NOT run unless the main Access application covers the custom domain, so that
 #     the custom domain is never served without Access in front of it.
+#   - The Worker's workers.dev route and preview URLs MUST stay off (card #94), because Access
+#     covers neither once card #94 is done.
+#   - It MUST NOT send any request to the Worker's workers.dev hostname, and MUST NOT read the
+#     export's Client Secret.
 #   - No step MAY list, look up or print any DNS record, or any hostname of the zone
 #     sixbuckssolutions.com but the custom domain, whose other records belong to Terry's mail and
 #     other projects.
@@ -150,8 +167,8 @@ jobs:
     # Only jobs that read a secret name it.
     environment: production
     runs-on: ubuntu-latest
-    # The Access check of step i can take up to 5 minutes on each hostname when it waits out its
-    # deadline, as a new custom domain's certificate can make it.
+    # The Access check of step i can take up to 5 minutes when it waits out its deadline, as a new
+    # custom domain's certificate can make it.
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
@@ -182,21 +199,6 @@ jobs:
             exit 1
           fi
           echo "ACCESS_EXPORT_CLIENT_ID is set and well formed."
-
-      - name: Look up the workers.dev subdomain
-        id: subdomain
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
-        run: |
-          set -euo pipefail
-          subdomain=$(scripts/cloudflare-api-get.sh /workers/subdomain | jq -r '.subdomain // empty')
-          if [[ ! $subdomain =~ ^[a-z0-9][a-z0-9-]*$ ]]; then
-            echo "The workers.dev subdomain in the API response is empty or malformed."
-            exit 1
-          fi
-          echo "subdomain=${subdomain}" >> "$GITHUB_OUTPUT"
-          echo "The account's workers.dev subdomain is ${subdomain}."
 
       # Step c of the header. Read-only, and before anything changes, so that a custom domain that
       # Access does not cover is never attached. Neither list is printed: the Access applications
@@ -317,31 +319,32 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           ACCESS_EXPORT_CLIENT_ID: ${{ secrets.ACCESS_EXPORT_CLIENT_ID }}
 
-      - name: Check the Worker's workers.dev route is on and preview URLs are off
-        # Read-only, so it also runs after a deploy that failed partway, to show whether both
-        # hostnames still answer through Access. It does not run when the deploy was skipped.
+      # Step g of the header. Cloudflare's state alone: no request goes to the workers.dev hostname.
+      - name: Check the Worker's workers.dev route and preview URLs are off
+        # Read-only, so it also runs after a deploy that failed partway, to show whether the
+        # workers.dev route is still off. It does not run when the deploy was skipped.
         if: ${{ !cancelled() && steps.deploy.outcome != 'skipped' }}
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
-          SUBDOMAIN: ${{ steps.subdomain.outputs.subdomain }}
         run: |
           set -euo pipefail
           name=$(node -e "import('./cloudflare.config.ts').then((m) => console.log(m.default.worker.name))")
           [[ $name =~ ^[a-z0-9][a-z0-9-]*$ ]] || { echo "The Worker name in cloudflare.config.ts is malformed."; exit 1; }
-          worker=$(scripts/cloudflare-api-get.sh "/workers/workers/${name}")
-          expected="https://${name}.${SUBDOMAIN}.workers.dev"
-          if ! jq -e --arg url "$expected" '
-            .subdomain.enabled == true
-            and (.subdomain.previews_enabled // false) == false
-            and ((.subdomain.url // $url) | rtrimstr("/")) == $url
-          ' <<< "$worker" > /dev/null; then
+          settings=$(scripts/cloudflare-api-get.sh "/workers/scripts/${name}/subdomain")
+          # Both keys MUST be present and the boolean false: a missing key fails, rather than
+          # counting as a default.
+          if ! jq -e '
+            type == "object"
+            and has("enabled") and .enabled == false
+            and has("previews_enabled") and .previews_enabled == false
+          ' <<< "$settings" > /dev/null 2>&1; then
             echo "The Worker's workers.dev settings are not as expected:"
-            jq -c '{enabled: .subdomain.enabled, previews_enabled: .subdomain.previews_enabled, url: .subdomain.url}' <<< "$worker"
-            echo "Expected the route on at ${expected}, with preview URLs off."
+            jq -c 'if type == "object" then {enabled, previews_enabled} else "not an object" end' <<< "$settings" 2> /dev/null || echo "An answer that is not JSON."
+            echo "Expected \"enabled\" and \"previews_enabled\" both present and false, as cloudflare.config.ts sets them."
             exit 1
           fi
-          echo "The workers.dev route is on at ${expected}, and preview URLs are off."
+          echo "By Cloudflare's API, the Worker's workers.dev route is off (enabled false) and its preview URLs are off (previews_enabled false)."
 
       # Step h of the header. Only the custom domain's own record is asked for, and the answer is
       # not printed. Cloudflare's API reference lists "enabled" (default true) and
@@ -374,23 +377,11 @@ jobs:
           fi
           echo "The custom domain ${CUSTOM_HOST} is attached to the Worker ${name}, enabled, with previews off."
 
-      # Step i of the header. Both hostnames are checked even when the first fails, and either
-      # failing fails the step.
-      - name: Check the workers.dev URL and the custom domain answer through Access
-        # Read-only, so it also runs after a deploy that failed partway, to show whether both
-        # hostnames still answer through Access. It does not run when the deploy was skipped.
+      # Step i of the header.
+      - name: Check the custom domain answers through Access
+        # Read-only, so it also runs after a deploy that failed partway, to show whether the custom
+        # domain still answers through Access. It does not run when the deploy was skipped.
         if: ${{ !cancelled() && steps.deploy.outcome != 'skipped' }}
         env:
-          SUBDOMAIN: ${{ steps.subdomain.outputs.subdomain }}
           CUSTOM_HOST: ${{ steps.custom_domain.outputs.host }}
-        run: |
-          set -euo pipefail
-          name=$(node -e "import('./cloudflare.config.ts').then((m) => console.log(m.default.worker.name))")
-          failed=0
-          for host in "${name}.${SUBDOMAIN}.workers.dev" "$CUSTOM_HOST"; do
-            node scripts/check-deploy-access.js "$host" "$SUBDOMAIN" || failed=1
-          done
-          if [ "$failed" -ne 0 ]; then
-            echo "At least one hostname did not answer through Access."
-            exit 1
-          fi
+        run: node scripts/check-deploy-access.js "$CUSTOM_HOST"

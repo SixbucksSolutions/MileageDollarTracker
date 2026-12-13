@@ -4,18 +4,18 @@
 #
 # What it does, idempotently, so that running it again converges and never duplicates:
 #   1. Looks up the D1 database "mileage-dollar-tracker" and creates it only when it is absent.
-#   2. Looks up the account's workers.dev subdomain, which gives the Worker's hostname
+#   2. Looks up the account's workers.dev subdomain, which gives the Worker's former hostname
 #      "mileage-dollar-tracker.<subdomain>.workers.dev", and reads the app's custom domain from
 #      custom-domain.json, the one place in the repository that sets it (card #91). Both Access
-#      applications cover both hostnames. It then asks the API whether the custom domain is
-#      attached to the Worker yet, as a Workers Custom Domain (GET /workers/domains, filtered on
-#      that one hostname), so that step 11 knows which hostnames it can check. A failed call or an
-#      answer of an unexpected shape fails the run, and so does the custom domain being attached to
-#      another Worker, or more than once, before any Access setting changes. The answer is never
-#      printed, only the conclusion. custom-domain.json's "attached" says whether
-#      cloudflare.config.ts attaches the custom domain to the Worker. When it is true, the API MUST
-#      say the domain is attached and enabled, or the run fails: a domain detached by hand, or a
-#      deploy that did not attach it, MUST NOT pass as a skipped check.
+#      applications still cover both hostnames: the Worker's workers.dev route is off (card #94),
+#      and the route went off before Access stops covering the hostname, which is card #94's
+#      second pull request. It then asks the API whether the custom domain is attached to the
+#      Worker, as a Workers Custom Domain (GET /workers/domains, filtered on that one hostname).
+#      The API MUST say it is attached to this Worker, once, and enabled, because the custom domain
+#      is the only hostname the Worker serves and the only one step 11 checks. A failed call, an
+#      answer of an unexpected shape, or any other answer fails the run before any Access setting
+#      changes, so a domain detached or disabled by hand fails it. The answer is never printed, only
+#      the conclusion.
 #   3. Checks that ACCESS_TEAM_DOMAIN is the account's Zero Trust team domain.
 #   4. Finds the one Google identity provider in Zero Trust.
 #   5. Creates, or updates only when it differs, a reusable Access policy: Allow, with one Emails
@@ -39,17 +39,12 @@
 #      Worker is the exact limit: its own check (card #79) admits the token only on the three
 #      export paths of the API date it serves. The email policy is attached by its id and is not
 #      changed.
-#  10. Writes the database id, both Access AUD tags and whether the custom domain is attached to
-#      the job summary and the log. None is a secret.
-#  11. Checks, with the service token, on the workers.dev hostname and, when step 2 found the custom
-#      domain attached and enabled, on the custom domain too, that a request to an export path gets
-#      past Access and that requests to /pace and to a non-export API path are refused by the main
-#      Access application. While custom-domain.json's "attached" is false, the custom domain may
-#      not be attached yet, so it may have no DNS record and no Worker behind it, and no request
-#      there could pass; the step then says plainly that it skips the custom domain's checks and
-#      why, and checks the workers.dev hostname alone. Once "attached" is true, step 2 has already
-#      failed the run unless the domain is attached, so the checks always run on both. It never
-#      decides to skip from a DNS or connection failure. A failure on any hostname it checks fails
+#  10. Writes the database id, both Access AUD tags and the custom domain to the job summary and the
+#      log. None is a secret.
+#  11. Checks, with the service token, on the custom domain alone, that a request to an export path
+#      gets past Access and that requests to /pace and to a non-export API path are refused by the
+#      main Access application. The workers.dev hostname is not checked, because its route is off
+#      (card #94), so no request there reaches the Worker; deploy.yml checks that. A failure fails
 #      the run.
 #      Access refuses a request with service token headers that no Service Auth policy admits with
 #      its own 401 page, which names the application in a Cf-Access-Aud header, rather than with a
@@ -165,9 +160,8 @@
 #     sixbuckssolutions.com but the custom domain, because the zone's other records belong to
 #     Terry's mail and other projects. Step 2 asks for the custom domain alone, by its hostname,
 #     and prints none of the answer.
-#   - It MUST NOT skip a hostname's checks for any reason but the API's answer that the custom
-#     domain is not attached to the Worker, or not enabled there, and only while
-#     custom-domain.json's "attached" is false.
+#   - It MUST NOT skip the custom domain's checks for any reason. A custom domain that the API does
+#     not show attached to the Worker and enabled MUST fail the run.
 #   - The worker name below MUST match the "name" in the app's Cloudflare configuration.
 
 name: Provision Cloudflare
@@ -207,8 +201,7 @@ jobs:
     # Its secrets belong to this environment, which is limited to main. The job MUST name it.
     environment: production
     runs-on: ubuntu-latest
-    # The check in step 11 can take up to 12 minutes on each of its two hostnames, if every path
-    # waits out its deadline.
+    # The check in step 11 can take up to 12 minutes, if every path waits out its deadline.
     timeout-minutes: 30
     # The compare and the check in step 11 run files from this commit, so the job checks it out.
     permissions:
@@ -418,34 +411,27 @@ jobs:
           subdomain=$(cf GET "/workers/subdomain" | jq -r '.subdomain // empty')
           [[ $subdomain =~ ^[a-z0-9][a-z0-9-]*$ ]] || fail "The workers.dev subdomain in the API response is empty or malformed."
           host="${WORKER_NAME}.${subdomain}.workers.dev"
-          echo "The Worker's workers.dev hostname is ${host}."
+          echo "The Worker's former workers.dev hostname, whose route is off, is ${host}."
           # The custom domain is set only in this file, which scripts/app-hosts.js reads too.
           [ -f "$CUSTOM_DOMAIN_FILE" ] || fail "${CUSTOM_DOMAIN_FILE} is missing."
           custom_host=$(jq -r '.hostname // empty' "$CUSTOM_DOMAIN_FILE" 2> /dev/null) || fail "${CUSTOM_DOMAIN_FILE} is not a JSON object."
-          # Whether cloudflare.config.ts attaches the custom domain to the Worker, which reads the
-          # same key. Absent means false; anything but true or false fails.
-          custom_attached=$(jq -r 'if has("attached") | not then false elif (.attached | type) == "boolean" then .attached else error("not a boolean") end' "$CUSTOM_DOMAIN_FILE" 2> /dev/null) || fail "${CUSTOM_DOMAIN_FILE} has an attached that is not true or false."
           [[ $custom_host =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$ ]] || fail "${CUSTOM_DOMAIN_FILE} has no hostname that is a lower-case DNS hostname."
           [[ $custom_host != *.workers.dev ]] || fail "${CUSTOM_DOMAIN_FILE} names a workers.dev hostname, which is not a custom domain."
-          if [ "$custom_attached" = true ]; then
-            echo "The app's custom domain is ${custom_host}, and ${CUSTOM_DOMAIN_FILE} says cloudflare.config.ts attaches it to the Worker."
-          else
-            echo "The app's custom domain is ${custom_host}, and ${CUSTOM_DOMAIN_FILE} says cloudflare.config.ts does not attach it to the Worker yet."
-          fi
+          echo "The app's custom domain is ${custom_host}."
           # Every hostname the Access applications cover, as a JSON list, the first of which is each
           # application's domain. Both applications build their destinations from this one list, and
           # the compare treats the destinations as a set, so a hostname is added or removed here
           # alone. The workers.dev hostname stays first, so that each application keeps the domain
-          # it had before the custom domain was added.
+          # it had before the custom domain was added, until card #94's second pull request removes
+          # it.
           hosts=$(jq -nc --arg h "$host" --arg c "$custom_host" '[$h, $c]')
           echo "::endgroup::"
 
           echo "::group::Custom domain on the Worker"
-          # Step 2 of the header, before any Access setting changes. Only the API's answer decides
-          # whether the custom domain's checks run, never a DNS or connection failure. The call asks
-          # for the custom domain alone, and the answer stays in this variable and is never printed,
-          # so that no other hostname reaches the log. jq keeps only exact matches, in case the
-          # filter is a search.
+          # Step 2 of the header, before any Access setting changes. The call asks for the custom
+          # domain alone, and the answer stays in this variable and is never printed, so that no
+          # other hostname reaches the log. jq keeps only exact matches, in case the filter is a
+          # search.
           domains=$(cf GET "/workers/domains?hostname=${custom_host}")
           custom_state=$(jq -r --arg h "$custom_host" --arg w "$WORKER_NAME" '
             if type != "array" then error("not a list") else . end
@@ -462,24 +448,13 @@ jobs:
           unset domains
           case $custom_state in
             attached)
-              check_hosts=$(jq -r 'join(" ")' <<< "$hosts")
-              custom_summary="Attached to the Worker, so its service token checks run"
-              echo "The custom domain ${custom_host} is attached to the Worker ${WORKER_NAME}, so the service token checks run on ${host} and on ${custom_host}."
+              echo "The custom domain ${custom_host} is attached to the Worker ${WORKER_NAME} and enabled, so the service token checks run on it."
               ;;
-            absent | disabled)
-              check_hosts=$host
-              if [ "$custom_state" = absent ]; then
-                custom_why="it is not attached to the Worker yet"
-              else
-                custom_why="it is attached to the Worker but not enabled"
-              fi
-              # Once the repository attaches the domain, the API MUST agree, or a detach by hand
-              # would pass as a skipped check.
-              if [ "$custom_attached" = true ]; then
-                fail "${CUSTOM_DOMAIN_FILE} says cloudflare.config.ts attaches ${custom_host} to the Worker ${WORKER_NAME}, but by the API's answer ${custom_why}. Run Deploy from main, which attaches it, then run Provision again."
-              fi
-              custom_summary="Its service token checks are skipped, because ${custom_why}"
-              echo "The service token checks on ${custom_host} are skipped, because ${custom_why}, by the API's answer. They run on ${host} only."
+            absent)
+              fail "The custom domain ${custom_host} is not attached to the Worker ${WORKER_NAME}, by the API's answer. Run Deploy from main, which attaches it, then run Provision again."
+              ;;
+            disabled)
+              fail "The custom domain ${custom_host} is attached to the Worker ${WORKER_NAME} but not enabled, by the API's answer."
               ;;
             another)
               fail "The custom domain ${custom_host} is attached to a Worker other than ${WORKER_NAME}."
@@ -680,11 +655,7 @@ jobs:
 
           # The check step needs the hostnames, the team domain and both AUD tags. None is a secret.
           {
-            echo "host=${host}"
-            echo "subdomain=${subdomain}"
             echo "custom_host=${custom_host}"
-            echo "custom_state=${custom_state}"
-            echo "check_hosts=${check_hosts}"
             echo "team_domain=${team_domain}"
             echo "aud=${aud}"
             echo "export_aud=${export_aud}"
@@ -700,7 +671,7 @@ jobs:
             echo "| Access policy | ${ACCESS_POLICY_NAME} | ${policy_action} |"
             echo "| Export Access AUD tag | \`${export_aud}\` | ${export_app_action} |"
             echo "| Export service token policy | ${ACCESS_EXPORT_POLICY_NAME} | ${export_policy_action} |"
-            echo "| Custom domain | ${custom_host} | ${custom_summary} |"
+            echo "| Custom domain | ${custom_host} | Attached to the Worker and enabled |"
             echo
             echo "None of these values is a secret. The Worker's configuration needs the database id, and the Worker needs both AUD tags to check the Access token."
           } >> "$GITHUB_STEP_SUMMARY"
@@ -712,55 +683,20 @@ jobs:
           echo "Access policy: ${ACCESS_POLICY_NAME} (${policy_action})"
           echo "Export Access AUD tag: ${export_aud} (${export_app_action})"
           echo "Export service token policy: ${ACCESS_EXPORT_POLICY_NAME} (${export_policy_action})"
-          echo "Custom domain: ${custom_host} (${custom_summary})"
+          echo "Custom domain: ${custom_host} (attached to the Worker and enabled)"
 
       # Step 11 of the header. The Client ID and Secret reach the script only through env, and
-      # GitHub masks both. The script prints only paths and status codes. Every hostname in
-      # CHECK_HOSTS is checked, even after one fails, and any failure fails the step.
+      # GitHub masks both. The script prints only paths and status codes.
       - name: Check that Access lets the service token through on the export's paths only
         shell: bash
         env:
           ACCESS_EXPORT_CLIENT_ID: ${{ secrets.ACCESS_EXPORT_CLIENT_ID }}
           ACCESS_EXPORT_CLIENT_SECRET: ${{ secrets.ACCESS_EXPORT_CLIENT_SECRET }}
-          WORKER_HOST: ${{ steps.provision.outputs.host }}
-          WORKER_SUBDOMAIN: ${{ steps.provision.outputs.subdomain }}
           CUSTOM_HOST: ${{ steps.provision.outputs.custom_host }}
-          CUSTOM_STATE: ${{ steps.provision.outputs.custom_state }}
-          CHECK_HOSTS: ${{ steps.provision.outputs.check_hosts }}
           TEAM_DOMAIN: ${{ steps.provision.outputs.team_domain }}
           MAIN_AUD: ${{ steps.provision.outputs.aud }}
           EXPORT_AUD: ${{ steps.provision.outputs.export_aud }}
         run: |
           set -euo pipefail
-          fail() {
-            echo "Error: $*" >&2
-            exit 1
-          }
-          read -r -a check_hosts <<< "$CHECK_HOSTS"
-          [ "${#check_hosts[@]}" -gt 0 ] || fail "The provision step named no hostname to check."
-          [ "${check_hosts[0]}" = "$WORKER_HOST" ] || fail "The provision step did not name the workers.dev hostname first."
-          case $CUSTOM_STATE in
-            attached)
-              if [ "${#check_hosts[@]}" -ne 2 ] || [ "${check_hosts[1]}" != "$CUSTOM_HOST" ]; then
-                fail "The custom domain is attached, but the provision step did not name it to check."
-              fi
-              ;;
-            absent | disabled)
-              [ "${#check_hosts[@]}" -eq 1 ] || fail "The custom domain is not served, but the provision step named more than one hostname to check."
-              if [ "$CUSTOM_STATE" = absent ]; then
-                why="it is not attached to the Worker yet"
-              else
-                why="it is attached to the Worker but not enabled"
-              fi
-              echo "::notice::Skipped the service token checks on ${CUSTOM_HOST}, because ${why}, by the Workers custom domains API. They run on ${WORKER_HOST} only."
-              ;;
-            *)
-              fail "The provision step gave the unknown custom domain state ${CUSTOM_STATE:-none}."
-              ;;
-          esac
-          failed=0
-          for check_host in "${check_hosts[@]}"; do
-            node scripts/check-export-access.js "$check_host" "$WORKER_SUBDOMAIN" "$TEAM_DOMAIN" "$MAIN_AUD" "$EXPORT_AUD" || failed=1
-          done
-          [ "$failed" -eq 0 ] || fail "The service token checks failed on at least one hostname."
-          echo "The service token checks passed on ${check_hosts[*]}."
+          node scripts/check-export-access.js "$CUSTOM_HOST" "$TEAM_DOMAIN" "$MAIN_AUD" "$EXPORT_AUD"
+          echo "The service token checks passed on ${CUSTOM_HOST}."

@@ -1,4 +1,4 @@
-// Judges one answer from the deployed Worker's workers.dev URL to a request with no Access login.
+// Judges one answer from the deployed Worker's custom domain to a request with no Access login.
 // scripts/check-deploy-access.js uses it; scripts/deploy-access-verdict.spec.js tests it.
 
 /**

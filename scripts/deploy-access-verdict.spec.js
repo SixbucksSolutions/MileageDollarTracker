@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { PAGE_MARKS, judge } from './deploy-access-verdict.js';
 
 const EXPECTED = {
-	origin: 'https://worker.example-subdomain.workers.dev',
+	origin: 'https://app.example.com',
 	teamDomain: 'example-team.cloudflareaccess.com'
 };
 /**
@@ -23,7 +23,7 @@ const WORKER_REFUSAL = answer(403, null, 'Forbidden', 'text/plain; charset=utf-8
 
 describe('judge', () => {
 	it('passes a redirect to the Access team domain', () => {
-		const login = 'https://example-team.cloudflareaccess.com/cdn-cgi/access/login/worker?x=1';
+		const login = 'https://example-team.cloudflareaccess.com/cdn-cgi/access/login/app?x=1';
 		expect(judge(answer(302, login), EXPECTED).verdict).toBe('pass');
 	});
 
@@ -37,13 +37,11 @@ describe('judge', () => {
 		expect(judge(answer(302, location), EXPECTED).verdict).toBe('fail');
 	});
 
-	it('judges an answer from a custom domain the same way as from workers.dev', () => {
-		const expected = { ...EXPECTED, origin: 'https://app.example.com' };
+	it('fails a relative redirect, which stays on the custom domain, and retries the Worker refusal', () => {
 		const login = 'https://example-team.cloudflareaccess.com/cdn-cgi/access/login/app.example.com';
-		expect(judge(answer(302, login), expected).verdict).toBe('pass');
-		// A relative redirect stays on the custom domain, so it is not Access's login.
-		expect(judge(answer(302, '/login'), expected).verdict).toBe('fail');
-		expect(judge(WORKER_REFUSAL, expected).verdict).toBe('retry');
+		expect(judge(answer(302, login), EXPECTED).verdict).toBe('pass');
+		expect(judge(answer(302, '/login'), EXPECTED).verdict).toBe('fail');
+		expect(judge(WORKER_REFUSAL, EXPECTED).verdict).toBe('retry');
 	});
 
 	it.each([200, 204])('fails status %i', (status) => {
