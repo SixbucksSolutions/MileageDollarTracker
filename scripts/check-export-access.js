@@ -3,12 +3,13 @@
 //
 // RFC 2119 keywords; the capitals are load-bearing.
 //
-// Usage: node scripts/check-export-access.js <hostname> <Access team domain> <main AUD tag>
-//          <export AUD tag>
+// Usage: node scripts/check-export-access.js <hostname> <workers.dev subdomain> <Access team domain>
+//          <main AUD tag> <export AUD tag>
 //
-// The hostname is one the app is served on: the custom domain in custom-domain.json or the Worker's
-// workers.dev hostname (scripts/app-hosts.js). Any other hostname is refused before a request, so
-// that the service token is never sent anywhere else.
+// The hostname MUST be the custom domain in custom-domain.json, or exactly this Worker's
+// workers.dev hostname, "mileage-dollar-tracker.<subdomain>.workers.dev", on the account whose
+// workers.dev subdomain is given (scripts/app-hosts.js). Any other hostname is refused before a
+// request, so that the service token is never sent anywhere else.
 //
 // It reads ACCESS_EXPORT_CLIENT_ID and ACCESS_EXPORT_CLIENT_SECRET from the environment and sends
 // them as Access's service token headers, without following redirects. A request to an export path
@@ -34,10 +35,11 @@ const AUD_PATTERN = /^[0-9a-f]{64}$/;
 // Cloudflare's workers.dev docs say some default library User-Agents get error 1010.
 const USER_AGENT = 'mileage-dollar-tracker-export-access-check/1';
 
-const [host, teamDomain, mainAud, exportAud] = process.argv.slice(2);
+const [host, subdomain, teamDomain, mainAud, exportAud] = process.argv.slice(2);
 if (
 	!host ||
-	!isAppHost(host) ||
+	!subdomain ||
+	!isAppHost(host, subdomain) ||
 	!teamDomain ||
 	!TEAM_DOMAIN_PATTERN.test(teamDomain) ||
 	!mainAud ||
@@ -47,7 +49,7 @@ if (
 	mainAud === exportAud
 ) {
 	console.error(
-		'Usage: node scripts/check-export-access.js <hostname> <Access team domain> <main AUD tag> <export AUD tag>, where the hostname is the custom domain or a workers.dev hostname'
+		"Usage: node scripts/check-export-access.js <hostname> <workers.dev subdomain> <Access team domain> <main AUD tag> <export AUD tag>, where the hostname is the custom domain or this Worker's workers.dev hostname on that subdomain"
 	);
 	process.exit(1);
 }

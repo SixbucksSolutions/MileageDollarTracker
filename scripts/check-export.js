@@ -5,10 +5,9 @@
 //
 // Usage: node scripts/check-export.js <hostname>
 //
-// The hostname MUST be one the app is served on: the custom domain in custom-domain.json, or the
-// Worker's own workers.dev hostname (scripts/app-hosts.js). Any other hostname is refused before a
-// request, so that the service token is never sent anywhere else.
-// .github/workflows/export-check.yml runs it against the custom domain.
+// The hostname MUST be the custom domain in custom-domain.json (scripts/app-hosts.js), the
+// hostname Terry's export script uses. Any other hostname, the workers.dev one included, is refused
+// before a request, so that the service token is never sent anywhere else.
 //
 // It reads ACCESS_EXPORT_CLIENT_ID and ACCESS_EXPORT_CLIENT_SECRET from the environment and sends
 // them as Access's service token headers, without following redirects. The team domain and both AUD
@@ -21,7 +20,7 @@
 //   of flights and of activity rows and the size in bytes.
 // - A response body MUST stay in memory: it is never written to a file, uploaded or cached.
 import { API_VERSION } from '../src/lib/api.ts';
-import { WORKERS_DEV_PATTERN, isAppHost } from './app-hosts.js';
+import { CUSTOM_DOMAIN } from './app-hosts.js';
 import { credentialsProblem, describeFetchError, runExportChecks } from './export-check-verdict.js';
 
 const TIMEOUT_MS = 30_000;
@@ -32,11 +31,11 @@ const AUD_PATTERN = /^[0-9a-f]{64}$/;
 // Cloudflare's workers.dev docs say some default library User-Agents get error 1010.
 const USER_AGENT = 'mileage-dollar-tracker-export-check/1';
 
-const USAGE =
-	"Usage: node scripts/check-export.js <hostname>, where the hostname is the custom domain or the Worker's workers.dev hostname";
 const host = process.argv[2] ?? '';
-if (!isAppHost(host)) {
-	console.error(USAGE);
+if (host !== CUSTOM_DOMAIN) {
+	console.error(
+		'Usage: node scripts/check-export.js <hostname>, where the hostname is the custom domain in custom-domain.json'
+	);
 	process.exit(1);
 }
 const clientId = process.env.ACCESS_EXPORT_CLIENT_ID ?? '';
@@ -49,17 +48,13 @@ if (problem !== null) {
 }
 
 const { default: config } = await import('../cloudflare.config.ts');
-const { name: workerName, env } = config.worker;
+const { env } = config.worker;
 /** @type {string} */
 const teamDomain = env.ACCESS_TEAM_DOMAIN.value;
 /** @type {string} */
 const mainAud = env.ACCESS_AUD.value;
 /** @type {string} */
 const exportAud = env.ACCESS_EXPORT_AUD.value;
-if (WORKERS_DEV_PATTERN.test(host) && !host.startsWith(`${workerName}.`)) {
-	console.error(USAGE);
-	process.exit(1);
-}
 if (teamDomain === '' || !AUD_PATTERN.test(mainAud) || !AUD_PATTERN.test(exportAud)) {
 	console.error(
 		'cloudflare.config.ts has no usable ACCESS_TEAM_DOMAIN, ACCESS_AUD or ACCESS_EXPORT_AUD.'

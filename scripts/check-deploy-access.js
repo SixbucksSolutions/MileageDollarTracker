@@ -2,11 +2,12 @@
 //
 // RFC 2119 keywords; the capitals are load-bearing.
 //
-// Usage: node scripts/check-deploy-access.js <hostname>
+// Usage: node scripts/check-deploy-access.js <hostname> <workers.dev subdomain>
 //
-// The hostname MUST be one the app is served on: the custom domain in custom-domain.json, or the
-// Worker's own workers.dev hostname, "<Worker name>.<subdomain>.workers.dev" (scripts/app-hosts.js).
-// Any other hostname is refused before a request.
+// The hostname MUST be the custom domain in custom-domain.json, or exactly this Worker's
+// workers.dev hostname, "mileage-dollar-tracker.<subdomain>.workers.dev", on the account whose
+// workers.dev subdomain is given (scripts/app-hosts.js). Any other hostname is refused before a
+// request.
 //
 // It sends requests with no Access cookie or token to "/", to one other path and to the JSON
 // export of the served API date, without following redirects. The export answers to its own Access
@@ -20,7 +21,7 @@
 // once. .github/workflows/deploy.yml runs this after a deploy, once for each hostname, and
 // scripts/deploy-access-verdict.js holds the rules for each answer.
 import { exportPath } from '../src/lib/api.ts';
-import { WORKERS_DEV_PATTERN, isAppHost } from './app-hosts.js';
+import { WORKER_NAME, isAppHost } from './app-hosts.js';
 import { PAGE_MARKS, judge } from './deploy-access-verdict.js';
 
 const PATHS = ['/', '/deploy-check-path', exportPath()];
@@ -33,9 +34,10 @@ const RETRY_DELAY_MS = 5_000;
 const USER_AGENT = 'mileage-dollar-tracker-deploy-check/1';
 
 const USAGE =
-	"Usage: node scripts/check-deploy-access.js <hostname>, where the hostname is the custom domain or the Worker's workers.dev hostname";
+	"Usage: node scripts/check-deploy-access.js <hostname> <workers.dev subdomain>, where the hostname is the custom domain or this Worker's workers.dev hostname on that subdomain";
 const host = process.argv[2] ?? '';
-if (!isAppHost(host)) {
+const subdomain = process.argv[3] ?? '';
+if (!isAppHost(host, subdomain)) {
 	console.error(USAGE);
 	process.exit(1);
 }
@@ -45,12 +47,10 @@ const { default: config } = await import('../cloudflare.config.ts');
 const workerName = config.worker.name;
 /** @type {string} */
 const teamDomain = config.worker.env.ACCESS_TEAM_DOMAIN.value;
-if (workerName === '' || teamDomain === '') {
-	console.error('cloudflare.config.ts has no Worker name or no ACCESS_TEAM_DOMAIN.');
-	process.exit(1);
-}
-if (WORKERS_DEV_PATTERN.test(host) && !host.startsWith(`${workerName}.`)) {
-	console.error(USAGE);
+if (workerName !== WORKER_NAME || teamDomain === '') {
+	console.error(
+		'cloudflare.config.ts has no ACCESS_TEAM_DOMAIN, or a Worker name other than the one in scripts/app-hosts.js.'
+	);
 	process.exit(1);
 }
 const origin = `https://${host}`;
