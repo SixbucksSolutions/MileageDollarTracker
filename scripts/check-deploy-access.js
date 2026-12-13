@@ -1,8 +1,13 @@
-// Checks that the deployed Worker's workers.dev URL answers through Cloudflare Access.
+// Checks that one of the deployed Worker's hostnames answers through Cloudflare Access.
 //
 // RFC 2119 keywords; the capitals are load-bearing.
 //
-// Usage: node scripts/check-deploy-access.js <workers.dev subdomain>
+// Usage: node scripts/check-deploy-access.js <hostname> <workers.dev subdomain>
+//
+// The hostname MUST be the custom domain in custom-domain.json, or exactly this Worker's
+// workers.dev hostname, "mileage-dollar-tracker.<subdomain>.workers.dev", on the account whose
+// workers.dev subdomain is given (scripts/app-hosts.js). Any other hostname is refused before a
+// request.
 //
 // It sends requests with no Access cookie or token to "/", to one other path and to the JSON
 // export of the served API date, without following redirects. The export answers to its own Access
@@ -13,22 +18,27 @@
 // reached the Worker, so Access does not cover the hostname; it is retried until the deadline in
 // case Access lags a new route, and then fails. A 404, a listed 5xx or no answer is retried the
 // same way, because a new Worker's route can take a minute to go live; any other answer fails at
-// once. .github/workflows/deploy.yml runs this after a deploy, and
+// once. .github/workflows/deploy.yml runs this after a deploy, once for each hostname, and
 // scripts/deploy-access-verdict.js holds the rules for each answer.
 import { exportPath } from '../src/lib/api.ts';
+import { WORKER_NAME, isAppHost } from './app-hosts.js';
 import { PAGE_MARKS, judge } from './deploy-access-verdict.js';
 
 const PATHS = ['/', '/deploy-check-path', exportPath()];
 const TIMEOUT_MS = 10_000;
-const DEADLINE_MS = 180_000;
+// A new custom domain's certificate can take a few minutes to be issued, so the deadline, shared
+// by all three paths, allows for it.
+const DEADLINE_MS = 300_000;
 const RETRY_DELAY_MS = 5_000;
-const SUBDOMAIN_PATTERN = /^[a-z0-9][a-z0-9-]*$/;
 // Cloudflare's workers.dev docs say some default library User-Agents get error 1010.
 const USER_AGENT = 'mileage-dollar-tracker-deploy-check/1';
 
-const subdomain = process.argv[2];
-if (!subdomain || !SUBDOMAIN_PATTERN.test(subdomain)) {
-	console.error('Usage: node scripts/check-deploy-access.js <workers.dev subdomain>');
+const USAGE =
+	"Usage: node scripts/check-deploy-access.js <hostname> <workers.dev subdomain>, where the hostname is the custom domain or this Worker's workers.dev hostname on that subdomain";
+const host = process.argv[2] ?? '';
+const subdomain = process.argv[3] ?? '';
+if (!isAppHost(host, subdomain)) {
+	console.error(USAGE);
 	process.exit(1);
 }
 
@@ -37,11 +47,13 @@ const { default: config } = await import('../cloudflare.config.ts');
 const workerName = config.worker.name;
 /** @type {string} */
 const teamDomain = config.worker.env.ACCESS_TEAM_DOMAIN.value;
-if (workerName === '' || teamDomain === '') {
-	console.error('cloudflare.config.ts has no Worker name or no ACCESS_TEAM_DOMAIN.');
+if (workerName !== WORKER_NAME || teamDomain === '') {
+	console.error(
+		'cloudflare.config.ts has no ACCESS_TEAM_DOMAIN, or a Worker name other than the one in scripts/app-hosts.js.'
+	);
 	process.exit(1);
 }
-const origin = `https://${workerName}.${subdomain}.workers.dev`;
+const origin = `https://${host}`;
 
 /**
  * Fetches one URL without following redirects. Status 0 means the request itself failed.

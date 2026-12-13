@@ -37,6 +37,15 @@ describe('judge', () => {
 		expect(judge(answer(302, location), EXPECTED).verdict).toBe('fail');
 	});
 
+	it('judges an answer from a custom domain the same way as from workers.dev', () => {
+		const expected = { ...EXPECTED, origin: 'https://app.example.com' };
+		const login = 'https://example-team.cloudflareaccess.com/cdn-cgi/access/login/app.example.com';
+		expect(judge(answer(302, login), expected).verdict).toBe('pass');
+		// A relative redirect stays on the custom domain, so it is not Access's login.
+		expect(judge(answer(302, '/login'), expected).verdict).toBe('fail');
+		expect(judge(WORKER_REFUSAL, expected).verdict).toBe('retry');
+	});
+
 	it.each([200, 204])('fails status %i', (status) => {
 		expect(judge(answer(status), EXPECTED).verdict).toBe('fail');
 	});

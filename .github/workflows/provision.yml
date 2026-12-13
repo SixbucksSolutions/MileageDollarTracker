@@ -12,7 +12,10 @@
 #      that one hostname), so that step 11 knows which hostnames it can check. A failed call or an
 #      answer of an unexpected shape fails the run, and so does the custom domain being attached to
 #      another Worker, or more than once, before any Access setting changes. The answer is never
-#      printed, only the conclusion.
+#      printed, only the conclusion. custom-domain.json's "attached" says whether
+#      cloudflare.config.ts attaches the custom domain to the Worker. When it is true, the API MUST
+#      say the domain is attached and enabled, or the run fails: a domain detached by hand, or a
+#      deploy that did not attach it, MUST NOT pass as a skipped check.
 #   3. Checks that ACCESS_TEAM_DOMAIN is the account's Zero Trust team domain.
 #   4. Finds the one Google identity provider in Zero Trust.
 #   5. Creates, or updates only when it differs, a reusable Access policy: Allow, with one Emails
@@ -41,11 +44,13 @@
 #  11. Checks, with the service token, on the workers.dev hostname and, when step 2 found the custom
 #      domain attached and enabled, on the custom domain too, that a request to an export path gets
 #      past Access and that requests to /pace and to a non-export API path are refused by the main
-#      Access application. Until deploy.yml attaches the custom domain to the Worker, it has no DNS
-#      record and no Worker behind it, so no request there could pass; the step then says plainly
-#      that it skips the custom domain's checks and why, and checks the workers.dev hostname alone.
-#      It never decides to skip from a DNS or connection failure. A failure on any hostname it
-#      checks fails the run.
+#      Access application. While custom-domain.json's "attached" is false, the custom domain may
+#      not be attached yet, so it may have no DNS record and no Worker behind it, and no request
+#      there could pass; the step then says plainly that it skips the custom domain's checks and
+#      why, and checks the workers.dev hostname alone. Once "attached" is true, step 2 has already
+#      failed the run unless the domain is attached, so the checks always run on both. It never
+#      decides to skip from a DNS or connection failure. A failure on any hostname it checks fails
+#      the run.
 #      Access refuses a request with service token headers that no Service Auth policy admits with
 #      its own 401 page, which names the application in a Cf-Access-Aud header, rather than with a
 #      redirect to its login: it did so for the workers.dev hostname on 2026-12-11, as Cloudflare's
@@ -114,7 +119,8 @@
 # domains in step 2. For the custom domain (card #91) it also holds, on the zone
 # sixbuckssolutions.com alone, Zone > Zone > Read and Zone > Workers Routes > Edit, which Terry
 # added for card #89. Deploy's "cf deploy" needs them to attach the custom domain to the Worker.
-# This workflow reads nothing from the zone.
+# This workflow reads nothing from the zone but the custom domain's own Workers custom domain
+# record.
 #
 # Every API call below was checked on 2026-12-09 against Cloudflare's API reference, the two
 # added for the export on 2026-12-11, the GET of one policy, added for card #82, on 2026-12-12, and
@@ -160,7 +166,8 @@
 #     Terry's mail and other projects. Step 2 asks for the custom domain alone, by its hostname,
 #     and prints none of the answer.
 #   - It MUST NOT skip a hostname's checks for any reason but the API's answer that the custom
-#     domain is not attached to the Worker, or not enabled there.
+#     domain is not attached to the Worker, or not enabled there, and only while
+#     custom-domain.json's "attached" is false.
 #   - The worker name below MUST match the "name" in the app's Cloudflare configuration.
 
 name: Provision Cloudflare
@@ -413,10 +420,18 @@ jobs:
           host="${WORKER_NAME}.${subdomain}.workers.dev"
           echo "The Worker's workers.dev hostname is ${host}."
           # The custom domain is set only in this file, which scripts/app-hosts.js reads too.
+          [ -f "$CUSTOM_DOMAIN_FILE" ] || fail "${CUSTOM_DOMAIN_FILE} is missing."
           custom_host=$(jq -r '.hostname // empty' "$CUSTOM_DOMAIN_FILE" 2> /dev/null) || fail "${CUSTOM_DOMAIN_FILE} is not a JSON object."
+          # Whether cloudflare.config.ts attaches the custom domain to the Worker, which reads the
+          # same key. Absent means false; anything but true or false fails.
+          custom_attached=$(jq -r 'if has("attached") | not then false elif (.attached | type) == "boolean" then .attached else error("not a boolean") end' "$CUSTOM_DOMAIN_FILE" 2> /dev/null) || fail "${CUSTOM_DOMAIN_FILE} has an attached that is not true or false."
           [[ $custom_host =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$ ]] || fail "${CUSTOM_DOMAIN_FILE} has no hostname that is a lower-case DNS hostname."
           [[ $custom_host != *.workers.dev ]] || fail "${CUSTOM_DOMAIN_FILE} names a workers.dev hostname, which is not a custom domain."
-          echo "The app's custom domain is ${custom_host}."
+          if [ "$custom_attached" = true ]; then
+            echo "The app's custom domain is ${custom_host}, and ${CUSTOM_DOMAIN_FILE} says cloudflare.config.ts attaches it to the Worker."
+          else
+            echo "The app's custom domain is ${custom_host}, and ${CUSTOM_DOMAIN_FILE} says cloudflare.config.ts does not attach it to the Worker yet."
+          fi
           # Every hostname the Access applications cover, as a JSON list, the first of which is each
           # application's domain. Both applications build their destinations from this one list, and
           # the compare treats the destinations as a set, so a hostname is added or removed here
@@ -457,6 +472,11 @@ jobs:
                 custom_why="it is not attached to the Worker yet"
               else
                 custom_why="it is attached to the Worker but not enabled"
+              fi
+              # Once the repository attaches the domain, the API MUST agree, or a detach by hand
+              # would pass as a skipped check.
+              if [ "$custom_attached" = true ]; then
+                fail "${CUSTOM_DOMAIN_FILE} says cloudflare.config.ts attaches ${custom_host} to the Worker ${WORKER_NAME}, but by the API's answer ${custom_why}. Run Deploy from main, which attaches it, then run Provision again."
               fi
               custom_summary="Its service token checks are skipped, because ${custom_why}"
               echo "The service token checks on ${custom_host} are skipped, because ${custom_why}, by the API's answer. They run on ${host} only."
@@ -661,6 +681,7 @@ jobs:
           # The check step needs the hostnames, the team domain and both AUD tags. None is a secret.
           {
             echo "host=${host}"
+            echo "subdomain=${subdomain}"
             echo "custom_host=${custom_host}"
             echo "custom_state=${custom_state}"
             echo "check_hosts=${check_hosts}"
@@ -702,6 +723,7 @@ jobs:
           ACCESS_EXPORT_CLIENT_ID: ${{ secrets.ACCESS_EXPORT_CLIENT_ID }}
           ACCESS_EXPORT_CLIENT_SECRET: ${{ secrets.ACCESS_EXPORT_CLIENT_SECRET }}
           WORKER_HOST: ${{ steps.provision.outputs.host }}
+          WORKER_SUBDOMAIN: ${{ steps.provision.outputs.subdomain }}
           CUSTOM_HOST: ${{ steps.provision.outputs.custom_host }}
           CUSTOM_STATE: ${{ steps.provision.outputs.custom_state }}
           CHECK_HOSTS: ${{ steps.provision.outputs.check_hosts }}
@@ -738,7 +760,7 @@ jobs:
           esac
           failed=0
           for check_host in "${check_hosts[@]}"; do
-            node scripts/check-export-access.js "$check_host" "$TEAM_DOMAIN" "$MAIN_AUD" "$EXPORT_AUD" || failed=1
+            node scripts/check-export-access.js "$check_host" "$WORKER_SUBDOMAIN" "$TEAM_DOMAIN" "$MAIN_AUD" "$EXPORT_AUD" || failed=1
           done
           [ "$failed" -eq 0 ] || fail "The service token checks failed on at least one hostname."
           echo "The service token checks passed on ${check_hosts[*]}."

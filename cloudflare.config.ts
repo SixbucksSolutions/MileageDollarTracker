@@ -1,9 +1,20 @@
 import { bindings, defineConfig, triggers } from 'cf/config';
+// The app's custom domain is set only in custom-domain.json (card #91), which provision.yml and the
+// scripts read too. It is not a secret.
+import customDomain from './custom-domain.json' with { type: 'json' };
 
 export default defineConfig({
 	worker: {
 		name: 'mileage-dollar-tracker',
 		compatibilityDate: '2026-12-09',
+		// The custom domain, as a Workers Custom Domain rather than a route: cf deploy attaches it to
+		// the Worker and Cloudflare makes its DNS record and certificate. custom-domain.json's
+		// "attached" decides it, so that Provision knows to require the domain attached. Access MUST
+		// cover it before a deploy attaches it, and deploy.yml checks that the main Access
+		// application does.
+		domains: customDomain.attached === true ? [customDomain.hostname] : [],
+		// The workers.dev URL stays on until Terry has signed in on the custom domain (card #94).
+		// Setting it explicitly matters: with domains set, cf turns it off by default.
 		workersDev: true,
 		previewUrls: false,
 		// The daily backup (src/lib/server/backup.ts): 9:17am UTC, which is night in every US time zone
