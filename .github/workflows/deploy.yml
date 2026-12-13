@@ -49,10 +49,11 @@
 #         "previews_enabled" both to be present and false, so that the Worker is served on the
 #         custom domain alone, which Access covers, and on no workers.dev or preview hostname. A
 #         missing key fails the run. This step proves the route off from Cloudflare's state alone:
-#         Deploy sends no request to the workers.dev hostname. While Access still covers that
-#         hostname, a request with no login there gets Access's redirect whether or not a Worker
-#         is behind it, so it would prove nothing. Provision checks by a request, once Access no
-#         longer covers the hostname (card #94).
+#         Deploy sends no request to the workers.dev hostname. A Deploy can run before Provision
+#         has taken Access off that hostname, and then a request with no login gets Access's
+#         redirect whether or not a Worker is behind it, so it would prove nothing. Provision
+#         checks the hostname by a request with no credentials, after its Access writes (card
+#         #94).
 #      h. Requires the custom domain to be attached to the Worker, once, enabled and with
 #         previews off, by the Workers custom domains API, asked for that one hostname.
 #      i. Requires the custom domain to answer requests with no Access login, to "/", to another
@@ -116,8 +117,8 @@
 #   - Two deploys MUST NOT run at once, and a deploy MUST NOT be cancelled partway through.
 #   - The deploy MUST NOT run unless the main Access application covers the custom domain, so that
 #     the custom domain is never served without Access in front of it.
-#   - The Worker's workers.dev route and preview URLs MUST stay off (card #94), because Access
-#     covers neither once card #94 is done.
+#   - The Worker's workers.dev route and preview URLs MUST stay off (card #94), because Provision
+#     takes Access off the workers.dev hostname, and Access does not cover preview URLs.
 #   - It MUST NOT send any request to the Worker's workers.dev hostname, and MUST NOT read the
 #     export's Client Secret.
 #   - No step MAY list, look up or print any DNS record, or any hostname of the zone
