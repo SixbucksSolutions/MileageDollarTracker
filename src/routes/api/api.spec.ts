@@ -14,6 +14,7 @@ import {
 	pqpActivityCsvExportPath,
 	pqpActivityItemPath,
 	pqpActivityPath,
+	statusPath,
 	yearPath,
 	yearsPath
 } from '#lib/api.ts';
@@ -45,10 +46,11 @@ describe('API_VERSION', () => {
 		expect(exportPath()).toBe(`/api/${API_VERSION}/export`);
 		expect(flightsCsvExportPath()).toBe(`/api/${API_VERSION}/export/flights.csv`);
 		expect(pqpActivityCsvExportPath()).toBe(`/api/${API_VERSION}/export/pqp-activity.csv`);
+		expect(statusPath()).toBe(`/api/${API_VERSION}/status`);
 	});
 
-	it('is 2026-12-12, the date the export was added', () => {
-		expect(API_VERSION).toBe('2026-12-12');
+	it('is 2026-12-14, the date the status read was added', () => {
+		expect(API_VERSION).toBe('2026-12-14');
 	});
 
 	it('lists exactly the three export paths at the served version in EXPORT_PATHS', () => {
@@ -79,6 +81,7 @@ describe('API_VERSION', () => {
 		expect(paths).toContain(`/src/routes/api/${API_VERSION}/pqp-activity/[id]/+server.ts`);
 		expect(paths).toContain(`/src/routes/api/${API_VERSION}/years/+server.ts`);
 		expect(paths).toContain(`/src/routes/api/${API_VERSION}/years/[year]/+server.ts`);
+		expect(paths).toContain(`/src/routes${statusPath()}/+server.ts`);
 		for (const path of EXPORT_PATHS) {
 			expect(paths).toContain(`/src/routes${path}/+server.ts`);
 		}
@@ -92,7 +95,7 @@ describe('UNSERVED_VERSION_TYPE', () => {
 });
 
 describe('every endpoint under /api/', () => {
-	it('lists the export endpoints, the flight endpoints, the import, the PQP activity endpoints, the years endpoints and the catch-all, and nothing else', () => {
+	it('lists the export endpoints, the flight endpoints, the import, the PQP activity endpoints, the status read, the years endpoints and the catch-all, and nothing else', () => {
 		expect(paths).toEqual([
 			`/src/routes/api/${API_VERSION}/export/+server.ts`,
 			`/src/routes/api/${API_VERSION}/export/flights.csv/+server.ts`,
@@ -102,6 +105,7 @@ describe('every endpoint under /api/', () => {
 			`/src/routes/api/${API_VERSION}/flights/imports/+server.ts`,
 			`/src/routes/api/${API_VERSION}/pqp-activity/+server.ts`,
 			`/src/routes/api/${API_VERSION}/pqp-activity/[id]/+server.ts`,
+			`/src/routes/api/${API_VERSION}/status/+server.ts`,
 			`/src/routes/api/${API_VERSION}/years/+server.ts`,
 			`/src/routes/api/${API_VERSION}/years/[year]/+server.ts`,
 			'/src/routes/api/[...rest]/+server.ts'
@@ -193,6 +197,53 @@ describe('the catch-all under /api/', () => {
 			'the export under the retired version 2026-12-11',
 			'/api/2026-12-11/export',
 			'2026-12-11/export'
+		],
+		['the retired version 2026-12-12', '/api/2026-12-12/flights', '2026-12-12/flights'],
+		[
+			'a flight of the retired version 2026-12-12',
+			'/api/2026-12-12/flights/0aa0aa0a-0aa0-4aa0-8aa0-0aa0aa0aa0aa',
+			'2026-12-12/flights/0aa0aa0a-0aa0-4aa0-8aa0-0aa0aa0aa0aa'
+		],
+		[
+			'the retired version 2026-12-12’s import',
+			'/api/2026-12-12/flights/imports',
+			'2026-12-12/flights/imports'
+		],
+		[
+			'PQP activity under the retired version 2026-12-12',
+			'/api/2026-12-12/pqp-activity',
+			'2026-12-12/pqp-activity'
+		],
+		[
+			'a PQP activity row of the retired version 2026-12-12',
+			'/api/2026-12-12/pqp-activity/0aa0aa0a-0aa0-4aa0-8aa0-0aa0aa0aa0aa',
+			'2026-12-12/pqp-activity/0aa0aa0a-0aa0-4aa0-8aa0-0aa0aa0aa0aa'
+		],
+		['the years under the retired version 2026-12-12', '/api/2026-12-12/years', '2026-12-12/years'],
+		[
+			'a year under the retired version 2026-12-12',
+			'/api/2026-12-12/years/2099',
+			'2026-12-12/years/2099'
+		],
+		[
+			'the export under the retired version 2026-12-12',
+			'/api/2026-12-12/export',
+			'2026-12-12/export'
+		],
+		[
+			'the flights CSV under the retired version 2026-12-12',
+			'/api/2026-12-12/export/flights.csv',
+			'2026-12-12/export/flights.csv'
+		],
+		[
+			'the PQP activity CSV under the retired version 2026-12-12',
+			'/api/2026-12-12/export/pqp-activity.csv',
+			'2026-12-12/export/pqp-activity.csv'
+		],
+		[
+			'a status read under the retired version 2026-12-12, which never had one',
+			'/api/2026-12-12/status',
+			'2026-12-12/status'
 		],
 		['a version in the future', '/api/2999-12-31/flights/x', '2999-12-31/flights/x']
 	])('answers %s with 404 as problem JSON for every method', async (_, path, rest) => {

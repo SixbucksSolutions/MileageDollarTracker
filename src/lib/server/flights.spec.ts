@@ -389,23 +389,33 @@ describe('listFlights', () => {
 		expect(flights.map((flight) => flight.id)).toEqual([savedFirst, savedSecond]);
 	});
 
-	it('orders flights added in the same second by uuid, the same on every call', async () => {
-		const ids = [await createFlight(db, sample), await createFlight(db, sample)];
-		for (const id of ids) await createdAt(id, '2199-01-01 00:00:05');
-		const expected = [...ids].sort();
+	it('orders flights saved in the same second most recently saved first, whatever their uuids', async () => {
+		// The uuids ascend in the order saved, so an order by uuid would list them oldest first.
+		const ids = ['1', '2', '3'].map((n) => `00000000-0000-4000-8000-00000000000${n}`);
+		for (const id of ids) {
+			const created = await createFlight(db, sample);
+			await db.prepare('UPDATE flights SET uuid = ? WHERE uuid = ?').bind(id, created).run();
+			await createdAt(id, '2199-01-01 00:00:05');
+		}
+		const expected = [...ids].reverse();
 		expect((await listFlights(db)).map((flight) => flight.id)).toEqual(expected);
 		expect((await listFlights(db)).map((flight) => flight.id)).toEqual(expected);
 	});
 
-	it('does not depend on the rowid: reversing every rowid leaves the order alone', async () => {
-		const first = await createFlight(db, sample);
-		const second = await createFlight(db, sample);
-		await createdAt(first, '2199-01-01 00:00:01');
-		await createdAt(second, '2199-01-01 00:00:02');
-		const before = (await listFlights(db)).map((flight) => flight.id);
-		expect(before).toEqual([second, first]);
-		await db.prepare('UPDATE flights SET rowid = 1000 - rowid').run();
-		expect((await listFlights(db)).map((flight) => flight.id)).toEqual(before);
+	it('lists the flights of one import, saved in the same second, later in the import first', async () => {
+		const earlier = await createFlight(db, { ...sample, flightNumber: 9 });
+		await createdAt(earlier, '2000-01-01 00:00:00');
+		const imported = await importFlights(
+			db,
+			Array.from({ length: 5 }, (_, i) => ({ ...sample, flightNumber: i + 1 }))
+		);
+		if (!imported.ok) throw new Error('The import was refused.');
+		const listed = await listFlights(db);
+		expect(listed.map((flight) => flight.id)).toEqual([
+			...imported.flights.map((flight) => flight.id).reverse(),
+			earlier
+		]);
+		expect(listed.map((flight) => flight.flightNumber)).toEqual([5, 4, 3, 2, 1, 9]);
 	});
 
 	it('returns no integer key from any read', async () => {

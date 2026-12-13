@@ -77,6 +77,23 @@ describe(`GET ${flightsPath()}`, () => {
 		expect(flights.map((f) => f.id)).toEqual((await listFlights(db)).map((f) => f.id));
 	});
 
+	it('lists the flights of one date most recently saved first, which is part of the contract', async () => {
+		const savedFirst = await createFlight(db, { ...sample, flightNumber: 1 });
+		const savedSecond = await createFlight(db, { ...sample, flightNumber: 2 });
+		const savedThird = await createFlight(db, { ...sample, flightNumber: 3 });
+		// The first two saved in one second, and the third a second later.
+		await db
+			.prepare('UPDATE flights SET created_at = ? WHERE uuid IN (?, ?)')
+			.bind('2199-01-01 00:00:01', savedFirst, savedSecond)
+			.run();
+		await db
+			.prepare('UPDATE flights SET created_at = ? WHERE uuid = ?')
+			.bind('2199-01-01 00:00:02', savedThird)
+			.run();
+		const flights = await (await get()).json<{ id: string }[]>();
+		expect(flights.map((f) => f.id)).toEqual([savedThird, savedSecond, savedFirst]);
+	});
+
 	it('sends each flight with exactly the contract fields, as JSON types', async () => {
 		const id = await createFlight(db, { ...sample, flownMiles: null });
 		const flights = await (await get()).json<unknown[]>();

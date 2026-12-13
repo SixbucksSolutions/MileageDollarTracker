@@ -5,6 +5,7 @@ import {
 	importsPath,
 	pqpActivityItemPath,
 	pqpActivityPath,
+	statusPath,
 	yearPath,
 	yearsPath
 } from '#lib/api.ts';
@@ -90,6 +91,8 @@ describe('handle in hooks.server.ts', () => {
 		['DELETE', pqpActivityItemPath('0aa0aa0a-0aa0-4aa0-8aa0-0aa0aa0aa0aa')],
 		['GET', yearsPath()],
 		['GET', yearPath(2099)],
+		['GET', statusPath()],
+		['GET', '/api/2026-12-12/flights'],
 		['GET', '/api/2026-12-09/flights'],
 		['GET', '/api/2026-12-10/flights'],
 		['GET', '/api/2025-01-01/flights']

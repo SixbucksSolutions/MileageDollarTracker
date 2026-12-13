@@ -9,9 +9,11 @@
 //   the date.
 // - The app serves one version. `2026-12-09` was retired when `2026-12-10` replaced it, because the
 //   app's own pages were its only caller (Terry, 2026-12-09), and `2026-12-10` was retired the same
-//   way when `2026-12-11` added the PQP activity resources, and `2026-12-11` when `2026-12-12` added
-//   the export (card #77). Each answers 404 like any other version the app does not serve.
-//   `2026-12-12` keeps the contract of every resource of `2026-12-11` unchanged.
+//   way when `2026-12-11` added the PQP activity resources, `2026-12-11` when `2026-12-12` added
+//   the export (card #77), and `2026-12-12` when `2026-12-14` added the status read (card #96;
+//   Terry, 2026-12-13). Each answers 404 like any other version the app does not serve.
+//   `2026-12-14` keeps the contract of every resource of `2026-12-12` unchanged, and makes the
+//   order of each list part of it, as the README's Status section states.
 // - `API_VERSION` is the one place the date is written in code. A caller, such as a page or a
 //   test, MUST build a path with the functions here and MUST NOT spell the date out.
 // - The one exception is the name of the folder under `src/routes/api/`, which SvelteKit reads as
@@ -31,7 +33,7 @@
 export const UNSERVED_VERSION_TYPE = 'urn:mileage-dollar-tracker:problem:unserved-api-version';
 
 /** The version of the API this app serves, which is the date its contract was set. */
-export const API_VERSION = '2026-12-12';
+export const API_VERSION = '2026-12-14';
 
 /** The path every call of this version starts with. */
 export const API_BASE = `/api/${API_VERSION}` as const;
@@ -69,6 +71,14 @@ export function yearsPath(): string {
 /** The path of one activity year: `GET` reads its totals and standing. */
 export function yearPath(year: number | string): string {
 	return `${yearsPath()}/${encodeURIComponent(String(year))}`;
+}
+
+/**
+ * The path of the status read: `GET` reads the schema version, the Worker's time and the state of
+ * the latest backup. It is not an export path, so the export's service token MUST NOT reach it.
+ */
+export function statusPath() {
+	return `${API_BASE}/status` as const;
 }
 
 /** The path of the JSON export: `GET` reads every flight and every PQP activity row at once. */
