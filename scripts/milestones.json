@@ -1,0 +1,17 @@
+{
+	"milestones": [
+		{
+			"name": "v1.0",
+			"start": "2026-12-12T17:59:11Z",
+			"cap_hours": 8,
+			"seed_active_hours": 2.5,
+			"tickets": [82, 89, 90, 91, 92, 93, 94, 95]
+		},
+		{
+			"name": "v1.0-T04",
+			"start": "2026-12-13T21:20:17Z",
+			"cap_hours": 2,
+			"tickets": [94]
+		}
+	]
+}
