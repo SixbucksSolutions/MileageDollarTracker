@@ -625,12 +625,13 @@ deploys never run at once, and none is cancelled once it starts.
 The Cloudflare resources themselves come from
 [`provision.yml`](.github/workflows/provision.yml), which runs only by a manual dispatch from
 `main` and is safe to run again. It finds or creates the D1 database, the reusable Access policy
-that allows Terry's email, and the main self-hosted Access application, which covers the whole
-`workers.dev` hostname with Google as its only login. For the export (v0.08, card #76) it also
+that allows Terry's email, and the main self-hosted Access application, which covers two whole
+hostnames, the Worker's `workers.dev` hostname and the custom domain
+`statustracker.sixbuckssolutions.com` (card #91), with Google as its only login. For the export (v0.08, card #76) it also
 finds the Access service token whose Client ID is the `production` environment's secret
 `ACCESS_EXPORT_CLIENT_ID`, and fails unless exactly one token matches. It then keeps a second
 reusable policy, Service Auth for that token alone, and a second self-hosted application, "Mileage
-Dollar Tracker export", on the paths `/api/*/export` and `/api/*/export/*` of the same hostname.
+Dollar Tracker export", on the paths `/api/*/export` and `/api/*/export/*` of each of those hostnames.
 That application has both policies, Terry's email and the service token, and the same Google login.
 Access answers a request with the more specific application. A wildcard in the middle of an
 Access path spans more than one segment, and a path's children inherit its rules, so Access lets
@@ -656,11 +657,28 @@ destinations as a set, so a second hostname is added in that one place. A settin
 does not send, such as CORS headers, is not compared, so it is left as it is unless another setting
 differs, in which case the PUT resets it to Cloudflare's default. A path override on a destination,
 which would make that path public, counts as a difference, and the run fails if one remains after
-its write. It prints both AUD tags,
+its write. After each application's write, the run requires its AUD tag to be the one it had
+before, reading it back after an update, and fails otherwise, because the Worker accepts only the
+AUD tags in `cloudflare.config.ts`. It prints both AUD tags,
 which are not secrets, and checks with the service token that an export path gets past Access and
 that `/pace` and a non-export API path do not. It MUST NOT print the Client ID or the Client
 Secret, which come from the `production` environment's secrets `ACCESS_EXPORT_CLIENT_ID` and
 `ACCESS_EXPORT_CLIENT_SECRET`.
+
+The custom domain is set in one place, `custom-domain.json` at the root of the repository, which
+`provision.yml` reads with `jq` and the scripts read through `scripts/app-hosts.js`; it MUST NOT be
+written into any other code or configuration, and a spec fails if it is. The service token checks
+run on the `workers.dev` hostname, and on the custom domain only once the Workers custom domains
+API (`GET /workers/domains`, asked for that one hostname) says it is attached to the Worker and
+enabled. Until then the custom domain has no DNS record and no Worker behind it, so the run says
+plainly, in its log, a notice and the job summary, that it skips the custom domain's checks and
+why. It never skips because of a DNS or connection failure, and a failed call, an answer of an
+unexpected shape, or the custom domain attached to another Worker fails the run before any Access
+setting changes. The script that sends the service token refuses any hostname but these two. For
+the custom domain, Terry gave the Cloudflare token Zone > Zone > Read and Zone > Workers Routes >
+Edit on the zone `sixbuckssolutions.com` alone (card #89), which the deploy needs to attach the
+domain; `provision.yml` reads nothing from the zone. No step lists or prints any other hostname or
+record of that zone, whose records belong to Terry's mail and other projects.
 
 [`export-check.yml`](.github/workflows/export-check.yml) runs only by a manual dispatch from `main`
 (card #79). With the service token, it requires the JSON export of the served date to be a 200 of
