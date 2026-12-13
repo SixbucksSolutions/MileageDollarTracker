@@ -9,11 +9,21 @@
 // checked on 2026-12-13) says error 1042 is "also returned for a workers.dev URL with no Worker
 // serving it, such as a Worker with its workers.dev route disabled". That answer comes from
 // Cloudflare's edge, and the Worker's code never sends it (scripts/workers-dev-gone-verdict.spec.js
-// checks src/ for it). With no Access application in front of the hostname, it is the only answer
-// that passes.
+// checks src/ for it).
 //
-// - Only Cloudflare's error 1042 passes: the plain text "error code: 1042", or Cloudflare's HTML
-//   error page with that code, on a 4xx or 5xx status.
+// Which form the edge sends depends on compression, as observed on 2026-12-13; Cloudflare's docs do
+// not describe the second form. A client that sends no Accept-Encoding header, as curl does by
+// default, gets a 404 of text/plain with the body "error code: 1042". A client that accepts gzip,
+// br or zstd gets a 404 of text/html, Cloudflare's workers.dev not-found page, which carries no
+// error code: its title is "Page not found", its heading "There is nothing here yet", and its
+// favicon https://workers.cloudflare.com/favicon.ico. Node's fetch always gets the page, even with
+// "accept-encoding: identity". With no Access application in front of the hostname, these two forms
+// are the only answers that pass, and the Worker's code never sends any of the page's three marks
+// either (scripts/workers-dev-gone-verdict.spec.js checks src/ for them).
+//
+// - Only Cloudflare's no-Worker answer passes: the plain text "error code: 1042", or Cloudflare's
+//   HTML error page with that code, on a 4xx or 5xx status; or the workers.dev not-found page, on
+//   exactly a 404 of text/html with no Cf-Access-Aud header and all three of its marks.
 // - Access's answer (a redirect to the team domain, or a 401 or 403 that names an application in
 //   its Cf-Access-Aud header) means Access still covers the hostname, and the Worker's answer (its
 //   403 refusal, its API's 404 or the app's page) means the route is still on. Both are retried
@@ -71,6 +81,33 @@ export function isWorkersDevHostOfWorker(host) {
  */
 export function isNoWorkerError(result) {
 	return result.status >= 400 && result.status < 600 && cloudflareErrorCode(result) === '1042';
+}
+
+/**
+ * The three marks of Cloudflare's workers.dev not-found page, as observed on 2026-12-13. All three
+ * MUST be present for the page to count.
+ */
+export const NOT_FOUND_PAGE_MARKS = [
+	'<title>Page not found</title>',
+	'<h1>There is nothing here yet</h1>',
+	'href="https://workers.cloudflare.com/favicon.ico"'
+];
+
+/**
+ * Whether the answer is Cloudflare's workers.dev not-found page, which its edge sends for a
+ * workers.dev hostname that no Worker serves to a client that accepts compression: exactly a 404 of
+ * text/html, with no Cf-Access-Aud header, and every mark of the page in its body.
+ *
+ * @param {ProbeResult} result
+ */
+export function isNotFoundPage(result) {
+	const type = (result.contentType ?? '').trim().toLowerCase();
+	return (
+		result.status === 404 &&
+		(type === 'text/html' || type.startsWith('text/html;')) &&
+		(result.accessAud ?? '') === '' &&
+		NOT_FOUND_PAGE_MARKS.every((mark) => result.body.includes(mark))
+	);
 }
 
 /**
@@ -152,6 +189,12 @@ export function judgeGone(result, expected) {
 			reason: `status ${result.status}, Cloudflare's error 1042, which its edge sends for a workers.dev hostname that no Worker serves, with no Access in front`
 		};
 	}
+	if (isNotFoundPage(result)) {
+		return {
+			verdict: 'pass',
+			reason: `status ${result.status}, Cloudflare's workers.dev not-found page, which its edge sends for a workers.dev hostname that no Worker serves to a client that accepts compression, with no Access in front`
+		};
+	}
 	const worker = workerAnswer(result);
 	if (worker) {
 		return { verdict: 'retry', reason: `${worker}, so the request still reaches the Worker` };
@@ -174,7 +217,7 @@ export function judgeGone(result, expected) {
 		verdict: 'fail',
 		reason: code
 			? `status ${result.status}, Cloudflare error ${code}, which is not error 1042`
-			: `status ${result.status}, which is not Cloudflare's error 1042`
+			: `status ${result.status}, which is neither Cloudflare's error 1042 nor its workers.dev not-found page`
 	};
 }
 

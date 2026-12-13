@@ -1,5 +1,8 @@
 // Checks that the Worker's workers.dev hostname answers a request with no credentials with
-// Cloudflare's own error, not with Access and not with the Worker (card #94).
+// Cloudflare's own answer for a hostname that no Worker serves, not with Access and not with the
+// Worker (card #94). Node's fetch accepts compression, so the edge sends its workers.dev not-found
+// page rather than the plain text "error code: 1042" (observed on 2026-12-13); the verdict accepts
+// either.
 //
 // RFC 2119 keywords; the capitals are load-bearing.
 //
@@ -66,7 +69,7 @@ async function probe(path) {
 }
 
 console.log(
-	`Checking that ${origin} answers a request with no credentials with Cloudflare's error.`
+	`Checking that ${origin} answers a request with no credentials as Cloudflare's edge does for a hostname that no Worker serves.`
 );
 const passed = await runGoneChecks({
 	probe,
@@ -76,7 +79,7 @@ const passed = await runGoneChecks({
 });
 if (passed) {
 	console.log(
-		`${host} is not served: with no Access in front, Cloudflare's edge answered with error 1042, which it sends for a workers.dev hostname that no Worker serves.`
+		`${host} is not served: with no Access in front, Cloudflare's edge answered as it does for a workers.dev hostname that no Worker serves.`
 	);
 }
 process.exit(passed ? 0 : 1);

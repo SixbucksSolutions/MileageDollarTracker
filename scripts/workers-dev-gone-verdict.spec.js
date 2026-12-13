@@ -8,6 +8,8 @@ import { WORKER_NAME } from './app-hosts.js';
 import {
 	cloudflareErrorCode,
 	GONE_PATHS,
+	isNotFoundPage,
+	NOT_FOUND_PAGE_MARKS,
 	isNoWorkerError,
 	isWorkersDevHostOfWorker,
 	judgeGone,
@@ -39,6 +41,16 @@ const NO_WORKER_HTML = answer(
 	'<!DOCTYPE html><html><body><h1>Error <span class="cf-error-code">1042</span></h1></body></html>',
 	'text/html; charset=UTF-8'
 );
+// A fictional page with the three marks of Cloudflare's workers.dev not-found page.
+const PAGE_BODY = [
+	'<!DOCTYPE html><html><head>',
+	'<title>Page not found</title>',
+	'<link rel="icon" href="https://workers.cloudflare.com/favicon.ico">',
+	'</head><body>',
+	'<h1>There is nothing here yet</h1>',
+	'</body></html>'
+].join('');
+const NOT_FOUND_PAGE = answer(404, PAGE_BODY, 'text/html; charset=UTF-8');
 const ACCESS_LOGIN = answer(
 	302,
 	'',
@@ -108,7 +120,62 @@ describe('cloudflareErrorCode', () => {
 	});
 });
 
+describe('isNotFoundPage', () => {
+	it("recognises Cloudflare's workers.dev not-found page", () => {
+		expect(isNotFoundPage(NOT_FOUND_PAGE)).toBe(true);
+		expect(isNotFoundPage(answer(404, PAGE_BODY, 'text/html'))).toBe(true);
+	});
+
+	it.each(NOT_FOUND_PAGE_MARKS.map((mark) => [mark]))('refuses the page without %s', (mark) => {
+		expect(isNotFoundPage(answer(404, PAGE_BODY.replace(mark, ''), 'text/html'))).toBe(false);
+	});
+
+	it.each([
+		['a 200', answer(200, PAGE_BODY, 'text/html')],
+		['a 403', answer(403, PAGE_BODY, 'text/html')],
+		['a 500', answer(500, PAGE_BODY, 'text/html')],
+		['a Cf-Access-Aud header', answer(404, PAGE_BODY, 'text/html', null, 'a'.repeat(64))],
+		['text/plain', answer(404, PAGE_BODY, 'text/plain')],
+		['no content type', answer(404, PAGE_BODY)],
+		['a content type that only starts like HTML', answer(404, PAGE_BODY, 'text/htmlx')]
+	])('refuses the page with %s', (_label, result) => {
+		expect(isNotFoundPage(result)).toBe(false);
+	});
+});
+
 describe('judgeGone', () => {
+	it('passes either form, and says which', () => {
+		const text = judgeGone(NO_WORKER, EXPECTED);
+		expect(text.verdict).toBe('pass');
+		expect(text.reason).toContain("Cloudflare's error 1042");
+		const page = judgeGone(NOT_FOUND_PAGE, EXPECTED);
+		expect(page.verdict).toBe('pass');
+		expect(page.reason).toContain("Cloudflare's workers.dev not-found page");
+		expect(page.reason).not.toContain('nothing here yet');
+	});
+
+	it.each([
+		...NOT_FOUND_PAGE_MARKS.map(
+			(mark) =>
+				/** @type {[string, ReturnType<typeof answer>]} */ ([
+					`the page without ${mark}`,
+					answer(404, PAGE_BODY.replace(mark, ''), 'text/html')
+				])
+		),
+		['the page on a 403', answer(403, PAGE_BODY, 'text/html')],
+		['the page with Cf-Access-Aud', answer(404, PAGE_BODY, 'text/html', null, 'a'.repeat(64))],
+		['the page as text/plain', answer(404, PAGE_BODY, 'text/plain')]
+	])('fails %s at once', (_label, result) => {
+		expect(judgeGone(result, EXPECTED).verdict).toBe('fail');
+	});
+
+	it.each([
+		['a 200', answer(200, PAGE_BODY, 'text/html'), 'fail'],
+		['a 500', answer(500, PAGE_BODY, 'text/html'), 'retry']
+	])('does not pass the page on %s', (_label, result, verdict) => {
+		expect(judgeGone(result, EXPECTED).verdict).toBe(verdict);
+	});
+
 	it('passes only error 1042', () => {
 		expect(judgeGone(NO_WORKER, EXPECTED).verdict).toBe('pass');
 		expect(judgeGone(NO_WORKER_HTML, EXPECTED).verdict).toBe('pass');
@@ -159,7 +226,7 @@ describe('judgeGone', () => {
 
 	it('names no code when the answer carries none', () => {
 		expect(judgeGone(answer(418, 'error code here'), EXPECTED).reason).toBe(
-			"status 418, which is not Cloudflare's error 1042"
+			"status 418, which is neither Cloudflare's error 1042 nor its workers.dev not-found page"
 		);
 	});
 });
@@ -268,6 +335,19 @@ describe("the Worker's code", () => {
 			const text = readFileSync(file, 'utf8');
 			return /error code:/i.test(text) || text.includes('cf-error-code');
 		});
+		expect(sending).toEqual([]);
+	});
+
+	it("never sends a mark of Cloudflare's workers.dev not-found page, so only the edge can", () => {
+		const files = filesUnder(path.join(ROOT, 'src'));
+		expect(files).toContain(path.join(ROOT, 'src/lib/server/access.ts'));
+		/** @param {string} text */
+		const hasMark = (text) => NOT_FOUND_PAGE_MARKS.some((mark) => text.includes(mark));
+		// The scan is only worth something if it finds each mark where it is.
+		for (const mark of NOT_FOUND_PAGE_MARKS) expect(hasMark(`x${mark}x`)).toBe(true);
+		const spec = readFileSync(path.join(ROOT, 'scripts/workers-dev-gone-verdict.spec.js'), 'utf8');
+		expect(hasMark(spec)).toBe(true);
+		const sending = files.filter((file) => hasMark(readFileSync(file, 'utf8')));
 		expect(sending).toEqual([]);
 	});
 });
