@@ -1,8 +1,12 @@
-// Checks that the deployed Worker's workers.dev URL answers through Cloudflare Access.
+// Checks that one of the deployed Worker's hostnames answers through Cloudflare Access.
 //
 // RFC 2119 keywords; the capitals are load-bearing.
 //
-// Usage: node scripts/check-deploy-access.js <workers.dev subdomain>
+// Usage: node scripts/check-deploy-access.js <hostname>
+//
+// The hostname MUST be one the app is served on: the custom domain in custom-domain.json, or the
+// Worker's own workers.dev hostname, "<Worker name>.<subdomain>.workers.dev" (scripts/app-hosts.js).
+// Any other hostname is refused before a request.
 //
 // It sends requests with no Access cookie or token to "/", to one other path and to the JSON
 // export of the served API date, without following redirects. The export answers to its own Access
@@ -13,22 +17,26 @@
 // reached the Worker, so Access does not cover the hostname; it is retried until the deadline in
 // case Access lags a new route, and then fails. A 404, a listed 5xx or no answer is retried the
 // same way, because a new Worker's route can take a minute to go live; any other answer fails at
-// once. .github/workflows/deploy.yml runs this after a deploy, and
+// once. .github/workflows/deploy.yml runs this after a deploy, once for each hostname, and
 // scripts/deploy-access-verdict.js holds the rules for each answer.
 import { exportPath } from '../src/lib/api.ts';
+import { WORKERS_DEV_PATTERN, isAppHost } from './app-hosts.js';
 import { PAGE_MARKS, judge } from './deploy-access-verdict.js';
 
 const PATHS = ['/', '/deploy-check-path', exportPath()];
 const TIMEOUT_MS = 10_000;
-const DEADLINE_MS = 180_000;
+// A new custom domain's certificate can take a few minutes to be issued, so the deadline, shared
+// by all three paths, allows for it.
+const DEADLINE_MS = 300_000;
 const RETRY_DELAY_MS = 5_000;
-const SUBDOMAIN_PATTERN = /^[a-z0-9][a-z0-9-]*$/;
 // Cloudflare's workers.dev docs say some default library User-Agents get error 1010.
 const USER_AGENT = 'mileage-dollar-tracker-deploy-check/1';
 
-const subdomain = process.argv[2];
-if (!subdomain || !SUBDOMAIN_PATTERN.test(subdomain)) {
-	console.error('Usage: node scripts/check-deploy-access.js <workers.dev subdomain>');
+const USAGE =
+	"Usage: node scripts/check-deploy-access.js <hostname>, where the hostname is the custom domain or the Worker's workers.dev hostname";
+const host = process.argv[2] ?? '';
+if (!isAppHost(host)) {
+	console.error(USAGE);
 	process.exit(1);
 }
 
@@ -41,7 +49,11 @@ if (workerName === '' || teamDomain === '') {
 	console.error('cloudflare.config.ts has no Worker name or no ACCESS_TEAM_DOMAIN.');
 	process.exit(1);
 }
-const origin = `https://${workerName}.${subdomain}.workers.dev`;
+if (WORKERS_DEV_PATTERN.test(host) && !host.startsWith(`${workerName}.`)) {
+	console.error(USAGE);
+	process.exit(1);
+}
+const origin = `https://${host}`;
 
 /**
  * Fetches one URL without following redirects. Status 0 means the request itself failed.

@@ -70,30 +70,40 @@ describe('isAppHost', () => {
 	});
 });
 
-describe('scripts/check-export-access.js', () => {
-	it('refuses a hostname the app is not served on, before it sends anything', () => {
-		const run = spawnSync(
-			process.execPath,
-			[
-				path.join(ROOT, 'scripts/check-export-access.js'),
-				'example.com',
-				'example-team.cloudflareaccess.com',
-				'a'.repeat(64),
-				'b'.repeat(64)
-			],
-			{
-				encoding: 'utf8',
-				env: {
-					...process.env,
-					ACCESS_EXPORT_CLIENT_ID: 'fictional-id.access',
-					ACCESS_EXPORT_CLIENT_SECRET: 'fictional-secret'
-				}
+describe('the scripts that send requests to the app', () => {
+	/**
+	 * Runs a script with fictional credentials and returns what it did.
+	 *
+	 * @param {string} script
+	 * @param {string[]} args
+	 */
+	const run = (script, args) =>
+		spawnSync(process.execPath, [path.join(ROOT, 'scripts', script), ...args], {
+			encoding: 'utf8',
+			timeout: 30_000,
+			env: {
+				...process.env,
+				ACCESS_EXPORT_CLIENT_ID: 'fictional-id.access',
+				ACCESS_EXPORT_CLIENT_SECRET: 'fictional-secret'
 			}
-		);
-		expect(run.status).toBe(1);
-		expect(run.stderr).toMatch(/^Usage: /);
-		expect(run.stdout).toBe('');
-		expect(run.stdout + run.stderr).not.toContain('fictional-secret');
+		});
+	const AUDS = ['example-team.cloudflareaccess.com', 'a'.repeat(64), 'b'.repeat(64)];
+
+	it.each([
+		['check-export-access.js', ['example.com', ...AUDS]],
+		['check-export-access.js', [`evil.${CUSTOM_DOMAIN}`, ...AUDS]],
+		['check-deploy-access.js', ['example.com']],
+		['check-deploy-access.js', ['another-worker.example-subdomain.workers.dev']],
+		['check-deploy-access.js', ['example-subdomain']],
+		['check-export.js', ['example.com']],
+		['check-export.js', ['another-worker.example-subdomain.workers.dev']],
+		['check-export.js', ['example-subdomain']]
+	])('%s refuses %j before it sends anything', (script, args) => {
+		const result = run(script, args);
+		expect(result.status).toBe(1);
+		expect(result.stderr).toMatch(/^Usage: /m);
+		expect(result.stdout).toBe('');
+		expect(result.stdout + result.stderr).not.toContain('fictional-secret');
 	});
 });
 

@@ -3,9 +3,9 @@
 # RFC 2119 keywords; the capitals are load-bearing.
 #
 # Steps:
-#   1. Looks up the account's workers.dev subdomain, which gives the Worker's URL, as deploy.yml
-#      does.
-#   2. Runs scripts/check-export.js, which, without following redirects:
+#   1. Reads the app's custom domain from custom-domain.json, the one place that sets it (card #91).
+#      The check runs against the custom domain, which Terry's export script moves to in card #93.
+#   2. Runs scripts/check-export.js on that hostname, which, without following redirects:
 #      a. Fetches the JSON export of the served API date with the service token, and requires a 200
 #         of JSON with a "flights" and an "activity" array. It prints only the status, the number
 #         of flights and of activity rows, and the size in bytes.
@@ -15,9 +15,7 @@
 #         and on the export with a query string, which Access lets it through to.
 #      d. Requires the export with no credentials to be redirected to the Access login.
 #
-# Inputs:
-#   secrets.CLOUDFLARE_API_TOKEN        Secret of the "production" environment. Only step 1 reads it.
-#   vars.CLOUDFLARE_ACCOUNT_ID          Repository variable. Not a secret.
+# Inputs (it calls no Cloudflare API, so it reads no Cloudflare token):
 #   secrets.ACCESS_EXPORT_CLIENT_ID     Secret of the "production" environment. The service token's
 #                                       Client ID.
 #   secrets.ACCESS_EXPORT_CLIENT_SECRET Secret of the "production" environment. Its Client Secret.
@@ -74,19 +72,17 @@ jobs:
       # The script reads cloudflare.config.ts, which imports cf/config.
       - run: npm ci
 
-      - name: Look up the workers.dev subdomain
-        id: subdomain
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+      - name: Read the custom domain
+        id: custom_domain
         run: |
           set -euo pipefail
-          subdomain=$(scripts/cloudflare-api-get.sh /workers/subdomain | jq -r '.subdomain // empty')
-          if [[ ! $subdomain =~ ^[a-z0-9][a-z0-9-]*$ ]]; then
-            echo "The workers.dev subdomain in the API response is empty or malformed."
+          host=$(jq -r '.hostname // empty' custom-domain.json)
+          if [[ ! $host =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$ ]] || [[ $host == *.workers.dev ]]; then
+            echo "custom-domain.json has no hostname that is a custom domain in lower case."
             exit 1
           fi
-          echo "subdomain=${subdomain}" >> "$GITHUB_OUTPUT"
+          echo "host=${host}" >> "$GITHUB_OUTPUT"
+          echo "The export check runs against ${host}."
 
       # The Client ID and Secret reach the script only through env, and GitHub masks both. The
       # script prints only paths, statuses, the two counts and the export's size.
@@ -94,5 +90,5 @@ jobs:
         env:
           ACCESS_EXPORT_CLIENT_ID: ${{ secrets.ACCESS_EXPORT_CLIENT_ID }}
           ACCESS_EXPORT_CLIENT_SECRET: ${{ secrets.ACCESS_EXPORT_CLIENT_SECRET }}
-          SUBDOMAIN: ${{ steps.subdomain.outputs.subdomain }}
-        run: node scripts/check-export.js "${SUBDOMAIN}"
+          CUSTOM_HOST: ${{ steps.custom_domain.outputs.host }}
+        run: node scripts/check-export.js "${CUSTOM_HOST}"

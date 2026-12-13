@@ -7,7 +7,7 @@
 #   PATH is relative to /client/v4/accounts/{account_id}, such as /workers/subdomain.
 #
 # It reads CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID from the environment, and
-# .github/workflows/deploy.yml and export-check.yml call it. It MUST NOT print the token: the
+# .github/workflows/deploy.yml calls it. It MUST NOT print the token: the
 # token goes to curl in a header file, never in a command line, and a failure prints only the HTTP
 # status and the API's error messages.
 set -euo pipefail

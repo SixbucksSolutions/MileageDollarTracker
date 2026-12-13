@@ -180,8 +180,9 @@ The SvelteKit app runs on a Worker whose root address redirects to `/pace` (307)
 and the latest backup's date at the foot of every page, and the Worker checks the Cloudflare Access token on every request that reaches
 SvelteKit. Static files and prerendered pages are served before that check, as the Development
 section says. The configuration carries the remote D1 database's id and the Access application's
-AUD tag, and every push to `main` migrates the remote database and deploys the Worker to its
-`workers.dev` URL, behind Access. The Worker's own cron backs up every table to a private R2
+AUD tag, and every push to `main` migrates the remote database and deploys the Worker, behind
+Access, to <https://statustracker.sixbuckssolutions.com>, its custom domain (card #91), and to its
+`workers.dev` URL, which stays on until Terry has signed in on the custom domain (card #94). The Worker's own cron backs up every table to a private R2
 bucket once a day, as "Backups" in the Development section says.
 
 The airport table (card #41) is committed as `src/lib/airports-data.ts`: 4,134 airports worldwide with an IATA
@@ -612,10 +613,16 @@ Every push to `main`, and a manual dispatch of the Deploy workflow from `main`, 
 [`deploy.yml`](.github/workflows/deploy.yml). It runs CI's checks by calling `ci.yml`, builds with
 `cf build`, applies the migrations to the remote D1 database, deploys that build with
 `cf deploy --prebuilt`, which also uploads the Worker secret `ACCESS_EXPORT_CLIENT_ID` from the
-`production` environment's secret of that name, then checks that the Worker's `workers.dev` route
-is on with preview URLs off, and that the URL, the JSON export's path included, answers a request
-with no Access login by redirecting to Access. The run fails before it changes anything if that
-Client ID is missing or malformed. The
+`production` environment's secret of that name and attaches the custom domain in
+`custom-domain.json` to the Worker as a Workers Custom Domain, not a route. It then checks that the
+Worker's `workers.dev` route is on with preview URLs off, that the custom domain is attached to the
+Worker, and that both hostnames, the JSON export's path included, answer a request with no Access
+login by redirecting to Access. The run fails before it changes anything if that Client ID is
+missing or malformed, if `cloudflare.config.ts` does not attach exactly the custom domain in
+`custom-domain.json`, if the main Access application (the one whose AUD tag is `ACCESS_AUD`) does
+not cover the whole custom domain, or if the custom domain is attached to another Worker, so the
+custom domain is never served without Access in front of it. `cf deploy` with no terminal overrides
+another Worker's claim on a hostname, which is why that last check matters. The
 Worker's own 403 fails the run too, because it means Access does not cover the hostname. Access
 answers before the Worker runs, so a green run shows that Access is in front of the route, not that
 the new code serves requests; that takes a signed-in browser. A migration reaches the remote database before the code that needs it, and a
@@ -681,7 +688,8 @@ domain; `provision.yml` reads nothing from the zone. No step lists or prints any
 record of that zone, whose records belong to Terry's mail and other projects.
 
 [`export-check.yml`](.github/workflows/export-check.yml) runs only by a manual dispatch from `main`
-(card #79). With the service token, it requires the JSON export of the served date to be a 200 of
+(card #79), against the custom domain in `custom-domain.json` (card #91), and reads no Cloudflare
+token. With the service token, it requires the JSON export of the served date to be a 200 of
 JSON, the token to be refused on `/api/<date>/flights` by the main Access application, and the token
 to be refused by the Worker's own check on `/api/<date>/flights/export` and on the export with a
 query string, both of which Access lets it through to. It also requires the export with no
