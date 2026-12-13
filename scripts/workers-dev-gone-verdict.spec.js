@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { WORKER_NAME } from './app-hosts.js';
 import {
+	cloudflareErrorCode,
 	GONE_PATHS,
 	isNoWorkerError,
 	isWorkersDevHostOfWorker,
@@ -89,6 +90,24 @@ describe('isNoWorkerError', () => {
 	});
 });
 
+describe('cloudflareErrorCode', () => {
+	it.each([
+		['the plain text', answer(404, 'error code: 1101'), '1101'],
+		['the plain text with a newline', answer(403, 'error code: 1010\n'), '1010'],
+		['the HTML page', NO_WORKER_HTML, '1042'],
+		['no code', answer(404, 'Not found'), null],
+		['the text inside something else', answer(404, 'x error code: 1101'), null],
+		['letters for a code', answer(404, 'error code: abc'), null],
+		[
+			'the span outside an HTML page',
+			answer(404, 'x <span class="cf-error-code">1101</span>'),
+			null
+		]
+	])('reads %s', (_label, result, code) => {
+		expect(cloudflareErrorCode(result)).toBe(code);
+	});
+});
+
 describe('judgeGone', () => {
 	it('passes only error 1042', () => {
 		expect(judgeGone(NO_WORKER, EXPECTED).verdict).toBe('pass');
@@ -120,6 +139,28 @@ describe('judgeGone', () => {
 		['a 401 with no Access header', answer(401, 'nope', 'text/plain')]
 	])('fails %s at once', (_label, result) => {
 		expect(judgeGone(result, EXPECTED).verdict).toBe('fail');
+	});
+
+	it("names Cloudflare's error code in the failure, as text and from its HTML page", () => {
+		expect(judgeGone(answer(404, 'error code: 1101', 'text/plain'), EXPECTED)).toEqual({
+			verdict: 'fail',
+			reason: 'status 404, Cloudflare error 1101, which is not error 1042'
+		});
+		const page = answer(
+			403,
+			'<!DOCTYPE html><title>A page title</title><span class="cf-error-code">1010</span>',
+			'text/html'
+		);
+		const { verdict, reason } = judgeGone(page, EXPECTED);
+		expect(verdict).toBe('fail');
+		expect(reason).toBe('status 403, Cloudflare error 1010, which is not error 1042');
+		expect(reason).not.toContain('A page title');
+	});
+
+	it('names no code when the answer carries none', () => {
+		expect(judgeGone(answer(418, 'error code here'), EXPECTED).reason).toBe(
+			"status 418, which is not Cloudflare's error 1042"
+		);
 	});
 });
 

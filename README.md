@@ -683,17 +683,19 @@ before, reading it back after an update, and to be the one `cloudflare.config.ts
 otherwise, because the Worker accepts only those AUD tags. It never creates an application whose
 AUD tag `cloudflare.config.ts` records (read by `scripts/recorded-auds.js`): such an application
 exists, so a lookup that misses it, such as after a rename by hand, fails the run instead of
-creating a second one with a new tag. It prints both AUD tags, which are not secrets, and checks
+creating a second one with a new tag. Both applications are looked up, and both recorded tags
+required, before anything in Access is written. It prints both AUD tags, which are not secrets, and checks
 with the service token that an export path gets past Access and that `/pace` and a non-export API
 path do not. Last, after its Access writes, it requires the Worker's `workers.dev` hostname, which
 it reads from the Worker's record in the API, to answer requests with no credentials, to `/` and to
 `/api/2000-01-01/flights/export`, with Cloudflare's error 1042, which Cloudflare's edge sends for a
 `workers.dev` hostname that no Worker serves (`scripts/check-workers-dev-gone.js`). A redirect to
-Access or any other answer from Access, or an answer from the Worker, is retried for up to 3
-minutes on each path, because an Access change takes a moment to reach the edge, and then fails;
-any other answer fails at once. That check sends no credentials of any kind. It MUST NOT print the Client ID or the Client
-Secret, which come from the `production` environment's secrets `ACCESS_EXPORT_CLIENT_ID` and
-`ACCESS_EXPORT_CLIENT_SECRET`.
+Access or any other answer from Access, an answer from the Worker, no answer at all, and a status of
+500, 502 to 504, 520 to 524 or 530 without error 1042 are retried for up to 3 minutes on each path,
+because an Access change takes a moment to reach the edge, and then fail; any other answer fails at
+once, naming Cloudflare's error code when it carries one. That check sends no credentials of any
+kind. The workflow MUST NOT print the Client ID or the Client Secret, which come from the
+`production` environment's secrets `ACCESS_EXPORT_CLIENT_ID` and `ACCESS_EXPORT_CLIENT_SECRET`.
 
 The custom domain is set in one place, `custom-domain.json` at the root of the repository, which
 `provision.yml` and `deploy.yml` read with `jq`, and `cloudflare.config.ts` and the scripts read as

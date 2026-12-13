@@ -70,12 +70,24 @@ export function isWorkersDevHostOfWorker(host) {
  * @param {ProbeResult} result
  */
 export function isNoWorkerError(result) {
-	if (result.status < 400 || result.status >= 600) return false;
+	return result.status >= 400 && result.status < 600 && cloudflareErrorCode(result) === '1042';
+}
+
+/**
+ * Cloudflare's error code in the answer, as its digits, when the body is its plain-text error
+ * ("error code: N") or its HTML error page; otherwise null. The code is Cloudflare's, not the app's
+ * data, so a failure line MAY name it, and nothing else from the body.
+ *
+ * @param {ProbeResult} result
+ * @returns {string | null}
+ */
+export function cloudflareErrorCode(result) {
 	const body = result.body.trim();
-	return (
-		body === 'error code: 1042' ||
-		(body.startsWith('<') && /<span class="cf-error-code">1042<\/span>/.test(body))
-	);
+	const text = /^error code: (\d{1,6})$/.exec(body);
+	if (text) return text[1];
+	if (!body.startsWith('<')) return null;
+	const page = /<span class="cf-error-code">(\d{1,6})<\/span>/.exec(body);
+	return page ? page[1] : null;
 }
 
 /**
@@ -157,9 +169,12 @@ export function judgeGone(result, expected) {
 	if (RETRY_STATUSES.has(result.status)) {
 		return { verdict: 'retry', reason: `status ${result.status}` };
 	}
+	const code = cloudflareErrorCode(result);
 	return {
 		verdict: 'fail',
-		reason: `status ${result.status}, which is not Cloudflare's error 1042`
+		reason: code
+			? `status ${result.status}, Cloudflare error ${code}, which is not error 1042`
+			: `status ${result.status}, which is not Cloudflare's error 1042`
 	};
 }
 

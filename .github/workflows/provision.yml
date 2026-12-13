@@ -34,8 +34,10 @@
 #      the custom domain, with the policy attached and Google as the only login. When
 #      cloudflare.config.ts records the application's AUD tag, the application exists, so a lookup
 #      that finds none fails rather than creating a second one, and one found with another AUD tag
-#      fails before anything is written to it; after the write, its AUD tag MUST still be the
-#      recorded one.
+#      fails; after the write, its AUD tag MUST still be the recorded one. Both applications are
+#      looked up, and both recorded AUD tags required, once, after step 2 and before step 5, so a
+#      run that fails on either has written nothing in Access. A tag that is not recorded is logged
+#      as such.
 #   7. Finds the export's Access service token by its Client ID, ACCESS_EXPORT_CLIENT_ID, and
 #      fails unless exactly one token matches. The account holds other projects' tokens too, so the
 #      lookup matches on the Client ID alone, and no other token is printed, changed or used.
@@ -65,15 +67,17 @@
 #      strict service token authentication describes. The check accepts either form of refusal.
 #      scripts/check-export-access.js does this, and prints only paths and status codes.
 #  12. Requires the Worker's workers.dev hostname of step 0 to answer requests with no credentials,
-#      to "/" and to /api/2000-01-01/flights/export, without following redirects, with
-#      Cloudflare's error 1042, which its edge sends for a workers.dev hostname that no Worker
-#      serves (https://developers.cloudflare.com/workers/observability/errors/, checked on
-#      2026-12-13). After steps 6 and 9 no Access application covers that hostname, so neither a
-#      redirect to Access, nor any other answer from Access, nor the Worker's answer may come
-#      back. Access's or the Worker's answer is retried for up to 3 minutes on each path, because
-#      an Access change takes a moment to reach the edge, and then fails; any other answer fails
-#      at once. scripts/check-workers-dev-gone.js does this. It sends no credentials of any kind,
-#      and prints only paths and status codes. It runs after step 11 whether or not that passed.
+#      to "/" and to /api/2000-01-01/flights/export, without following redirects, with Cloudflare's
+#      error 1042, which its edge sends for a workers.dev hostname that no Worker serves
+#      (https://developers.cloudflare.com/workers/observability/errors/, checked on 2026-12-13).
+#      After steps 6 and 9 no Access application covers that hostname, so neither a redirect to
+#      Access, nor any other answer from Access, nor the Worker's answer may come back. Access's or
+#      the Worker's answer, no answer at all, and a status of 500, 502 to 504, 520 to 524 or 530
+#      without error 1042 are retried for up to 3 minutes on each path, because an Access change
+#      takes a moment to reach the edge, and then fail; any other answer fails at once, and its
+#      failure line names Cloudflare's error code when the answer carries one.
+#      scripts/check-workers-dev-gone.js does this. It sends no credentials of any kind, and prints
+#      only paths and status codes. It runs after step 11 whether or not that passed.
 #
 # AUD tags MUST NOT change, because the Worker accepts only the two in cloudflare.config.ts. A PUT
 # keeps the application's id, and Cloudflare's page on validating the Access token says "The AUD
@@ -239,7 +243,9 @@ jobs:
     # Its secrets belong to this environment, which is limited to main. The job MUST name it.
     environment: production
     runs-on: ubuntu-latest
-    # The check in step 11 can take up to 12 minutes, if every path waits out its deadline.
+    # The check in step 11 can take up to 12 minutes, and the check in step 12 about 7 (two paths,
+    # each up to its 3-minute deadline plus a last try of up to 10 seconds), about 19 in all if
+    # every path waits out its deadline.
     timeout-minutes: 30
     # The compare and the check in step 11 run files from this commit, so the job checks it out.
     permissions:
@@ -405,14 +411,19 @@ jobs:
           # exists. A lookup that missed it MUST NOT create another, which would carry a new tag the
           # Worker refuses, and an application found with another tag is not the one the Worker
           # accepts, so neither is written to.
+          # Usage: require_recorded_aud LABEL RECORDED_AUD FOUND_APP_JSON
           require_recorded_aud() {
-            local label=$1 recorded=$2 found
-            [ -n "$recorded" ] || return 0
-            if [ -z "$existing" ]; then
+            local label=$1 recorded=$2 app=$3 found
+            if [ -z "$recorded" ]; then
+              echo "cloudflare.config.ts records no AUD tag for ${label}, so there is none to require."
+              return 0
+            fi
+            if [ -z "$app" ]; then
               fail "No Access application matches ${label} by name, domain or destination, but cloudflare.config.ts records its AUD tag ${recorded}, so it exists under another name or hostname. Nothing was created; find it in the Zero Trust dashboard first."
             fi
-            found=$(jq -r '.aud // empty' <<< "$existing")
-            [ "$found" = "$recorded" ] || fail "The Access application found for ${label} has the AUD tag ${found:-none}, not the one cloudflare.config.ts records, ${recorded}, so it is not the application the Worker accepts. Nothing was written to it."
+            found=$(jq -r '.aud // empty' <<< "$app")
+            [ "$found" = "$recorded" ] || fail "The Access application found for ${label} has the AUD tag ${found:-none}, not the one cloudflare.config.ts records, ${recorded}, so it is not the application the Worker accepts. Nothing was written."
+            echo "The Access application found for ${label} has the AUD tag that cloudflare.config.ts records."
           }
 
           require_same_aud() {
@@ -545,6 +556,30 @@ jobs:
           esac
           echo "::endgroup::"
 
+          echo "::group::Access applications"
+          # Both applications are found here, before anything in Access is written, so that a
+          # recorded AUD tag that neither lookup finds, or that the application found does not have,
+          # fails the run with nothing written. Steps 6 and 9 use what is found here.
+          apps=$(cf GET "/access/apps?per_page=1000")
+          # Found by its name, its domain or any destination it would have, so that it is found
+          # whatever hostnames it covered before, and a second application on this hostname fails the
+          # run instead of being left beside this one.
+          matches=$(jq -c --arg n "$ACCESS_APP_NAME" --argjson hosts "$hosts" '[.[] | select(.name == $n or (.domain as $d | any($hosts[]; . == $d)) or any((.destinations // [])[]; .uri as $u | any($hosts[]; . == $u)))]' <<< "$apps" 2> /dev/null) || fail "The Access application list has an unexpected shape."
+          main_app=$(one_or_none "$matches" "the Access application ${ACCESS_APP_NAME}")
+          # A wildcard path does not cover its parent, so the export and the files under it are two
+          # destinations on the custom domain. The first, the export path, is also the
+          # application's domain.
+          export_suffix="/api/*/export"
+          export_paths=$(jq -c --arg s "$export_suffix" '[.[] | . + $s]' <<< "$hosts")
+          # Found by its name, its domain or any destination it would have, as the main application
+          # is.
+          matches=$(jq -c --arg n "$ACCESS_EXPORT_APP_NAME" --argjson paths "$export_paths" '[$paths[] | ., . + "/*"] as $uris | [(. // [])[] | select(.name == $n or (.domain as $d | any($paths[]; . == $d)) or any((.destinations // [])[]; .uri as $u | any($uris[]; . == $u)))]' <<< "$apps" 2> /dev/null) || fail "The Access application list has an unexpected shape."
+          export_app=$(one_or_none "$matches" "the Access application ${ACCESS_EXPORT_APP_NAME}")
+          unset apps
+          require_recorded_aud "$ACCESS_APP_NAME" "$recorded_aud" "$main_app"
+          require_recorded_aud "$ACCESS_EXPORT_APP_NAME" "$recorded_export_aud" "$export_app"
+          echo "::endgroup::"
+
           echo "::group::Zero Trust organization"
           org_domain=$(cf GET "/access/organizations" | jq -r '(.auth_domain // "") | ascii_downcase')
           [ "$org_domain" = "$team_domain" ] || fail "ACCESS_TEAM_DOMAIN does not match the account's Zero Trust team domain."
@@ -585,12 +620,8 @@ jobs:
           echo "::endgroup::"
 
           echo "::group::Access application"
-          apps=$(cf GET "/access/apps?per_page=1000")
-          # Found by its name, its domain or any destination it would have, so that it is found
-          # whatever hostnames it covered before, and a second application on this hostname fails the
-          # run instead of being left beside this one.
-          matches=$(jq -c --arg n "$ACCESS_APP_NAME" --argjson hosts "$hosts" '[.[] | select(.name == $n or (.domain as $d | any($hosts[]; . == $d)) or any((.destinations // [])[]; .uri as $u | any($hosts[]; . == $u)))]' <<< "$apps" 2> /dev/null) || fail "The Access application list has an unexpected shape."
-          existing=$(one_or_none "$matches" "the Access application ${ACCESS_APP_NAME}")
+          # Found, and its recorded AUD tag required, in the "Access applications" group above.
+          existing=$main_app
           # A PUT replaces the whole application, so every setting is stated here. It keeps the
           # application's id, so its AUD tag stays the same.
           # Google is the only login, and users skip the login picker.
@@ -611,7 +642,6 @@ jobs:
               session_duration: $duration,
               policies: [{id: $policy, precedence: 1}]
             }')
-          require_recorded_aud "$ACCESS_APP_NAME" "$recorded_aud"
           converge apps "$ACCESS_APP_NAME" "$body" "$existing"
           app_action=$action
           aud=$(jq -r '.aud // empty' <<< "$result")
@@ -681,16 +711,8 @@ jobs:
           echo "::endgroup::"
 
           echo "::group::Export Access application"
-          # A wildcard path does not cover its parent, so the export and the files under it are two
-          # destinations on the custom domain. The first, the export path, is also the
-          # application's domain.
-          export_suffix="/api/*/export"
-          export_paths=$(jq -c --arg s "$export_suffix" '[.[] | . + $s]' <<< "$hosts")
-          apps=$(cf GET "/access/apps?per_page=1000")
-          # Found by its name, its domain or any destination it would have, as the main application
-          # is.
-          matches=$(jq -c --arg n "$ACCESS_EXPORT_APP_NAME" --argjson paths "$export_paths" '[$paths[] | ., . + "/*"] as $uris | [(. // [])[] | select(.name == $n or (.domain as $d | any($paths[]; . == $d)) or any((.destinations // [])[]; .uri as $u | any($uris[]; . == $u)))]' <<< "$apps" 2> /dev/null) || fail "The Access application list has an unexpected shape."
-          existing=$(one_or_none "$matches" "the Access application ${ACCESS_EXPORT_APP_NAME}")
+          # Found, and its recorded AUD tag required, in the "Access applications" group above.
+          existing=$export_app
           # A PUT replaces the whole application, so every setting is stated here. The login and the
           # session are the main application's, so that Terry signs in on the export's paths as on
           # every other. Service Auth policies run before Allow policies whatever their precedence.
@@ -712,7 +734,6 @@ jobs:
               session_duration: $duration,
               policies: [{id: $token_policy, precedence: 1}, {id: $email_policy, precedence: 2}]
             }')
-          require_recorded_aud "$ACCESS_EXPORT_APP_NAME" "$recorded_export_aud"
           converge apps "$ACCESS_EXPORT_APP_NAME" "$body" "$existing"
           export_app_action=$action
           export_aud=$(jq -r '.aud // empty' <<< "$result")
