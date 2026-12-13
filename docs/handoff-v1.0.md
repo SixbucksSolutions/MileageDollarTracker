@@ -60,15 +60,15 @@ This section supersedes the two above wherever they differ.
   which Node's fetch always does. Provision's check accepts both, matched narrowly (#72).
 - **Deploy MUST NOT read the export's Client Secret** (architect, 2026-12-13, on #94). It reads the
   Client ID only to check it and upload it as the Worker secret, as it has since #79.
-- **Open:** #95, Terry's demo on his iPhone, the epic's last story, walked one step per turn; and
-  #92, recorded when Cloudflare Registrar lists the domain. Epic #10 moves to Ready For Review when
-  both are there, and the dev lead "MDT v1.0 dev lead (EC2)" is archived then, with Terry's OK.
+- **#95 passed on 2026-12-13** (Terry's iPhone demo) and is in Ready For Review. The dev lead
+  "MDT v1.0 dev lead (EC2)" was archived the same day, with Terry's OK.
+- **Open:** #92, recorded when Cloudflare Registrar lists the domain. Epic #10 moves to Ready For
+  Review then, and its `v1.0` milestone ends when it leaves In Progress.
 - **Deferred:** #90's footer shows no warning when the newest backup's name is dated more than 5
   minutes in the future, which the restore drill fails on.
 - **Status reaches Terry's phone through swimcoach** from 2026-12-13 (AGENTS.md, "Status on Terry's
-  phone"). `scripts/milestones.json` lists `v1.0`; T01 to T03 were never milestones, and T04's was
-  stopped when #94 reached Ready For Review. A `v1.0-T05` milestone, for #95, is added when Terry
-  starts it.
+  phone"). `scripts/milestones.json` lists `v1.0`; T01 to T03 were never milestones, and T04's and
+  T05's were stopped when their stories reached Ready For Review.
 
 ## Where things stand
 
