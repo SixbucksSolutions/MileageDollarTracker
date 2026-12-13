@@ -63,7 +63,8 @@ This section supersedes the two above wherever they differ.
 - **#95 passed on 2026-12-13** (Terry's iPhone demo) and is in Ready For Review. The dev lead
   "MDT v1.0 dev lead (EC2)" was archived the same day, with Terry's OK.
 - **#92 is done:** Cloudflare Registrar lists sixbuckssolutions.com as Active (2026-12-13). Every
-  v1.0 story is in Ready For Review, and so is epic #10, which waits for Terry's approval. Its
+  v1.0 story is in Ready For Review, and so is epic #10. **Terry approved v1.0 on 2026-12-13** and
+  moved the epic and its stories to Completed. Its
   `v1.0` milestone was stopped when it left In Progress, so `milestones.json` lists none.
 - **Deferred:** #90's footer shows no warning when the newest backup's name is dated more than 5
   minutes in the future, which the restore drill fails on.
