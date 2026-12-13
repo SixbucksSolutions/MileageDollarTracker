@@ -616,25 +616,21 @@ Every push to `main`, and a manual dispatch of the Deploy workflow from `main`, 
 `production` environment's secret of that name and attaches the custom domain in
 `custom-domain.json` to the Worker as a Workers Custom Domain, not a route, and turns the Worker's
 `workers.dev` route and preview URLs off, as `cloudflare.config.ts` sets them (card #94). It then
-checks that the API shows the `workers.dev` route and preview URLs off, that the custom domain is
-attached to the Worker, that the custom domain, the JSON export's path included, answers a request
-with no Access login by redirecting to Access, and that a request to the Worker's former
-`workers.dev` hostname no longer reaches the Worker (`scripts/check-workers-dev-off.js`). Access
-redirects a request with no login to its login on any hostname it covers, whether or not a Worker
-is behind it, so that redirect proves nothing about the Worker. The check therefore sends the
-export's service token to an export path on the API date 2000-01-01, which the app never serves and
-where Access lets the token through, and passes only on Cloudflare's error 1042, which its edge
-sends for a `workers.dev` hostname that no Worker serves and which the Worker's code never sends.
-The Worker's own answer there fails the run, and so does an answer from Access, which would prove
-nothing. The run fails before it changes anything if that Client ID or the Client Secret
-`ACCESS_EXPORT_CLIENT_SECRET` is missing or malformed, if `custom-domain.json` does not say the domain is attached or
+checks, through the API, that the `workers.dev` route and preview URLs are off (both `enabled` and
+`previews_enabled` present and false on the Worker's subdomain endpoint), that the custom domain is
+attached to the Worker, and that the custom domain, the JSON export's path included, answers a
+request with no Access login by redirecting to Access. Deploy sends no request to the
+`workers.dev` hostname: while Access still covers it, a request with no login there gets Access's
+redirect whether or not a Worker is behind it, so it would prove nothing. Card #94's second pull
+request adds that proof to Provision, by a request with no login, once Access no longer covers that
+hostname. The run fails before it changes anything if that Client ID is missing or malformed, if `custom-domain.json` does not say the domain is attached or
 `cloudflare.config.ts` does not attach exactly that domain, if the main Access application (the one
 whose AUD tag is `ACCESS_AUD`) does not cover the whole custom domain or has a policy that is not
 Allow or has an Everyone rule, or if the custom domain is attached to another Worker, so the custom
 domain is never served without Access in front of it. `cf deploy` with no terminal overrides
 another Worker's claim on a hostname, which is why that last check matters. The checks after the
 deploy only read, so they run even when the deploy fails partway, and a red run still shows
-whether the custom domain answers through Access and the `workers.dev` hostname is off. The
+whether the custom domain answers through Access and the `workers.dev` route is off. The
 Worker's own 403 fails the run too, because it means Access does not cover the hostname. Access
 answers before the Worker runs, so a green run shows that Access is in front of the route, not that
 the new code serves requests; that takes a signed-in browser. A migration reaches the remote database before the code that needs it, and a

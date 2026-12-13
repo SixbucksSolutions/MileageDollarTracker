@@ -9,10 +9,9 @@
 #   2. The "deploy" job, only after the checks pass:
 #      a. Builds with "cf build", which runs "vite build" and writes .cloudflare/output/v1, and
 #         checks that the dev bypass is not in that build. It then requires the production
-#         environment's secrets ACCESS_EXPORT_CLIENT_ID (card #79) and ACCESS_EXPORT_CLIENT_SECRET
-#         (card #94) to be set and well formed, without printing either. None of these needs the
-#         token, and all run before anything changes, so a failure leaves the remote database
-#         alone.
+#         environment's secret ACCESS_EXPORT_CLIENT_ID to be set and well formed, without printing
+#         it (card #79). None of these needs the token, and all run before anything changes, so a
+#         failure leaves the remote database alone.
 #      b. (Removed in card #94: the lookup of the account's workers.dev subdomain, which only built
 #         the workers.dev hostname.)
 #      c. Requires the main Access application, the one whose AUD tag is ACCESS_AUD in
@@ -45,11 +44,15 @@
 #         and cf deploy sends both to the Worker's subdomain endpoint (POST
 #         /workers/scripts/<name>/subdomain with enabled and previews_enabled false, as cf 1.0.0's
 #         code does on every deploy), so the Worker's workers.dev route is off (card #94).
-#      g. Reads the Worker back from the API and requires its workers.dev route and its preview
-#         URLs to be off, so that the Worker is served on the custom domain alone, which Access
-#         covers. It takes the Worker's former workers.dev hostname from the same record, whose
-#         "url" names it whether or not the route is on, or, if the record leaves "url" out, from
-#         the account's workers.dev subdomain, as cf does.
+#      g. Reads the Worker's workers.dev settings back from the subdomain endpoint that cf deploy
+#         writes (GET /workers/scripts/<name>/subdomain), and requires "enabled" and
+#         "previews_enabled" both to be present and false, so that the Worker is served on the
+#         custom domain alone, which Access covers, and on no workers.dev or preview hostname. A
+#         missing key fails the run. This step proves the route off from Cloudflare's state alone:
+#         Deploy sends no request to the workers.dev hostname. While Access still covers that
+#         hostname, a request with no login there gets Access's redirect whether or not a Worker
+#         is behind it, so it would prove nothing. Provision checks by a request, once Access no
+#         longer covers the hostname (card #94).
 #      h. Requires the custom domain to be attached to the Worker, once, enabled and with
 #         previews off, by the Workers custom domains API, asked for that one hostname.
 #      i. Requires the custom domain to answer requests with no Access login, to "/", to another
@@ -57,37 +60,24 @@
 #         domain (scripts/check-deploy-access.js). The export path answers to the export's own
 #         Access application. The run fails otherwise, including on the Worker's own 403, which
 #         means Access does not cover the hostname.
-#      j. Requires a request to the Worker's former workers.dev hostname not to reach the Worker
-#         (scripts/check-workers-dev-off.js). Only Cloudflare's error 1042, which its edge sends
-#         for a workers.dev hostname that no Worker serves, shows that. Access answers a request
-#         with no login on any hostname it covers before anything behind it runs, so its redirect
-#         to the login says nothing about the Worker either way, and the step says so when it
-#         gets one. The decisive request carries the export's service token, on an export path of
-#         the API date 2000-01-01, which the app never serves: while the export's Access
-#         application covers the workers.dev hostname, Access lets the token through on that path
-#         to whatever serves the hostname, and once no application covers it, nothing stops it.
-#         Only error 1042 passes it. The Worker's own answer means the route is still on, and is
-#         retried for a few minutes in case the change has not reached the edge, then fails; an
-#         answer from Access fails too, because it would prove nothing.
-#      Steps g to j only read, so they also run after a deploy that failed partway, to show
-#      whether the custom domain still answers through Access and the workers.dev hostname is
-#      still off. They do not run when an earlier failure skipped the deploy. No step after the
-#      deploy changes anything.
+#      Steps g, h and i only read, so they also run after a deploy that failed partway, to show
+#      whether the custom domain still answers through Access and the workers.dev route is still
+#      off. They do not run when an earlier failure skipped the deploy. No step after the deploy
+#      changes anything.
 #
-# A pass in g to j shows that the custom domain is live with Access in front of it, and that the
-# workers.dev hostname no longer reaches the Worker, both by the API and by a request. Access
-# answers before the Worker runs, so i alone does not show that the new code serves requests; that
-# needs a signed-in browser.
+# A pass in g, h and i shows that the custom domain is live with Access in front of it, and that
+# Cloudflare's state has the Worker's workers.dev route and preview URLs off. Access answers
+# before the Worker runs, so i alone does not show that the new code serves requests; that needs a
+# signed-in browser.
 #
 # The cf commands and flags were checked on 2026-12-09 against cf 1.0.0's --help and
-# https://developers.cloudflare.com/cf/ci/, /cf/projects/ and /d1/reference/migrations/, and the
-# API path in step g against https://developers.cloudflare.com/api/resources/workers/ (Get
-# Worker). The Worker's subdomain fields in step g were checked on 2026-12-13 against
-# https://developers.cloudflare.com/api/resources/workers/subresources/beta/subresources/workers/methods/get/,
-# which gives "enabled" a default of false and says "url" is present whenever the account has a
-# workers.dev subdomain, whether or not the route is on, and error 1042 in step j against
-# https://developers.cloudflare.com/workers/observability/errors/. The "domains" setting of cloudflare.config.ts was checked on 2026-12-13 against cf
-# 1.0.0's types, and the API paths of steps c and h against Cloudflare's API reference, under
+# https://developers.cloudflare.com/cf/ci/, /cf/projects/ and /d1/reference/migrations/. The
+# subdomain endpoint of step g was checked on 2026-12-13 against
+# https://developers.cloudflare.com/api/resources/workers/subresources/scripts/subresources/subdomain/methods/get/,
+# whose result is an object with the booleans "enabled" and "previews_enabled". The page marks the
+# endpoint deprecated; cf 1.0.0 still writes it on every deploy. The "domains" setting of
+# cloudflare.config.ts was checked on 2026-12-13 against cf 1.0.0's types, and the API paths of
+# steps c and h against Cloudflare's API reference, under
 # https://developers.cloudflare.com/api/resources/: zero-trust/subresources/access/subresources/
 # applications/methods/list/ and workers/subresources/domains/methods/list/. cf reads
 # CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID, and in CI (CI=true) a prompt takes its default
@@ -110,11 +100,6 @@
 #                                  because cf deploy prints a text binding's value, cut short, in
 #                                  its list of bindings, and a cut value escapes GitHub's masking;
 #                                  it prints a secret as "(hidden)". It MUST NOT be printed.
-#   secrets.ACCESS_EXPORT_CLIENT_SECRET
-#                                  Secret of the "production" environment. The service token's
-#                                  Client Secret. Only step j reads it, through env, to send the
-#                                  token to the Worker's former workers.dev hostname, which only
-#                                  this account can serve (card #94). It MUST NOT be printed.
 #
 # The deploy job names "environment: production", so that GitHub gives the token only to a run
 # from main. The "if" check below is a second guard, not the boundary: a branch carries its own
@@ -131,11 +116,10 @@
 #   - Two deploys MUST NOT run at once, and a deploy MUST NOT be cancelled partway through.
 #   - The deploy MUST NOT run unless the main Access application covers the custom domain, so that
 #     the custom domain is never served without Access in front of it.
-#   - The Worker's workers.dev route and preview URLs MUST stay off, because Access covers the
-#     custom domain alone once card #94 is done, and step j MUST NOT pass on an answer from Access,
-#     which proves nothing about the Worker.
-#   - The export's Client Secret MUST reach only step j and the check before anything changes,
-#     through env, and MUST NOT be printed.
+#   - The Worker's workers.dev route and preview URLs MUST stay off (card #94), because Access
+#     covers neither once card #94 is done.
+#   - It MUST NOT send any request to the Worker's workers.dev hostname, and MUST NOT read the
+#     export's Client Secret.
 #   - No step MAY list, look up or print any DNS record, or any hostname of the zone
 #     sixbuckssolutions.com but the custom domain, whose other records belong to Terry's mail and
 #     other projects.
@@ -184,8 +168,7 @@ jobs:
     environment: production
     runs-on: ubuntu-latest
     # The Access check of step i can take up to 5 minutes when it waits out its deadline, as a new
-    # custom domain's certificate can make it, and the check of step j up to 3 minutes on each of
-    # its two requests.
+    # custom domain's certificate can make it.
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
@@ -205,23 +188,17 @@ jobs:
       - name: Check the dev bypass is not in the build
         run: node scripts/check-no-dev-bypass.js
 
-      # Before anything changes, so that a missing Client ID or Client Secret fails the run with the
-      # remote database untouched. The values are tested, never printed: credentialsProblem's
-      # messages name the secrets, never their values.
-      - name: Check the export token's Client ID and Client Secret are set
+      # Before anything changes, so that a missing Client ID fails the run with the remote database
+      # untouched. The value is tested, never printed.
+      - name: Check the export token's Client ID is set
         env:
           ACCESS_EXPORT_CLIENT_ID: ${{ secrets.ACCESS_EXPORT_CLIENT_ID }}
-          ACCESS_EXPORT_CLIENT_SECRET: ${{ secrets.ACCESS_EXPORT_CLIENT_SECRET }}
         run: |
-          node --input-type=module -e "
-            import { credentialsProblem } from './scripts/export-check-verdict.js';
-            const problem = credentialsProblem(process.env.ACCESS_EXPORT_CLIENT_ID ?? '', process.env.ACCESS_EXPORT_CLIENT_SECRET ?? '');
-            if (problem !== null) {
-              console.log(problem);
-              process.exit(1);
-            }
-            console.log('ACCESS_EXPORT_CLIENT_ID and ACCESS_EXPORT_CLIENT_SECRET are set and well formed.');
-          "
+          if [[ ! ${ACCESS_EXPORT_CLIENT_ID:-} =~ ^[A-Za-z0-9._-]{1,256}$ ]]; then
+            echo "ACCESS_EXPORT_CLIENT_ID, a secret of the production environment, is missing or is not a single Client ID."
+            exit 1
+          fi
+          echo "ACCESS_EXPORT_CLIENT_ID is set and well formed."
 
       # Step c of the header. Read-only, and before anything changes, so that a custom domain that
       # Access does not cover is never attached. Neither list is printed: the Access applications
@@ -342,11 +319,10 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           ACCESS_EXPORT_CLIENT_ID: ${{ secrets.ACCESS_EXPORT_CLIENT_ID }}
 
-      # Step g of the header.
+      # Step g of the header. Cloudflare's state alone: no request goes to the workers.dev hostname.
       - name: Check the Worker's workers.dev route and preview URLs are off
-        id: workers_dev
         # Read-only, so it also runs after a deploy that failed partway, to show whether the
-        # workers.dev hostname is still off. It does not run when the deploy was skipped.
+        # workers.dev route is still off. It does not run when the deploy was skipped.
         if: ${{ !cancelled() && steps.deploy.outcome != 'skipped' }}
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -355,33 +331,20 @@ jobs:
           set -euo pipefail
           name=$(node -e "import('./cloudflare.config.ts').then((m) => console.log(m.default.worker.name))")
           [[ $name =~ ^[a-z0-9][a-z0-9-]*$ ]] || { echo "The Worker name in cloudflare.config.ts is malformed."; exit 1; }
-          worker=$(scripts/cloudflare-api-get.sh "/workers/workers/${name}")
-          # Cloudflare's API reference gives "enabled" a default of false; "previews_enabled" has
-          # no stated default, and an absent one counts as off, as cf counts it.
+          settings=$(scripts/cloudflare-api-get.sh "/workers/scripts/${name}/subdomain")
+          # Both keys MUST be present and the boolean false: a missing key fails, rather than
+          # counting as a default.
           if ! jq -e '
-            (.subdomain | type) == "object"
-            and (.subdomain.enabled // false) == false
-            and (.subdomain.previews_enabled // false) == false
-          ' <<< "$worker" > /dev/null 2>&1; then
+            type == "object"
+            and has("enabled") and .enabled == false
+            and has("previews_enabled") and .previews_enabled == false
+          ' <<< "$settings" > /dev/null 2>&1; then
             echo "The Worker's workers.dev settings are not as expected:"
-            jq -c '{enabled: .subdomain.enabled?, previews_enabled: .subdomain.previews_enabled?}' <<< "$worker"
-            echo "Expected the workers.dev route off and preview URLs off, as cloudflare.config.ts sets them."
+            jq -c 'if type == "object" then {enabled, previews_enabled} else "not an object" end' <<< "$settings" 2> /dev/null || echo "An answer that is not JSON."
+            echo "Expected \"enabled\" and \"previews_enabled\" both present and false, as cloudflare.config.ts sets them."
             exit 1
           fi
-          echo "By Cloudflare's API, the Worker's workers.dev route is off and its preview URLs are off."
-          # The hostname the Worker would serve on if the route were on. Step j sends requests there.
-          url=$(jq -r '.subdomain.url // empty' <<< "$worker")
-          if [ -n "$url" ]; then
-            host=${url#https://}
-            host=${host%/}
-          else
-            subdomain=$(scripts/cloudflare-api-get.sh /workers/subdomain | jq -r '.subdomain // empty')
-            [[ $subdomain =~ ^[a-z0-9][a-z0-9-]*$ ]] || { echo "The Worker's record names no workers.dev URL, and the account's workers.dev subdomain is empty or malformed."; exit 1; }
-            host="${name}.${subdomain}.workers.dev"
-          fi
-          [[ $host =~ ^${name}\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.workers\.dev$ ]] || { echo "The Worker's workers.dev URL in the API response is not ${name}.<subdomain>.workers.dev."; exit 1; }
-          echo "host=${host}" >> "$GITHUB_OUTPUT"
-          echo "The Worker's former workers.dev hostname is ${host}."
+          echo "By Cloudflare's API, the Worker's workers.dev route is off (enabled false) and its preview URLs are off (previews_enabled false)."
 
       # Step h of the header. Only the custom domain's own record is asked for, and the answer is
       # not printed. Cloudflare's API reference lists "enabled" (default true) and
@@ -422,15 +385,3 @@ jobs:
         env:
           CUSTOM_HOST: ${{ steps.custom_domain.outputs.host }}
         run: node scripts/check-deploy-access.js "$CUSTOM_HOST"
-
-      # Step j of the header. The Client ID and Secret reach the script only through env, and
-      # GitHub masks both. The script prints only paths, statuses and which check passed.
-      - name: Check a request to the workers.dev hostname no longer reaches the Worker
-        # Read-only, so it also runs after a deploy that failed partway. It does not run when the
-        # deploy was skipped.
-        if: ${{ !cancelled() && steps.deploy.outcome != 'skipped' }}
-        env:
-          ACCESS_EXPORT_CLIENT_ID: ${{ secrets.ACCESS_EXPORT_CLIENT_ID }}
-          ACCESS_EXPORT_CLIENT_SECRET: ${{ secrets.ACCESS_EXPORT_CLIENT_SECRET }}
-          WORKERS_DEV_HOST: ${{ steps.workers_dev.outputs.host }}
-        run: node scripts/check-workers-dev-off.js "$WORKERS_DEV_HOST"

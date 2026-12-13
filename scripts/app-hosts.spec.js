@@ -139,12 +139,7 @@ describe('the scripts that send requests to the app', () => {
 		['check-export.js', ['example.com']],
 		['check-export.js', [OWN]],
 		['check-export.js', [OTHER_ACCOUNT]],
-		['check-export.js', [SUBDOMAIN]],
-		['check-workers-dev-off.js', [CUSTOM_DOMAIN]],
-		['check-workers-dev-off.js', [OTHER_WORKER]],
-		['check-workers-dev-off.js', ['example.com']],
-		['check-workers-dev-off.js', [OWN, OWN]],
-		['check-workers-dev-off.js', []]
+		['check-export.js', [SUBDOMAIN]]
 	])('%s refuses %j before it sends anything', (script, args) => {
 		const result = run(script, args);
 		expect(result.status).toBe(1);

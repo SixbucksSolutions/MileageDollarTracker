@@ -10,9 +10,7 @@
 //
 // The custom domain is the app's only hostname: the Worker's workers.dev route is off (card #94).
 // A script that sends a request to the app MUST send it only to a hostname that isAppHost accepts,
-// so that the export's service token never leaves the app's own hostname. The one exception is
-// scripts/check-workers-dev-off.js, which sends requests to the Worker's former workers.dev
-// hostname to show that they no longer reach the Worker, and checks that hostname itself.
+// so that the export's service token never leaves the app's own hostname.
 //
 // WORKER_NAME is the Worker's name. scripts/app-hosts.spec.js requires it to match
 // cloudflare.config.ts and provision.yml. This module does not read cloudflare.config.ts, because

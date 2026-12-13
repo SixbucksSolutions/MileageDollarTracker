@@ -84,7 +84,7 @@ function accessRefusal(result, { mainAud, exportAud }) {
  * @param {Expected} expected
  * @returns {{ by: 'main' | 'export' | 'another' | 'login', reason: string } | null}
  */
-export function refusedByAccess(result, expected) {
+function refusedByAccess(result, expected) {
 	if (isAccessLogin(result, expected)) {
 		return { by: 'login', reason: `status ${result.status}, a redirect to the Access login` };
 	}
@@ -104,7 +104,7 @@ export function refusedByAccess(result, expected) {
  * @param {ProbeResult} result
  * @returns {string | null} How the Worker answered, or null if it did not.
  */
-export function workerAnswer(result) {
+function workerAnswer(result) {
 	const type = (result.contentType ?? '').toLowerCase();
 	if (result.status === 403 && result.body === 'Forbidden' && type.startsWith('text/plain')) {
 		return "status 403 from the Worker's own token check";
