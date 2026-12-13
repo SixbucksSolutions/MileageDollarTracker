@@ -1,14 +1,18 @@
 // What the browser's clients share about the API's answers: sending a request, telling what an
 // answer means, and the messages for the answers that every resource treats alike. The flight,
-// activity and import clients each keep only what is particular to their resource.
+// activity and import clients each keep only what is particular to their resource. The pages' loads
+// read through `readJson`, which classifies answers exactly as the writes do.
 //
 // RFC 2119 keywords; the capitals are load-bearing.
 //
 // - Every answer MUST be classified here, by `classifyAnswer`, and nowhere else, so that a rule
 //   about an answer, such as how a 404 is read, is changed in one place.
-// - A function here takes the `fetch` to use and never throws: a network failure is a result.
+// - A function here takes the `fetch` to use. Every one but `readJson` never throws: a network
+//   failure is a result. `readJson` throws only SvelteKit's `error`, which a `load` MUST let
+//   through, so that SvelteKit shows the message on the error page.
 // - This file MUST stay usable from both the client and the server, so it MUST NOT import anything
 //   from `src/lib/server/`.
+import { error } from '@sveltejs/kit';
 import { UNSERVED_VERSION_TYPE } from './api.ts';
 
 /** The part of `fetch` the clients use, so that a test can pass a fake one. */
@@ -232,4 +236,91 @@ export async function write<F extends string>(
 	}
 	const message = failureMessage(answer, response.status, options.messages.tooLarge);
 	return { status: 'failed', message };
+}
+
+/** The messages of a read that the writes do not share, because a read changes nothing. */
+export const READ_MESSAGES = {
+	network:
+		'Could not reach the server. Check the connection, then reload the page, which also signs you in again if the sign-in has ended.',
+	signedOut: 'The sign-in has ended. Reload the page to sign in again.'
+} as const;
+
+/** What `readJson` needs from its caller besides the path. */
+export interface ReadOptions<T> {
+	/**
+	 * The message for a 404 that is not the unserved-version problem, such as "Flight not found."
+	 * for a read of one row. Leave it out for a path that always exists, such as a collection, and a
+	 * 404 then means the app has the wrong address.
+	 */
+	notFound?: string;
+	/**
+	 * Checks the parsed body and returns it as the type the page needs. It MAY throw when the body
+	 * is not that type, and the read then fails with the unexpected-answer message. Without it, the
+	 * body is returned as `T` unchecked.
+	 */
+	parse?: (body: unknown) => T;
+}
+
+/**
+ * The status the error page gets for a read that got an answer and failed: the answer's own when it
+ * is an error status, 401 for a redirect the browser did not follow, and 502 for any other answer,
+ * such as a 200 that is not JSON. A read that got no answer gets 503.
+ */
+function readErrorStatus(response: Response): number {
+	if (response.type === 'opaqueredirect') return 401;
+	if (response.status >= 400 && response.status <= 599) return response.status;
+	return 502;
+}
+
+/**
+ * Reads one resource of the API for a page's universal `load`, and returns its body.
+ *
+ * Call it with the `fetch` that SvelteKit gives the `load`, and a path built by a function in
+ * `api.ts`, such as `readJson(fetch, flightsPath())`. It sends a `GET` that follows no redirect, as
+ * the writes do. A 200 of `application/json` that parses is the data, run through `parse` when one
+ * is given. Every other outcome throws SvelteKit's `error`, which the root `+error.svelte` shows:
+ *
+ * - A 404 whose problem `type` is `UNSERVED_VERSION_TYPE` gives "This app was updated. Reload the
+ *   page and try again."
+ * - Any other 404 gives `options.notFound`, so a load of one row turns a missing row into its own
+ *   message, such as `readJson(fetch, flightPath(id), { notFound: 'Flight not found.' })`. Without
+ *   it, a 404 means the app has the wrong address.
+ * - A redirect, which is how an expired Access sign-in answers, a 401 and a 403 say to reload the
+ *   page to sign in again.
+ * - A network failure, a 5xx, a 200 that is not JSON or does not parse, and any other answer each
+ *   give their message, worded as `failureMessage` words it for a write.
+ *
+ * A caller MUST NOT catch what it throws, or the failure would not reach the page.
+ */
+export async function readJson<T = unknown>(
+	fetchFn: ApiFetch,
+	path: string,
+	options: ReadOptions<T> = {}
+): Promise<T> {
+	const response = await sendRequest(fetchFn, path, {
+		method: 'GET',
+		headers: { accept: 'application/json' },
+		redirect: REDIRECT
+	});
+	if (response === null) error(503, READ_MESSAGES.network);
+	const status = readErrorStatus(response);
+	const answer = await classifyAnswer(response, 200);
+	if (answer.kind === 'success') {
+		let body: unknown;
+		try {
+			body = await response.json();
+		} catch {
+			error(502, API_MESSAGES.unexpected(response.status));
+		}
+		if (options.parse === undefined) return body as T;
+		try {
+			return options.parse(body);
+		} catch {
+			error(502, API_MESSAGES.unexpected(response.status));
+		}
+	}
+	if (answer.kind === 'signedOut') error(status, READ_MESSAGES.signedOut);
+	if (answer.kind === 'badRequest') error(status, API_MESSAGES.badRequest(answer.problem?.detail));
+	if (answer.kind === 'notFound') error(status, options.notFound ?? API_MESSAGES.notServed);
+	error(status, failureMessage(answer, response.status, API_MESSAGES.unexpected(413)));
 }

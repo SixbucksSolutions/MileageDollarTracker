@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
+import { isHttpError } from '@sveltejs/kit';
 import {
 	API_MESSAGES,
+	READ_MESSAGES,
 	classifyAnswer,
 	failureMessage,
 	fieldErrorsOf,
+	readJson,
 	readProblem,
 	sendRequest,
 	write
@@ -201,5 +204,173 @@ describe('fieldErrorsOf', () => {
 	it('keeps non-empty string messages of known fields', () => {
 		expect(fieldErrorsOf({ a: 'x', b: 'y', c: '' }, new Set(['a', 'c']))).toEqual({ a: 'x' });
 		expect(fieldErrorsOf(undefined, new Set(['a']))).toEqual({});
+	});
+});
+
+describe('readJson', () => {
+	/** A fake `fetch` that answers every request with `response`, and records what it was sent. */
+	function answering(response: Response) {
+		const calls: { path: string; init: RequestInit | undefined }[] = [];
+		const fetchFn = (path: string, init?: RequestInit) => {
+			calls.push({ path, init });
+			return Promise.resolve(response);
+		};
+		return { fetchFn, calls };
+	}
+
+	/** Runs a read that MUST fail, and returns the status and message of SvelteKit's error. */
+	async function failure(
+		response: Response | null,
+		options: Parameters<typeof readJson>[2] = {}
+	): Promise<{ status: number; message: string }> {
+		const fetchFn =
+			response === null
+				? () => Promise.reject(new TypeError('Failed to fetch'))
+				: () => Promise.resolve(response);
+		try {
+			await readJson(fetchFn, '/x', options);
+		} catch (thrown) {
+			if (!isHttpError(thrown)) throw thrown;
+			return { status: thrown.status, message: thrown.body.message };
+		}
+		throw new Error('The read did not fail.');
+	}
+
+	it('sends a GET for JSON that follows no redirect, to the path it is given', async () => {
+		const { fetchFn, calls } = answering(json(200, []));
+		await readJson(fetchFn, '/api/fictional/flights');
+		expect(calls).toHaveLength(1);
+		expect(calls[0]?.path).toBe('/api/fictional/flights');
+		expect(calls[0]?.init).toMatchObject({
+			method: 'GET',
+			redirect: 'manual',
+			headers: { accept: 'application/json' }
+		});
+	});
+
+	it('returns the body of a 200 of JSON', async () => {
+		const body = { flights: [{ origin: 'SFO', destination: 'ORD', departureDate: '2099-01-01' }] };
+		const response = new Response(JSON.stringify(body), {
+			status: 200,
+			headers: { 'content-type': 'application/json; charset=utf-8' }
+		});
+		expect(await readJson(answering(response).fetchFn, '/x')).toEqual(body);
+	});
+
+	it('returns what parse makes of the body', async () => {
+		const parse = (body: unknown) => (body as { count: number }).count * 2;
+		expect(await readJson(answering(json(200, { count: 2 })).fetchFn, '/x', { parse })).toBe(4);
+	});
+
+	it('fails with the unexpected-answer message when parse throws', async () => {
+		const parse = () => {
+			throw new Error('Not a flight list');
+		};
+		expect(await failure(json(200, {}), { parse })).toEqual({
+			status: 502,
+			message: API_MESSAGES.unexpected(200)
+		});
+	});
+
+	it('checks the media type before parsing, and refuses a 200 that is not JSON', async () => {
+		const html = new Response('<html>', { status: 200, headers: { 'content-type': 'text/html' } });
+		expect(await failure(html)).toEqual({ status: 502, message: API_MESSAGES.unexpected(200) });
+		const none = new Response('[]', { status: 200 });
+		expect(await failure(none)).toEqual({ status: 502, message: API_MESSAGES.unexpected(200) });
+	});
+
+	it('refuses a 200 of JSON whose body does not parse', async () => {
+		const broken = new Response('{', {
+			status: 200,
+			headers: { 'content-type': 'application/json' }
+		});
+		expect(await failure(broken)).toEqual({ status: 502, message: API_MESSAGES.unexpected(200) });
+	});
+
+	it('refuses a 200 that a followed redirect led to', async () => {
+		const redirected = json(200, []);
+		Object.defineProperty(redirected, 'redirected', { value: true });
+		expect(await failure(redirected)).toEqual({
+			status: 502,
+			message: API_MESSAGES.unexpected(200)
+		});
+	});
+
+	it('says to reload the page to sign in again on a redirect, a 401 or a 403', async () => {
+		const opaque = new Response(null, { status: 200 });
+		Object.defineProperty(opaque, 'type', { value: 'opaqueredirect' });
+		Object.defineProperty(opaque, 'status', { value: 0 });
+		expect(await failure(opaque)).toEqual({ status: 401, message: READ_MESSAGES.signedOut });
+		expect(await failure(new Response(null, { status: 401 }))).toEqual({
+			status: 401,
+			message: READ_MESSAGES.signedOut
+		});
+		expect(await failure(new Response(null, { status: 403 }))).toEqual({
+			status: 403,
+			message: READ_MESSAGES.signedOut
+		});
+		expect(READ_MESSAGES.signedOut).toContain('Reload the page to sign in again.');
+	});
+
+	it("gives a 404 the caller's message", async () => {
+		const missing = problem(404, { type: 'about:blank', title: 'Not Found' });
+		expect(await failure(missing, { notFound: 'Flight not found.' })).toEqual({
+			status: 404,
+			message: 'Flight not found.'
+		});
+	});
+
+	it('reads a 404 with no message from the caller as the wrong address', async () => {
+		expect(await failure(new Response('', { status: 404 }))).toEqual({
+			status: 404,
+			message: API_MESSAGES.notServed
+		});
+	});
+
+	it('says the app was updated on a 404 for an unserved version, even with a message for a 404', async () => {
+		const retired = problem(404, { type: UNSERVED_VERSION_TYPE });
+		expect(await failure(retired, { notFound: 'Flight not found.' })).toEqual({
+			status: 404,
+			message: 'This app was updated. Reload the page and try again.'
+		});
+	});
+
+	it('says the server could not be reached when fetch throws', async () => {
+		expect(await failure(null)).toEqual({ status: 503, message: READ_MESSAGES.network });
+	});
+
+	it('words a 5xx, a 400 and any other answer', async () => {
+		expect(await failure(new Response(null, { status: 500 }))).toEqual({
+			status: 500,
+			message: API_MESSAGES.serverError
+		});
+		expect(await failure(new Response(null, { status: 503 }))).toEqual({
+			status: 503,
+			message: API_MESSAGES.serverError
+		});
+		expect(await failure(problem(400, { detail: 'Fictional detail' }))).toEqual({
+			status: 400,
+			message: 'The server refused the request: Fictional detail'
+		});
+		expect(await failure(new Response(null, { status: 418 }))).toEqual({
+			status: 418,
+			message: API_MESSAGES.unexpected(418)
+		});
+		expect(await failure(new Response(null, { status: 413 }))).toEqual({
+			status: 413,
+			message: API_MESSAGES.unexpected(413)
+		});
+		expect(await failure(problem(409, {}))).toEqual({
+			status: 409,
+			message: API_MESSAGES.unexpected(409)
+		});
+		expect(await failure(new Response(null, { status: 415 }))).toEqual({
+			status: 415,
+			message: API_MESSAGES.notAccepted
+		});
+		expect(await failure(new Response(null, { status: 204 }))).toEqual({
+			status: 502,
+			message: API_MESSAGES.unexpected(204)
+		});
 	});
 });
