@@ -40,6 +40,36 @@ and #89 to #95 hold the work. This section supersedes the rest of the file where
 - **The token needs Zone, Zone, Read and Zone, Workers Routes, Edit** on sixbuckssolutions.com
   alone, which Terry adds in #89 without changing its value.
 
+## v1.0 state, 2026-12-13
+
+This section supersedes the two above wherever they differ.
+
+- **Done and in Ready For Review:** #89 (Terry moved the zone and gave the token its zone
+  permissions), #82 (PR #66), #90 (PR #65), #91 (PRs #67 and #68), #93 (Terry signed in on the new
+  domain; his step 3 was OBE, because he has no unattended export script) and #94 (PRs #70, #71 and
+  #72). The dev lead's epic report is on #10.
+- **The app is served on `statustracker.sixbuckssolutions.com` alone.** The `workers.dev` route is
+  off (`workersDev: false`), and both Access applications cover the custom domain alone, with
+  their AUD tags unchanged. Deploy checks the route through Cloudflare's API and sends nothing to
+  `workers.dev`. Provision refuses to write unless the route is off, never creates an Access
+  application whose AUD tag `cloudflare.config.ts` records, and checks the old hostname with a
+  request that carries no credentials.
+- **Cloudflare answers the old hostname in two forms, depending on compression** (found
+  2026-12-13): the text `error code: 1042` to a client that sends no Accept-Encoding, such as curl,
+  and its HTML workers.dev page "There is nothing here yet" to one that accepts gzip, br or zstd,
+  which Node's fetch always does. Provision's check accepts both, matched narrowly (#72).
+- **Deploy MUST NOT read the export's Client Secret** (architect, 2026-12-13, on #94). It reads the
+  Client ID only to check it and upload it as the Worker secret, as it has since #79.
+- **Open:** #95, Terry's demo on his iPhone, the epic's last story, walked one step per turn; and
+  #92, recorded when Cloudflare Registrar lists the domain. Epic #10 moves to Ready For Review when
+  both are there, and the dev lead "MDT v1.0 dev lead (EC2)" is archived then, with Terry's OK.
+- **Deferred:** #90's footer shows no warning when the newest backup's name is dated more than 5
+  minutes in the future, which the restore drill fails on.
+- **Status reaches Terry's phone through swimcoach** from 2026-12-13 (AGENTS.md, "Status on Terry's
+  phone"). `scripts/milestones.json` lists `v1.0`; T01 to T03 were never milestones, and T04's was
+  stopped when #94 reached Ready For Review. A `v1.0-T05` milestone, for #95, is added when Terry
+  starts it.
+
 ## Where things stand
 
 - **v0.01 to v0.08 are approved and in Completed.** Terry approved v0.08, epic #9 with #62, #71
