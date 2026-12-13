@@ -182,8 +182,8 @@ SvelteKit. Static files and prerendered pages are served before that check, as t
 section says. The configuration carries the remote D1 database's id and the Access application's
 AUD tag, and every push to `main` migrates the remote database and deploys the Worker, behind
 Access, to <https://statustracker.sixbuckssolutions.com>, its custom domain (card #91) and its only
-address: its `workers.dev` route is off (card #94). The Worker's own cron backs up every table to a private R2
-bucket once a day, as "Backups" in the Development section says.
+address: its `workers.dev` route is off (card #94). The Worker's own cron backs up every table to a
+private R2 bucket once a day, as "Backups" in the Development section says.
 
 The airport table (card #41) is committed as `src/lib/airports-data.ts`: 4,134 airports worldwide with an IATA
 code and scheduled service, from OurAirports' public-domain data, and `src/lib/airports.ts` looks a
@@ -620,10 +620,11 @@ checks, through the API, that the `workers.dev` route and preview URLs are off (
 `previews_enabled` present and false on the Worker's subdomain endpoint), that the custom domain is
 attached to the Worker, and that the custom domain, the JSON export's path included, answers a
 request with no Access login by redirecting to Access. Deploy sends no request to the
-`workers.dev` hostname: while Access still covers it, a request with no login there gets Access's
-redirect whether or not a Worker is behind it, so it would prove nothing. Card #94's second pull
-request adds that proof to Provision, by a request with no login, once Access no longer covers that
-hostname. The run fails before it changes anything if that Client ID is missing or malformed, if `custom-domain.json` does not say the domain is attached or
+`workers.dev` hostname: a Deploy can run before Provision has taken Access off that hostname, and
+then a request with no login gets Access's redirect whether or not a Worker is behind it, so it
+would prove nothing. Provision gives that proof by a request with no credentials, after its Access
+writes. The run fails before it changes anything if that Client ID is missing or malformed, if
+`custom-domain.json` does not say the domain is attached or
 `cloudflare.config.ts` does not attach exactly that domain, if the main Access application (the one
 whose AUD tag is `ACCESS_AUD`) does not cover the whole custom domain or has a policy that is not
 Allow or has an Everyone rule, or if the custom domain is attached to another Worker, so the custom
@@ -633,16 +634,19 @@ deploy only read, so they run even when the deploy fails partway, and a red run 
 whether the custom domain answers through Access and the `workers.dev` route is off. The
 Worker's own 403 fails the run too, because it means Access does not cover the hostname. Access
 answers before the Worker runs, so a green run shows that Access is in front of the route, not that
-the new code serves requests; that takes a signed-in browser. A migration reaches the remote database before the code that needs it, and a
-deploy can fail after it, so every migration MUST keep working with the code already deployed. Two
+the new code serves requests; that takes a signed-in browser. A migration reaches the remote
+database before the code that needs it, and a deploy can fail after it, so every migration MUST keep working with the code already deployed. Two
 deploys never run at once, and none is cancelled once it starts.
 
 The Cloudflare resources themselves come from
 [`provision.yml`](.github/workflows/provision.yml), which runs only by a manual dispatch from
-`main` and is safe to run again. It finds or creates the D1 database, the reusable Access policy
-that allows Terry's email, and the main self-hosted Access application, which covers the whole of
-the custom domain `statustracker.sixbuckssolutions.com` (card #91) alone, with Google as its only
-login. Card #94 turned the Worker's `workers.dev` route off before Access stopped covering that
+`main` and is safe to run again. Before it writes anything, it requires the Worker's `workers.dev`
+route and preview URLs to be off, by the same subdomain endpoint that Deploy checks, with both keys
+present and false; otherwise it fails, writing nothing, and says to run Deploy from `main` first,
+because it takes Access off that hostname (card #94). It finds or creates the D1 database, the
+reusable Access policy that allows Terry's email, and the main self-hosted Access application,
+which covers the whole of the custom domain `statustracker.sixbuckssolutions.com` (card #91) alone,
+with Google as its only login. Card #94 turned the Worker's `workers.dev` route off before Access stopped covering that
 hostname, so that it was never served without Access in front of it. For the export
 (v0.08, card #76) it also finds the Access service token whose Client ID is the `production`
 environment's secret `ACCESS_EXPORT_CLIENT_ID`, and fails unless exactly one token matches. It then
@@ -675,10 +679,19 @@ does not send, such as CORS headers, is not compared, so it is left as it is unl
 differs, in which case the PUT resets it to Cloudflare's default. A path override on a destination,
 which would make that path public, counts as a difference, and the run fails if one remains after
 its write. After each application's write, the run requires its AUD tag to be the one it had
-before, reading it back after an update, and fails otherwise, because the Worker accepts only the
-AUD tags in `cloudflare.config.ts`. It prints both AUD tags,
-which are not secrets, and checks with the service token that an export path gets past Access and
-that `/pace` and a non-export API path do not. It MUST NOT print the Client ID or the Client
+before, reading it back after an update, and to be the one `cloudflare.config.ts` records, and fails
+otherwise, because the Worker accepts only those AUD tags. It never creates an application whose
+AUD tag `cloudflare.config.ts` records (read by `scripts/recorded-auds.js`): such an application
+exists, so a lookup that misses it, such as after a rename by hand, fails the run instead of
+creating a second one with a new tag. It prints both AUD tags, which are not secrets, and checks
+with the service token that an export path gets past Access and that `/pace` and a non-export API
+path do not. Last, after its Access writes, it requires the Worker's `workers.dev` hostname, which
+it reads from the Worker's record in the API, to answer requests with no credentials, to `/` and to
+`/api/2000-01-01/flights/export`, with Cloudflare's error 1042, which Cloudflare's edge sends for a
+`workers.dev` hostname that no Worker serves (`scripts/check-workers-dev-gone.js`). A redirect to
+Access or any other answer from Access, or an answer from the Worker, is retried for up to 3
+minutes on each path, because an Access change takes a moment to reach the edge, and then fails;
+any other answer fails at once. That check sends no credentials of any kind. It MUST NOT print the Client ID or the Client
 Secret, which come from the `production` environment's secrets `ACCESS_EXPORT_CLIENT_ID` and
 `ACCESS_EXPORT_CLIENT_SECRET`.
 

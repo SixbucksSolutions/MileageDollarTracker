@@ -1,0 +1,210 @@
+// Judges the answers that the Worker's workers.dev hostname gives to requests with no credentials,
+// once its route is off and no Access application covers it (card #94), and runs those checks in
+// order. scripts/check-workers-dev-gone.js uses it; scripts/workers-dev-gone-verdict.spec.js tests
+// it.
+//
+// RFC 2119 keywords; the capitals are load-bearing.
+//
+// Cloudflare's list of Workers errors (https://developers.cloudflare.com/workers/observability/errors/,
+// checked on 2026-12-13) says error 1042 is "also returned for a workers.dev URL with no Worker
+// serving it, such as a Worker with its workers.dev route disabled". That answer comes from
+// Cloudflare's edge, and the Worker's code never sends it (scripts/workers-dev-gone-verdict.spec.js
+// checks src/ for it). With no Access application in front of the hostname, it is the only answer
+// that passes.
+//
+// - Only Cloudflare's error 1042 passes: the plain text "error code: 1042", or Cloudflare's HTML
+//   error page with that code, on a 4xx or 5xx status.
+// - Access's answer (a redirect to the team domain, or a 401 or 403 that names an application in
+//   its Cf-Access-Aud header) means Access still covers the hostname, and the Worker's answer (its
+//   403 refusal, its API's 404 or the app's page) means the route is still on. Both are retried
+//   until the deadline, because Access changes take a moment to reach the edge, and then fail.
+// - No answer and a 5xx are retried the same way. Any other answer fails at once.
+// - Nothing here sends credentials or prints a response body.
+
+import { WORKER_NAME } from './app-hosts.js';
+import { PAGE_MARKS } from './deploy-access-verdict.js';
+
+/**
+ * The paths requested, with no credentials: the root, and an export path on the API date
+ * 2000-01-01, which the app never serves, where the export's Access application used to be.
+ */
+export const GONE_PATHS = ['/', '/api/2000-01-01/flights/export'];
+
+/** Answers that Cloudflare's edge can give for a moment. */
+const RETRY_STATUSES = new Set([500, 502, 503, 504, 520, 521, 522, 523, 524, 530]);
+
+const AUD_PATTERN = /^[0-9a-f]{64}$/;
+
+/**
+ * @typedef {{
+ *   status: number,
+ *   location: string | null,
+ *   contentType?: string | null,
+ *   accessAud?: string | null,
+ *   body: string,
+ *   error?: string
+ * }} ProbeResult
+ *   One answer; status 0 means the request itself failed, and accessAud is the Cf-Access-Aud header.
+ * @typedef {{ origin: string, teamDomain: string }} Expected
+ * @typedef {{ verdict: 'pass' | 'fail' | 'retry', reason: string }} Verdict
+ */
+
+/**
+ * Whether the hostname is exactly this Worker's workers.dev hostname on some account's workers.dev
+ * subdomain: "mileage-dollar-tracker.<one label>.workers.dev".
+ *
+ * @param {string} host
+ */
+export function isWorkersDevHostOfWorker(host) {
+	const prefix = `${WORKER_NAME}.`;
+	const suffix = '.workers.dev';
+	if (!host.startsWith(prefix) || !host.endsWith(suffix)) return false;
+	const label = host.slice(prefix.length, host.length - suffix.length);
+	return /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label);
+}
+
+/**
+ * Whether the answer is Cloudflare's error 1042, which its edge sends for a workers.dev hostname
+ * that no Worker serves.
+ *
+ * @param {ProbeResult} result
+ */
+export function isNoWorkerError(result) {
+	if (result.status < 400 || result.status >= 600) return false;
+	const body = result.body.trim();
+	return (
+		body === 'error code: 1042' ||
+		(body.startsWith('<') && /<span class="cf-error-code">1042<\/span>/.test(body))
+	);
+}
+
+/**
+ * Describes Access's answer, or returns null if the answer is not Access's.
+ *
+ * @param {ProbeResult} result
+ * @param {Expected} expected
+ * @returns {string | null}
+ */
+function accessAnswer(result, { origin, teamDomain }) {
+	if (result.status >= 300 && result.status < 400) {
+		try {
+			const url = new URL(result.location ?? '', origin);
+			if (url.protocol === 'https:' && url.host === teamDomain.toLowerCase()) {
+				return `status ${result.status}, a redirect to the Access login`;
+			}
+		} catch {
+			// An unreadable Location is not Access's.
+		}
+		return null;
+	}
+	if (
+		(result.status === 401 || result.status === 403) &&
+		AUD_PATTERN.test((result.accessAud ?? '').trim().toLowerCase())
+	) {
+		return `status ${result.status} from Access`;
+	}
+	return null;
+}
+
+/**
+ * Describes the Worker's answer, or returns null if the answer is not the Worker's.
+ *
+ * @param {ProbeResult} result
+ * @returns {string | null}
+ */
+function workerAnswer(result) {
+	const type = (result.contentType ?? '').toLowerCase();
+	if (PAGE_MARKS.some((mark) => result.body.includes(mark))) {
+		return `status ${result.status} with the app's page`;
+	}
+	if (result.status === 403 && result.body === 'Forbidden' && type.startsWith('text/plain')) {
+		return "status 403 from the Worker's own token check";
+	}
+	if (result.status === 404 && type.startsWith('application/problem+json')) {
+		return "status 404 from the Worker's API";
+	}
+	return null;
+}
+
+/**
+ * Judges one answer to a request with no credentials.
+ *
+ * @param {ProbeResult} result
+ * @param {Expected} expected
+ * @returns {Verdict}
+ */
+export function judgeGone(result, expected) {
+	if (isNoWorkerError(result)) {
+		return {
+			verdict: 'pass',
+			reason: `status ${result.status}, Cloudflare's error 1042, which its edge sends for a workers.dev hostname that no Worker serves, with no Access in front`
+		};
+	}
+	const worker = workerAnswer(result);
+	if (worker) {
+		return { verdict: 'retry', reason: `${worker}, so the request still reaches the Worker` };
+	}
+	if (result.status >= 200 && result.status < 300) {
+		return { verdict: 'fail', reason: `status ${result.status}, which only the Worker could send` };
+	}
+	const access = accessAnswer(result, expected);
+	if (access) {
+		return { verdict: 'retry', reason: `${access}, so Access still covers this hostname` };
+	}
+	if (result.status === 0) {
+		return { verdict: 'retry', reason: `no answer (${result.error ?? 'unknown error'})` };
+	}
+	if (RETRY_STATUSES.has(result.status)) {
+		return { verdict: 'retry', reason: `status ${result.status}` };
+	}
+	return {
+		verdict: 'fail',
+		reason: `status ${result.status}, which is not Cloudflare's error 1042`
+	};
+}
+
+/**
+ * Runs the request to each path in turn, retrying one when its verdict says so until deadlineMs
+ * has passed since its first try. Returns true when every path passed.
+ *
+ * @param {{
+ *   probe: (path: string) => Promise<ProbeResult>,
+ *   expected: Expected,
+ *   deadlineMs: number,
+ *   retryDelayMs: number,
+ *   now?: () => number,
+ *   sleep?: (ms: number) => Promise<void>,
+ *   log?: (line: string) => void,
+ *   error?: (line: string) => void
+ * }} options
+ */
+export async function runGoneChecks({
+	probe,
+	expected,
+	deadlineMs,
+	retryDelayMs,
+	now = Date.now,
+	sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+	log = console.log,
+	error = console.error
+}) {
+	let passed = true;
+	for (const path of GONE_PATHS) {
+		const started = now();
+		for (;;) {
+			const { verdict, reason } = judgeGone(await probe(path), expected);
+			if (verdict === 'pass') {
+				log(`Passed: GET ${path} with no credentials got ${reason}.`);
+				break;
+			}
+			if (verdict === 'fail' || now() - started > deadlineMs) {
+				error(`::error::Failed: GET ${path} with no credentials got ${reason}.`);
+				passed = false;
+				break;
+			}
+			log(`GET ${path} with no credentials got ${reason}; trying again.`);
+			await sleep(retryDelayMs);
+		}
+	}
+	return passed;
+}
