@@ -1,13 +1,11 @@
-// Checks that one of the deployed Worker's hostnames answers through Cloudflare Access.
+// Checks that the deployed Worker's hostname answers through Cloudflare Access.
 //
 // RFC 2119 keywords; the capitals are load-bearing.
 //
-// Usage: node scripts/check-deploy-access.js <hostname> <workers.dev subdomain>
+// Usage: node scripts/check-deploy-access.js <hostname>
 //
-// The hostname MUST be the custom domain in custom-domain.json, or exactly this Worker's
-// workers.dev hostname, "mileage-dollar-tracker.<subdomain>.workers.dev", on the account whose
-// workers.dev subdomain is given (scripts/app-hosts.js). Any other hostname is refused before a
-// request.
+// The hostname MUST be the custom domain in custom-domain.json (scripts/app-hosts.js). Any other
+// hostname, the Worker's former workers.dev hostname included, is refused before a request.
 //
 // It sends requests with no Access cookie or token to "/", to one other path and to the JSON
 // export of the served API date, without following redirects. The export answers to its own Access
@@ -18,7 +16,7 @@
 // reached the Worker, so Access does not cover the hostname; it is retried until the deadline in
 // case Access lags a new route, and then fails. A 404, a listed 5xx or no answer is retried the
 // same way, because a new Worker's route can take a minute to go live; any other answer fails at
-// once. .github/workflows/deploy.yml runs this after a deploy, once for each hostname, and
+// once. .github/workflows/deploy.yml runs this after a deploy, and
 // scripts/deploy-access-verdict.js holds the rules for each answer.
 import { exportPath } from '../src/lib/api.ts';
 import { WORKER_NAME, isAppHost } from './app-hosts.js';
@@ -34,10 +32,9 @@ const RETRY_DELAY_MS = 5_000;
 const USER_AGENT = 'mileage-dollar-tracker-deploy-check/1';
 
 const USAGE =
-	"Usage: node scripts/check-deploy-access.js <hostname> <workers.dev subdomain>, where the hostname is the custom domain or this Worker's workers.dev hostname on that subdomain";
+	'Usage: node scripts/check-deploy-access.js <hostname>, where the hostname is the custom domain in custom-domain.json';
 const host = process.argv[2] ?? '';
-const subdomain = process.argv[3] ?? '';
-if (!isAppHost(host, subdomain)) {
+if (process.argv.length !== 3 || !isAppHost(host)) {
 	console.error(USAGE);
 	process.exit(1);
 }

@@ -181,8 +181,8 @@ and the latest backup's date at the foot of every page, and the Worker checks th
 SvelteKit. Static files and prerendered pages are served before that check, as the Development
 section says. The configuration carries the remote D1 database's id and the Access application's
 AUD tag, and every push to `main` migrates the remote database and deploys the Worker, behind
-Access, to <https://statustracker.sixbuckssolutions.com>, its custom domain (card #91), and to its
-`workers.dev` URL, which stays on until Terry has signed in on the custom domain (card #94). The Worker's own cron backs up every table to a private R2
+Access, to <https://statustracker.sixbuckssolutions.com>, its custom domain (card #91) and its only
+address: its `workers.dev` route is off (card #94). The Worker's own cron backs up every table to a private R2
 bucket once a day, as "Backups" in the Development section says.
 
 The airport table (card #41) is committed as `src/lib/airports-data.ts`: 4,134 airports worldwide with an IATA
@@ -614,18 +614,27 @@ Every push to `main`, and a manual dispatch of the Deploy workflow from `main`, 
 `cf build`, applies the migrations to the remote D1 database, deploys that build with
 `cf deploy --prebuilt`, which also uploads the Worker secret `ACCESS_EXPORT_CLIENT_ID` from the
 `production` environment's secret of that name and attaches the custom domain in
-`custom-domain.json` to the Worker as a Workers Custom Domain, not a route. It then checks that the
-Worker's `workers.dev` route is on with preview URLs off, that the custom domain is attached to the
-Worker, and that both hostnames, the JSON export's path included, answer a request with no Access
-login by redirecting to Access. The run fails before it changes anything if that Client ID is
-missing or malformed, if `custom-domain.json` does not say the domain is attached or
+`custom-domain.json` to the Worker as a Workers Custom Domain, not a route, and turns the Worker's
+`workers.dev` route and preview URLs off, as `cloudflare.config.ts` sets them (card #94). It then
+checks that the API shows the `workers.dev` route and preview URLs off, that the custom domain is
+attached to the Worker, that the custom domain, the JSON export's path included, answers a request
+with no Access login by redirecting to Access, and that a request to the Worker's former
+`workers.dev` hostname no longer reaches the Worker (`scripts/check-workers-dev-off.js`). Access
+redirects a request with no login to its login on any hostname it covers, whether or not a Worker
+is behind it, so that redirect proves nothing about the Worker. The check therefore sends the
+export's service token to an export path on the API date 2000-01-01, which the app never serves and
+where Access lets the token through, and passes only on Cloudflare's error 1042, which its edge
+sends for a `workers.dev` hostname that no Worker serves and which the Worker's code never sends.
+The Worker's own answer there fails the run, and so does an answer from Access, which would prove
+nothing. The run fails before it changes anything if that Client ID or the Client Secret
+`ACCESS_EXPORT_CLIENT_SECRET` is missing or malformed, if `custom-domain.json` does not say the domain is attached or
 `cloudflare.config.ts` does not attach exactly that domain, if the main Access application (the one
 whose AUD tag is `ACCESS_AUD`) does not cover the whole custom domain or has a policy that is not
 Allow or has an Everyone rule, or if the custom domain is attached to another Worker, so the custom
 domain is never served without Access in front of it. `cf deploy` with no terminal overrides
 another Worker's claim on a hostname, which is why that last check matters. The checks after the
 deploy only read, so they run even when the deploy fails partway, and a red run still shows
-whether both hostnames answer through Access. The
+whether the custom domain answers through Access and the `workers.dev` hostname is off. The
 Worker's own 403 fails the run too, because it means Access does not cover the hostname. Access
 answers before the Worker runs, so a green run shows that Access is in front of the route, not that
 the new code serves requests; that takes a signed-in browser. A migration reaches the remote database before the code that needs it, and a
@@ -636,8 +645,10 @@ The Cloudflare resources themselves come from
 [`provision.yml`](.github/workflows/provision.yml), which runs only by a manual dispatch from
 `main` and is safe to run again. It finds or creates the D1 database, the reusable Access policy
 that allows Terry's email, and the main self-hosted Access application, which covers two whole
-hostnames, the Worker's `workers.dev` hostname and the custom domain
-`statustracker.sixbuckssolutions.com` (card #91), with Google as its only login. For the export
+hostnames, the Worker's former `workers.dev` hostname and the custom domain
+`statustracker.sixbuckssolutions.com` (card #91), with Google as its only login. The `workers.dev`
+route is off, and Access stops covering its hostname in card #94's second pull request, so that the
+hostname was never served without Access in front of it. For the export
 (v0.08, card #76) it also finds the Access service token whose Client ID is the `production`
 environment's secret `ACCESS_EXPORT_CLIENT_ID`, and fails unless exactly one token matches. It then
 keeps a second reusable policy, Service Auth for that token alone, and a second self-hosted
@@ -680,18 +691,12 @@ The custom domain is set in one place, `custom-domain.json` at the root of the r
 `provision.yml` and `deploy.yml` read with `jq`, and `cloudflare.config.ts` and the scripts read as
 JSON (the scripts through `scripts/app-hosts.js`); it MUST NOT be written into any other code or
 configuration, and a spec fails if it is. Its `attached` says whether `cloudflare.config.ts`
-attaches the custom domain to the Worker. The service token checks run on the `workers.dev`
-hostname, and on the custom domain whenever the Workers custom domains API (`GET /workers/domains`,
-asked for that one hostname) says it is attached to the Worker and enabled. While `attached` is
-false and the API says the domain is not attached, the custom domain may have no DNS record and no
-Worker behind it, so the run says plainly, in its log, a notice and the job summary, that it skips
-the custom domain's checks and why. Once `attached` is true, a custom domain that the API does not
-show attached and enabled fails the run, so a domain detached by hand cannot pass as a skipped
-check. It never skips because of a DNS or connection failure, and a failed call, an answer of an
-unexpected shape, or the custom domain attached to another Worker fails the run before any Access
-setting changes. `scripts/check-export-access.js` sends the service token only to the custom domain
-or to exactly `mileage-dollar-tracker.<subdomain>.workers.dev`, where the subdomain is the account's
-`workers.dev` subdomain that the API gives, and refuses any other hostname. For the custom domain,
+attaches the custom domain to the Worker. Provision's service token checks run on the custom domain
+alone, and the Workers custom domains API (`GET /workers/domains`, asked for that one hostname) MUST
+say it is attached to the Worker and enabled: a custom domain detached or disabled by hand, a failed
+call, an answer of an unexpected shape, or the custom domain attached to another Worker fails the
+run before any Access setting changes. `scripts/check-export-access.js` sends the service token only
+to the custom domain, and refuses any other hostname. For the custom domain,
 Terry gave the Cloudflare token Zone > Zone > Read and Zone > Workers Routes > Edit on the zone
 `sixbuckssolutions.com` alone (card #89), which the deploy needs to attach the domain;
 `provision.yml` reads nothing from the zone but the custom domain's own Workers custom domain

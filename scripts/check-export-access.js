@@ -3,21 +3,20 @@
 //
 // RFC 2119 keywords; the capitals are load-bearing.
 //
-// Usage: node scripts/check-export-access.js <hostname> <workers.dev subdomain> <Access team domain>
-//          <main AUD tag> <export AUD tag>
+// Usage: node scripts/check-export-access.js <hostname> <Access team domain> <main AUD tag>
+//          <export AUD tag>
 //
-// The hostname MUST be the custom domain in custom-domain.json, or exactly this Worker's
-// workers.dev hostname, "mileage-dollar-tracker.<subdomain>.workers.dev", on the account whose
-// workers.dev subdomain is given (scripts/app-hosts.js). Any other hostname is refused before a
-// request, so that the service token is never sent anywhere else.
+// The hostname MUST be the custom domain in custom-domain.json (scripts/app-hosts.js). Any other
+// hostname, the Worker's former workers.dev hostname included, is refused before a request, so
+// that the service token is never sent anywhere else.
 //
 // It reads ACCESS_EXPORT_CLIENT_ID and ACCESS_EXPORT_CLIENT_SECRET from the environment and sends
 // them as Access's service token headers, without following redirects. A request to an export path
 // MUST get past Access, and a request to /pace or to a non-export API path MUST be refused by the
 // main Access application. scripts/export-access-verdict.js holds the rules for each answer and the
 // paths. Neither AUD tag is a secret.
-// .github/workflows/provision.yml runs this once for each hostname it checks, after it provisions
-// the export's Access application.
+// .github/workflows/provision.yml runs this on the custom domain, after it provisions the export's
+// Access application.
 //
 // It MUST NOT print the Client ID, the Client Secret, a request header or a response body. It
 // prints only each path, its status and which check passed or failed.
@@ -35,11 +34,12 @@ const AUD_PATTERN = /^[0-9a-f]{64}$/;
 // Cloudflare's workers.dev docs say some default library User-Agents get error 1010.
 const USER_AGENT = 'mileage-dollar-tracker-export-access-check/1';
 
-const [host, subdomain, teamDomain, mainAud, exportAud] = process.argv.slice(2);
+const args = process.argv.slice(2);
+const [host, teamDomain, mainAud, exportAud] = args;
 if (
+	args.length !== 4 ||
 	!host ||
-	!subdomain ||
-	!isAppHost(host, subdomain) ||
+	!isAppHost(host) ||
 	!teamDomain ||
 	!TEAM_DOMAIN_PATTERN.test(teamDomain) ||
 	!mainAud ||
@@ -49,7 +49,7 @@ if (
 	mainAud === exportAud
 ) {
 	console.error(
-		"Usage: node scripts/check-export-access.js <hostname> <workers.dev subdomain> <Access team domain> <main AUD tag> <export AUD tag>, where the hostname is the custom domain or this Worker's workers.dev hostname on that subdomain"
+		'Usage: node scripts/check-export-access.js <hostname> <Access team domain> <main AUD tag> <export AUD tag>, where the hostname is the custom domain in custom-domain.json'
 	);
 	process.exit(1);
 }

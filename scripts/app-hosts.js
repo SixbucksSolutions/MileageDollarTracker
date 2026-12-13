@@ -1,4 +1,4 @@
-// The hostnames the app is served on, for the scripts that send requests to it.
+// The hostname the app is served on, for the scripts that send requests to it.
 //
 // RFC 2119 keywords; the capitals are load-bearing.
 //
@@ -6,18 +6,17 @@
 // .github/workflows/provision.yml and deploy.yml read with jq, and cloudflare.config.ts and the
 // scripts read as JSON. It is not a secret. It MUST NOT be written anywhere else in code or
 // configuration, so that a change of domain is a change of that one file. The file's "attached"
-// says whether cloudflare.config.ts attaches the custom domain to the Worker; Provision fails when
-// it is true and the API says the domain is not attached.
+// says whether cloudflare.config.ts attaches the custom domain to the Worker.
 //
-// The workers.dev hostname is not set anywhere: it is "<Worker name>.<subdomain>.workers.dev",
-// where the subdomain is the account's, which the API gives, and the Worker name is WORKER_NAME
-// below. scripts/app-hosts.spec.js requires WORKER_NAME to match cloudflare.config.ts and
-// provision.yml. This module does not read cloudflare.config.ts, because Provision runs the
-// scripts without installing the packages that file imports.
-//
+// The custom domain is the app's only hostname: the Worker's workers.dev route is off (card #94).
 // A script that sends a request to the app MUST send it only to a hostname that isAppHost accepts,
-// given the account's workers.dev subdomain, so that the export's service token never leaves the
-// app's own hostnames.
+// so that the export's service token never leaves the app's own hostname. The one exception is
+// scripts/check-workers-dev-off.js, which sends requests to the Worker's former workers.dev
+// hostname to show that they no longer reach the Worker, and checks that hostname itself.
+//
+// WORKER_NAME is the Worker's name. scripts/app-hosts.spec.js requires it to match
+// cloudflare.config.ts and provision.yml. This module does not read cloudflare.config.ts, because
+// Provision runs the scripts without installing the packages that file imports.
 import file from '../custom-domain.json' with { type: 'json' };
 
 /** The Worker's name, as cloudflare.config.ts sets it. */
@@ -25,9 +24,6 @@ export const WORKER_NAME = 'mileage-dollar-tracker';
 
 /** A DNS hostname in lower case, with at least two labels and no trailing dot. */
 const HOSTNAME_PATTERN = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
-
-/** An account's workers.dev subdomain, a single label. */
-const SUBDOMAIN_PATTERN = /^[a-z0-9][a-z0-9-]*$/;
 
 /**
  * Checks the parsed contents of custom-domain.json and returns its hostname and whether
@@ -69,23 +65,10 @@ export const CUSTOM_DOMAIN = parsed.hostname;
 export const CUSTOM_DOMAIN_ATTACHED = parsed.attached;
 
 /**
- * The Worker's workers.dev hostname on the account whose workers.dev subdomain this is, or null if
- * the subdomain is not a single lower-case label.
- *
- * @param {string} subdomain
- * @returns {string | null}
- */
-export function workersDevHost(subdomain) {
-	return SUBDOMAIN_PATTERN.test(subdomain) ? `${WORKER_NAME}.${subdomain}.workers.dev` : null;
-}
-
-/**
- * Whether the hostname is one the app is served on: the custom domain, or exactly this Worker's
- * workers.dev hostname on the account whose workers.dev subdomain is given.
+ * Whether the hostname is the one the app is served on, the custom domain.
  *
  * @param {string} host
- * @param {string} subdomain The account's workers.dev subdomain, from the API.
  */
-export function isAppHost(host, subdomain) {
-	return host === CUSTOM_DOMAIN || (host !== '' && host === workersDevHost(subdomain));
+export function isAppHost(host) {
+	return host === CUSTOM_DOMAIN;
 }

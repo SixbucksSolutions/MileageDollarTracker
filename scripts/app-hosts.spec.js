@@ -11,8 +11,7 @@ import {
 	CUSTOM_DOMAIN_ATTACHED,
 	WORKER_NAME,
 	customDomainOf,
-	isAppHost,
-	workersDevHost
+	isAppHost
 } from './app-hosts.js';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -67,7 +66,9 @@ describe('custom-domain.json', () => {
 	it('matches what cloudflare.config.ts attaches', async () => {
 		const { default: config } = await import('../cloudflare.config.ts');
 		expect(config.worker.domains).toEqual(CUSTOM_DOMAIN_ATTACHED ? [CUSTOM_DOMAIN] : []);
-		expect(config.worker.workersDev).toBe(true);
+		// The workers.dev route is off (card #94), and preview URLs stay off.
+		expect(config.worker.workersDev).toBe(false);
+		expect(config.worker.previewUrls).toBe(false);
 	});
 });
 
@@ -83,18 +84,13 @@ describe('WORKER_NAME', () => {
 });
 
 describe('isAppHost', () => {
-	it("accepts the custom domain and this Worker's workers.dev hostname on the account", () => {
-		expect(isAppHost(CUSTOM_DOMAIN, SUBDOMAIN)).toBe(true);
-		expect(isAppHost(`${WORKER_NAME}.${SUBDOMAIN}.workers.dev`, SUBDOMAIN)).toBe(true);
-		expect(workersDevHost(SUBDOMAIN)).toBe(`${WORKER_NAME}.${SUBDOMAIN}.workers.dev`);
+	it('accepts the custom domain', () => {
+		expect(isAppHost(CUSTOM_DOMAIN)).toBe(true);
 	});
 
 	it.each([
-		["another account with this Worker's name", `${WORKER_NAME}.another-account.workers.dev`],
-		['another Worker on this account', `another-worker.${SUBDOMAIN}.workers.dev`],
-		["a name that only starts with the Worker's", `${WORKER_NAME}-x.${SUBDOMAIN}.workers.dev`],
-		["the account's subdomain alone", `${SUBDOMAIN}.workers.dev`],
-		['an extra label', `x.${WORKER_NAME}.${SUBDOMAIN}.workers.dev`],
+		["this Worker's former workers.dev hostname", `${WORKER_NAME}.${SUBDOMAIN}.workers.dev`],
+		['another Worker on workers.dev', `another-worker.${SUBDOMAIN}.workers.dev`],
 		['another domain', 'example.com'],
 		['a subdomain of the custom domain', `evil.${CUSTOM_DOMAIN}`],
 		["a domain under the custom domain's name", `${CUSTOM_DOMAIN}.example.com`],
@@ -102,17 +98,8 @@ describe('isAppHost', () => {
 		['workers.dev', 'workers.dev'],
 		['nothing', '']
 	])('refuses %s', (_label, host) => {
-		expect(isAppHost(host, SUBDOMAIN)).toBe(false);
+		expect(isAppHost(host)).toBe(false);
 	});
-
-	it.each(['', 'Example', 'a.b', 'a/b'])(
-		'refuses every workers.dev hostname when the subdomain is %j',
-		(subdomain) => {
-			expect(workersDevHost(subdomain)).toBe(null);
-			expect(isAppHost(`${WORKER_NAME}.${subdomain}.workers.dev`, subdomain)).toBe(false);
-			expect(isAppHost(CUSTOM_DOMAIN, subdomain)).toBe(true);
-		}
-	);
 });
 
 describe('the scripts that send requests to the app', () => {
@@ -138,20 +125,26 @@ describe('the scripts that send requests to the app', () => {
 	const OTHER_WORKER = `another-worker.${SUBDOMAIN}.workers.dev`;
 
 	it.each([
-		['check-export-access.js', ['example.com', SUBDOMAIN, ...AUDS]],
-		['check-export-access.js', [`evil.${CUSTOM_DOMAIN}`, SUBDOMAIN, ...AUDS]],
-		['check-export-access.js', [OTHER_ACCOUNT, SUBDOMAIN, ...AUDS]],
-		['check-export-access.js', [OTHER_WORKER, SUBDOMAIN, ...AUDS]],
+		['check-export-access.js', ['example.com', ...AUDS]],
+		['check-export-access.js', [`evil.${CUSTOM_DOMAIN}`, ...AUDS]],
 		['check-export-access.js', [OWN, ...AUDS]],
-		['check-deploy-access.js', ['example.com', SUBDOMAIN]],
-		['check-deploy-access.js', [OTHER_ACCOUNT, SUBDOMAIN]],
-		['check-deploy-access.js', [OTHER_WORKER, SUBDOMAIN]],
+		['check-export-access.js', [OTHER_WORKER, ...AUDS]],
+		['check-export-access.js', [CUSTOM_DOMAIN, SUBDOMAIN, ...AUDS]],
+		['check-export-access.js', [CUSTOM_DOMAIN, ...AUDS.slice(1)]],
+		['check-deploy-access.js', ['example.com']],
 		['check-deploy-access.js', [OWN]],
-		['check-deploy-access.js', [SUBDOMAIN]],
+		['check-deploy-access.js', [OTHER_WORKER]],
+		['check-deploy-access.js', [CUSTOM_DOMAIN, SUBDOMAIN]],
+		['check-deploy-access.js', []],
 		['check-export.js', ['example.com']],
 		['check-export.js', [OWN]],
 		['check-export.js', [OTHER_ACCOUNT]],
-		['check-export.js', [SUBDOMAIN]]
+		['check-export.js', [SUBDOMAIN]],
+		['check-workers-dev-off.js', [CUSTOM_DOMAIN]],
+		['check-workers-dev-off.js', [OTHER_WORKER]],
+		['check-workers-dev-off.js', ['example.com']],
+		['check-workers-dev-off.js', [OWN, OWN]],
+		['check-workers-dev-off.js', []]
 	])('%s refuses %j before it sends anything', (script, args) => {
 		const result = run(script, args);
 		expect(result.status).toBe(1);

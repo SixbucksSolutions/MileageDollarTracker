@@ -11,7 +11,7 @@ const MAIN_AUD = 'a'.repeat(64);
 const EXPORT_AUD = 'b'.repeat(64);
 const OTHER_AUD = 'c'.repeat(64);
 const EXPECTED = {
-	origin: 'https://worker.example-subdomain.workers.dev',
+	origin: 'https://app.example.com',
 	teamDomain: 'example-team.cloudflareaccess.com',
 	mainAud: MAIN_AUD,
 	exportAud: EXPORT_AUD

@@ -13,7 +13,7 @@ const MAIN_AUD = 'a'.repeat(64);
 const EXPORT_AUD = 'b'.repeat(64);
 const API_VERSION = '2099-01-01';
 const EXPECTED = {
-	origin: 'https://worker.example-subdomain.workers.dev',
+	origin: 'https://app.example.com',
 	teamDomain: 'example-team.cloudflareaccess.com',
 	mainAud: MAIN_AUD,
 	exportAud: EXPORT_AUD,
