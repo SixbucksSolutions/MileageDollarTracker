@@ -61,35 +61,79 @@
 {/if}
 
 <style>
+	/*
+		Direction A, Signage (AGENTS.md, Look and feel), as /pace draws it: each year hangs from a rule
+		in the tab colour down its left, under its heading on a tab, upper case by CSS so that its words
+		do not change. Every colour comes from a --mdt-* variable, and every text sits on a solid fill.
+
+		RFC 2119 keywords; the capitals are load-bearing. Nothing here MAY give the page a fixed width
+		or stop a line from wrapping, so that it never scrolls sideways on a phone (card #74).
+	*/
+
+	/* The line that says what day the page is as of. */
+	h1 + p {
+		color: var(--mdt-muted);
+		font-size: var(--mdt-text-sm);
+	}
+
 	section {
-		margin-block-end: 1.5rem;
+		margin-block-end: var(--mdt-space-5);
+		padding-inline-start: var(--mdt-space-4);
+		border-inline-start: 4px solid var(--mdt-tab);
+	}
+
+	h2 {
+		display: inline-block;
+		margin-block: 0 var(--mdt-space-3);
+		margin-inline-start: calc(-1 * var(--mdt-space-4));
+		padding: 0.35rem 0.6rem;
+		background: var(--mdt-tab);
+		color: var(--mdt-on-tab);
+		font-size: var(--mdt-text-sm);
+		font-weight: 600;
+		letter-spacing: 0.06em;
+		text-transform: uppercase;
 	}
 
 	/* The label and its value sit side by side, and wrap inside their own columns, so that the
-	   page never scrolls sideways on a phone. */
+	   page never scrolls sideways on a phone. The values are in tabular figures. */
 	dl {
 		display: grid;
 		grid-template-columns: max-content 1fr;
-		gap: 0.25rem 1rem;
-		margin: 0 0 0.5rem;
+		gap: var(--mdt-space-1) var(--mdt-space-4);
+		margin: 0 0 var(--mdt-space-3);
 	}
 
 	dt {
-		font-weight: bold;
+		font-weight: 600;
 	}
 
 	dd {
 		margin: 0;
 		overflow-wrap: anywhere;
+		font-variant-numeric: tabular-nums;
 	}
 
+	p {
+		overflow-wrap: anywhere;
+	}
+
+	/* Each tier's verdict, over its margins. */
 	h3 {
-		margin-block: 0.75rem 0.25rem;
-		font-size: 1rem;
+		margin-block: var(--mdt-space-4) var(--mdt-space-1);
+		padding-block-start: var(--mdt-space-2);
+		border-block-start: 1px solid var(--mdt-rule);
+		font-size: var(--mdt-text-base);
+		font-weight: 700;
 	}
 
 	ul {
 		margin-block: 0;
 		padding-inline-start: 1.25rem;
+	}
+
+	li {
+		margin-block: var(--mdt-space-1);
+		overflow-wrap: anywhere;
 	}
 </style>

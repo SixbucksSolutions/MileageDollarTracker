@@ -54,12 +54,14 @@
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
-		column-gap: 0.5rem;
-		row-gap: 0.25rem;
-		margin-block: 1rem;
+		column-gap: var(--mdt-space-2);
+		row-gap: var(--mdt-space-1);
+		margin-block: var(--mdt-space-3);
 	}
 
+	/* The label is semibold, as Signage draws it (AGENTS.md, Look and feel). */
 	.label {
+		font-weight: 600;
 		overflow-wrap: anywhere;
 	}
 
@@ -67,7 +69,7 @@
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
-		gap: 0.25rem;
+		gap: 0.3rem;
 	}
 
 	.check {
