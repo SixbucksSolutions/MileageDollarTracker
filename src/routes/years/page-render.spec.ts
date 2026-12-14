@@ -128,10 +128,10 @@ describe('the years page', () => {
 		const body = html([booked, met, noThresholds, short]);
 		expect([...body.matchAll(/<h2 id="year-(\d+)">([^<]*)<\/h2>/g)].map((m) => m.slice(1))).toEqual(
 			[
-				['2103', '2103 activity, for 2104 status'],
-				['2101', '2101 activity, for 2102 status'],
-				['2100', '2100 activity'],
-				['2099', '2099 activity, for 2100 status']
+				['2103', '2104 Status (2103 Activity)'],
+				['2101', '2102 Status (2101 Activity)'],
+				['2100', '2100 Activity'],
+				['2099', '2100 Status (2099 Activity)']
 			]
 		);
 	});
