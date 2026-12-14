@@ -100,10 +100,13 @@ jobs:
       # a running dev server, which needs no token.
       - name: Check that every page answers a POST with 405
         run: node scripts/check-pages-405.js
-      # The phone guard (card #74): WebKit at Terry's iPhone 16 Pro size loads /pace and /years on
-      # "npm run dev", whose dev bypass needs no token, and fails when either scrolls sideways. The
-      # local database was migrated above, and e2e/seed.sql adds fictional rows to it. This step
-      # MUST NOT read a secret. WebKit was installed before the tests.
+      # The e2e step runs every e2e/*.e2e.ts in WebKit at Terry's iPhone 16 Pro size on "npm run dev",
+      # whose dev bypass needs no token: the phone guard (card #74), which fails when /pace or /years
+      # scrolls sideways; the schemes test (card #113), which checks the scheme on the first frame and
+      # the page hidden until it is stable; and the figure-width test (card #122), which checks that
+      # tabular figures widen no hyphen and still line up a number column's digits. The local
+      # database was migrated above, and e2e/seed.sql adds fictional rows to it. This step MUST NOT
+      # read a secret. WebKit was installed before the tests.
       - name: Seed the local database with fictional rows
         run: npm run e2e:seed
       # The shell check (card #105): with server-side rendering off, each page's raw HTML, fetched with
@@ -112,7 +115,7 @@ jobs:
       # nothing. It reads no secret.
       - name: Check that no page's shell carries data
         run: node scripts/check-shell.js
-      - name: Check that /pace and /years do not scroll sideways on the phone
+      - name: Run the phone guard, the schemes test and the figure-width test in WebKit
         run: npm run e2e
       # The contrast check (card #114): WebKit opens every page in scripts/page-paths.js, a missing
       # flight's 404 page and /flights with its delete dialog open, on "npm run dev" with the seed, in
