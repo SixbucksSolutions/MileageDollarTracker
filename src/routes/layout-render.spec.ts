@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { createRawSnippet } from 'svelte';
 import { render } from 'svelte/server';
@@ -7,6 +8,7 @@ import {
 	type FooterBackup,
 	type FooterSchema
 } from '#lib/footer-status.ts';
+import { colourLiterals } from '#lib/styles/palette-support.ts';
 import Layout from './+layout.svelte';
 import { load } from './+layout.ts';
 import type { LayoutProps } from './$types';
@@ -95,7 +97,7 @@ describe('the layout', () => {
 		}
 	});
 
-	it('does not warn when there is no backup or the backups could not be read', () => {
+	it('adds no warning wording when there is no backup or the backups could not be read', () => {
 		for (const status of ['none', 'unknown'] as const) {
 			const body = html(undefined, undefined, { status });
 			expect(body).not.toContain('Backups have stopped');
@@ -201,5 +203,120 @@ describe('the layout', () => {
 
 	it('does not mark Flights as current elsewhere', () => {
 		expect(html(undefined, '/other')).not.toContain('aria-current');
+	});
+});
+
+// The look of the chrome (E1.02-T02-S05). RFC 2119 keywords; the capitals are load-bearing. The
+// header, the footer, the new-version notice and the error page MUST take every colour from a
+// --mdt-* variable, a warning line MUST carry the `warn` class, which marks it by more than colour,
+// and the current page's link MUST keep its underline.
+describe('the look of the layout, the notice and the error page', () => {
+	/** The style block of a source file next to this spec, or under src/lib/components. */
+	function style(file: string): string {
+		const source = readFileSync(new URL(file, import.meta.url), 'utf8');
+		const block = source.split('<style>')[1];
+		expect(block, `No style block in ${file}`).toBeDefined();
+		return block ?? '';
+	}
+
+	const FILES = [
+		'./+layout.svelte',
+		'./+error.svelte',
+		'../lib/components/NewVersionNotice.svelte'
+	];
+
+	/** The markup of a source file: everything outside its script and style blocks and comments. */
+	function markup(file: string): string {
+		return readFileSync(new URL(file, import.meta.url), 'utf8')
+			.replace(/<!--[\s\S]*?-->/g, '')
+			.replace(/<script[\s\S]*?<\/script>/g, '')
+			.replace(/<style>[\s\S]*?<\/style>/g, '');
+	}
+
+	/** The colour literals in a file's attributes, such as `fill="#f5b700"` or a `style` attribute. */
+	function markupColourLiterals(source: string): string[] {
+		const colourAttributes =
+			/^(?:fill|stroke|color|stop-color|flood-color|lighting-color|bgcolor)$/;
+		const found: string[] = [];
+		for (const [, name, value] of source.matchAll(/\s([a-z][\w:-]*)="([^"]*)"/gi)) {
+			if (name === 'href') continue;
+			if (name === 'style') found.push(...colourLiterals(`x {${value}}`));
+			else if (colourAttributes.test(name)) found.push(...colourLiterals(`x {${name}: ${value};}`));
+			else found.push(...colourLiterals(`x {${name}: ${value};}`).filter((c) => /^#|\($/.test(c)));
+		}
+		return found;
+	}
+
+	it('writes no colour literal in the layout, the error page or the notice, in style or markup', () => {
+		for (const file of FILES) {
+			expect(colourLiterals(style(file)), `${file} style`).toEqual([]);
+			expect(markupColourLiterals(markup(file)), `${file} markup`).toEqual([]);
+		}
+	});
+
+	it('finds a colour literal in a markup attribute', () => {
+		expect(markupColourLiterals('<rect fill="#f5b700" /><p style="color: red">x</p>')).toEqual([
+			'#f5b700',
+			'red'
+		]);
+		expect(
+			markupColourLiterals('<rect class="mark-fill" d="M8 17.5l5 5" /><a href="#main">')
+		).toEqual([]);
+	});
+
+	it('draws the focus ring on the header in the on-navy colour', () => {
+		const rule = /\.site :global\(:focus-visible\)\s*\{([^}]*)\}/.exec(
+			style('./+layout.svelte')
+		)?.[1];
+		expect(rule, 'No focus rule on the header').toBeDefined();
+		expect(rule).toMatch(/outline-color:\s*var\(--mdt-focus-on-navy\)/);
+	});
+
+	it('keeps a focused navigation link above the yellow rule, with the same height', () => {
+		const rule = /nav a:focus-visible\)\s*\{([^}]*)\}/.exec(style('./+layout.svelte'))?.[1] ?? '';
+		expect(rule).toMatch(/margin-bottom:\s*0\s*;/);
+		expect(rule).toMatch(/padding-bottom:\s*calc\(var\(--mdt-space-3\) - 4px\)/);
+		expect(rule).toMatch(/outline-offset:\s*-3px/);
+	});
+
+	it('marks a stale, a future and an unreadable backup as a warning, and no other backup line', () => {
+		const warned = (backup: FooterBackup): boolean => {
+			const footer = /<footer[^>]*>([\s\S]*?)<\/footer>/.exec(
+				html(undefined, undefined, backup)
+			)?.[1];
+			return /<p class="warn[ "][^>]*>\s*Latest backup:/.test(footer ?? '');
+		};
+		for (const state of ['stale', 'future'] as const) {
+			expect(warned({ status: 'found', date: '2099-01-01', state })).toBe(true);
+		}
+		expect(warned({ status: 'unknown' })).toBe(true);
+		expect(warned({ status: 'none' })).toBe(false);
+		expect(warned({ status: 'found', date: '2099-01-01', state: 'current' })).toBe(false);
+	});
+
+	it('marks an unavailable schema version as a warning, and a readable one not', () => {
+		expect(html({ ok: false, message: 'It failed.' })).toMatch(
+			/<p class="warn[ "][^>]*>\s*Schema version unavailable/
+		);
+		expect(html()).not.toMatch(/<p class="warn[ "][^>]*>\s*Schema version/);
+	});
+
+	it('styles a warning by more than its colour', () => {
+		const rule = /\.schema \.warn\s*\{([^}]*)\}/.exec(style('./+layout.svelte'))?.[1] ?? '';
+		expect(rule).toMatch(/border-inline-start:\s*4px solid var\(--mdt-error\)/);
+		expect(rule).toMatch(/font-weight:\s*700/);
+	});
+
+	it('marks the current page with an underline and a heavier weight, not by colour', () => {
+		const rule =
+			/nav a\[aria-current='page'\]\)\s*\{([^}]*)\}/.exec(style('./+layout.svelte'))?.[1] ?? '';
+		expect(rule).toMatch(/border-bottom-color:\s*var\(--mdt-on-navy\)/);
+		expect(rule).toMatch(/font-weight:\s*700/);
+		expect(html(undefined, '/pace')).toMatch(/<a href="\/pace" aria-current="page">/);
+	});
+
+	it('draws the header on the navy variable', () => {
+		const rule = /\.site\s*\{([^}]*)\}/.exec(style('./+layout.svelte'))?.[1] ?? '';
+		expect(rule).toMatch(/background:\s*var\(--mdt-navy\)/);
 	});
 });
