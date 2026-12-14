@@ -180,7 +180,13 @@ function highlightBarProblems(svelte: string): string[] {
 		: [`The highlighted suggestion's bar is ${colour ?? 'unset'}, not var(--mdt-ink)`];
 }
 
-const WITH_ERROR_SIGN = ['flightForm', 'activityForm', 'airportInput', 'importPage'] as const;
+const WITH_ERROR_SIGN = [
+	'flightForm',
+	'activityForm',
+	'airportInput',
+	'importPage',
+	'exportPage'
+] as const;
 const WITH_INVALID_BORDER = ['flightForm', 'activityForm', 'airportInput'] as const;
 
 describe('the style of the forms, the import and the export', () => {
@@ -210,8 +216,9 @@ describe('the style of the forms, the import and the export', () => {
 		expect(badRowMarkerProblems(source.importPage)).toEqual([]);
 	});
 
-	it('(e) draws the cabin select’s arrow from a variable', () => {
+	it('(e) draws the cabin select’s and the export type select’s arrows from a variable', () => {
 		expect(chevronProblems(source.flightForm)).toEqual([]);
+		expect(chevronProblems(source.exportPage)).toEqual([]);
 	});
 
 	it('(f) draws the highlighted suggestion’s bar in the text colour', () => {
@@ -312,6 +319,13 @@ describe('each check fails on the defect it is for', () => {
 		expect(badRowMarkerProblems(deleted)).not.toEqual([]);
 		const noAlt = mutate(source.importPage, /content: '\\2715\\FE0E\\00A0' \/ '';/, '');
 		expect(badRowMarkerProblems(noAlt)).not.toEqual([]);
+	});
+
+	it('(e) fails on the export page’s chevron when it catches the pointer or loses its stroke', () => {
+		expect(chevronProblems(mutate(source.exportPage, /\tpointer-events: none;\n/))).not.toEqual([]);
+		expect(chevronProblems(mutate(source.exportPage, /\tstroke: var\(--mdt-ink\);\n/))).not.toEqual(
+			[]
+		);
 	});
 
 	it('(e) fails on a literal colour on the chevron', () => {
