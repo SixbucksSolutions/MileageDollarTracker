@@ -328,13 +328,14 @@
 	}
 
 	/* A route is centred on its " to ": the origin ends, and the destination starts, at the same place
-	   in every row, because each sits in a box as wide as "WWW", three of Inter's widest capital, W,
-	   which WebKit draws 3.005em wide at the cell's size (W alone is about 1.0em). The boxes are
-	   inline, so that the cell reads and copies as "AAA to BBB". */
+	   in every row, because each sits in a box as wide as "WWW", three of Inter's widest capital, W
+	   (about 1.0em). WebKit draws "WWW" 3.005em wide at the cell's size, and Chromium at 150% zoom up
+	   to 3.09em, so the box is 3.1em. The boxes are inline, so that the cell reads and copies as
+	   "AAA to BBB". */
 	.route .from,
 	.route .dest {
 		display: inline-block;
-		width: 3.01em;
+		width: 3.1em;
 	}
 
 	.route .from {
@@ -347,7 +348,8 @@
 
 	/* A price lines up on its sign and on its decimal point. Its marks sit in boxes as wide as the
 	   widest mark formatPrice writes there, measured in WebKit at the cell's size: before the figures
-	   the dollar sign, 0.642em, and after them a space and a code, which is at most " WWW", 3.286em.
+	   the dollar sign, 0.642em, and after them a space and a code, which is at most " WWW", 3.286em
+	   in WebKit and up to 3.38em in Chromium at 150% zoom, so its box is 3.4em.
 	   A box is drawn only when the list has such a mark (--mark-before and --mark-after are 1 or 0).
 	   The mark before sits at the column's start, against the figures, and the mark after at its end.
 	   The figures take the rest of the cell and end against the mark after, in tabular figures, so
@@ -376,12 +378,12 @@
 	}
 
 	.price .figures {
-		width: calc(100% - var(--mark-before) * 0.65em - var(--mark-after) * 3.29em);
+		width: calc(100% - var(--mark-before) * 0.65em - var(--mark-after) * 3.4em);
 		text-align: end;
 	}
 
 	.price .after {
-		width: calc(var(--mark-after) * 3.29em);
+		width: calc(var(--mark-after) * 3.4em);
 		text-align: start;
 		white-space-collapse: preserve;
 	}

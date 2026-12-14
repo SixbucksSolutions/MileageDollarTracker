@@ -5,6 +5,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, matchesGlob } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { FADE_ANIMATION, FADE_MS } from '../scheme.ts';
 import {
 	GLOBAL_CSS,
 	colourLiterals,
@@ -269,6 +270,31 @@ describe('the rules shared with the scheme script (card #113)', () => {
 
 	it('hides the body while the html element has the class mdt-loading', () => {
 		expect(withoutComments).toMatch(/html\.mdt-loading body\s*\{\s*visibility:\s*hidden;\s*\}/);
+	});
+
+	it("fades the body in over scheme.ts's FADE_MS once the class is off, and not under reduced motion", () => {
+		const squeeze = (text: string) => text.replace(/\s+/g, '');
+		const rules = squeeze(withoutComments);
+		expect(rules).toContain(
+			squeeze(`
+				html[data-theme]:not(.mdt-loading) body {
+					animation: ${FADE_ANIMATION} ${FADE_MS}ms ease-out;
+				}
+				@keyframes ${FADE_ANIMATION} {
+					from {
+						opacity: 0;
+					}
+				}
+				@media (prefers-reduced-motion: reduce) {
+					html[data-theme]:not(.mdt-loading) body {
+						animation-duration: 0s;
+					}
+				}
+			`)
+		);
+		// No other rule animates anything, so nothing else can start or restart the fade.
+		expect(rules.match(/animation[a-z-]*:/g)).toEqual(['animation:', 'animation-duration:']);
+		expect(rules.match(/@keyframes/g)).toHaveLength(1);
 	});
 });
 

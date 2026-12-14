@@ -293,9 +293,27 @@ test('every price’s sign and decimal point start at the same left', async ({ p
 				box.replaceChild(text, span);
 				return width - box.getBoundingClientRect().width;
 			});
+			// The mark after keeps its leading space when drawn: its text, measured in place in a span,
+			// is wider than the text without the space, measured in a span appended after it.
+			const after = cell.querySelector('.after')!;
+			const mark = after.firstChild;
+			let space: number | null = null;
+			if (mark !== null && mark.textContent !== '') {
+				const span = document.createElement('span');
+				after.replaceChild(span, mark);
+				span.appendChild(mark);
+				const drawn = span.getBoundingClientRect().width;
+				after.replaceChild(mark, span);
+				const bare = document.createElement('span');
+				bare.textContent = (mark.textContent ?? '').trimStart();
+				after.appendChild(bare);
+				space = drawn - bare.getBoundingClientRect().width;
+				bare.remove();
+			}
 			return {
 				text,
 				copied,
+				space,
 				// The row's copy, cut to this cell's place in it.
 				inRow: row.split('\t').filter((part) => part === text).length,
 				hidden: parts.getAttribute('aria-hidden'),
@@ -327,6 +345,12 @@ test('every price’s sign and decimal point start at the same left', async ({ p
 	expect(prices.map((p) => p.drawn)).toEqual(PRICES);
 	for (const p of prices) {
 		expect(p.spill, `"${p.text}" has a mark wider than its box`).toBeLessThanOrEqual(0);
+	}
+	// " EUR" is drawn with its space, and read and copied with it (above).
+	const spaced = prices.filter((p) => p.space !== null);
+	expect(spaced.map((p) => p.text)).toEqual(['1,234.50 EUR']);
+	for (const p of spaced) {
+		expect(p.space!, `"${p.text}" is drawn without the space before its code`).toBeGreaterThan(2);
 	}
 	const signs = prices.filter((p) => p.sign !== null);
 	const points = prices.filter((p) => p.point !== null);
