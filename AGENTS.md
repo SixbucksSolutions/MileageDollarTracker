@@ -166,6 +166,13 @@ RFC 2119 keywords; the capitals are load-bearing.
   display until it is loaded and hide all page elements until the page is stable"), with a fallback
   so that a failure never leaves it blank. Page load SHOULD use every measure that a measurement
   shows helps (Terry: "do as many tricks as possible to speed page load").
+- **The page MUST fade in over 200 ms when it is first shown**, once for a page load (Terry,
+  2026-12-14: "let's do a fade-in animation to make the load less jarring", with the time left to
+  the architect, who chose 200 ms from his range of 200 to 300). It MUST NOT fade on a navigation
+  inside the app, and MUST NOT fade under `prefers-reduced-motion: reduce`.
+- **Tabular figures MUST apply only to a table cell that holds a number**, never to `body`, prose, a
+  label or a date, because Inter draws its hyphen at a figure's width with them (architect,
+  2026-12-14, at Terry's request; card #122).
 - **Every text MUST meet WCAG 2.x AAA contrast** in both schemes: 7:1, or 4.5:1 for large text
   (Terry: "definitely keep WCAG AAA contrast"). CI checks it on every page.
 - **Text MUST sit on a solid fill.** A page MUST NOT put an image, a gradient, a filter, a blend
