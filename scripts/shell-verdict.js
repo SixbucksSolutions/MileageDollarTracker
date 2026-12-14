@@ -3,15 +3,16 @@
 //
 // RFC 2119 keywords; the capitals are load-bearing.
 //
-// - Server-side rendering is off for every page, so a page's address answers with the app shell alone,
-//   and the shell MUST carry no data (README, Development). A page's own data arrives after the shell
-//   loads, from the API, in the browser.
-// - A page's HTML MUST answer 200 and carry both `PAGE_MARKS` of scripts/deploy-access-verdict.js,
-//   which the deploy's checks use to recognise the app's page, and MUST carry none of `SEED_ONLY`.
-// - `SEED_ONLY` is values that only `e2e/seed.sql` produces and that the shell's static text and the
-//   airport table do not, so that finding one in a page is a leak and never a coincidence. Each one
-//   MUST appear in `e2e/seed.sql`, which scripts/shell-verdict.spec.js checks, so that a change to
-//   the seed cannot leave this list checking for a value that no longer exists. The exceptions are
+// - Server-side rendering is off for every page, so a page's address answers with the app shell
+//   alone, and the shell MUST carry no data (README, Development). A page's own data arrives after
+//   the shell loads, from the API, in the browser.
+// - A page's HTML MUST answer 200 and carry both `PAGE_MARKS` of
+//   scripts/deploy-access-verdict.js, which the deploy's checks use to recognise the app's page,
+//   and MUST carry none of `SEED_ONLY`.
+// - `SEED_ONLY` is values that only `e2e/seed.sql` produces and that the shell's static text and
+//   the airport table do not, so that finding one in a page is a leak and never a coincidence.
+//   Each one MUST appear in `e2e/seed.sql`, which scripts/shell-verdict.spec.js checks, so that a
+//   change to the seed cannot leave this list checking for a value that no longer exists. The exceptions are
 //   `10,700.6`, `10700.6` and `10,700 PQP`, which pages and the API compute from the seed's rows,
 //   so the file does not contain them: the spec checks that the seed's PQP adds up to 10,700.6.
 // - `/pace` shows no seeded id, description or flight number, so it carries `10,700 PQP`, the
@@ -19,8 +20,9 @@
 //   (`yearEndTenths` in `src/lib/pace.ts` floors the total over the days gone of 365 or 366, and
 //   the seed's latest flight pins the pace's date to December 31 on every day of the year, so it
 //   does not move with the date the check runs). It appears only while a tier is not reached, which
-//   holds while the seed year's Gold threshold is above it; when none is, the value is absent and
-//   the check passes.
+//   holds while the seed year's Gold threshold is above it. When none is, the value is absent and
+//   this check passes, so the phone guard (`e2e/phone.e2e.ts`) requires `10,700 PQP` on `/pace` and
+//   fails loudly on that day.
 // - A reason names the page and the check that failed, and for a seeded value, only its index in
 //   `SEED_ONLY`, never the value or any other text of the page.
 import { PAGE_MARKS } from './deploy-access-verdict.js';
@@ -52,11 +54,13 @@ export const SEED_ONLY = [
  */
 function carries(body, index) {
 	const value = SEED_ONLY[index];
-	// A flight number is a whole number, so it MUST NOT match inside a longer run of digits.
-	// It MUST NOT match next to a letter or a digit, so the dev shell's absolute paths, such as a
-	// worktree named `agent-a9990b`, are not taken for a flight number.
+	// A flight number is a whole number. It MUST NOT match next to a letter, a digit or a hyphen, so
+	// the dev shell's absolute paths, such as a worktree named `agent-a9990b`, are not taken for
+	// one, and MUST NOT match as the start or the end of a decimal or a grouped number, such as
+	// `9990.5` or `1,9990`. A comma or a full stop that ends a phrase, as in `"flightNumber":9995,`,
+	// does not stop it matching.
 	return /^\d+$/.test(value)
-		? new RegExp(`(?<![A-Za-z0-9.,#-])${value}(?![A-Za-z0-9.,-])`).test(body)
+		? new RegExp(`(?<![A-Za-z0-9#-])(?<!\\d[.,])${value}(?![A-Za-z0-9-])(?![.,]\\d)`).test(body)
 		: body.includes(value);
 }
 

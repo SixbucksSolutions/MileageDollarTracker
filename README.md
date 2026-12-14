@@ -906,9 +906,9 @@ in `vite.config.ts`, from `VERSION_POLL_INTERVAL_MS` in `src/lib/new-version.ts`
 `runtime/app/state/client.svelte.js` polls; this project has no `svelte.config.js`), when a
 navigation ends on a page with status 400 or above, and when a load throws an error that is not an
 HTTP error (both in `runtime/client/client.js`). In this app, following a link to a missing flight
-ends on a 404 page, so it fetches `version.json` too. While the Access sign-in has expired the check fails quietly, with a CORS error
-in the console at each poll and each focus or visibility check, `updated` stays false and nothing is
-lost.
+ends on a 404 page, so it fetches `version.json` too. While the Access sign-in has expired the
+check fails quietly, with a CORS error in the console at each poll and each focus or visibility
+check, `updated` stays false and nothing is lost.
 
 Once a newer version is known, the layout shows a notice with a Reload button, and every link
 followed, and every `goto`, loads the new version as a full page load. SvelteKit falls back to a

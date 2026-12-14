@@ -49,9 +49,33 @@ describe('the shell check', () => {
 		);
 	});
 
-	it('does not take a flight number for part of a longer number', () => {
-		expect(judgeShell(page(`${SHELL}<i>19990 9990.5 99901 1,9990</i>`)).ok).toBe(true);
-		expect(judgeShell(page(`${SHELL}<i>Flight 9990 to</i>`)).ok).toBe(false);
+	it.each([
+		'UA 9995',
+		'>9995<',
+		'9995;',
+		'(9990)',
+		'value="9990"',
+		'"value":9990}',
+		'"flightNumber":9995,"cabin"',
+		'9995,',
+		'Flight UA 9995.',
+		'Flight 9990 to'
+	])('finds the flight number in %s', (text) => {
+		expect(judgeShell(page(`${SHELL}<i>${text}</i>`)).ok).toBe(false);
+	});
+
+	it.each([
+		'19990',
+		'99901',
+		'1,9990',
+		'9990.5',
+		'9995,5',
+		'a9990b',
+		'agent-a9990b/',
+		'x9995',
+		'9995x'
+	])('does not take %s for a flight number', (text) => {
+		expect(judgeShell(page(`${SHELL}<i>${text}</i>`)).ok).toBe(true);
 	});
 
 	it('does not take a flight number for part of a path, such as a worktree named agent-a9990b', () => {
