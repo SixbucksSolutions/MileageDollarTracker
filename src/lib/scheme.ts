@@ -11,7 +11,7 @@
 //   `dark`. Anything else, no value, or a `localStorage` that throws means dark. It holds no
 //   personal data.
 // - The html element carries the class `mdt-loading` while the page is not yet stable, and the
-//   global stylesheet hides the body while it does.
+//   first-paint style in src/app.html hides the body while it does.
 //
 // The inline script in src/app.html sets `data-theme` and adds `mdt-loading` before anything
 // paints, and arms a fallback that removes the class after `REVEAL_FALLBACK_MS` whatever happens.
@@ -22,9 +22,9 @@
 //   their data, and Inter has loaded. The root layout calls `revealWhenStable` from `onMount`,
 //   which runs after the layout and its page have drawn, and SvelteKit draws them only after every
 //   load has ended.
-// - The reveal MUST only ever remove the class. Nothing after the first reveal MAY add it again,
-//   so that a later navigation never hides the page; SvelteKit keeps the old page until the new
-//   one's loads end.
+// - The reveal MUST only ever remove the class. The class MUST NOT be added again after the first
+//   reveal, so that a later navigation never hides the page; SvelteKit keeps the old page until the
+//   new one's loads end.
 
 /** A colour scheme. */
 export type Scheme = 'dark' | 'light';

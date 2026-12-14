@@ -950,8 +950,11 @@ The app has a dark and a light scheme, dark by default (card #113, epic v1.02).
   switches to, `Switch to light` or `Switch to dark`. A click sets `data-theme` and `mdt-theme` at
   once, with no reload. Its label carries its state, so it has no `aria-pressed`.
 - **Before anything paints**, the second inline script in `src/app.html`, after the ES2025 check,
-  reads `mdt-theme`, sets `data-theme` and adds the class `mdt-loading` to the html element, which
-  the global stylesheet uses to hide the body. It keeps the ES2025 check's rules: plain ES5, no
+  reads `mdt-theme`, sets `data-theme` and adds the class `mdt-loading` to the html element. An
+  inline style before it, `mdt-first-paint`, draws the html element's background in the scheme's
+  page colour, dark with no attribute, and hides the body while the class is on, so the first
+  frame is never the browser's white canvas, even before the app's stylesheet arrives. That style
+  carries no personal data and MUST be allowed by hash if a Content Security Policy is ever set. It keeps the ES2025 check's rules: plain ES5, no
   personal data, and allowed by hash if a Content Security Policy is ever set. In a browser the
   check refuses it does nothing, so the refusal shows, and with JavaScript off it never runs, so
   nothing is hidden. The no-JavaScript notice is in `src/app.html` itself, because with server-side
@@ -960,21 +963,24 @@ The app has a dark and a light scheme, dark by default (card #113, epic v1.02).
   error page, have drawn with their data, and Inter has loaded (`revealWhenStable` in
   `src/lib/scheme.ts`, called from the root layout's `onMount`). The inline script also removes the
   class after 3 seconds whatever happens, so that a failed font, a hung read or an app script that
-  never loads cannot leave the page hidden. Nothing MAY add the class again, so a later navigation
-  never hides the page; SvelteKit keeps the old page until the new one's loads end.
+  never loads cannot leave the page hidden. The class MUST NOT be added again after the first
+  reveal, so a later navigation never hides the page; SvelteKit keeps the old page until the new
+  one's loads end.
 
 `src/app-scheme.spec.ts` runs the inline script for each stored value, a throwing `localStorage`
 and a refused browser, and `src/lib/scheme.spec.ts` and
 `src/lib/components/theme-toggle.spec.ts` test the reveal and the toggle. `e2e/schemes.e2e.ts`
 runs with the phone guard under `npm run e2e`, in WebKit against `npm run dev`. With a stored
 `light`, it requires `data-theme` and `mdt-loading` to be set before the body or any stylesheet is
-in the document and every frame to be light, and, with the status read held back so that an early
-reveal would have frames to show in, it requires the class to stay on in every frame until the
-footer's `Latest backup:` line has drawn, and the one call that takes it off to come after that
-line. It also checks the error page, the 3-second fallback with every script blocked, the toggle,
-a refused browser and a browser with JavaScript off. It checks the attribute and the class, which
-this part controls; the colours that each scheme draws are the global stylesheet's, and the
-contrast check covers them.
+in the document, and every frame before the reveal to draw the html element on the light page
+colour, `#ffffff`, or on the dark one, `#0b1424`, with no choice stored. With the status read held
+back so that an early reveal would have frames to show in, it requires the class to stay on in every
+frame until the footer's `Latest backup:` line has drawn, and the one call that takes it off to come
+after that line; with the years read held back, it requires a later navigation not to hide the page
+again. It also checks the error page, the 3-second fallback with every script blocked, measured in
+the page, the toggle, a refused browser and a browser with JavaScript off, and requires every
+page's raw HTML, fetched with no JavaScript, to carry the no-JavaScript notice inside `<noscript>`.
+The colours inside the page are the global stylesheet's, and the contrast check covers them.
 
 ### Backups
 

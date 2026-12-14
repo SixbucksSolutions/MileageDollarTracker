@@ -37,6 +37,28 @@
 			}
 		</script>
 		<!--
+			The first paint's colours and the loading rule (card #113), so that the page is never drawn
+			on the browser's white canvas before the app's stylesheet arrives. RFC 2119 keywords; the
+			capitals are load-bearing. This style MUST stay before the scheme script and before SvelteKit's
+			head placeholder. It carries no personal data. The app sets no Content Security Policy; if it
+			ever does, this style MUST be allowed by hash, not by unsafe-inline, as the scripts are. Its
+			two backgrounds MUST match the global stylesheet's dark and light page colours. With no
+			data-theme it draws dark, and with JavaScript off no class hides the body.
+		-->
+		<style id="mdt-first-paint">
+			html {
+				background: #0b1424;
+				color-scheme: dark;
+			}
+			html[data-theme='light'] {
+				background: #fff;
+				color-scheme: light;
+			}
+			html.mdt-loading body {
+				visibility: hidden;
+			}
+		</style>
+		<!--
 			Draws the chosen colour scheme before anything paints, and hides the page until it is stable
 			(card #113; src/lib/scheme.ts states the scheme, the stored choice and the loading rule). RFC
 			2119 keywords; the capitals are load-bearing. This script MUST stay after the ES2025 check and

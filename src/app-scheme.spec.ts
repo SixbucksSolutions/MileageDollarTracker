@@ -85,7 +85,10 @@ describe('the scheme script in src/app.html', () => {
 		expect(own).toBeGreaterThan(at(check));
 		expect(own).toBeLessThan(at('%sveltekit.head%'));
 		expect(own).toBeLessThan(at('<body'));
-		expect(appHtml.slice(0, own)).not.toMatch(/<link|<style/);
+		// The only style before it is the first-paint style, which is keyed on its attribute.
+		expect(appHtml.slice(0, own).match(/<link|<style[^>]*>/g)).toEqual([
+			'<style id="mdt-first-paint">'
+		]);
 	});
 
 	it('is plain ES5 syntax, so that a browser the check refuses can parse it', () => {
@@ -174,6 +177,31 @@ describe('the scheme script in src/app.html', () => {
 		expect(page.attributes.size).toBe(0);
 		expect(page.classes.size).toBe(0);
 		expect(page.timers).toHaveLength(0);
+	});
+});
+
+describe('the first-paint style in src/app.html', () => {
+	const style = /<style id="mdt-first-paint">([\s\S]*?)<\/style>/.exec(appHtml)?.[1] ?? '';
+	const squeeze = (text: string) => text.replace(/\s+/g, '');
+	const rules = squeeze(style);
+
+	it('is the only inline style, after the ES2025 check and before the scheme script', () => {
+		expect(appHtml.match(/<style/g)).toHaveLength(1);
+		const at = (text: string) => appHtml.indexOf(text);
+		expect(at('<style id="mdt-first-paint">')).toBeGreaterThan(at(check));
+		expect(at('<style id="mdt-first-paint">')).toBeLessThan(at(script));
+	});
+
+	it('draws dark with no scheme and light for light, and hides the body while loading', () => {
+		expect(rules).toContain(squeeze('html { background: #0b1424; color-scheme: dark; }'));
+		expect(rules).toContain(
+			squeeze("html[data-theme='light'] { background: #fff; color-scheme: light; }")
+		);
+		expect(rules).toContain(squeeze('html.mdt-loading body { visibility: hidden; }'));
+	});
+
+	it('carries no personal data and loads nothing', () => {
+		expect(style).not.toMatch(/@|https?:|url\(/);
 	});
 });
 
