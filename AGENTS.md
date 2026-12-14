@@ -170,6 +170,10 @@ RFC 2119 keywords; the capitals are load-bearing.
   2026-12-14: "let's do a fade-in animation to make the load less jarring", with the time left to
   the architect, who chose 200 ms from his range of 200 to 300). It MUST NOT fade on a navigation
   inside the app, and MUST NOT fade under `prefers-reduced-motion: reduce`.
+- **Where years sit side by side, the same part of each year MUST start at the same height**: each
+  tier's line and the flights rows on `/pace` (Terry, 2026-12-14: "Silver should start at same y for
+  all years"). A year's heading MUST read `2028 Status (2027 Activity)`, the status year first
+  (Terry: "it reads a bit cleaner").
 - **Tabular figures MUST apply only to a table cell that holds a number**, never to `body`, prose, a
   label or a date, because Inter draws its hyphen at a figure's width with them (architect,
   2026-12-14, at Terry's request; card #122).
