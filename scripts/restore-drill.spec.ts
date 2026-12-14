@@ -8,6 +8,7 @@ import { spawnSync } from 'node:child_process';
 import {
 	chmodSync,
 	copyFileSync,
+	cpSync,
 	existsSync,
 	mkdirSync,
 	mkdtempSync,
@@ -30,7 +31,11 @@ import {
 	type BackupContent
 } from '../src/lib/server/backup-format.ts';
 import { readBackupContent } from '../src/lib/server/backup.ts';
-import { startTestDb, type TestDb } from '../src/lib/server/test-support/miniflare-d1.ts';
+import {
+	startTestDb,
+	statements,
+	type TestDb
+} from '../src/lib/server/test-support/miniflare-d1.ts';
 import {
 	CF_COMMAND,
 	CREATED_ID_FILE,
@@ -105,8 +110,13 @@ if (a === 'd1' && b === 'list') {
 	}
 } else if (a === 'd1' && b === 'migrations' && c === 'apply') {
 	const db = open(args[3]);
-	const { statements } = await import(${JSON.stringify(splitterUrl)});
 	const dir = flag('--dir');
+	// The spec precomputes each file's split with the same function, in $SPLITS, because loading
+	// that function here costs seconds of CPU in every call. A file the spec did not precompute, or
+	// whose text differs from the precomputed text, is split by loading the function.
+	const presplit = process.env.SPLITS ? JSON.parse(readFileSync(process.env.SPLITS, 'utf8')) : {};
+	const split = async (file, text) =>
+		presplit[file]?.text === text ? presplit[file].statements : (await import(${JSON.stringify(splitterUrl)})).statements(text);
 	db.exec('CREATE TABLE IF NOT EXISTS d1_migrations (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE, applied_at TEXT)');
 	const done = new Set(db.prepare('SELECT name FROM d1_migrations').all().map((row) => row.name));
 	const applied = [];
@@ -114,7 +124,8 @@ if (a === 'd1' && b === 'list') {
 		if (done.has(file)) continue;
 		// Split as Miniflare's test database splits them, so that a table's SQL in sqlite_master
 		// matches the backup's.
-		for (const sql of statements(readFileSync(join(dir, file), 'utf8'))) db.prepare(sql).run();
+		const text = readFileSync(join(dir, file), 'utf8');
+		for (const sql of await split(file, text)) db.prepare(sql).run();
 		db.prepare('INSERT INTO d1_migrations (name) VALUES (?)').run(file);
 		applied.push({ name: file, status: '✅' });
 	}
@@ -177,7 +188,8 @@ const ERROR_MARKER = 'Fictional-error-marker-ZK9';
 //     skipped, so that a row does not restore. $STATE/postFail makes it fail as D1 can, with an
 //     error message that holds ERROR_MARKER and the SQL: "500" answers HTTP 500, "successFalse"
 //     answers 200 with success false but every statement's success true, "statementFalse" answers
-//     200 with one statement's success false, "timeout" throws the TimeoutError that
+//     200 with one statement's success false, "oneOfSeveralFalse" answers 200 with three
+//     results of which only the middle one is unsuccessful, "timeout" throws the TimeoutError that
 //     AbortSignal.timeout raises, and "network" throws a TypeError that quotes the error.
 const fakeFetch = `import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -187,7 +199,7 @@ const read = (name) => existsSync(join(state, name)) ? readFileSync(join(state, 
 const json = (value, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'content-type': 'application/json' } });
 globalThis.fetch = async (url, init = {}) => {
 	const headers = init.headers ?? {};
-	appendFileSync(join(state, 'fetches'), JSON.stringify({ method: init.method ?? 'GET', url: String(url), authorization: headers.Authorization ?? null }) + '\\n');
+	appendFileSync(join(state, 'fetches'), JSON.stringify({ method: init.method ?? 'GET', url: String(url), authorization: headers.Authorization ?? null, headers }) + '\\n');
 	if (headers.Authorization !== 'Bearer ${TOKEN}' || init.redirect !== 'error') return json({ success: false }, 400);
 	const r2 = /^https:\\/\\/api\\.cloudflare\\.com\\/client\\/v4\\/accounts\\/${ACCOUNT}\\/r2\\/buckets\\/mileage-dollar-tracker-backups\\/objects\\/(backups\\/[^%]+)$/.exec(String(url));
 	if (r2 && (init.method ?? 'GET') === 'GET') {
@@ -210,6 +222,7 @@ globalThis.fetch = async (url, init = {}) => {
 	if (fail === 'successFalse') return json({ success: false, errors: [error], messages: [], result: [{ results: [], success: true, meta: {} }] });
 	if (fail === 'network') throw new TypeError('fetch failed: ' + error.message);
 	if (fail === 'timeout') throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+	if (fail === 'oneOfSeveralFalse') return json({ success: true, errors: [], messages: [], result: [{ results: [], success: true, meta: {} }, { success: false, error: error.message }, { results: [], success: true, meta: {} }] });
 	if (fail === 'statementFalse') return json({ success: true, errors: [], messages: [], result: [{ success: false, error: error.message }] });
 	const drop = read('drop');
 	const db = new DatabaseSync(join(state, 'db-' + d1[1] + '.sqlite'));
@@ -263,6 +276,8 @@ let testDb: TestDb | undefined;
 let content: BackupContent;
 /** The repository's migrations plus the fictional one. */
 let migrations = '';
+/** The file of each migration's split into statements, which the fake cf reads. */
+let splits = '';
 
 /** The newest of the repository's migrations, which every real backup is at or below. */
 const NEWEST = Math.max(
@@ -277,6 +292,8 @@ const FICTIONAL = NEWEST + 1;
 /** The fictional migration's table: a column of each storage class, with no type check. */
 const MARKERS_TABLE = 'CREATE TABLE zz_markers (n INTEGER, r REAL, b BLOB, t TEXT)';
 const dirs: string[] = [];
+/** The directories of the states that tests copy, which outlast a test. */
+const kept: string[] = [];
 
 beforeAll(async () => {
 	testDb = await startTestDb();
@@ -327,11 +344,25 @@ beforeAll(async () => {
 		join(migrations, `${String(FICTIONAL).padStart(4, '0')}_fictional_markers.sql`),
 		`${MARKERS_TABLE};\nINSERT INTO schema_version (version) VALUES (${FICTIONAL});\n`
 	);
+	splits = join(mkdtempSync(join(tmpdir(), 'restore-drill-splits-')), 'splits.json');
+	writeFileSync(
+		splits,
+		JSON.stringify(
+			Object.fromEntries(
+				readdirSync(migrations).map((file) => {
+					const text = readFileSync(join(migrations, file), 'utf8');
+					return [file, { text, statements: statements(text) }];
+				})
+			)
+		)
+	);
 });
 
 afterAll(async () => {
 	await testDb?.dispose();
 	if (migrations) rmSync(migrations, { recursive: true, force: true });
+	if (splits) rmSync(join(splits, '..'), { recursive: true, force: true });
+	for (const dir of kept.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
 afterEach(() => {
@@ -346,13 +377,14 @@ interface Setup {
 }
 
 /** A fresh fake: the two fakes, an empty bucket and no database. */
-function setUp(): Setup {
+function setUp(keep = false): Setup {
+	const into = keep ? kept : dirs;
 	let dir = mkdtempSync(join(tmpdir(), 'restore-drill-'));
-	dirs.push(dir);
+	into.push(dir);
 	// The directory's random part MUST NOT spell a row value, or the argument checks would misfire.
 	while (ROW_VALUES.some((value) => dir.includes(value))) {
 		dir = mkdtempSync(join(tmpdir(), 'restore-drill-'));
-		dirs.push(dir);
+		into.push(dir);
 	}
 	const state = join(dir, 'state');
 	mkdirSync(join(state, 'r2'), { recursive: true });
@@ -416,12 +448,25 @@ function expectCleanCalls(s: Setup) {
 		expect(args, `A cf argument holds ${value}`).not.toContain(value);
 		expect(urls, `A fetch URL holds ${value}`).not.toContain(value);
 	}
-	// The token went only in the Authorization header, on every request.
-	for (const { authorization } of fetches(s)) expect(authorization).toBe(`Bearer ${TOKEN}`);
+	// The token went only in the Authorization header, as `Bearer <token>`, on every request, and
+	// in no other header's name or value.
+	for (const { authorization, headers } of fetches(s)) {
+		expect(authorization).toBe(`Bearer ${TOKEN}`);
+		for (const [name, value] of Object.entries(headers)) {
+			if (name.toLowerCase() === 'authorization') continue;
+			expect(name, `The header ${name} holds the token`).not.toContain(TOKEN);
+			expect(String(value), `The header ${name} holds the token`).not.toContain(TOKEN);
+		}
+	}
 }
 
 /** Every request the fake fetch saw. */
-function fetches(s: Setup): { method: string; url: string; authorization: string | null }[] {
+function fetches(s: Setup): {
+	method: string;
+	url: string;
+	authorization: string | null;
+	headers: Record<string, unknown>;
+}[] {
 	const file = join(s.state, 'fetches');
 	if (!existsSync(file)) return [];
 	return readFileSync(file, 'utf8')
@@ -429,7 +474,13 @@ function fetches(s: Setup): { method: string; url: string; authorization: string
 		.split('\n')
 		.filter(Boolean)
 		.map(
-			(line) => JSON.parse(line) as { method: string; url: string; authorization: string | null }
+			(line) =>
+				JSON.parse(line) as {
+					method: string;
+					url: string;
+					authorization: string | null;
+					headers: Record<string, unknown>;
+				}
 		);
 }
 
@@ -454,6 +505,7 @@ function drill(s: Setup, ...args: string[]) {
 			env: {
 				PATH: `${s.dir}:${process.env.PATH ?? ''}`,
 				STATE: s.state,
+				SPLITS: splits,
 				CLOUDFLARE_ACCOUNT_ID: ACCOUNT,
 				CLOUDFLARE_API_TOKEN: TOKEN,
 				GITHUB_OUTPUT: s.output
@@ -474,6 +526,8 @@ function createdId(s: Setup): string {
 }
 
 describe('the restore drill', () => {
+	useReady();
+
 	it('restores the newest backup, matches its checksum, and deletes the scratch database', async () => {
 		const s = setUp();
 		await putBackup(s, hoursAgo(30));
@@ -545,7 +599,9 @@ describe('the restore drill', () => {
 		// No call ever named the production database.
 		expect(calls(s).some((args) => args.includes(productionId))).toBe(false);
 		for (const { out } of [fetched, created, restored, deleted]) expectNoLeak(out);
-	});
+		// Measured 2.5 s at 4x load and 6.7 s at about 10x (CPU 0 with 3 and with 9 busy loops), so it
+		// has its own limit instead of the default 5 seconds. It runs the drill's four steps, each a process that starts a fake cf of its own, and every one is checked, so its work cannot be lighter.
+	}, 20_000);
 
 	it('restores a backup at an older schema version with only the migrations up to it', async () => {
 		const s = setUp();
@@ -560,7 +616,9 @@ describe('the restore drill', () => {
 		expect(restored.status, restored.out).toBe(0);
 		expect(restored.out).toContain('Applied migrations 1 to 3 to the scratch database.');
 		expect(restored.out).toContain('The checksums match');
-	});
+		// Measured 2.3 s at 4x load and 6.5 s at about 10x (CPU 0 with 3 and with 9 busy loops), so it
+		// has its own limit instead of the default 5 seconds. It runs the drill's fetch, create and restore for a backup of its own, which no other test shares.
+	}, 20_000);
 
 	it('fails with a plain message, writing nothing, when the bucket holds no backup', () => {
 		const s = setUp();
@@ -622,14 +680,13 @@ describe('the restore drill', () => {
 		expect(out).toContain('Tables that differ: zz_later.');
 		// Nothing of the backup was loaded.
 		expect(posts(s)).toEqual([]);
-	});
+		// Measured 1.5 s at 4x load and 4.0 s at about 10x (CPU 0 with 3 and with 9 busy loops), so it
+		// has its own limit instead of the default 5 seconds. It builds a backup of its own, so it runs fetch, create and restore itself.
+	}, 20_000);
 
-	it('names only the tables whose checksums differ when a row does not restore', async () => {
-		const s = setUp();
-		await putBackup(s, hoursAgo(1));
+	it('names only the tables whose checksums differ when a row does not restore', () => {
+		const s = readyToRestore();
 		writeFileSync(join(s.state, 'drop'), 'Fictional refund');
-		expect(drill(s, 'fetch', s.work).status).toBe(0);
-		expect(drill(s, 'create', s.work).status).toBe(0);
 		const { status, out } = drill(s, 'restore', s.work, createdId(s));
 		expect(status).toBe(1);
 		expect(out).toContain(
@@ -637,20 +694,19 @@ describe('the restore drill', () => {
 		);
 		expect(out).toContain('  pqp_activity: 1 row');
 		expectNoLeak(out);
-	});
+		// Measured 1.1 s at 4x load and 3.0 s at about 10x (CPU 0 with 3 and with 9 busy loops), so it
+		// has its own limit instead of the default 5 seconds. Its restore loads and dumps every table, so its work cannot be lighter.
+	}, 20_000);
 
-	it('prints no value from the backup when a cf call or the download fails and echoes it', async () => {
-		// Each failure, and the command it fails: a load, any query, the migrations and the list.
-		const failures: [string, string][] = [
-			['--batch', 'restore'],
-			['migrations apply', 'restore'],
-			['r2 objects list', 'fetch']
-		];
-		for (const [failure, command] of failures) {
-			const s = setUp();
-			await putBackup(s, hoursAgo(1));
-			expect(drill(s, 'fetch', s.work).status).toBe(0);
-			expect(drill(s, 'create', s.work).status).toBe(0);
+	// Each failure, and the command it fails: a load, any query, the migrations and the list.
+	it.each([
+		['--batch', 'restore'],
+		['migrations apply', 'restore'],
+		['r2 objects list', 'fetch']
+	])(
+		'prints no value from the backup when a cf call fails and echoes it: %s',
+		(failure, command) => {
+			const s = readyToRestore();
 			writeFileSync(join(s.state, 'fail'), `${failure}\n`);
 			const { status, out } =
 				command === 'fetch'
@@ -661,7 +717,9 @@ describe('the restore drill', () => {
 			expect(out, failure).not.toContain('Fictional API error');
 			expectNoLeak(out);
 		}
+	);
 
+	it('prints no value from the backup when the download fails and echoes it', async () => {
 		const s = setUp();
 		await putBackup(s, hoursAgo(1));
 		writeFileSync(join(s.state, 'fail'), 'r2 get\n');
@@ -686,18 +744,49 @@ describe('the restore drill', () => {
 	});
 });
 
-/** A fake with a fresh backup fetched and a scratch database created, ready for `restore`. */
-async function readyToRestore(): Promise<Setup> {
+/** The state after a fresh backup of the fictional content is fetched and a scratch database created. */
+let ready: Setup;
+let readyBuilt: Promise<Setup> | undefined;
+
+/**
+ * Registers, in the describe block that calls it, the build of the state that its tests copy. The
+ * state is built once for the file, by the first block that needs it, so that a failure of the
+ * build fails only the blocks that start from it, and says which step failed.
+ */
+function useReady() {
+	beforeAll(async () => {
+		ready = await (readyBuilt ??= buildReady(content));
+	});
+}
+
+/** Fetches `body`'s fresh backup and creates the scratch database, once, for tests to copy. */
+async function buildReady(body: BackupContent): Promise<Setup> {
+	const s = setUp(true);
+	await putBackup(s, hoursAgo(1), body);
+	const fetched = drill(s, 'fetch', s.work);
+	expect(fetched.status, `The setup's fetch step failed: ${fetched.out}`).toBe(0);
+	const created = drill(s, 'create', s.work);
+	expect(created.status, `The setup's create step failed: ${created.out}`).toBe(0);
+	return s;
+}
+
+/**
+ * A fake in the state `buildReady` left, ready for `restore`: the same bucket, registry, record
+ * and logs of calls, in a fresh directory of its own. Each test spawns only what it tests.
+ */
+function readyToRestore(from: Setup = ready): Setup {
 	const s = setUp();
-	await putBackup(s, hoursAgo(1));
-	expect(drill(s, 'fetch', s.work).status).toBe(0);
-	expect(drill(s, 'create', s.work).status).toBe(0);
+	cpSync(from.state, s.state, { recursive: true });
+	cpSync(from.work, s.work, { recursive: true });
+	copyFileSync(from.output, s.output);
 	return s;
 }
 
 describe("the load's POSTs to D1's query API", () => {
-	it('fails on a non-2xx answer, printing only the batch and the status', async () => {
-		const s = await readyToRestore();
+	useReady();
+
+	it('fails on a non-2xx answer, printing only the batch and the status', () => {
+		const s = readyToRestore();
 		writeFileSync(join(s.state, 'postFail'), '500');
 		const { status, out } = drill(s, 'restore', s.work, createdId(s));
 		expect(status).toBe(1);
@@ -709,8 +798,8 @@ describe("the load's POSTs to D1's query API", () => {
 		expectNoLeak(out);
 	});
 
-	it('fails on a 200 whose JSON says success false, without its error message', async () => {
-		const s = await readyToRestore();
+	it('fails on a 200 whose JSON says success false, without its error message', () => {
+		const s = readyToRestore();
 		writeFileSync(join(s.state, 'postFail'), 'successFalse');
 		const { status, out } = drill(s, 'restore', s.work, createdId(s));
 		expect(status).toBe(1);
@@ -720,8 +809,8 @@ describe("the load's POSTs to D1's query API", () => {
 		expectNoLeak(out);
 	});
 
-	it('fails on a 200 in which one statement says success false', async () => {
-		const s = await readyToRestore();
+	it('fails on a 200 in which one statement says success false', () => {
+		const s = readyToRestore();
 		writeFileSync(join(s.state, 'postFail'), 'statementFalse');
 		const { status, out } = drill(s, 'restore', s.work, createdId(s));
 		expect(status).toBe(1);
@@ -731,8 +820,20 @@ describe("the load's POSTs to D1's query API", () => {
 		expectNoLeak(out);
 	});
 
-	it('fails with the batch number when a POST times out', async () => {
-		const s = await readyToRestore();
+	it('fails on a 200 in which one of several statements says success false', () => {
+		const s = readyToRestore();
+		writeFileSync(join(s.state, 'postFail'), 'oneOfSeveralFalse');
+		const { status, out } = drill(s, 'restore', s.work, createdId(s));
+		expect(status).toBe(1);
+		expect(out).toContain(
+			'Error: Loading batch 1 of 1 into the scratch database gave an unsuccessful answer'
+		);
+		expect(out).not.toContain('Loaded ');
+		expectNoLeak(out);
+	});
+
+	it('fails with the batch number when a POST times out', () => {
+		const s = readyToRestore();
 		writeFileSync(join(s.state, 'postFail'), 'timeout');
 		const { status, out } = drill(s, 'restore', s.work, createdId(s));
 		expect(status).toBe(1);
@@ -742,8 +843,8 @@ describe("the load's POSTs to D1's query API", () => {
 		expectNoLeak(out);
 	});
 
-	it('fails without the error when a POST gets no answer', async () => {
-		const s = await readyToRestore();
+	it('fails without the error when a POST gets no answer', () => {
+		const s = readyToRestore();
 		writeFileSync(join(s.state, 'postFail'), 'network');
 		const { status, out } = drill(s, 'restore', s.work, createdId(s));
 		expect(status).toBe(1);
@@ -753,8 +854,8 @@ describe("the load's POSTs to D1's query API", () => {
 		expectNoLeak(out);
 	});
 
-	it('sends nothing when, right before the first POST, the target is no longer the scratch database', async () => {
-		const s = await readyToRestore();
+	it('sends nothing when, right before the first POST, the target is no longer the scratch database', () => {
+		const s = readyToRestore();
 		writeFileSync(join(s.state, 'renameOnApply'), '');
 		const { status, out } = drill(s, 'restore', s.work, createdId(s));
 		expect(status).toBe(1);
@@ -785,8 +886,10 @@ describe("the load's POSTs to D1's query API", () => {
 });
 
 describe("the create step's record of the scratch database's id", () => {
-	it('restores nothing when the id given to restore is not the recorded one', async () => {
-		const s = await readyToRestore();
+	useReady();
+
+	it('restores nothing when the id given to restore is not the recorded one', () => {
+		const s = readyToRestore();
 		const other = '77777777-7777-4777-8777-777777777777';
 		writeFileSync(join(s.work, CREATED_ID_FILE), `${other}\n`);
 		const { status, out } = drill(s, 'restore', s.work, createdId(s));
@@ -805,8 +908,8 @@ describe("the create step's record of the scratch database's id", () => {
 		['an id with no newline', '88888888-8888-4888-8888-888888888888'],
 		['two ids', '88888888-8888-4888-8888-888888888888\n88888888-8888-4888-8888-888888888888\n'],
 		['a directory', 'dir']
-	])('restores nothing when the record is %s', async (_, text) => {
-		const s = await readyToRestore();
+	])('restores nothing when the record is %s', (_, text) => {
+		const s = readyToRestore();
 		const record = join(s.work, CREATED_ID_FILE);
 		rmSync(record);
 		if (text === 'dir') mkdirSync(record);
@@ -832,8 +935,12 @@ describe("the create step's record of the scratch database's id", () => {
 });
 
 describe('a backup that takes more than one batch', () => {
-	/** A fictional backup of 150 activity rows and nothing else, so over 100 statements. */
-	async function largeBackup(): Promise<BackupContent> {
+	/** The fictional backup of 150 activity rows and nothing else, so over 100 statements. */
+	let large: BackupContent;
+	/** The state after `fetch` and `create` for the large backup. */
+	let largeReady: Setup;
+
+	beforeAll(async () => {
 		await testDb!.reset();
 		const db = testDb!.db;
 		await db.batch(
@@ -847,13 +954,12 @@ describe('a backup that takes more than one batch', () => {
 				)
 			)
 		);
-		const large = await readBackupContent(db);
+		large = await readBackupContent(db);
 		await testDb!.reset();
-		return large;
-	}
+		largeReady = await buildReady(large);
+	});
 
-	it('sends every batch, in order, with every row, and the checksums match', async () => {
-		const large = await largeBackup();
+	it('sends every batch, in order, with every row, and the checksums match', () => {
 		const batches = chunkStatements(restoreStatements(large));
 		expect(batches.length).toBeGreaterThanOrEqual(2);
 		const sizes = batches.map((batch) => batch.split(';\n').length - 1);
@@ -861,10 +967,7 @@ describe('a backup that takes more than one batch', () => {
 		expect(sizes.at(-1)).toBeLessThan(MAX_BATCH_STATEMENTS);
 		const rows = large.tables.reduce((sum, table) => sum + table.rows.length, 0);
 
-		const s = setUp();
-		await putBackup(s, hoursAgo(1), large);
-		expect(drill(s, 'fetch', s.work).status).toBe(0);
-		expect(drill(s, 'create', s.work).status).toBe(0);
+		const s = readyToRestore(largeReady);
 		const id = createdId(s);
 		const { status, out } = drill(s, 'restore', s.work, id);
 		expect(status, out).toBe(0);
@@ -887,15 +990,13 @@ describe('a backup that takes more than one batch', () => {
 		expect(sent).toEqual(batches);
 		for (let n = 0; n < 150; n++) expect(sent.join('')).toContain(`'Fictional batch row ${n}'`);
 		expectNoLeak(out);
-	});
+		// Measured 1.2 s at 4x load and 3.0 s at about 10x (CPU 0 with 3 and with 9 busy loops), so it
+		// has its own limit instead of the default 5 seconds. Its restore loads 150 rows in several batches and dumps them again, which is the case it checks.
+	}, 20_000);
 
-	it('fails, naming the batch, when a later batch fails', async () => {
-		const large = await largeBackup();
+	it('fails, naming the batch, when a later batch fails', () => {
 		const count = chunkStatements(restoreStatements(large)).length;
-		const s = setUp();
-		await putBackup(s, hoursAgo(1), large);
-		expect(drill(s, 'fetch', s.work).status).toBe(0);
-		expect(drill(s, 'create', s.work).status).toBe(0);
+		const s = readyToRestore(largeReady);
 		writeFileSync(join(s.state, 'postFail'), '500');
 		writeFileSync(join(s.state, 'postFailAt'), '2');
 		const { status, out } = drill(s, 'restore', s.work, createdId(s));
@@ -912,11 +1013,10 @@ describe('a backup that takes more than one batch', () => {
 });
 
 describe("the drill's unexpected errors and its cf", () => {
-	it('prints only the class of an error that is not its own, never its message', async () => {
-		const s = setUp();
-		await putBackup(s, hoursAgo(1));
-		expect(drill(s, 'fetch', s.work).status).toBe(0);
-		expect(drill(s, 'create', s.work).status).toBe(0);
+	useReady();
+
+	it('prints only the class of an error that is not its own, never its message', () => {
+		const s = readyToRestore();
 		const marker = 'Fictional-marker-Q7Z';
 		writeFileSync(join(s.state, 'badType'), marker);
 		const { status, out } = drill(s, 'restore', s.work, createdId(s));
@@ -930,6 +1030,9 @@ describe("the drill's unexpected errors and its cf", () => {
 		expect(CF_COMMAND).toEqual([process.execPath, join(repo, 'node_modules', 'cf', 'bin', 'cf')]);
 		expect(existsSync(CF_COMMAND[1])).toBe(true);
 
+		// The limit below is 30 seconds because the real cf starts here, which costs CPU that a slow
+		// runner stretches: 1.1 s at 4x load and 2.4 s at about 10x (CPU 0 with 3 and with 9 busy
+		// loops), and its work cannot be lighter, since starting the real cf is what it checks.
 		// The real entry point, with no seam: with no token and an isolated home, the real cf fails
 		// before it reaches any network, and the tripwire npx on PATH is never run.
 		const s = setUp();
@@ -1052,6 +1155,9 @@ describe("the drill's guards on the scratch database", () => {
 		const { status, out } = drill(s, 'delete', id);
 		expect(status).toBe(1);
 		expect(out).toContain(`The scratch database ${id} is still listed after its delete.`);
+		// The drill checks three times, 2 seconds apart, so this test waits 4 seconds in real time
+		// that a slow runner does not stretch: 4.7 s at 4x load and 5.7 s at about 10x (CPU 0 with 3
+		// and with 9 busy loops). The wait is the drill's own, so its work cannot be lighter.
 	}, 20_000);
 
 	it('refuses any target when the production name is the scratch name', () => {
