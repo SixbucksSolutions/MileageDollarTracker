@@ -3,8 +3,10 @@ import { createContext, runInContext } from 'node:vm';
 import { parse } from 'acorn';
 import { describe, expect, it } from 'vitest';
 
-// The check is the inline script in src/app.html. These tests read it from there and run it in a
-// fresh V8 context, which has its own built-ins, so deleting one touches nothing outside the context.
+// The check is the first inline script in src/app.html. These tests read it from there and run it in
+// a fresh V8 context, which has its own built-ins, so deleting one touches nothing outside the
+// context. The second inline script, which sets the colour scheme, has its own tests in
+// src/app-scheme.spec.ts.
 const appHtml = readFileSync(new URL('./app.html', import.meta.url), 'utf8');
 const scripts = [...appHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)];
 const script = scripts[0]?.[1] ?? '';
@@ -33,8 +35,9 @@ function run(setup = ''): Context {
 }
 
 describe('the ECMAScript 2025 check in src/app.html', () => {
-	it('has exactly one inline script, before the SvelteKit placeholders', () => {
-		expect(scripts).toHaveLength(1);
+	it('is the first of the two inline scripts, before the SvelteKit placeholders', () => {
+		expect(scripts).toHaveLength(2);
+		expect(script).toContain('function mdtSupportsEcmaScript2025');
 		const at = (text: string) => appHtml.indexOf(text);
 		expect(at('<script>')).toBeGreaterThan(at('<head>'));
 		expect(at('<script>')).toBeLessThan(at('%sveltekit.head%'));
@@ -91,11 +94,11 @@ describe('the ECMAScript 2025 check in src/app.html', () => {
 	});
 
 	it("uses the noscript notice's alert styling", () => {
-		const layout = readFileSync(new URL('./routes/+layout.svelte', import.meta.url), 'utf8');
-		expect(layout).toContain('<p class="notice" role="alert">');
+		const notice = /<noscript>([\s\S]*?)<\/noscript>/.exec(appHtml)?.[1] ?? '';
+		expect(notice).toContain('role="alert"');
 		const colors = ['#8b0000', '#fff0f0', '#5c0000'];
 		for (const color of colors) {
-			expect(layout).toContain(color);
+			expect(notice).toContain(color);
 			expect(script).toContain(color);
 		}
 	});
