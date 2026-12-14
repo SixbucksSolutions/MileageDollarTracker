@@ -1382,9 +1382,10 @@ browser revalidates, and the two API reads.
   root. A record that lists no stylesheet preloads the module alone. CI's
   `node scripts/check-built-shell-preload.js` then asks the built Worker for every page's shell, an
   unknown route's and a missing flight's, and requires each link once in each, outside those
-  regions, and an answer of the right type from each href. It also requires the client entry that
-  every shell loads to name the stylesheet beside the error page's module, so that a preload the
-  page would not use cannot ship.
+  regions, and an answer of the right type from each href. It also requires the preloaded stylesheets to
+  be exactly the ones that the client entry every shell loads brings in with the error page's
+  module, so that neither a preload the page would not use nor a stylesheet left without its
+  preload can ship.
 - **Dropped: the module's preload alone, and the stylesheet's alone.** Each saved nothing measurable
   above, so neither is kept without the other. Before S05 gave the error page a stylesheet, the
   module's preload alone saved a median of 162 ms a turn on `/pace` cold and 51 ms on `/flights`

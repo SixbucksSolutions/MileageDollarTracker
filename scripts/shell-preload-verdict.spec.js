@@ -3,7 +3,7 @@ import {
 	clientEntries,
 	judgeAsset,
 	judgeShell,
-	judgeStylesheetUse,
+	judgeEntryStylesheets,
 	scanHidden
 } from './shell-preload-verdict.js';
 
@@ -147,24 +147,53 @@ describe('a preloaded file', () => {
 	});
 });
 
-describe('the stylesheet a shell preloads', () => {
+describe('the stylesheets a shell preloads', () => {
 	const entry = '/_app/immutable/entry/app.XyZ.js';
-	const code =
-		'const deps = ["../nodes/1.AbCd1234.js","../assets/1.EfGh5678.css","../chunks/A.js"];';
+	/** A client entry as Vite writes it, whose error node module has the given dependencies. */
+	const entryCode = (/** @type {string} */ nodeDeps) =>
+		'const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["../nodes/0.Zero.js",' +
+		'"../chunks/A.js","../assets/0.Zero.css","../assets/1.EfGh5678.css"])))=>i.map(i=>d[i]);' +
+		'const nodes=[()=>e(()=>import(`../nodes/0.Zero.js`),__vite__mapDeps([0,1,2]),import.meta.url),' +
+		`()=>e(()=>import(\`../nodes/1.AbCd1234.js\`)${nodeDeps},import.meta.url)];`;
+	const judgeEntry = (/** @type {string} */ code, /** @type {string[]} */ preloaded) =>
+		judgeEntryStylesheets({ entry, code, module: MODULE, preloaded });
 
-	it("is used when the client entry names it beside the error node's module", () => {
-		expect(judgeStylesheetUse({ entry, code, module: MODULE, stylesheet: STYLESHEET })).toBeNull();
+	it("pass when they are exactly the ones the client loads with the error node's module", () => {
+		expect(judgeEntry(entryCode(',__vite__mapDeps([1,3])'), [STYLESHEET])).toBeNull();
 	});
 
-	it('is refused when the entry no longer names it, or names no error node', () => {
-		const without = code.replace('"../assets/1.EfGh5678.css",', '');
-		expect(
-			judgeStylesheetUse({ entry, code: without, module: MODULE, stylesheet: STYLESHEET })
-		).toBe(`${entry} does not name ${STYLESHEET}, so no page would use its preload.`);
-		const noNode = code.replace('"../nodes/1.AbCd1234.js",', '');
-		expect(
-			judgeStylesheetUse({ entry, code: noNode, module: MODULE, stylesheet: STYLESHEET })
-		).toBe(`${entry} does not name the error node's module ${MODULE}.`);
+	it('pass when the error node has no stylesheet and none is preloaded', () => {
+		expect(judgeEntry(entryCode(',__vite__mapDeps([1])'), [])).toBeNull();
+		expect(judgeEntry(entryCode(''), [])).toBeNull();
+	});
+
+	it("fail when the record lists none but the client still loads the error node's stylesheet", () => {
+		expect(judgeEntry(entryCode(',__vite__mapDeps([1,3])'), [])).toBe(
+			`${entry} loads ${STYLESHEET} with the error node's module, and the shell does not preload it.`
+		);
+	});
+
+	it('fail when the client no longer loads a preloaded stylesheet with the module', () => {
+		expect(judgeEntry(entryCode(',__vite__mapDeps([1])'), [STYLESHEET])).toBe(
+			`${entry} does not load ${STYLESHEET} with the error node's module, so no page would use its preload.`
+		);
+	});
+
+	it("go by the module's dependencies, not by the stylesheet's name", () => {
+		expect(judgeEntry(entryCode(',__vite__mapDeps([1,2])'), [])).toBe(
+			`${entry} loads /_app/immutable/assets/0.Zero.css with the error node's module, and the shell does not preload it.`
+		);
+		expect(judgeEntry(entryCode(',__vite__mapDeps([1])'), [])).toBeNull();
+	});
+
+	it('fail when the entry does not import the module once, or lists a dependency it lacks', () => {
+		const none = entryCode('').replace('1.AbCd1234.js', '1.Other.js');
+		expect(judgeEntry(none, [])).toBe(
+			`${entry} imports the error node's module 0 times, not once.`
+		);
+		expect(judgeEntry(entryCode(',__vite__mapDeps([9])'), [])).toBe(
+			`${entry} lists a dependency of the error node's module that it does not hold.`
+		);
 	});
 
 	it("is found through the shell's client entry, outside the hidden regions", () => {

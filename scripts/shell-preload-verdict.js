@@ -16,9 +16,12 @@
 //   build's.
 // - Each href the shells preload from the site root MUST answer 200 with the type of what it
 //   preloads: JavaScript for a module, and `text/css` for a stylesheet.
-// - A preloaded stylesheet MUST be one the page then uses on every visit: the client entry that
-//   every shell loads MUST name it beside the error node's module, which the client loads before it
-//   shows any page, and which brings the stylesheet in.
+// - The stylesheets the shell preloads MUST be exactly the ones the client loads with the error
+//   node's module, which it loads before it shows any page: the stylesheets among that module's
+//   dependencies in the client entry that every shell loads. A preloaded stylesheet the client
+//   does not load would be unused on every visit, and a stylesheet the client loads but the shell
+//   does not preload would lose the saving, so either MUST fail. A module with no stylesheet, and
+//   no preload of one, passes.
 // - A reason names the path and what was wrong, and never any other text of the page.
 
 /** The elements whose content the browser does not read as markup that loads a link. */
@@ -155,22 +158,56 @@ export function clientEntries(path, html) {
 }
 
 /**
- * Judges whether the client entry at `entry` names `stylesheet` beside the error node's
- * `module`, so that the client brings the stylesheet in with the module on every visit, and
- * returns the reason it fails, or `null`. Each path is from the site root.
+ * The stylesheets that the client entry at `entry` loads with the error node's `module`, read from
+ * Vite's list of dependencies in its code (`__vite__mapDeps`), or the reason they cannot be read.
+ * Each path is from the site root.
  *
- * @param {{ entry: string, code: string, module: string, stylesheet: string }} entry
+ * @param {{ entry: string, code: string, module: string }} entry
+ * @returns {{ stylesheets: string[] } | { reason: string }}
  */
-export function judgeStylesheetUse({ entry, code, module, stylesheet }) {
+export function entryStylesheets({ entry, code, module }) {
 	const base = new URL(entry, 'https://app.example.test');
-	const named = new Set(
-		[...code.matchAll(/["']([^"'\s]+\.(?:css|js))["']/g)].map(
-			([, file]) => new URL(file, base).pathname
+	const resolve = (/** @type {string} */ file) => new URL(file, base).pathname;
+	const list = /\bm\.f\s*=\s*\[([^\]]*)\]/.exec(code);
+	const deps =
+		list === null ? [] : [...list[1].matchAll(/["'`]([^"'`]+)["'`]/g)].map(([, f]) => resolve(f));
+	const imports = [
+		...code.matchAll(
+			/\bimport\(\s*["'`]([^"'`]+)["'`]\s*\)\s*\)?\s*(?:,\s*__vite__mapDeps\(\s*\[([^\]]*)\]\s*\))?/g
 		)
-	);
-	if (!named.has(module)) return `${entry} does not name the error node's module ${module}.`;
-	if (!named.has(stylesheet)) {
-		return `${entry} does not name ${stylesheet}, so no page would use its preload.`;
+	].filter(([, file]) => resolve(file) === module);
+	if (imports.length !== 1) {
+		return {
+			reason: `${entry} imports the error node's module ${times(imports.length)}, not once.`
+		};
+	}
+	const indices = (imports[0][2] ?? '').split(',').filter((n) => n.trim() !== '');
+	const files = indices.map((n) => deps[Number(n)]);
+	if (files.some((file) => file === undefined)) {
+		return {
+			reason: `${entry} lists a dependency of the error node's module that it does not hold.`
+		};
+	}
+	return { stylesheets: files.filter((file) => file.endsWith('.css')) };
+}
+
+/**
+ * Judges whether the stylesheets the shell preloads, `preloaded`, are exactly the ones the client
+ * entry at `entry` loads with the error node's `module`, and returns the reason they are not, or
+ * `null`. Each path is from the site root.
+ *
+ * @param {{ entry: string, code: string, module: string, preloaded: string[] }} entry
+ */
+export function judgeEntryStylesheets({ entry, code, module, preloaded }) {
+	const found = entryStylesheets({ entry, code, module });
+	if ('reason' in found) return found.reason;
+	const missing = found.stylesheets.filter((file) => !preloaded.includes(file));
+	if (missing.length > 0) {
+		return `${entry} loads ${missing.join(' and ')} with the error node's module, and the shell does not preload it.`;
+	}
+	const unused = preloaded.filter((file) => !found.stylesheets.includes(file));
+	if (unused.length > 0) {
+		return `${entry} does not load ${unused.join(' and ')} with the error node's module, so no page would use its preload.`;
 	}
 	return null;
 }

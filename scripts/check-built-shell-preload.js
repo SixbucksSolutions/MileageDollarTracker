@@ -15,8 +15,9 @@
 // - Each shell MUST carry each file's link exactly once, outside any comment, script, style or
 //   other element whose content the browser does not read as markup, and each href MUST answer
 //   200 with the type of what it preloads.
-// - Each preloaded stylesheet MUST be named, beside the error node's module, by the client entry
-//   that each shell loads, so that the page uses it on every visit.
+// - The preloaded stylesheets MUST be exactly the ones that the client entry each shell loads
+//   brings in with the error node's module: none left out, so that the saving cannot be lost
+//   unseen, and none extra, so that an unused preload cannot ship.
 // - It sends a fictional Access token from scripts/fictional-access-preview.js, reads no secret,
 //   and takes a free port. Any outgoing fetch from the Worker other than the fictional team's
 //   certs MUST fail it.
@@ -28,7 +29,7 @@ import {
 	clientEntries,
 	judgeAsset,
 	judgeShell,
-	judgeStylesheetUse,
+	judgeEntryStylesheets,
 	times
 } from './shell-preload-verdict.js';
 import {
@@ -89,7 +90,6 @@ try {
 		console.log(`${target.path}: ${answer.status}, preloads ${counts.join(', ')}.`);
 		reasons.push(...verdict.reasons);
 		for (const { href, as } of verdict.rootLinks) rootLinks.set(href, as);
-		if (stylesheets.length === 0) continue;
 		const found = clientEntries(target.path, html);
 		if (found.length !== 1) {
 			reasons.push(`${target.path} loads ${found.length} client entries, not one.`);
@@ -100,11 +100,9 @@ try {
 			const loaded = await get(entry);
 			entries.set(entry, loaded.status === 200 ? await loaded.text() : '');
 		}
-		for (const stylesheet of stylesheets) {
-			const code = entries.get(entry) ?? '';
-			const reason = judgeStylesheetUse({ entry, code, module, stylesheet });
-			if (reason !== null) reasons.push(`${target.path}: ${reason}`);
-		}
+		const code = entries.get(entry) ?? '';
+		const reason = judgeEntryStylesheets({ entry, code, module, preloaded: stylesheets });
+		if (reason !== null) reasons.push(`${target.path}: ${reason}`);
 	}
 	for (const [href, as] of rootLinks) {
 		const answer = await get(href);

@@ -128,9 +128,10 @@ jobs:
       # The build writes preloads of the root error page's module and stylesheet into the Worker's
       # shell (scripts/shell-preloads.ts). This asks the built Worker, in workerd on a free port, for
       # every page in scripts/page-paths.js, an unknown route and a missing flight, and requires each
-      # link once in each, a 200 answer of the right type from each href, and the client entry to
-      # name the stylesheet, so that the page uses it. It signs a fictional token for the run, reads
-      # no secret and prints only paths, statuses and counts.
+      # link once in each, a 200 answer of the right type from each href, and the preloaded
+      # stylesheets to be exactly the ones the client entry loads with the error page's module. It
+      # signs a fictional token for the run, reads no secret and prints only paths, statuses and
+      # counts.
       - name: Check every built page's shell preloads the error page's files
         run: node scripts/check-built-shell-preload.js
       - name: Check the built client has no down-levelled syntax
