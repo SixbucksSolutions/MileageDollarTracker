@@ -1,7 +1,13 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import { APP_NAME } from '#lib/app-name.ts';
-	import { exportPath, flightsCsvExportPath, pqpActivityCsvExportPath } from '#lib/api.ts';
+	import {
+		exportPath,
+		flightsCsvExportPath,
+		pqpActivityCsvExportPath,
+		statusPath
+	} from '#lib/api.ts';
+	import { REDIRECT, sendRequest } from '#lib/api-client.ts';
 
 	/*
 		The export page (cards #77 and #131). RFC 2119 keywords; the capitals are load-bearing.
@@ -12,8 +18,15 @@
 		  clicked, so that the page never reads an export, keeps one in a variable, logs one or puts
 		  one in the address, and never leaves. SvelteKit's router leaves a same-origin `download`
 		  link to the browser.
-		- After the download starts, the choice MUST go back to blank, which disables the button. A
-		  download that cannot start MUST say so and MUST leave the choice as it was.
+		- A link's download cannot be watched from the page, so before the click the page MUST make
+		  the footer's status read, through the same path and client helper, with `redirect: 'manual'`
+		  and `cache: 'no-store'`, and MUST go on to the download only on a 200 (architect's ruling on
+		  #131). It reads only the answer's status and type and MUST NOT keep its body. An opaque
+		  redirect, which is an expired Access session, any other status and a network failure,
+		  offline included, MUST each say so on the page and MUST leave the choice as it was.
+		- After the download starts, the choice MUST go back to blank, which disables the button. The
+		  button is also disabled while the status read runs, so that a double click gives one
+		  download.
 	*/
 	const EXPORTS = [
 		{ path: resolve(exportPath()), label: 'Flights and PQP activity as JSON' },
@@ -21,22 +34,54 @@
 		{ path: resolve(pqpActivityCsvExportPath()), label: 'PQP activity as CSV' }
 	] as const;
 
+	const MESSAGES = {
+		signedOut:
+			'The export could not start, because the sign-in has ended. Reload the page to sign in again.',
+		network:
+			'The export could not start, because the server could not be reached. Check the connection and try again.',
+		status: (status: number) =>
+			`The export could not start, because the server answered with status ${status}. Try again in a moment, or reload the page.`,
+		click: 'The export could not start. Reload the page and try again.'
+	} as const;
+
 	/** The chosen export's path, or '' while the blank option is chosen. */
 	let chosen = $state('');
+	let checking = $state(false);
 	let failure = $state('');
 
-	function createExport() {
-		const path = chosen;
-		failure = '';
-		if (!EXPORTS.some((option) => option.path === path)) return;
-		// A browser that knows it is offline cannot start the download, and would say so only in its
-		// own list of downloads.
-		if (navigator.onLine === false) {
-			failure =
-				'The export could not start, because this device is offline. Try again when it is online.';
-			return;
-		}
+	/**
+	 * Asks the API's status read whether a request would reach the Worker now, and returns the
+	 * message for the answer, or null on a 200. Only the status and type are read.
+	 */
+	async function cannotStart(): Promise<string | null> {
+		const response = await sendRequest(fetch, resolve(statusPath()), {
+			method: 'GET',
+			headers: { accept: 'application/json' },
+			redirect: REDIRECT,
+			cache: 'no-store'
+		});
+		if (response === null) return MESSAGES.network;
+		const { status, type } = response;
 		try {
+			await response.body?.cancel();
+		} catch {
+			// The body is not wanted, so a failure to discard it changes nothing.
+		}
+		if (type === 'opaqueredirect') return MESSAGES.signedOut;
+		return status === 200 ? null : MESSAGES.status(status);
+	}
+
+	async function createExport() {
+		const path = chosen;
+		if (checking || !EXPORTS.some((option) => option.path === path)) return;
+		failure = '';
+		checking = true;
+		try {
+			const message = await cannotStart();
+			if (message !== null) {
+				failure = message;
+				return;
+			}
 			const link = document.createElement('a');
 			link.href = path;
 			link.download = '';
@@ -48,8 +93,10 @@
 				link.remove();
 			}
 		} catch {
-			failure = 'The export could not start. Reload the page and try again.';
+			failure = MESSAGES.click;
 			return;
+		} finally {
+			checking = false;
 		}
 		chosen = '';
 	}
@@ -85,7 +132,7 @@
 	<button
 		type="button"
 		class="primary"
-		disabled={chosen === ''}
+		disabled={chosen === '' || checking}
 		aria-describedby="export-hint"
 		onclick={createExport}
 	>

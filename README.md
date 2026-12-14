@@ -528,10 +528,13 @@ three in a select labelled `Export type`, whose first option is blank, beside a 
 button that is disabled while the blank option is chosen (card #131, from Terry's demo). The button
 clicks a temporary link to the chosen path that carries `download`, so the browser fetches the file
 itself, the page never reads it and never leaves, and the choice then goes back to blank. A link's
-download cannot be watched from the page, so an error answer is saved as the file; the one failure
-the page can see before it starts, a browser that reports itself offline, is said on the page and
-keeps the choice. `e2e/export.e2e.ts` checks this in WebKit on the seed, reading only each download's
-path and file name and deleting the file. The page is not prerendered, has no form action, so a
+download cannot be watched from the page, so before the click the page makes the footer's status
+read, with `redirect: 'manual'` and `cache: 'no-store'`, reads only its status and type, and goes on
+only on a 200 (architect's ruling on #131). An opaque redirect, which is an expired Access session,
+any other status and a network failure, offline included, are each said on the page and keep the
+choice; the button stays disabled while the read runs, so a double click gives one download.
+`e2e/export.e2e.ts` checks this in WebKit on the seed, reading only each download's path and file
+name and deleting the file. The page is not prerendered, has no form action, so a
 `POST` to it is a 405, and does not load the airport table. An export holds personal data, so it
 MUST NOT be committed, as the Privacy section says.
 
