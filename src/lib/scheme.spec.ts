@@ -10,14 +10,29 @@ import {
 	pageIsSettled,
 	REDUCED_MOTION,
 	revealWhenStable,
+	routeClicksDuring,
 	schemeCrossFade,
 	schemeFromStored,
 	SETTLED_NAMES,
 	switchScheme,
 	type FadingDocument,
 	type FontsToWaitFor,
-	type Scheme
+	type Scheme,
+	type SchemeTransition
 } from './scheme.ts';
+
+/** A stand-in view transition, whose `finished` the test settles. */
+function transition() {
+	let end!: () => void;
+	const finished = new Promise<undefined>((resolve) => (end = () => resolve(undefined)));
+	const fake: SchemeTransition = {
+		ready: Promise.reject(new Error('Skipped.')),
+		finished,
+		skipTransition: vi.fn()
+	};
+	fake.ready.catch(() => {});
+	return { fake, end };
+}
 
 function root(theme: string | null = null) {
 	const attributes = new Map<string, string>();
@@ -79,13 +94,18 @@ describe('switchScheme (card #127)', () => {
 		const setItem = vi.fn();
 		const draw = vi.fn();
 		let update: (() => void) | undefined;
-		switchScheme(
+		const { fake } = transition();
+		const started = switchScheme(
 			html,
 			() => ({ setItem }),
 			() => 'light',
 			draw,
-			(callback) => (update = callback)
+			(callback) => {
+				update = callback;
+				return fake;
+			}
 		);
+		expect(started).toBe(fake);
 		expect(setItem).toHaveBeenCalledWith('mdt-theme', 'light');
 		expect(html.attributes.get('data-theme')).toBe('dark');
 		expect(draw).not.toHaveBeenCalled();
@@ -105,7 +125,10 @@ describe('switchScheme (card #127)', () => {
 				() => ({ setItem }),
 				() => chosen,
 				() => {},
-				(callback) => void updates.push(callback)
+				(callback) => {
+					updates.push(callback);
+					return transition().fake;
+				}
 			);
 		click();
 		chosen = 'dark';
@@ -161,7 +184,7 @@ describe('schemeCrossFade (card #127)', () => {
 	}
 
 	function page({ api = true, loading = false, animations = [] }: Page) {
-		const startViewTransition = vi.fn(() => ({ ready: Promise.reject(new Error('Skipped.')) }));
+		const startViewTransition = vi.fn(() => transition().fake);
 		const doc: FadingDocument = {
 			documentElement: { classList: { contains: (name) => loading && name === LOADING_CLASS } },
 			body: { getAnimations: () => animations as unknown as Animation[] },
@@ -181,7 +204,7 @@ describe('schemeCrossFade (card #127)', () => {
 		const fade = schemeCrossFade(doc, false);
 		expect(fade).toBeDefined();
 		const update = () => {};
-		fade!(update);
+		expect(fade!(update)).toBe(startViewTransition.mock.results[0]?.value ?? 'none');
 		expect(startViewTransition).toHaveBeenCalledWith(update);
 		expect(startViewTransition.mock.contexts[0]).toBe(doc);
 	});
@@ -191,7 +214,7 @@ describe('schemeCrossFade (card #127)', () => {
 		expect(schemeCrossFade(page({}).doc, true)).toBeUndefined();
 	});
 
-	it('changes at once while the page is hidden or its fade-in runs, so the two never combine', () => {
+	it('changes at once while the page has the loading class or its fade-in runs, so the two never combine', () => {
 		expect(schemeCrossFade(page({ loading: true }).doc, false)).toBeUndefined();
 		for (const playState of ['running', 'paused', 'idle'] as const) {
 			const animations = [{ animationName: FADE_ANIMATION, playState }];
@@ -199,6 +222,70 @@ describe('schemeCrossFade (card #127)', () => {
 		}
 		const other = [{ animationName: 'other', playState: 'running' as const }];
 		expect(schemeCrossFade(page({ animations: other }).doc, false)).toBeDefined();
+	});
+});
+
+describe('routeClicksDuring (card #127)', () => {
+	const box = { left: 300, right: 344, top: 10, bottom: 54 };
+
+	/** A stand-in window that keeps its click listeners, and a click at a point. */
+	function setUp() {
+		const listeners = new Set<EventListener>();
+		const events = {
+			addEventListener: vi.fn((type: string, listener: EventListener, capture?: boolean) => {
+				expect([type, capture]).toEqual(['click', true]);
+				listeners.add(listener);
+			}),
+			removeEventListener: vi.fn((type: string, listener: EventListener, capture?: boolean) => {
+				expect([type, capture]).toEqual(['click', true]);
+				listeners.delete(listener);
+			})
+		};
+		const click = (clientX: number, clientY: number) => {
+			const event = { clientX, clientY, stopPropagation: vi.fn() };
+			for (const listener of [...listeners]) listener(event as unknown as Event);
+			return event;
+		};
+		const { fake, end } = transition();
+		const activate = vi.fn();
+		routeClicksDuring(fake, events as unknown as Window, () => box, activate);
+		return { listeners, click, end, activate };
+	}
+
+	it('acts once on a click inside the box, and stops it so that the button does not act again', () => {
+		const { listeners, click, activate } = setUp();
+		expect(listeners.size).toBe(1);
+		const event = click(322, 32);
+		expect(activate).toHaveBeenCalledTimes(1);
+		expect(event.stopPropagation).toHaveBeenCalled();
+		expect(listeners.size).toBe(0);
+		click(322, 32);
+		expect(activate).toHaveBeenCalledTimes(1);
+	});
+
+	it('acts on no click outside the box, such as a keyboard click at 0, 0', () => {
+		const { listeners, click, activate } = setUp();
+		for (const [x, y] of [
+			[0, 0],
+			[299, 32],
+			[345, 32],
+			[322, 9],
+			[322, 55]
+		]) {
+			expect(click(x, y).stopPropagation).not.toHaveBeenCalled();
+		}
+		expect(activate).not.toHaveBeenCalled();
+		expect(listeners.size).toBe(1);
+	});
+
+	it('is removed when the transition ends or is skipped', async () => {
+		const { listeners, click, end, activate } = setUp();
+		end();
+		await Promise.resolve();
+		await Promise.resolve();
+		expect(listeners.size).toBe(0);
+		click(322, 32);
+		expect(activate).not.toHaveBeenCalled();
 	});
 });
 

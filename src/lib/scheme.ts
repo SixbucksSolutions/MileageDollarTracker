@@ -56,9 +56,17 @@
 //   attribute changes within a frame of the click, before any frame of the fade, never after it.
 // - The callback MUST read the latest choice when it runs, not the one of its own click, so that a
 //   second click during the transition leaves the page in the scheme of the last click.
+// - A second click or key press on the toggle while a transition it started is active MUST change
+//   the scheme at once, stored choice first, then skip that transition, with no second fade.
+// - While such a transition is active, WebKit hit-tests the html element, so a click on the toggle
+//   never reaches it. A capture-phase listener on the window MUST therefore treat a click whose
+//   point is inside the toggle's box as a click on the toggle, and stop it there, so that a click the
+//   browser does deliver to the button is not acted on twice. It MUST be added when the transition
+//   starts and removed when the transition ends, is skipped or the listener acts, and MUST act on no
+//   other click (card #127, architect's ruling).
 // - The scheme MUST change at once, with no transition, in a browser without the API, under
-//   `prefers-reduced-motion: reduce`, and while the page is hidden or its fade-in still runs, so
-//   that the two never combine.
+//   `prefers-reduced-motion: reduce`, and while the html element has the loading class or the
+//   page's fade-in still runs, so that the two never combine.
 // - Only the toggle's click starts one. Page load, a navigation inside the app, and a check that
 //   sets `data-theme` itself start none.
 
@@ -124,8 +132,11 @@ export function otherScheme(scheme: Scheme): Scheme {
 	return scheme === 'light' ? 'dark' : 'light';
 }
 
-/** Redraws the page, in a cross-fade's update callback. */
-export type CrossFade = (update: () => void) => void;
+/** The part of a view transition that the toggle uses. */
+export type SchemeTransition = Pick<ViewTransition, 'ready' | 'finished' | 'skipTransition'>;
+
+/** Starts a cross-fade that redraws the page in its update callback, and gives the transition. */
+export type CrossFade = (update: () => void) => SchemeTransition;
 
 /**
  * Keeps the latest choice and draws the page in it, for a click on the toggle. The stored choice is
@@ -133,7 +144,7 @@ export type CrossFade = (update: () => void) => void;
  * throw, such as when the browser blocks storage; a storage that throws still switches the page for
  * this visit, and nothing throws. The html element's attribute is set, and `draw` called, at once
  * with no `crossFade`, or else inside its update callback, each time with the choice that `chosen`
- * gives at that moment, so that the last click wins.
+ * gives at that moment, so that the last click wins. It gives the transition it started, if any.
  */
 export function switchScheme(
 	root: SchemeRoot,
@@ -141,7 +152,7 @@ export function switchScheme(
 	chosen: () => Scheme,
 	draw: (scheme: Scheme) => void,
 	crossFade: CrossFade | undefined
-): void {
+): SchemeTransition | undefined {
 	try {
 		storage()?.setItem(SCHEME_KEY, chosen());
 	} catch {
@@ -152,27 +163,30 @@ export function switchScheme(
 		root.setAttribute(SCHEME_ATTRIBUTE, scheme);
 		draw(scheme);
 	};
-	if (crossFade === undefined) update();
-	else crossFade(update);
+	if (crossFade !== undefined) return crossFade(update);
+	update();
+	return undefined;
 }
 
 /** The part of `document` that `schemeCrossFade` reads. */
 export interface FadingDocument {
 	documentElement: { classList: { contains(name: string): boolean } };
 	body: { getAnimations(): Animation[] } | null;
-	startViewTransition?: (update: () => void) => Pick<ViewTransition, 'ready'>;
+	startViewTransition?: (update: () => void) => SchemeTransition;
 }
 
 /**
  * The toggle's cross-fade: a view transition, or none when the scheme MUST change at once. That is
- * in a browser without `startViewTransition`, under reduced motion, and while the page is still
- * hidden or its fade-in still runs, so that the fade-in and a view transition never combine.
+ * in a browser without `startViewTransition`, under reduced motion, and while the html element has
+ * the loading class or the page's fade-in still runs, so that the fade-in and a view transition
+ * never combine.
  */
 export function schemeCrossFade(
 	doc: FadingDocument,
 	reducedMotion: boolean
 ): CrossFade | undefined {
-	if (typeof doc.startViewTransition !== 'function' || reducedMotion) return undefined;
+	const start = doc.startViewTransition;
+	if (typeof start !== 'function' || reducedMotion) return undefined;
 	if (doc.documentElement.classList.contains(LOADING_CLASS)) return undefined;
 	const fadingIn = (doc.body?.getAnimations() ?? []).some(
 		(animation) =>
@@ -181,10 +195,48 @@ export function schemeCrossFade(
 	);
 	if (fadingIn) return undefined;
 	return (update) => {
-		// A second click skips the transition before it, whose `ready` then rejects. The page is drawn
-		// by the update callback all the same, so that is not an error.
-		doc.startViewTransition?.(update).ready.catch(() => {});
+		const transition = start.call(doc, update);
+		// A second click skips the transition, whose `ready` then rejects. The page is drawn all the
+		// same, so that is not an error.
+		transition.ready.catch(() => {});
+		return transition;
 	};
+}
+
+/** The part of the window that `routeClicksDuring` uses. */
+export type ClickEvents = Pick<Window, 'addEventListener' | 'removeEventListener'>;
+
+/** A box in the viewport's coordinates, such as `getBoundingClientRect` gives. */
+export type Box = Pick<DOMRect, 'left' | 'right' | 'top' | 'bottom'>;
+
+/**
+ * While `transition` is active, treats a click whose point is inside `box()` as a click on the
+ * toggle: it stops the click in the capture phase, so that nothing else acts on it, and calls
+ * `activate` once. The listener is removed when the transition ends or is skipped, or when it acts.
+ * A click outside the box is left alone.
+ */
+export function routeClicksDuring(
+	transition: Pick<ViewTransition, 'finished'>,
+	events: ClickEvents,
+	box: () => Box,
+	activate: () => void
+): void {
+	let armed = true;
+	const remove = () => {
+		if (!armed) return;
+		armed = false;
+		events.removeEventListener('click', listener, true);
+	};
+	function listener(event: Event) {
+		const { clientX, clientY } = event as MouseEvent;
+		const { left, right, top, bottom } = box();
+		if (clientX < left || clientX > right || clientY < top || clientY > bottom) return;
+		event.stopPropagation();
+		remove();
+		activate();
+	}
+	events.addEventListener('click', listener, true);
+	transition.finished.then(remove, remove);
 }
 
 /** The part of `document.fonts` that the reveal uses. */

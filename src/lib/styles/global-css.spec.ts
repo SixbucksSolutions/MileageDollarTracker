@@ -320,6 +320,16 @@ describe('the rules shared with the scheme script (card #113)', () => {
 		expect(reduced).toContain(`${pictures}{animation-duration:0s;}`);
 		// Only the root takes part, so no element is pictured apart from the page.
 		expect(rules).not.toMatch(/view-transition-name/);
+		// No CSS transition on the html element or the body would animate a scheme change outside the
+		// view transition, which would read the new colours half-way.
+		for (const [, selectors, body] of rules.matchAll(/([^{}]*)\{([^{}]*)\}/g)) {
+			if (
+				/(?:^|,)(?:html|body|:root)(?:[[:.\s]|$)/.test(selectors) ||
+				/(?:^|,)[^,]*\b(?:html|body)$/.test(selectors)
+			) {
+				expect(body, selectors).not.toMatch(/(?:^|;)transition(?:-[a-z]+)?:/);
+			}
+		}
 		expect(
 			rules.match(/::view-transition-[a-z-]+\(([^)]*)\)/g)?.every((p) => p.endsWith('(root)'))
 		).toBe(true);

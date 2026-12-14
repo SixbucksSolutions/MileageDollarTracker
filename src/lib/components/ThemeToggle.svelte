@@ -15,6 +15,9 @@
 	- A click MUST keep the choice in `mdt-theme` at once, and change `data-theme` with a cross-fade
 	  of the whole page, or at once where there is none (src/lib/scheme.ts, card #127). It never
 	  reloads the page. A storage that throws still switches the page for this visit.
+	- A click or key press while its cross-fade is active MUST change the scheme at once and skip the
+	  cross-fade. Because WebKit hit-tests the html element during the cross-fade, a click inside the
+	  button's box then reaches it only through `routeClicksDuring` in src/lib/scheme.ts.
 	- Its colours MUST come from the global stylesheet's `--mdt-*` variables.
 -->
 <script lang="ts">
@@ -23,9 +26,11 @@
 		currentScheme,
 		otherScheme,
 		REDUCED_MOTION,
+		routeClicksDuring,
 		schemeCrossFade,
 		switchScheme,
-		type Scheme
+		type Scheme,
+		type SchemeTransition
 	} from '#lib/scheme.ts';
 
 	// Pages are drawn only in the browser, where the inline script in src/app.html has already set
@@ -38,10 +43,16 @@
 	/** The scheme of the latest click, which can be ahead of `scheme` until a cross-fade redraws. */
 	let chosen: Scheme = initial;
 	const label = $derived(`Switch to ${otherScheme(scheme)}`);
+	let button: HTMLButtonElement;
+	/** The cross-fade this button started, while it is active. */
+	let active: SchemeTransition | undefined;
 
 	function toggle() {
 		chosen = otherScheme(chosen);
-		switchScheme(
+		// A press during the cross-fade changes the scheme at once, and then ends the cross-fade.
+		const running = active;
+		active = undefined;
+		const transition = switchScheme(
 			document.documentElement,
 			() => localStorage,
 			() => chosen,
@@ -50,12 +61,29 @@
 				scheme = drawn;
 				flushSync();
 			},
-			schemeCrossFade(document, matchMedia(REDUCED_MOTION).matches)
+			running === undefined
+				? schemeCrossFade(document, matchMedia(REDUCED_MOTION).matches)
+				: undefined
 		);
+		running?.skipTransition();
+		if (transition === undefined) return;
+		active = transition;
+		const ended = () => {
+			if (active === transition) active = undefined;
+		};
+		transition.finished.then(ended, ended);
+		routeClicksDuring(transition, window, () => button.getBoundingClientRect(), toggle);
 	}
 </script>
 
-<button type="button" class="theme-toggle" aria-label={label} title={label} onclick={toggle}>
+<button
+	bind:this={button}
+	type="button"
+	class="theme-toggle"
+	aria-label={label}
+	title={label}
+	onclick={toggle}
+>
 	{#if scheme === 'dark'}
 		<svg class="icon sun" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
 			<circle class="disc" cx="12" cy="12" r="4.25" />

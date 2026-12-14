@@ -525,17 +525,37 @@ async function showNewVersionNotice(page: Page): Promise<void> {
 	await expect(page.getByText('A newer version of this app is available.')).toBeVisible();
 }
 
+/** How many times the fade's test loads the page again for enough frames mid-fade. */
+const FADE_ATTEMPTS = 3;
+
+/** How many frames after the reveal were drawn before the body was opaque. */
+function fadingFrames(record: Record): number {
+	if (record.reveals.length !== 1) return 0;
+	const shown = record.frames.filter((frame) => frame.at >= record.reveals[0].at);
+	const opaque = shown.findIndex((frame) => frame.opacity === '1');
+	return opaque < 0 ? shown.length : opaque;
+}
+
 test('the page fades in once over 200 ms, on its own colour, and never again', async ({ page }) => {
 	await page.addInitScript(recorder, {
 		stored: null,
 		holdFallback: true,
 		fallbackMs: REVEAL_FALLBACK_MS
 	});
-	await page.goto('/pace');
-	await expect(page.getByText(FOOTER_LINE)).toBeVisible();
-	await settled(page);
-	await frames(page, FADE_MS);
-	let record = await readRecord(page);
+	// A frame is drawn only when the page's thread is free, so a busy host or a cold cache can leave
+	// too few frames inside the 200 ms to judge the fade by. The first visit fills this page's cache,
+	// and the page is loaded again, up to `FADE_ATTEMPTS` times, until it draws enough frames
+	// mid-fade. The fade itself is judged on that load alone.
+	let record: Record | undefined;
+	for (let attempt = 0; attempt <= FADE_ATTEMPTS; attempt += 1) {
+		await page.goto('/pace');
+		await expect(page.getByText(FOOTER_LINE)).toBeVisible();
+		await settled(page);
+		await frames(page, FADE_MS);
+		record = await readRecord(page);
+		if (attempt > 0 && fadingFrames(record) > 2) break;
+	}
+	if (record === undefined) throw new Error('The page was never loaded.');
 
 	// Below 1 just after the reveal, rising, and exactly 1 from the end of the fade on.
 	const shown = framesAfterReveal(record);
@@ -761,6 +781,7 @@ test('the toggle shows a sun while dark and a moon while light, as an inline SVG
 				svgs: svgs.length,
 				shape: ['sun', 'moon'].filter((name) => svg.classList.contains(name)),
 				hidden: svg.getAttribute('aria-hidden'),
+				focusable: svg.getAttribute('focusable'),
 				text: element.textContent,
 				elements: [...svg.querySelectorAll('*')].map((child) => child.localName),
 				parts,
@@ -774,6 +795,7 @@ test('the toggle shows a sun while dark and a moon while light, as an inline SVG
 		expect(look.svgs).toBe(1);
 		expect(look.shape).toEqual([shape]);
 		expect(look.hidden).toBe('true');
+		expect(look.focusable).toBe('false');
 		// The icon is drawn by shapes, so the button holds no character of any font, emoji or not.
 		expect(look.text).toMatch(/^\s*$/);
 		expect(look.elements.every((name) => name === 'circle' || name === 'path')).toBe(true);
@@ -943,18 +965,8 @@ test('with reduced motion, or without the API, a click changes the scheme at onc
 test('no transition runs on page load, on a navigation, or when a check sets data-theme itself', async ({
 	page
 }) => {
-	await page.addInitScript(() => {
-		const calls: string[] = [];
-		(window as unknown as { __mdtTransitions: string[] }).__mdtTransitions = calls;
-		const start = Object.getOwnPropertyDescriptor(Document.prototype, 'startViewTransition')
-			?.value as (this: Document, ...args: unknown[]) => ViewTransition;
-		Document.prototype.startViewTransition = function (this: Document, ...args: unknown[]) {
-			calls.push(location.pathname);
-			return start.apply(this, args);
-		};
-	});
-	const calls = () =>
-		page.evaluate(() => (window as unknown as { __mdtTransitions: string[] }).__mdtTransitions);
+	await page.addInitScript(watchTransitions);
+	const calls = async () => (await watched(page)).transitions;
 	await openPace(page);
 	await page.getByRole('link', { name: 'Years' }).click();
 	await expect(page).toHaveURL(/\/years$/);
@@ -967,6 +979,205 @@ test('no transition runs on page load, on a navigation, or when a check sets dat
 	await page.getByRole('button', { name: 'Switch to light' }).click();
 	await settled(page);
 	expect(await calls()).toEqual(['/years']);
+});
+
+/**
+ * Notes, from before the page's scripts run, each view transition started and each click listener
+ * added or removed in the capture phase on the window. Read them with `watched`.
+ */
+function watchTransitions() {
+	const notes = { transitions: [] as string[], listeners: 0 };
+	(window as unknown as { __mdtWatched: typeof notes }).__mdtWatched = notes;
+	const start = Object.getOwnPropertyDescriptor(Document.prototype, 'startViewTransition')
+		?.value as (this: Document, ...args: unknown[]) => ViewTransition;
+	Document.prototype.startViewTransition = function (this: Document, ...args: unknown[]) {
+		notes.transitions.push(location.pathname);
+		return start.apply(this, args);
+	};
+	const capture = (options: unknown) =>
+		options === true ||
+		(typeof options === 'object' && options !== null && 'capture' in options && !!options.capture);
+	const add = window.addEventListener.bind(window);
+	const remove = window.removeEventListener.bind(window);
+	const live = new Set<unknown>();
+	window.addEventListener = ((type: string, listener: unknown, options?: unknown) => {
+		if (type === 'click' && capture(options) && !live.has(listener)) {
+			live.add(listener);
+			notes.listeners = live.size;
+		}
+		add(type, listener as EventListener, options as AddEventListenerOptions);
+	}) as typeof window.addEventListener;
+	window.removeEventListener = ((type: string, listener: unknown, options?: unknown) => {
+		if (type === 'click' && capture(options)) {
+			live.delete(listener);
+			notes.listeners = live.size;
+		}
+		remove(type, listener as EventListener, options as EventListenerOptions);
+	}) as typeof window.removeEventListener;
+}
+
+async function watched(page: Page): Promise<{ transitions: string[]; listeners: number }> {
+	return page.evaluate(
+		() =>
+			(window as unknown as { __mdtWatched: { transitions: string[]; listeners: number } })
+				.__mdtWatched
+	);
+}
+
+/**
+ * Makes the cross-fade last 5 seconds, so that a test can act in the middle of it on any host. The
+ * test's own rule overrides the global stylesheet's time and changes nothing else. It gives a
+ * function that takes the rule away again.
+ */
+async function lengthenCrossFade(page: Page): Promise<() => Promise<void>> {
+	const style = await page.addStyleTag({
+		content:
+			'::view-transition-group(root), ::view-transition-old(root), ::view-transition-new(root) ' +
+			'{ animation-duration: 5s !important; }'
+	});
+	return async () => {
+		await style.evaluate((element) => element.parentNode?.removeChild(element));
+	};
+}
+
+/** The centre of the toggle, in the viewport's coordinates. */
+async function toggleCentre(page: Page): Promise<{ x: number; y: number }> {
+	const box = await page.locator('.theme-toggle').boundingBox();
+	if (box === null) throw new Error('The toggle has no box.');
+	return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+}
+
+/** The scheme drawn, the stored choice, and whether a view transition is active, read at once. */
+async function now(page: Page) {
+	return page.evaluate(() => ({
+		theme: document.documentElement.getAttribute('data-theme'),
+		stored: localStorage.getItem('mdt-theme'),
+		active: document.activeViewTransition !== null
+	}));
+}
+
+/** Clicks the toggle with the mouse, and waits until the cross-fade has redrawn the page. */
+async function clickIntoCrossFade(page: Page, scheme: string): Promise<void> {
+	const centre = await toggleCentre(page);
+	await page.mouse.click(centre.x, centre.y);
+	expect((await now(page)).active, 'The click started no cross-fade').toBe(true);
+	await page.waitForFunction(
+		(wanted) => document.documentElement.getAttribute('data-theme') === wanted,
+		scheme
+	);
+	expect(await now(page)).toEqual({ theme: scheme, stored: scheme, active: true });
+}
+
+test('a real second click during the cross-fade changes the scheme at once, with no second fade', async ({
+	page
+}) => {
+	await page.addInitScript(watchTransitions);
+	await openPace(page);
+	// The click listeners on the window in the capture phase that the page had before the toggle's.
+	const base = (await watched(page)).listeners;
+	await lengthenCrossFade(page);
+	await clickIntoCrossFade(page, 'light');
+	// WebKit hit-tests the html element during the cross-fade, so this click reaches the toggle only
+	// through its capture-phase listener.
+	const centre = await toggleCentre(page);
+	await page.mouse.click(centre.x, centre.y);
+	expect(await now(page)).toEqual({ theme: 'dark', stored: 'dark', active: false });
+	expect(await watched(page)).toEqual({ transitions: ['/pace'], listeners: base });
+	await expect(page.getByRole('button', { name: 'Switch to light' })).toBeVisible();
+	await expect(page.locator('.theme-toggle svg.sun')).toHaveCount(1);
+});
+
+test('a key press during the cross-fade changes the scheme at once, so the last press wins', async ({
+	page
+}) => {
+	await page.addInitScript(watchTransitions);
+	await openPace(page);
+	// The click listeners on the window in the capture phase that the page had before the toggle's.
+	const base = (await watched(page)).listeners;
+	await lengthenCrossFade(page);
+	await page.locator('.theme-toggle').focus();
+	await page.keyboard.press('Enter');
+	expect((await now(page)).active, 'The key press started no cross-fade').toBe(true);
+	await page.keyboard.press('Space');
+	expect(await now(page)).toEqual({ theme: 'dark', stored: 'dark', active: false });
+	await page.keyboard.press('Enter');
+	expect((await now(page)).stored).toBe('light');
+	expect((await watched(page)).transitions).toEqual(['/pace', '/pace']);
+	await page.evaluate(() => document.activeViewTransition?.skipTransition());
+	await settled(page);
+	expect(await now(page)).toEqual({ theme: 'light', stored: 'light', active: false });
+	expect((await watched(page)).listeners).toBe(base);
+});
+
+test('during the cross-fade a click outside the toggle changes nothing, and the listener goes when it ends', async ({
+	page
+}) => {
+	await page.addInitScript(watchTransitions);
+	await openPace(page);
+	// The click listeners on the window in the capture phase that the page had before the toggle's.
+	const base = (await watched(page)).listeners;
+	const brand = await page.locator('.brand').boundingBox();
+	if (brand === null) throw new Error('The brand has no box.');
+	const clickBrand = () => page.mouse.click(brand.x + brand.width / 2, brand.y + brand.height / 2);
+
+	// A skipped cross-fade removes the listener.
+	const restore = await lengthenCrossFade(page);
+	await clickIntoCrossFade(page, 'light');
+	expect((await watched(page)).listeners).toBe(base + 1);
+	await clickBrand();
+	expect(await now(page)).toEqual({ theme: 'light', stored: 'light', active: true });
+	await page.evaluate(() => document.activeViewTransition?.skipTransition());
+	await settled(page);
+	expect((await watched(page)).listeners).toBe(base);
+
+	// So does one that ends on its own, at its own time.
+	await restore();
+	await page.getByRole('button', { name: 'Switch to dark' }).click();
+	await settled(page);
+	expect((await watched(page)).listeners).toBe(base);
+	await clickBrand();
+	await frames(page, 2 * FADE_MS);
+	expect(await now(page)).toEqual({ theme: 'dark', stored: 'dark', active: false });
+	expect((await watched(page)).transitions).toHaveLength(2);
+});
+
+test('a click that does reach the button during the cross-fade acts once', async ({ page }) => {
+	await page.addInitScript(watchTransitions);
+	await openPace(page);
+	await lengthenCrossFade(page);
+	await clickIntoCrossFade(page, 'light');
+	// A click at the toggle's centre, delivered to the button itself, as another browser might.
+	const centre = await toggleCentre(page);
+	await page.locator('.theme-toggle').evaluate((button, { x, y }) => {
+		button.dispatchEvent(
+			new MouseEvent('click', { bubbles: true, cancelable: true, clientX: x, clientY: y })
+		);
+	}, centre);
+	expect(await now(page)).toEqual({ theme: 'dark', stored: 'dark', active: false });
+	expect((await watched(page)).transitions).toEqual(['/pace']);
+});
+
+test('a click while the page is still fading in changes the scheme at once, with no cross-fade', async ({
+	page
+}) => {
+	await page.addInitScript(watchTransitions);
+	// The fade-in lasts 5 seconds, so that the click lands inside it on any host.
+	await page.addInitScript(() => {
+		document.addEventListener('DOMContentLoaded', () => {
+			const style = document.createElement('style');
+			style.textContent =
+				'html[data-theme]:not(.mdt-loading) body { animation-duration: 5s !important; }';
+			document.head.appendChild(style);
+		});
+	});
+	await page.goto('/pace');
+	await expect(page.getByText(FOOTER_LINE)).toBeAttached();
+	await expect.poll(async () => (await htmlState(page)).loading).toBe(false);
+	expect(await page.evaluate(() => document.body.getAnimations().length)).toBe(1);
+	const centre = await toggleCentre(page);
+	await page.mouse.click(centre.x, centre.y);
+	expect(await now(page)).toEqual({ theme: 'light', stored: 'light', active: false });
+	expect((await watched(page)).transitions).toEqual([]);
 });
 
 test('the toggle switches the scheme and keeps the choice, with no reload', async ({ page }) => {

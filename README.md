@@ -1012,9 +1012,12 @@ The app has a dark and a light scheme, dark by default (card #113, epic v1.02).
   (`document.startViewTransition`, timed on `::view-transition-old(root)` and
   `::view-transition-new(root)` in the global stylesheet), with no reload. `data-theme` changes in
   the transition's update callback, which the browser runs at its next frame, once it has taken its
-  picture of the old page and before the fade's first frame. The last of several quick clicks
-  wins. In a browser without the API, under `prefers-reduced-motion: reduce`, and while the page's
-  fade-in still runs, the scheme changes at once. Nothing else starts a transition: not a page load,
+  picture of the old page and before the fade's first frame. A click or key press during the
+  cross-fade changes the scheme at once and ends the cross-fade, so the last one wins. WebKit sends
+  a click during a view transition to the html element, so while the toggle's cross-fade runs a
+  capture-phase listener on the window passes a click inside the toggle's box to it. In a browser
+  without the API, under `prefers-reduced-motion: reduce`, and while the page is still hidden by
+  `mdt-loading` or fading in, the scheme changes at once. Nothing else starts a transition: not a page load,
   a navigation, or a check that sets `data-theme` itself.
 - **Before anything paints**, the second inline script in `src/app.html`, after the ES2025 check,
   reads `mdt-theme`, sets `data-theme` and adds the class `mdt-loading` to the html element. An
@@ -1063,9 +1066,10 @@ after that line; with the Inter file held back past the status read, it requires
 on until Inter has loaded; and with the years read held back, it requires a later navigation not to
 hide the page again. It also checks the error page, the 3-second fallback with every script blocked, measured in
 the page, the toggle (its icon, name, size and contrast in each scheme, the choice stored at once,
-the cross-fade under way just after a click and settled after it, the last of two clicks winning,
-and no transition under reduced motion, without the API, on load, on a navigation or when a check
-sets the scheme), a refused browser and a browser with JavaScript off, and requires every
+the cross-fade under way just after a click and settled after it, a real mouse click and a key
+press during it, a click elsewhere left alone, the listener removed, and no transition under
+reduced motion, without the API, during the fade-in, on load, on a navigation or when a check sets
+the scheme), a refused browser and a browser with JavaScript off, and requires every
 page's raw HTML, fetched with no JavaScript, to carry the no-JavaScript notice inside `<noscript>`.
 The colours inside the page are the global stylesheet's, and the contrast check covers them.
 

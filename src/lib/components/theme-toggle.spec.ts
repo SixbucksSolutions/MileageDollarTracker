@@ -79,6 +79,7 @@ describe('the scheme toggle', () => {
 			const icon = inside(body);
 			expect(icon.match(/<svg\b/g)).toHaveLength(1);
 			expect(icon).toMatch(/<svg[^>]*aria-hidden="true"/);
+			expect(icon).toMatch(/<svg[^>]*focusable="false"/);
 			// No character of any font, emoji or otherwise, is drawn: only the SVG's shapes.
 			expect(icon.replace(/<!--[\s\S]*?-->/g, '').replace(/<[^>]*>/g, '')).toMatch(/^\s*$/);
 			expect(icon).not.toMatch(/\p{Extended_Pictographic}|[^\x20-\x7e\s]/u);
