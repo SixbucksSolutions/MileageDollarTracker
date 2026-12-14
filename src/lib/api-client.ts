@@ -9,7 +9,9 @@
 //   about an answer, such as how a 404 is read, is changed in one place.
 // - A function here takes the `fetch` to use. Every one but `readJson` never throws: a network
 //   failure is a result. `readJson` throws only SvelteKit's `error`, which a `load` MUST let
-//   through, so that SvelteKit shows the message on the error page.
+//   through, so that SvelteKit shows the message on the error page. The one exception is the root
+//   layout's load in `src/routes/+layout.ts`, which reads the footer (card #98) and MUST catch it,
+//   so that a failed status read leaves the footer unavailable and the page still draws.
 // - This file MUST stay usable from both the client and the server, so it MUST NOT import anything
 //   from `src/lib/server/`.
 import { error, isHttpError, isRedirect } from '@sveltejs/kit';
@@ -292,7 +294,10 @@ function readErrorStatus(answer: Answer, response: Response): number {
  * - A network failure, a 5xx, a 200 that is not JSON or does not parse, and any other answer each
  *   give their message, worded as `failureMessage` words it for a write.
  *
- * A caller MUST NOT catch what it throws, or the failure would not reach the page.
+ * A caller MUST NOT catch what it throws, or the failure would not reach the page. The one
+ * sanctioned catch is the root layout's load in `src/routes/+layout.ts`, which reads the footer
+ * (card #98): an error there would replace the whole page, so it gives the footer's unavailable
+ * values instead.
  */
 export async function readJson<T = unknown>(
 	fetchFn: ApiFetch,
