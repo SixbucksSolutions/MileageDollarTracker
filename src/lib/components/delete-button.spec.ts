@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { render } from 'svelte/server';
 import DeleteFlightDialog from './DeleteFlightDialog.svelte';
 import type { Flight } from '#lib/server/flights.ts';
+import { contrast, readPalette, resolve, withoutComments } from '#lib/styles/palette-support.ts';
 
 // Every value is fictional: made-up routes on dates far in the past or the future.
 const flight: Flight = {
@@ -21,23 +22,6 @@ const flight: Flight = {
 	flownMiles: null
 };
 
-// The WCAG 2.x relative luminance and contrast ratio, written out so that the test does not depend
-// on a library. https://www.w3.org/TR/WCAG22/#dfn-relative-luminance
-function channel(value: number): number {
-	const c = value / 255;
-	return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-}
-
-function luminance(hex: string): number {
-	const n = parseInt(hex.slice(1), 16);
-	return 0.2126 * channel(n >> 16) + 0.7152 * channel((n >> 8) & 255) + 0.0722 * channel(n & 255);
-}
-
-function contrast(a: string, b: string): number {
-	const [x, y] = [luminance(a), luminance(b)];
-	return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
-}
-
 const css = readFileSync(new URL('./DeleteButton.svelte', import.meta.url), 'utf8').split(
 	'<style>'
 )[1];
@@ -45,62 +29,54 @@ const css = readFileSync(new URL('./DeleteButton.svelte', import.meta.url), 'utf
 /** The declarations of the rule whose selector is exactly `selector`, by property. */
 function rule(selector: string): Record<string, string> {
 	const escaped = selector.replace(/[.:()-]/g, '\\$&');
-	const body = new RegExp(`(?:^|\\})\\s*${escaped}\\s*\\{([^}]*)\\}`).exec(css)?.[1] ?? '';
+	const body =
+		new RegExp(`(?:^|\\})\\s*${escaped}\\s*\\{([^}]*)\\}`).exec(withoutComments(css))?.[1] ?? '';
 	return Object.fromEntries(
 		[...body.matchAll(/([a-z-]+)\s*:\s*([^;]+);/g)].map((m) => [m[1], m[2].trim()])
 	);
 }
 
-const WHITE = '#ffffff';
-
 describe('the contrast formula', () => {
 	it('gives 21:1 for black on white and 1:1 for a colour on itself', () => {
-		expect(contrast('#000000', WHITE)).toBeCloseTo(21, 5);
+		expect(contrast('#000000', '#ffffff')).toBeCloseTo(21, 5);
 		expect(contrast('#8b0000', '#8b0000')).toBe(1);
 	});
 });
 
+// The ratios in both schemes, with the focus ring and the error colour, are checked by
+// list-colours.spec.ts. This spec pins which variables the button uses and what states it has.
 describe('the Delete button colours', () => {
-	it('has no rule besides rest, hover and focus, so no other state escapes the 7:1 check', () => {
-		const selectors = [...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{/g)].map((m) =>
-			m[1].trim()
-		);
-		expect(selectors).toEqual(['.delete', '.delete:hover', '.delete:focus-visible']);
+	it('has no rule besides rest, hover and disabled, so no other state escapes the 7:1 check', () => {
+		const selectors = [...withoutComments(css).matchAll(/([^{}]+)\{/g)].map((m) => m[1].trim());
+		expect(selectors).toEqual(['.delete', '.delete:hover:not(:disabled)', '.delete:disabled']);
 	});
 
 	const base = rule('.delete');
-	const hover = rule('.delete:hover');
-	const focus = rule('.delete:focus-visible');
+	const hover = rule('.delete:hover:not(:disabled)');
 
-	it('is dark red with bold white text', () => {
-		expect(base.background).toBe('#8b0000');
-		expect(base.color).toBe('#ffffff');
-		expect(base['font-weight']).toBe('bold');
+	it('is the destructive pair of the palette with bold text and an error-coloured border', () => {
+		expect(base.background).toBe('var(--mdt-danger)');
+		expect(base.color).toBe('var(--mdt-on-danger)');
+		expect(base['border-color']).toBe('var(--mdt-error)');
+		expect(base['font-weight']).toBe('700');
 	});
 
-	it('has a contrast of at least 7:1 (WCAG AAA) at rest', () => {
-		expect(contrast(base.color, base.background)).toBeGreaterThanOrEqual(7);
-	});
-
-	it('keeps at least 7:1 on hover, with the text colour unchanged', () => {
+	it('is red with white text at 7:1 or better in both schemes, at rest and under the pointer', () => {
+		// The hover rule sets only the fill, a red that is not the rest fill, so the text stays white.
 		expect(hover.color).toBeUndefined();
-		expect(hover.background).toBe('#6b0000');
-		expect(contrast(base.color, hover.background)).toBeGreaterThanOrEqual(7);
+		expect(hover.background).toBe('var(--mdt-danger-hover)');
+		for (const [scheme, palette] of Object.entries(readPalette())) {
+			const text = resolve(base.color, palette)!;
+			const fill = resolve(base.background, palette)!;
+			const over = resolve(hover.background, palette)!;
+			expect(contrast(text, fill), `${scheme} rest`).toBeGreaterThanOrEqual(7);
+			expect(contrast(text, over), `${scheme} hover`).toBeGreaterThanOrEqual(7);
+			expect(over, `${scheme}: the hover fill differs from the rest fill`).not.toBe(fill);
+		}
 	});
 
-	it('keeps at least 7:1 when focused, and draws a ring that shows on the page and the button', () => {
-		// Focus changes neither colour, so the resting pair applies.
-		expect(focus.background).toBeUndefined();
-		expect(focus.color).toBeUndefined();
-		expect(contrast(base.color, base.background)).toBeGreaterThanOrEqual(7);
-		const ring = /^(\d+)px solid (#[0-9a-f]{6})$/.exec(focus.outline ?? '');
-		expect(ring).not.toBeNull();
-		expect(Number(ring?.[1])).toBeGreaterThanOrEqual(3);
-		expect(focus['outline-offset']).toMatch(/^[1-9]/);
-		// WCAG 1.4.11 asks for 3:1 against what the ring touches: the page, and the button.
-		expect(contrast(ring![2], WHITE)).toBeGreaterThanOrEqual(3);
-		expect(contrast(ring![2], base.background)).toBeGreaterThanOrEqual(3);
-		expect(contrast(ring![2], hover.background)).toBeGreaterThanOrEqual(3);
+	it('leaves its focus ring to global.css, which every focusable element shares', () => {
+		expect(withoutComments(css)).not.toContain('outline');
 	});
 });
 
