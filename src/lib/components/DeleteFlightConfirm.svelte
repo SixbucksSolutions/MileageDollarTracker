@@ -46,11 +46,11 @@
 	dl {
 		display: grid;
 		grid-template-columns: max-content 1fr;
-		gap: 0.25rem 1rem;
+		gap: var(--mdt-space-1) var(--mdt-space-4);
 	}
 
 	dt {
-		font-weight: bold;
+		font-weight: 600;
 	}
 
 	dd {
@@ -59,7 +59,7 @@
 
 	.buttons {
 		display: flex;
-		gap: 0.75rem;
+		gap: var(--mdt-space-3);
 	}
 
 	.error {

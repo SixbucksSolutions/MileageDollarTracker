@@ -61,6 +61,8 @@
 	/* A destructive button, such as Delete, with the text on it. */
 	--mdt-danger: #8b0000;
 	--mdt-on-danger: #ffffff;
+	/* A destructive button under the pointer: a red fill that differs from --mdt-danger. */
+	--mdt-danger-hover: #b00000;
 	/* An error message's text, on the page, a stripe or a surface. */
 	--mdt-error: #ff9e9e;
 
@@ -141,6 +143,8 @@
 	--mdt-on-ok: #ffffff;
 	--mdt-danger: #8b0000;
 	--mdt-on-danger: #ffffff;
+	/* A destructive button under the pointer: a red fill that differs from --mdt-danger. */
+	--mdt-danger-hover: #6b0000;
 	--mdt-error: #8b0000;
 
 	--mdt-link: #1747a6;

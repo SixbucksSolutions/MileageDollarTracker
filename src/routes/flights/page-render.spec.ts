@@ -226,7 +226,7 @@ describe('the flight list on a narrow window', () => {
 	});
 
 	it('shows a visible focus ring on the container', () => {
-		expect(rule('.scroller:focus-visible')).toMatch(/outline:\s*3px solid #3b8ff0/);
+		expect(rule('.scroller:focus-visible')).toMatch(/outline:\s*3px solid var\(--mdt-focus\)/);
 	});
 
 	it('puts the Edit and Delete glyphs in one cell, as inline items with no break', () => {

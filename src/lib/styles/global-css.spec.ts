@@ -64,6 +64,7 @@ const TEXT_PAIRS: [string, string][] = [
 	['--mdt-on-signal', '--mdt-signal'],
 	['--mdt-on-ok', '--mdt-ok'],
 	['--mdt-on-danger', '--mdt-danger'],
+	['--mdt-on-danger', '--mdt-danger-hover'],
 	['--mdt-on-primary', '--mdt-primary'],
 	['--mdt-on-primary', '--mdt-primary-hover'],
 	['--mdt-on-option-highlight', '--mdt-option-highlight']

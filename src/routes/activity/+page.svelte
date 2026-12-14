@@ -43,7 +43,9 @@
 
 <p>PQP that does not come from a United flight, such as a purchase, card spend or starter PQP.</p>
 
-<p><a href={resolve('/activity/new')}>Add PQP activity</a></p>
+<div class="actions-bar">
+	<a class="button primary" href={resolve('/activity/new')}>Add PQP activity</a>
+</div>
 
 {#if data.activity.length === 0}
 	<p>No PQP activity yet. <a href={resolve('/activity/new')}>Add the first one</a>.</p>
@@ -146,14 +148,27 @@
 		border: 0;
 	}
 
+	/* The page's actions, as buttons: the first is primary (global.css draws both). */
+	.actions-bar {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--mdt-space-2);
+		margin-block-end: var(--mdt-space-4);
+	}
+
+	/* A 32px target for the Edit link and the Delete button, drawn in the text colour. */
 	.action {
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
-		min-width: 2.5rem;
-		min-height: 2.5rem;
-		color: inherit;
-		border-radius: 0.25rem;
+		width: 32px;
+		height: 32px;
+		color: var(--mdt-ink);
+		border-radius: var(--mdt-radius);
+	}
+
+	.action + .action {
+		margin-inline-start: var(--mdt-space-1);
 	}
 
 	/* A button starts with a border, a background, padding and its own font. Reset them, so that it
@@ -184,16 +199,45 @@
 	}
 
 	.scroller:focus-visible {
-		outline: 3px solid #3b8ff0;
+		outline: 3px solid var(--mdt-focus);
 		outline-offset: 2px;
+	}
+
+	/* The table fills the content width, in tabular figures. */
+	table {
+		width: 100%;
+		font-size: var(--mdt-text-sm);
+		font-variant-numeric: tabular-nums;
+	}
+
+	/* The caption is small, in capitals. */
+	caption {
+		font-size: var(--mdt-text-xs);
+		letter-spacing: 0.06em;
+		text-transform: uppercase;
 	}
 
 	/* No heading or cell wraps. */
 	th,
 	td {
 		white-space: nowrap;
-		padding: 0.25rem 0.75rem;
+		padding: var(--mdt-space-1) var(--mdt-space-3);
 		text-align: start;
-		border-block-end: 1px solid #ccc;
+	}
+
+	thead th {
+		font-size: var(--mdt-text-xs);
+		letter-spacing: 0.04em;
+		text-transform: uppercase;
+	}
+
+	/* A row's date is its header cell, drawn as plain text. */
+	tbody th {
+		font-weight: 400;
+	}
+
+	/* The numbers are right-aligned, in the header and in every row: PQP. */
+	:is(th, td):nth-child(3) {
+		text-align: end;
 	}
 </style>
