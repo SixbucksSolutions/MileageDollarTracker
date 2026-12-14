@@ -257,11 +257,11 @@
 	}
 
 	.error {
-		color: #b00020;
+		color: var(--mdt-error);
 	}
 
 	[aria-invalid='true'] {
-		border-color: #b00020;
+		border-color: var(--mdt-error);
 	}
 
 	.combobox {
@@ -312,8 +312,8 @@
 	}
 
 	li.highlight {
-		background: #1a56db;
-		color: #ffffff;
+		background: var(--mdt-option-highlight);
+		color: var(--mdt-on-option-highlight);
 	}
 
 	li:hover:not(.highlight) {

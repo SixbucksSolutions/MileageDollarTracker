@@ -10,10 +10,15 @@
 	//   not `focusable`.
 	// - A met check MUST be a filled square and a not-met check MUST be an outlined one, so that they
 	//   read apart without colour (WCAG 1.4.1), in grayscale and under forced colours.
-	// - The colours MUST keep a contrast ratio of at least 7:1 (WCAG 2.x level AAA) against what they
-	//   sit on, and `flight-checks-render.spec.ts` computes the ratios from this file:
-	//   - Met: a white check on `#1b5e20`, 7.87:1. The fill is also 7.87:1 against the white page.
-	//   - Not met: `#595959` for the outline and the check, 7.00:1 against the white page.
+	// - The colours MUST come from the palette in src/lib/styles/global.css (`--mdt-check-met`,
+	//   `--mdt-check-met-tick` and `--mdt-check-unmet`), and MUST keep a contrast ratio of at least
+	//   7:1 (WCAG 2.x level AAA) against what they sit on in both schemes.
+	//   `flight-checks-render.spec.ts` computes the ratios from this file and the palette:
+	//   - Met: in light, a white check on `#1b5e20`, 7.87:1, and the fill 7.87:1 against the white
+	//     page; in dark, a `#0b1424` check on `#66bb6a`, 7.79:1, and the fill 7.79:1 against the
+	//     dark page.
+	//   - Not met: the outline and the check in `#595959`, 7.00:1 against the white page, and in
+	//     `#9aa5b8`, 7.41:1 against the dark page.
 	// - Under `forced-colors: active` the browser replaces colours, so every shape here is set from
 	//   the system colours `CanvasText` and `Canvas` with `forced-color-adjust: none`: the met check is
 	//   a `CanvasText` square with a `Canvas` check, and the not-met one a `CanvasText` outline with a
@@ -72,12 +77,12 @@
 	}
 
 	.box.filled {
-		fill: #1b5e20;
+		fill: var(--mdt-check-met);
 	}
 
 	.box.outlined {
 		fill: none;
-		stroke: #595959;
+		stroke: var(--mdt-check-unmet);
 		stroke-width: 2;
 	}
 
@@ -89,11 +94,11 @@
 	}
 
 	.tick.on-fill {
-		stroke: #ffffff;
+		stroke: var(--mdt-check-met-tick);
 	}
 
 	.tick.on-page {
-		stroke: #595959;
+		stroke: var(--mdt-check-unmet);
 	}
 
 	@media (forced-colors: active) {

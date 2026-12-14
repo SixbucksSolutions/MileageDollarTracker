@@ -3,23 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { render } from 'svelte/server';
 import FlightChecks from './FlightChecks.svelte';
 import type { FlightRow } from '../pace-display.ts';
-
-// The WCAG 2.x relative luminance and contrast ratio, written out so that the test does not depend
-// on a library. https://www.w3.org/TR/WCAG22/#dfn-relative-luminance
-function channel(value: number): number {
-	const c = value / 255;
-	return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-}
-
-function luminance(hex: string): number {
-	const n = parseInt(hex.slice(1), 16);
-	return 0.2126 * channel(n >> 16) + 0.7152 * channel((n >> 8) & 255) + 0.0722 * channel(n & 255);
-}
-
-function contrast(a: string, b: string): number {
-	const [x, y] = [luminance(a), luminance(b)];
-	return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
-}
+import { contrast, readPalette, resolve } from '../styles/palette-support.ts';
 
 const source = readFileSync(new URL('./FlightChecks.svelte', import.meta.url), 'utf8');
 const css = source.split('<style>')[1];
@@ -63,26 +47,49 @@ describe('the check colours', () => {
 	const tickOnFill = rule(normalCss, '.tick.on-fill').stroke;
 	const tickOnPage = rule(normalCss, '.tick.on-page').stroke;
 
-	it('reads the colours from the CSS', () => {
+	it('takes every colour from the palette in global.css', () => {
 		expect([filled, outline, tickOnFill, tickOnPage]).toEqual([
-			'#1b5e20',
-			'#595959',
-			'#ffffff',
-			'#595959'
+			'var(--mdt-check-met)',
+			'var(--mdt-check-unmet)',
+			'var(--mdt-check-met-tick)',
+			'var(--mdt-check-unmet)'
 		]);
 	});
 
-	it('keeps the white check at 7:1 or more against the green fill (WCAG AAA)', () => {
-		expect(contrast(tickOnFill, filled)).toBeGreaterThanOrEqual(7);
-	});
+	for (const [scheme, palette] of Object.entries(readPalette())) {
+		const page = palette['--mdt-page'];
+		const colour = (value: string): string => {
+			const hex = resolve(value, palette);
+			expect(hex, `${value} in the ${scheme} scheme`).toMatch(/^#[0-9a-f]{6}$/);
+			return hex ?? '';
+		};
 
-	it('keeps the green square at 7:1 or more against the white page', () => {
-		expect(contrast(filled, WHITE)).toBeGreaterThanOrEqual(7);
-	});
+		it(`keeps the check on the filled square at 7:1 or more in the ${scheme} scheme (WCAG AAA)`, () => {
+			expect(contrast(colour(tickOnFill), colour(filled))).toBeGreaterThanOrEqual(7);
+		});
 
-	it('keeps the gray outline and gray check at 7:1 or more against the white page', () => {
-		expect(contrast(outline, WHITE)).toBeGreaterThanOrEqual(7);
-		expect(contrast(tickOnPage, WHITE)).toBeGreaterThanOrEqual(7);
+		it(`keeps the filled square at 7:1 or more against the ${scheme} page`, () => {
+			expect(contrast(colour(filled), page)).toBeGreaterThanOrEqual(7);
+		});
+
+		it(`keeps the outline and the not-met check at 7:1 or more against the ${scheme} page`, () => {
+			expect(contrast(colour(outline), page)).toBeGreaterThanOrEqual(7);
+			expect(contrast(colour(tickOnPage), page)).toBeGreaterThanOrEqual(7);
+		});
+	}
+
+	it('keeps the dark values the architect set, and light values that pass (#112)', () => {
+		const { dark, light } = readPalette();
+		expect([
+			dark['--mdt-check-met'],
+			dark['--mdt-check-met-tick'],
+			dark['--mdt-check-unmet']
+		]).toEqual(['#66bb6a', '#0b1424', '#9aa5b8']);
+		expect([
+			light['--mdt-check-met'],
+			light['--mdt-check-met-tick'],
+			light['--mdt-check-unmet']
+		]).toEqual(['#1b5e20', '#ffffff', '#595959']);
 	});
 
 	it('gives a not-met check no fill, so that it differs from a met one in shape', () => {
