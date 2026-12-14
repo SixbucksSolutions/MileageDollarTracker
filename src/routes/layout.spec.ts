@@ -150,7 +150,7 @@ describe('the root layout', () => {
 describe('the route modules', () => {
 	it('include the root layout and the pages, so that the checks below read them', () => {
 		expect(Object.keys(sources)).toEqual(
-			expect.arrayContaining(['/src/routes/+layout.ts', '/src/routes/flights/+page.server.ts'])
+			expect.arrayContaining(['/src/routes/+layout.ts', '/src/routes/flights/+page.ts'])
 		);
 	});
 
