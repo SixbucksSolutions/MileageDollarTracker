@@ -1158,7 +1158,8 @@ which MUST stay the only global stylesheet. It holds:
   `--mdt-muted`, `--mdt-rule`, `--mdt-surface` (a dialog), `--mdt-stripe`, `--mdt-hover`,
   `--mdt-navy` (the header bar), `--mdt-tab` (a table's header row and a year's label),
   `--mdt-signal`, `--mdt-ok`, `--mdt-danger`, `--mdt-error`, `--mdt-link`, `--mdt-link-visited`,
-  `--mdt-focus`, `--mdt-primary`, the field colours and the flight checks' colours. A fill that
+  `--mdt-focus`, `--mdt-primary`, `--mdt-option-highlight` (a suggestion list's highlighted option),
+the field colours and the flight checks' colours. A fill that
   carries text has an `--mdt-on-*` partner for it, such as `--mdt-on-signal`. Every colour variable
   MUST be set in both schemes.
 - **The type scale** (`--mdt-text-xs` to `--mdt-text-2xl`), the line heights and the spacing
@@ -1187,13 +1188,15 @@ blocks. A colour literal is a hex colour, a colour function (`rgb`, `rgba`, `hsl
 in a declaration's value; `transparent`, `currentColor`, `inherit` and system colours such as
 `CanvasText` are not. The same check covers the scoped rules that card #112 moved onto the palette,
 listed in its `MOVED_RULES`: the icon buttons' hover and focus ring on `/flights` and `/activity`,
-`.error` in the flight and activity forms, the airport input and the import page, and the whole of
-`FlightChecks`, whose `flight-checks-render.spec.ts` computes the checks' 7:1 against the page in
+`.error` in the flight and activity forms, the airport input, the import page and both delete
+dialogs, the `[aria-invalid='true']` border of the forms and the airport input, the airport input's
+highlighted option, and the whole of `FlightChecks`, whose `flight-checks-render.spec.ts` computes the checks' 7:1 against the page in
 both schemes from the palette. Other scoped colours are not checked yet. A new text colour or
 background MUST be added to `TEXT_PAIRS`. The spec first shows that its formula finds a known pair
 below AAA, and that its finder finds each kind of literal. It also fails if any source file under
-`src/` other than its specs, the root layout and `src/lib/styles/palette-support.ts`, which reads the
-stylesheet for the specs, names `global.css` in a quoted path, as a relative import would.
+`src/` other than a spec and the root layout imports `global.css`, by any path, in a JavaScript
+`import` or a CSS `@import`, and if any source file other than a spec imports
+`src/lib/styles/palette-support.ts`, which holds the specs' contrast formula and palette reader.
 
 **Inter** is self-hosted from one file,
 `src/lib/styles/fonts/inter-latin-wght-normal.woff2`: the variable Latin subset, weights 100 to

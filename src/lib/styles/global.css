@@ -76,6 +76,13 @@
 	--mdt-on-primary: #0b1424;
 	--mdt-primary-hover: #ffffff;
 
+	/*
+		The highlighted option in a suggestion list, with its text. The airport input's list is still
+		white in both schemes, so both schemes use the same pair until that list is restyled.
+	*/
+	--mdt-option-highlight: #1747a6;
+	--mdt-on-option-highlight: #ffffff;
+
 	/* Text fields and selects. */
 	--mdt-field: #101c31;
 	--mdt-field-border: #9aa5b8;
@@ -144,6 +151,9 @@
 	--mdt-primary: #0e1f38;
 	--mdt-on-primary: #ffffff;
 	--mdt-primary-hover: #22375c;
+
+	--mdt-option-highlight: #1747a6;
+	--mdt-on-option-highlight: #ffffff;
 
 	--mdt-field: #ffffff;
 	--mdt-field-border: #44516a;

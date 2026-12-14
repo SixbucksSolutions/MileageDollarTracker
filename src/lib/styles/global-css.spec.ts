@@ -65,7 +65,8 @@ const TEXT_PAIRS: [string, string][] = [
 	['--mdt-on-ok', '--mdt-ok'],
 	['--mdt-on-danger', '--mdt-danger'],
 	['--mdt-on-primary', '--mdt-primary'],
-	['--mdt-on-primary', '--mdt-primary-hover']
+	['--mdt-on-primary', '--mdt-primary-hover'],
+	['--mdt-on-option-highlight', '--mdt-option-highlight']
 ];
 
 /**
@@ -84,7 +85,11 @@ const SHAPE_PAIRS: [string, string, number][] = [
 	['--mdt-focus-on-navy', '--mdt-tab', 3],
 	['--mdt-field-border', '--mdt-field', 3],
 	['--mdt-field-border', '--mdt-page', 3],
-	['--mdt-field-border', '--mdt-surface', 3]
+	['--mdt-field-border', '--mdt-surface', 3],
+	// A field marked invalid takes the error colour as its border.
+	['--mdt-error', '--mdt-field', 3],
+	['--mdt-error', '--mdt-page', 3],
+	['--mdt-error', '--mdt-surface', 3]
 ];
 
 describe('the contrast formula', () => {
@@ -211,6 +216,13 @@ const MOVED_RULES: [string, string, string, string][] = [
 	['lib/components/FlightForm.svelte', '.error', 'color', '--mdt-error'],
 	['lib/components/ActivityForm.svelte', '.error', 'color', '--mdt-error'],
 	['lib/components/AirportInput.svelte', '.error', 'color', '--mdt-error'],
+	['lib/components/DeleteFlightConfirm.svelte', '.error', 'color', '--mdt-error'],
+	['lib/components/DeleteActivityDialog.svelte', '.error', 'color', '--mdt-error'],
+	['lib/components/FlightForm.svelte', "[aria-invalid='true']", 'border-color', '--mdt-error'],
+	['lib/components/ActivityForm.svelte', "[aria-invalid='true']", 'border-color', '--mdt-error'],
+	['lib/components/AirportInput.svelte', "[aria-invalid='true']", 'border-color', '--mdt-error'],
+	['lib/components/AirportInput.svelte', 'li.highlight', 'background', '--mdt-option-highlight'],
+	['lib/components/AirportInput.svelte', 'li.highlight', 'color', '--mdt-on-option-highlight'],
 	['lib/components/FlightChecks.svelte', '.box.filled', 'fill', '--mdt-check-met'],
 	['lib/components/FlightChecks.svelte', '.box.outlined', 'stroke', '--mdt-check-unmet'],
 	['lib/components/FlightChecks.svelte', '.tick.on-fill', 'stroke', '--mdt-check-met-tick'],
@@ -224,7 +236,7 @@ describe('the scoped rules moved onto the palette', () => {
 	function ruleBody(file: string, selector: string): string | undefined {
 		const style = strip(readFileSync(join(src, file), 'utf8').split('<style>')[1] ?? '');
 		const outer = style.split('@media')[0];
-		const escaped = selector.replace(/[.:()-]/g, '\\$&');
+		const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 		return new RegExp(`(?:^|\\})\\s*${escaped}\\s*\\{([^}]*)\\}`).exec(outer)?.[1];
 	}
 
@@ -299,20 +311,40 @@ describe('the import', () => {
 		return readdirSync(dir).flatMap((name) => {
 			const path = join(dir, name);
 			if (statSync(path).isDirectory()) return sources(path);
-			return /\.(svelte|ts|js)$/.test(name) && !/\.spec\.ts$/.test(name) ? [path] : [];
+			return /\.(svelte|ts|js|css)$/.test(name) && !/\.spec\.ts$/.test(name) ? [path] : [];
 		});
 	}
 
-	it('is made once, by the root layout', () => {
-		// palette-support.ts reads the stylesheet for the specs, and no app code imports it.
-		const importers = sources(src).filter(
-			(path) =>
-				!path.endsWith('lib/styles/palette-support.ts') &&
-				/global\.css['"]/.test(readFileSync(path, 'utf8'))
+	/** The source files, outside the specs, that import a path ending in `file`. */
+	function importersOf(file: string): string[] {
+		const name = file.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+		// A JavaScript import, with or without bindings, or a CSS @import, with or without url().
+		const pattern = new RegExp(
+			`(?:import\\s*(?:[^;]*from\\s*)?|@import\\s*(?:url\\()?)['"][^'"]*${name}['"]`
 		);
-		expect(importers.map((path) => path.slice(src.length))).toEqual(['routes/+layout.svelte']);
+		return sources(src)
+			.filter((path) => pattern.test(readFileSync(path, 'utf8')))
+			.map((path) => path.slice(src.length));
+	}
+
+	it('is made once, by the root layout', () => {
+		expect(importersOf('global.css')).toEqual(['routes/+layout.svelte']);
 		expect(readFileSync(join(src, 'routes/+layout.svelte'), 'utf8')).toContain(
 			"import '#lib/styles/global.css';"
 		);
+	});
+
+	it('finds an import with bindings, a bare import and a CSS @import, and not a URL', () => {
+		const pattern = /(?:import\s*(?:[^;]*from\s*)?|@import\s*(?:url\()?)['"][^'"]*global\.css['"]/;
+		expect(pattern.test("import styles from './global.css';")).toBe(true);
+		expect(pattern.test("import '../../lib/styles/global.css';")).toBe(true);
+		expect(pattern.test("@import url('./global.css');")).toBe(true);
+		expect(pattern.test("@import './global.css';")).toBe(true);
+		expect(pattern.test("readFileSync(new URL('./global.css', import.meta.url))")).toBe(false);
+	});
+
+	it('keeps palette-support.ts for the specs: no other source file imports it', () => {
+		expect(importersOf('palette-support.ts')).toEqual([]);
+		expect(importersOf('palette-support')).toEqual([]);
 	});
 });
