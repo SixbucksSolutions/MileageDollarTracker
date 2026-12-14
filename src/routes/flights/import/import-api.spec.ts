@@ -1,11 +1,11 @@
 // The import page's logic against the API's own bulk import, over a test database: a file is
-// parsed, previewed against the flights and the PQP activity the page's load gives, and saved with
-// one `POST`. It shows that a row the preview calls new is one the API accepts, and that a second
+// parsed, previewed against the flights and the PQP activity the page's load reads from the API's
+// lists, and saved with one `POST`. It shows that a row the preview calls new is one the API accepts, and that a second
 // import of the same file saves nothing, and that a flight whose PQP or PQF changed is corrected.
 import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { setWorkerEnv } from '#lib/server/test-support/platform.ts';
-import { API_VERSION, importsPath } from '#lib/api.ts';
+import { API_VERSION, flightsPath, importsPath, pqpActivityPath } from '#lib/api.ts';
 import { parseActivityCsv } from '#lib/activity-csv.ts';
 import type { FlightFetch } from '#lib/flight-client.ts';
 import { importActivityJson } from '#lib/flight-import.ts';
@@ -21,11 +21,17 @@ import { createPqpActivity, listPqpActivity } from '#lib/server/pqp-activity.ts'
 import { apiEvent } from '#lib/server/test-support/api-request.ts';
 import { startTestDb, type TestDb } from '#lib/server/test-support/miniflare-d1.ts';
 
-// The route is imported after the platform module, which puts the adapter's platform in place. It
-// is found by `API_VERSION`, so that this file does not spell out the date.
-const routes = import.meta.glob<Record<string, unknown>>('../../api/*/flights/imports/+server.ts');
+// The routes are imported after the platform module, which puts the adapter's platform in place.
+// They are found by `API_VERSION`, so that this file does not spell out the date.
+const routes = import.meta.glob<Record<string, unknown>>([
+	'../../api/*/flights/imports/+server.ts',
+	'../../api/*/flights/+server.ts',
+	'../../api/*/pqp-activity/+server.ts'
+]);
 const imports = await routes[`../../api/${API_VERSION}/flights/imports/+server.ts`]();
-const { load } = await import('./+page.server.ts');
+const flightList = await routes[`../../api/${API_VERSION}/flights/+server.ts`]();
+const activityList = await routes[`../../api/${API_VERSION}/pqp-activity/+server.ts`]();
+const { load } = await import('./+page.ts');
 
 // A fictional file in the real format: line 2 is a new flight, line 3 repeats it, line 4 is a
 // partner flight, line 5 is a United Express flight, line 6 is non-flight PQP, line 7 is an airport
@@ -74,11 +80,23 @@ const apiFetch: FlightFetch = (input, init = {}) => {
 	);
 };
 
+/** A `fetch` that answers the two lists the page's load reads from the API's handlers. */
+const listFetch: FlightFetch = (input, init = {}) => {
+	const method = init.method ?? 'GET';
+	expect(method).toBe('GET');
+	const route =
+		input === flightsPath() ? flightList : input === pqpActivityPath() ? activityList : null;
+	if (route === null) throw new Error(`The load read ${input}, which is not a list it reads.`);
+	const headers = Object.fromEntries(new Headers(init.headers));
+	const handler = route[method] as (e: unknown) => Response;
+	return Promise.resolve(handler(apiEvent(input, { method, headers })));
+};
+
 /** The preview the page shows, against the flights and the activity the page's load gives. */
 async function preview(text: string): Promise<ImportPreview> {
 	const parsed = parseActivityCsv(text);
 	if (!parsed.ok) throw new Error(parsed.message);
-	const data = (await load({} as unknown as Parameters<typeof load>[0])) as {
+	const data = (await load({ fetch: listFetch } as unknown as Parameters<typeof load>[0])) as {
 		saved: SavedFlightKey[];
 		savedActivity: SavedActivityKey[];
 	};

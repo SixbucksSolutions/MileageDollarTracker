@@ -227,10 +227,12 @@ United Express, in a note beside the group that lists it, new or duplicate PQP a
 an empty group, and it is never saved as a flight. A partner flight that earns neither PQP nor PQF
 is other activity, and one that earns a PQF and no PQP is a bad row, because an activity row's PQP
 is never 0. Activity rows with the same date, trimmed description and PQP in tenths are copies of
-one key; the PQF is not compared. The page's load gives every saved activity row's id, date,
-description and PQP for that check. Save is offered when anything is new, flights or activity, so
-importing a file whose flights are already saved saves its activity, and importing it again saves
-nothing. `src/routes/flights/import/fictional-activity.csv` is a fictional file with one new
+one key; the PQF is not compared. The page's load reads every saved activity row from the API's
+`GET .../pqp-activity` in the browser (card #102), and gives the preview each row's id, date,
+description and PQP in tenths for that check, oldest first: the API's list reversed, which the
+contract makes exactly the order the server's 409 numbers a key's rows in. Save is offered when
+anything is new, flights or activity, so importing a file whose flights are already saved saves its
+activity, and importing it again saves nothing. `src/routes/flights/import/fictional-activity.csv` is a fictional file with one new
 flight, one partner flight and one non-flight row, for checking this on the deployed app.
 
 The import saves every copy of a repeated activity row (card #64; Terry, 2026-12-10: "Save every
@@ -260,11 +262,13 @@ between the new and the duplicate flights. The rule, which `src/lib/import-previ
 - A flight of the file that matches a saved flight on departure date, flight number, origin and
   destination MUST be a duplicate when a saved flight with that key has the same PQP and PQF, and
   otherwise MUST be a changed flight, shown with the saved and the posted PQP and PQF side by side.
-  A changed flight corrects the first saved flight of its key, in the order the load gives.
+  A changed flight corrects the first saved flight of its key, in the order the load gives, which
+  is the order of the API's `GET .../flights`.
 - A flight that repeats an earlier flight of the file MUST be a duplicate and MUST NOT be a changed
   flight. It names the saved flight when the first flight of its key is a duplicate of one, as
   before, and otherwise that flight's line.
-- The page's load gives each saved flight's PQP and PQF beside its key.
+- The page's load reads every saved flight from the API's `GET .../flights` in the browser (card
+  #102), and gives the preview each one's PQP and PQF beside its key, in the API's order.
 - Save is offered when anything is new or changed. It sends each changed flight as an update of its
   saved flight, with the saved values the preview saw, beside the new flights and activity, and the
   server saves all of them in the one all-or-nothing D1 batch. An update changes only the flight's
