@@ -150,6 +150,31 @@ either.
   ask him to complete a single story.
 - **Work SHOULD map to a card.** A change with no card SHOULD say why in its PR.
 
+## Look and feel
+
+Settled with Terry at the start of v1.02 (#111, 2026-12-14), and binding on every page after it.
+RFC 2119 keywords; the capitals are load-bearing.
+
+- **Every page MUST be drawn in direction A, Signage**: a navy header bar with a signal-yellow rule,
+  year labels on navy tabs, solid verdict badges, a navy table header and striped rows. Terry had a
+  Fable 5.2/medium reviewer choose it from three mockups, saying "Whatever it recommends is
+  accepted". A new figure, such as v1.03's burndown rate, SHOULD be a large numeral under the same
+  navy tab, and a graph SHOULD use navy for actual, green for on pace and yellow only for a shortfall.
+- **Every page MUST use Inter**, self-hosted from one variable woff2 file with `font-display:
+  block` (Terry: "for fonts, I want to use inter"). A font service MUST NOT be used.
+- **The page MUST stay hidden until it is stable**: its font and its data have loaded (Terry: "Block
+  display until it is loaded and hide all page elements until the page is stable"), with a fallback
+  so that a failure never leaves it blank. Page load SHOULD use every measure that a measurement
+  shows helps (Terry: "do as many tricks as possible to speed page load").
+- **Every text MUST meet WCAG 2.x AAA contrast** in both schemes: 7:1, or 4.5:1 for large text
+  (Terry: "definitely keep WCAG AAA contrast"). CI checks it on every page.
+- **The app MUST have a light and a dark scheme, dark by default, with a toggle** (Terry: "let's
+  support both, default dark, offer toggle"). The choice is kept in the browser's `localStorage`.
+- **Styles MUST be plain CSS with custom properties**: one global stylesheet of `--mdt-*` variables
+  for both schemes, and Svelte's scoped styles using them (architect, at Terry's word). A CSS
+  framework or preprocessor MUST NOT be added. A colour MUST come from a variable, never be written
+  into a component.
+
 ## Status on Terry's phone (swimcoach)
 
 **Mileage Dollar Tracker MUST report every release and every turn to Terry's swimcoach** (Terry,
