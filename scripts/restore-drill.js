@@ -65,6 +65,7 @@ import config from '../cloudflare.config.ts';
 import {
 	BACKUP_PREFIX,
 	MAX_AGE_MS,
+	MAX_FUTURE_MS,
 	backupKey,
 	canonicalJson,
 	contentChecksum,
@@ -88,8 +89,11 @@ export const BUCKET = 'mileage-dollar-tracker-backups';
  */
 export { MAX_AGE_MS };
 
-/** A backup whose name is this far in the future fails the drill: its name or the clock is wrong. */
-const MAX_FUTURE_MS = 5 * 60 * 1000;
+/**
+ * A backup whose name is more than MAX_FUTURE_MS in the future fails the drill: its name or the
+ * clock is wrong. The constant is in backup-format.ts, which the API's status read uses too.
+ */
+export { MAX_FUTURE_MS };
 
 /**
  * At most this many statements go in one POST to D1's query API, which runs them as one batch. D1

@@ -47,6 +47,13 @@ export const BACKUPS_KEPT = 90;
  */
 export const MAX_AGE_MS = 2 * 24 * 60 * 60 * 1000;
 
+/**
+ * A backup whose name is a time more than this after the time it is checked at is in the future:
+ * its name or a clock is wrong. The restore drill fails on it and the API's status read says so.
+ * One constant, so that the two cannot disagree.
+ */
+export const MAX_FUTURE_MS = 5 * 60 * 1000;
+
 /** A backup's name: the prefix, its UTC time to the second with `-` for `:`, then `.json`. */
 const BACKUP_KEY_PATTERN = /^backups\/(\d{4}-\d{2}-\d{2})T(\d{2})-(\d{2})-(\d{2})Z\.json$/;
 

@@ -136,11 +136,17 @@ const writeColumns = [
 ];
 
 /**
- * Lists every flight, newest departure date first and, within a date, newest added first.
+ * Lists every flight, newest departure date first and, within a date, the most recently saved
+ * first. This order is part of the API's contract from version `2026-12-14` (card #96).
  *
- * Flights on one date are ordered by `created_at` descending, and last by uuid. `created_at` has a
- * resolution of one second, so flights added in the same second are ordered by uuid, which is
- * arbitrary but is the same on every call.
+ * Flights on one date are ordered by `created_at` descending, then by rowid descending.
+ * `created_at` has a resolution of one second, so flights saved in the same second, such as the
+ * flights of one import, are ordered by rowid, newest first, so that a flight later in an import
+ * comes before an earlier one, the same on every call, as `listPqpActivity` orders its rows. The
+ * rowid follows the order of the writes only until the rows are written again. A restore from a
+ * backup writes them in uuid order, so after one the flights of one second are listed in the
+ * reverse order of their uuids, and a migration that rebuilds the table, as 0005 did, sets the
+ * rowids in the order it copies the rows.
  *
  * Throws when the database fails, so a caller sees the failure instead of an empty list.
  */
@@ -155,7 +161,9 @@ export async function listFlights(db: D1Database): Promise<Flight[]> {
  */
 export function prepareListFlights(db: D1Database): D1PreparedStatement {
 	return db
-		.prepare(`SELECT ${columns} FROM flights ORDER BY departure_date DESC, created_at DESC, uuid`)
+		.prepare(
+			`SELECT ${columns} FROM flights ORDER BY departure_date DESC, created_at DESC, rowid DESC`
+		)
 		.bind();
 }
 

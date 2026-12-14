@@ -53,7 +53,13 @@ function toParams(input: PqpActivityInput): (string | number)[] {
 /**
  * Lists every row, newest activity date first and, within a date, newest added first. Rows added in
  * the same second, such as the rows of one import, are ordered by rowid, newest first, so that a
- * row later in an import comes before an earlier one, the same on every call.
+ * row later in an import comes before an earlier one, the same on every call. The rowid follows the
+ * order of the writes only until the rows are written again. A restore from a backup writes them
+ * in uuid order, so after one the rows of one second are listed in the reverse order of their
+ * uuids, and a migration that rebuilds the table sets the rowids in the order it copies the rows.
+ * It is exactly the reverse of
+ * {@link listPqpActivityOldestFirst}, and this order is part of the API's contract from version
+ * `2026-12-14` (card #96).
  *
  * Throws when the database fails, so a caller sees the failure instead of an empty list.
  */
