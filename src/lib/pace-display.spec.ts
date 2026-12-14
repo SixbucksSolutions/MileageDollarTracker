@@ -394,21 +394,29 @@ describe('paceTierParts and paceLineParts', () => {
 	});
 
 	it('joins the parts into exactly the line, with single spaces', () => {
-		const paces = [
-			pace([tier(), tier({ ...GOLD, state: 'met', projection: null })], { basis: 'today' }),
-			pace([tier({ projection: projection({ onPace: false, reachMonth: 12 }) })]),
-			pace([tier({ state: 'noPqp', pqpTenths: 0, projection: null })])
+		const reached = tier({ ...GOLD, state: 'pqpReached', projection: null });
+		const noPqp = tier({ state: 'noPqp', pqpTenths: 0, projection: null });
+		const behind = tier({ projection: projection({ onPace: false, reachMonth: 12 }) });
+		const cases: [PaceTier, string][] = [
+			[tier({ state: 'met', projection: null }), 'Silver: met.'],
+			[reached, 'Gold: 12,000 PQP reached; 1 more United-operated flight needed.'],
+			[noPqp, 'Silver: no PQP yet this year.'],
+			[
+				tier(),
+				'Silver: 40% of 6,000 PQP at 62% of the year. At this rate, Silver in November. On pace.'
+			],
+			[
+				behind,
+				'Silver: 40% of 6,000 PQP at 62% of the year. At this rate, Silver in December. ' +
+					'Behind pace: book more travel.'
+			]
 		];
-		for (const each of paces) {
-			expect(paceLineParts(each).map(paceLineText)).toEqual(paceLines(each));
-			for (const line of paceLines(each)) {
-				expect(line).not.toMatch(/\s{2}|^\s|\s$/);
-			}
+		for (const [each, line] of cases) {
+			expect(paceLineText(paceTierParts(each, at))).toBe(line);
 		}
-		expect(paceLineText({ name: 'Gold:', text: 'met.', verdict: null })).toBe('Gold: met.');
-		expect(paceLineText({ name: null, text: 'No PQP yet this year.', verdict: null })).toBe(
+		expect(paceLineParts(pace([noPqp, tier({ ...GOLD, ...noPqp })])).map(paceLineText)).toEqual([
 			'No PQP yet this year.'
-		);
+		]);
 	});
 });
 

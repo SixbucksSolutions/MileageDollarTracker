@@ -27,15 +27,9 @@
 				<h2 id={`year-${section.year}`}>{section.heading}</h2>
 				<p>{section.dateLine}</p>
 				{#each section.parts as line, index (index)}
-					<p>
-						{#if line.name !== null}
-							<strong>{line.name}</strong>
-						{/if}
-						{line.text}
-						{#if line.verdict !== null}
-							<span class="verdict {BADGE[line.verdict]}">{VERDICT_TEXT[line.verdict]}</span>
-						{/if}
-					</p>
+					<!-- One line, each space written out, so that the text reads exactly as the line. -->
+					<!-- prettier-ignore -->
+					<p>{#if line.name !== null}<strong>{line.name}</strong>{/if}{line.name === null ? '' : ' '}{line.text}{line.verdict === null ? '' : ' '}{#if line.verdict !== null}<span class="verdict {BADGE[line.verdict]}">{VERDICT_TEXT[line.verdict]}</span>{/if}</p>
 				{/each}
 				{#each section.flights as row, index (index)}
 					<FlightChecks {row} />
