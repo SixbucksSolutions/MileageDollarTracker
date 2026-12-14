@@ -19,8 +19,24 @@
 {/if}
 
 <style>
+	/*
+		A band on the hover colour under the header, so that it is told apart from the navy header in
+		both schemes, with the page's own text colour. Its button's hover uses the page colour,
+		because the band is already the hover colour.
+	*/
 	.update {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: var(--mdt-space-2) var(--mdt-space-4);
 		margin: 0;
-		padding: 0.75rem 1rem;
+		padding: var(--mdt-space-3) 1.25rem;
+		border-bottom: 1px solid var(--mdt-rule);
+		background: var(--mdt-hover);
+		color: var(--mdt-ink);
+	}
+
+	.update button:hover {
+		background: var(--mdt-page);
 	}
 </style>
