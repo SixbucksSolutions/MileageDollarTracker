@@ -591,7 +591,10 @@ each field's message beside the field and keeps what was typed. A network failur
 submit button, and the dialog's Delete and Cancel, are disabled while a request is in flight. The
 pages' form actions are gone, so a `POST` to `/flights`, `/flights/new`, `/flights/import` or
 `/flights/<id>` is answered with 405, which CI checks on a running server with
-`scripts/check-pages-405.js`, and the pages' `load` functions still read the database directly.
+`scripts/check-pages-405.js`. The flight pages' `load` functions are universal and read the API through
+`readJson`: `/flights` reads the flight list, `/flights/<id>` reads that flight, with "Flight not found."
+for a 404 and for an id that is not a lower-case UUIDv4, and `/flights/new` reads nothing. The other
+pages' `load` functions still read the database directly.
 
 ## Development
 
