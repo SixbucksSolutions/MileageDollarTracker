@@ -1,0 +1,255 @@
+// Checks the global stylesheet's palette, its font and its import (card #112). The contrast pairs
+// are computed from the values in global.css, so a changed colour that drops a pair below AAA fails
+// here before any page is drawn. The CI contrast check (card #114) measures the drawn pages.
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+
+const css = readFileSync(new URL('./global.css', import.meta.url), 'utf8');
+const withoutComments = css.replace(/\/\*[\s\S]*?\*\//g, '');
+
+// The WCAG 2.x relative luminance and contrast ratio, written out so that the test does not depend
+// on a library. https://www.w3.org/TR/WCAG22/#dfn-relative-luminance
+function channel(value: number): number {
+	const c = value / 255;
+	return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+}
+
+function luminance(hex: string): number {
+	const n = parseInt(hex.slice(1), 16);
+	return 0.2126 * channel(n >> 16) + 0.7152 * channel((n >> 8) & 255) + 0.0722 * channel(n & 255);
+}
+
+function contrast(a: string, b: string): number {
+	const [x, y] = [luminance(a), luminance(b)];
+	return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+}
+
+/** The `--mdt-*` declarations of the block whose selector is exactly `selector`. */
+function variables(selector: string): Record<string, string> {
+	const escaped = selector.replace(/[[\]().'=-]/g, '\\$&');
+	const body = new RegExp(`(?:^|\\})\\s*${escaped}\\s*\\{([^}]*)\\}`).exec(withoutComments)?.[1];
+	expect(body, `No ${selector} block in global.css`).toBeDefined();
+	return Object.fromEntries(
+		[...(body ?? '').matchAll(/(--mdt-[a-z0-9-]+)\s*:\s*([^;]+);/g)].map((m) => [m[1], m[2].trim()])
+	);
+}
+
+/** The stylesheet with its two palette blocks taken out. */
+function outsidePalette(): string {
+	return withoutComments.replace(/(?<=^|\})\s*:root(?:\[[^\]]*\])?\s*\{[^}]*\}/g, '');
+}
+
+const dark = variables(':root');
+const light = variables(":root[data-theme='light']");
+const schemes = { dark, light };
+
+const HEX = /^#[0-9a-f]{6}$/;
+const colourNames = Object.keys(dark).filter((name) => HEX.test(dark[name]));
+
+/**
+ * Every pair of a text colour and a background it is drawn on, by variable name. A new text colour
+ * or background MUST be added here, so that its pairs are checked.
+ */
+const TEXT_PAIRS: [string, string][] = [
+	['--mdt-ink', '--mdt-page'],
+	['--mdt-ink', '--mdt-stripe'],
+	['--mdt-ink', '--mdt-surface'],
+	['--mdt-ink', '--mdt-hover'],
+	['--mdt-ink', '--mdt-field'],
+	['--mdt-muted', '--mdt-page'],
+	['--mdt-muted', '--mdt-stripe'],
+	['--mdt-muted', '--mdt-surface'],
+	['--mdt-muted', '--mdt-field'],
+	['--mdt-muted', '--mdt-field-disabled'],
+	['--mdt-link', '--mdt-page'],
+	['--mdt-link', '--mdt-stripe'],
+	['--mdt-link', '--mdt-surface'],
+	['--mdt-link-visited', '--mdt-page'],
+	['--mdt-link-visited', '--mdt-stripe'],
+	['--mdt-link-visited', '--mdt-surface'],
+	['--mdt-error', '--mdt-page'],
+	['--mdt-error', '--mdt-stripe'],
+	['--mdt-error', '--mdt-surface'],
+	['--mdt-on-navy', '--mdt-navy'],
+	['--mdt-on-tab', '--mdt-tab'],
+	['--mdt-on-signal', '--mdt-signal'],
+	['--mdt-on-ok', '--mdt-ok'],
+	['--mdt-on-danger', '--mdt-danger'],
+	['--mdt-on-primary', '--mdt-primary'],
+	['--mdt-on-primary', '--mdt-primary-hover']
+];
+
+/**
+ * Shapes held to 7:1 as the flight checks have been since v0.06, and shapes held to WCAG 1.4.11's
+ * 3:1: the focus ring against what it sits on, and a field's border against the field and page.
+ */
+const SHAPE_PAIRS: [string, string, number][] = [
+	['--mdt-check-met', '--mdt-page', 7],
+	['--mdt-check-met-tick', '--mdt-check-met', 7],
+	['--mdt-check-unmet', '--mdt-page', 7],
+	['--mdt-focus', '--mdt-page', 3],
+	['--mdt-focus', '--mdt-stripe', 3],
+	['--mdt-focus', '--mdt-surface', 3],
+	['--mdt-field-border', '--mdt-field', 3],
+	['--mdt-field-border', '--mdt-page', 3],
+	['--mdt-field-border', '--mdt-surface', 3]
+];
+
+describe('the contrast formula', () => {
+	it('gives 21:1 for black on white and 1:1 for a colour on itself', () => {
+		expect(contrast('#000000', '#ffffff')).toBeCloseTo(21, 5);
+		expect(contrast('#0e1f38', '#0e1f38')).toBe(1);
+	});
+
+	it('finds a known pair below AAA, so a pass below means something', () => {
+		// The dark mockup's first On pace badge, which the architect's audit failed (#111).
+		expect(contrast('#ffffff', '#2e7d32')).toBeLessThan(7);
+		expect(contrast('#ffffff', '#2e7d32')).toBeCloseTo(5.13, 2);
+	});
+});
+
+describe('the palette', () => {
+	it('sets every colour variable in both schemes, as a six-digit hex value', () => {
+		expect(colourNames.length).toBeGreaterThan(20);
+		const lightColours = Object.keys(light).filter((name) => HEX.test(light[name]));
+		expect(lightColours.sort()).toEqual([...colourNames].sort());
+		expect(Object.keys(light).sort()).toEqual(
+			Object.keys(dark)
+				.filter((name) => name in light)
+				.sort()
+		);
+	});
+
+	it('names only variables that the palette sets', () => {
+		const used = new Set(
+			[...TEXT_PAIRS.flat(), ...SHAPE_PAIRS.flatMap(([a, b]) => [a, b])].filter((name) =>
+				name.startsWith('--mdt-')
+			)
+		);
+		for (const name of used) expect(colourNames, name).toContain(name);
+	});
+
+	it('sets every variable that the stylesheet uses', () => {
+		const used = [...outsidePalette().matchAll(/var\((--mdt-[a-z0-9-]+)\)/g)].map((m) => m[1]);
+		expect(used.length).toBeGreaterThan(20);
+		for (const name of used) expect(Object.keys(dark), name).toContain(name);
+	});
+
+	it('keeps the adopted mockup’s values (#112)', () => {
+		expect(light).toMatchObject({
+			'--mdt-page': '#ffffff',
+			'--mdt-ink': '#0e1f38',
+			'--mdt-muted': '#44516a',
+			'--mdt-signal': '#f5b700',
+			'--mdt-on-signal': '#0e1f38',
+			'--mdt-ok': '#1b5e20',
+			'--mdt-on-ok': '#ffffff'
+		});
+		expect(dark).toMatchObject({
+			'--mdt-page': '#0b1424',
+			'--mdt-ink': '#e6ebf2',
+			'--mdt-muted': '#a9b4c6',
+			'--mdt-tab': '#22375c',
+			'--mdt-stripe': '#101c31',
+			'--mdt-navy': '#050b16',
+			'--mdt-ok': '#1b5e20',
+			'--mdt-on-ok': '#ffffff'
+		});
+	});
+
+	for (const [scheme, palette] of Object.entries(schemes)) {
+		it(`meets AAA, 7:1, for every text pair in the ${scheme} scheme`, () => {
+			for (const [text, background] of TEXT_PAIRS) {
+				const ratio = contrast(palette[text], palette[background]);
+				expect(ratio, `${text} on ${background}: ${ratio.toFixed(2)}:1`).toBeGreaterThanOrEqual(7);
+			}
+		});
+
+		it(`keeps the checks at 7:1 and the focus ring and field borders at 3:1 in the ${scheme} scheme`, () => {
+			for (const [shape, background, minimum] of SHAPE_PAIRS) {
+				const ratio = contrast(palette[shape], palette[background]);
+				expect(ratio, `${shape} on ${background}: ${ratio.toFixed(2)}:1`).toBeGreaterThanOrEqual(
+					minimum
+				);
+			}
+		});
+	}
+
+	it('never draws signal yellow as text', () => {
+		expect(withoutComments).not.toMatch(/(?:^|[;{\s])color:\s*var\(--mdt-signal\)/);
+	});
+
+	it('writes no colour outside the two palette blocks', () => {
+		const rules = outsidePalette();
+		expect(rules).not.toMatch(/#[0-9a-f]{3,8}\b|\brgba?\(|\bhsla?\(/i);
+	});
+});
+
+describe('the rules shared with the scheme script (card #113)', () => {
+	it('draws dark with no data-theme attribute, and light only under data-theme="light"', () => {
+		expect(withoutComments).toMatch(/(?:^|\})\s*:root\s*\{[^}]*color-scheme:\s*dark;/);
+		expect(withoutComments).toMatch(/:root\[data-theme='light'\]\s*\{[^}]*color-scheme:\s*light;/);
+		expect(withoutComments).not.toMatch(/data-theme='dark'|data-theme="dark"/);
+	});
+
+	it('hides the body while the html element has the class mdt-loading', () => {
+		expect(withoutComments).toMatch(/html\.mdt-loading body\s*\{\s*visibility:\s*hidden;\s*\}/);
+	});
+});
+
+describe('Inter', () => {
+	const face = /@font-face\s*\{([^}]*)\}/.exec(withoutComments)?.[1] ?? '';
+
+	it('is one variable face, blocked until it loads', () => {
+		expect(withoutComments.match(/@font-face/g)).toHaveLength(1);
+		expect(face).toMatch(/font-family:\s*'Inter';/);
+		expect(face).toMatch(/font-weight:\s*100 900;/);
+		expect(face).toMatch(/font-display:\s*block;/);
+	});
+
+	it('comes from the file beside this stylesheet, never a font service', () => {
+		const src = /src:\s*url\('([^']+)'\)\s*format\('woff2'\);/.exec(face)?.[1];
+		expect(src).toBe('./fonts/inter-latin-wght-normal.woff2');
+		const file = new URL(src ?? '', import.meta.url);
+		expect(existsSync(file)).toBe(true);
+		// A woff2 file starts with the signature wOF2.
+		expect(readFileSync(file).subarray(0, 4).toString('latin1')).toBe('wOF2');
+		expect(withoutComments).not.toMatch(/https?:|\/\/fonts\.|@import/);
+	});
+
+	it('has its licence, the SIL Open Font License 1.1, beside it', () => {
+		const licence = readFileSync(new URL('./fonts/OFL.txt', import.meta.url), 'utf8');
+		expect(licence).toContain('The Inter Project Authors');
+		expect(licence).toContain('SIL OPEN FONT LICENSE Version 1.1');
+	});
+
+	it('is the body’s first font, with tabular figures', () => {
+		expect(dark['--mdt-font']).toMatch(/^'Inter',/);
+		expect(withoutComments).toMatch(/body\s*\{[^}]*font-family:\s*var\(--mdt-font\);/);
+		expect(withoutComments).toMatch(/body\s*\{[^}]*font-variant-numeric:\s*tabular-nums;/);
+	});
+});
+
+describe('the import', () => {
+	const src = fileURLToPath(new URL('../..', import.meta.url));
+
+	function sources(dir: string): string[] {
+		return readdirSync(dir).flatMap((name) => {
+			const path = join(dir, name);
+			if (statSync(path).isDirectory()) return sources(path);
+			return /\.(svelte|ts|js)$/.test(name) && !/\.spec\.ts$/.test(name) ? [path] : [];
+		});
+	}
+
+	it('is made once, by the root layout', () => {
+		const importers = sources(src).filter((path) =>
+			readFileSync(path, 'utf8').includes('styles/global.css')
+		);
+		expect(importers.map((path) => path.slice(src.length))).toEqual(['routes/+layout.svelte']);
+		expect(readFileSync(join(src, 'routes/+layout.svelte'), 'utf8')).toContain(
+			"import '#lib/styles/global.css';"
+		);
+	});
+});

@@ -540,15 +540,6 @@
 		border: 0;
 	}
 
-	table {
-		border-collapse: collapse;
-	}
-
-	caption {
-		text-align: start;
-		margin-block-end: 0.5rem;
-	}
-
 	/* A table scrolls sideways inside this box, so that the page never does on a phone. The box
 	   takes focus, so that a keyboard can scroll it. */
 	.scroller {

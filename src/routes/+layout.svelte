@@ -4,6 +4,7 @@
 	import { page, updated } from '$app/state';
 	import NewVersionNotice from '#lib/components/NewVersionNotice.svelte';
 	import favicon from '#lib/assets/favicon.svg';
+	import '#lib/styles/global.css';
 	import { onBeforeNavigate } from '#lib/new-version.ts';
 	import type { LayoutProps } from './$types';
 
@@ -88,7 +89,6 @@
 	.schema {
 		margin-top: 2rem;
 		font-size: 0.8rem;
-		color: #595959;
 	}
 
 	.schema p {

@@ -168,15 +168,6 @@
 		border: 0;
 	}
 
-	table {
-		border-collapse: collapse;
-	}
-
-	caption {
-		text-align: start;
-		margin-block-end: 0.5rem;
-	}
-
 	.action {
 		display: inline-flex;
 		align-items: center;
