@@ -29,9 +29,9 @@ RFC 2119 keywords; the capitals are load-bearing.
 - **swimcoach shows no MDT milestone.** `scripts/milestones.json` lists none, and the keeper stopped
   `v1.1` and `v1.1-T04`. The keeper does not keep the reporter running on an empty list, so the
   architect MUST tell the keeper to start it when v1.02's first milestone is added.
-- **The v1.1 dev lead's session is archived** once its epic report is on #83, as AGENTS.md says. Its
-  title had become "MDT v1.1 T03 dev lead (EC2)" during T03; it did not rename itself, Terry did not
-  say whether he had, and the cause is not known.
+- **No dev lead is running.** The v1.1 dev lead's session was archived on 2026-12-14, with Terry's
+  OK, after its epic report reached #83. Its title had become "MDT v1.1 T03 dev lead (EC2)" during
+  T03; it did not rename itself, and the cause is not known.
 - **The open epics are v1.02 to v1.09**, in the order Terry set on 2026-12-14, each blocked by the
   one before it: v1.02 Visual design (#111), v1.03 Burndown rate (#40), v1.04 Pace graph (#108),
   v1.05 Pace insight (#84), v1.06 Confidence and what-ifs (#85), v1.07 Flight costs (#86), v1.08
@@ -45,6 +45,12 @@ RFC 2119 keywords; the capitals are load-bearing.
 
 ## Starting v1.02
 
+**What the app looks like today:** the browser's defaults. No page sets a typeface, so text is drawn
+in the browser's serif, links are the default blue and purple, and there is no global stylesheet:
+`src/routes/+layout.svelte`, the pages and the components in `src/lib/components/` each carry a
+small scoped `<style>` for layout only, such as the phone guard's wrapping on `/pace` and `/years`.
+`static/` holds only `robots.txt`, so there is no favicon.
+
 Epic card #111 and the README's v1.02 row are the plan: real typefaces, a colour palette and a
 considered look for every page, and a favicon. Terry, 2026-12-14: "I'm gonna want real fonts and a
 site that doesn't look like MySpace from 1995". The demo is Terry using every page in the design he
@@ -54,7 +60,9 @@ are the questions the first turn SHOULD settle with him, one at a time:
 - **The direction, chosen by Terry from a few shown to him.** He has "feelings on typefaces"
   (2026-12-09), so the architect SHOULD show two or three directions, each a typeface pairing, a
   palette and a density, drawn on fictional data, before any story is laid out. A mockup MUST NOT
-  carry his data.
+  carry his data. Terry often follows the session from his phone, so each direction SHOULD be a
+  self-contained HTML file of `/pace` and the flight list, sent to him with `SendUserFile` so that it
+  renders where he is, and he SHOULD see it at both a phone's and a computer's width.
 - **Where the fonts come from.** Self-hosted font files in `static/` under an open licence, such as
   the SIL Open Font License, or a font service. A service would tell a third party of every visit,
   so self-hosting is the likely answer. A file in `static/` is served before the Worker's token
