@@ -86,7 +86,7 @@ async function hyphenIn(locator: Locator): Promise<Hyphen> {
 				const span = document.createElement('span');
 				span.textContent = '-';
 				span.style.fontVariantNumeric = variant;
-				host.append(span);
+				host.appendChild(span);
 				const width = span.getBoundingClientRect().width;
 				span.remove();
 				return width;
@@ -150,7 +150,7 @@ async function measureColumn(rows: Locator, column: number): Promise<Column> {
 			if (text === undefined) return 0;
 			const span = document.createElement('span');
 			cell.replaceChild(span, text);
-			span.append(text);
+			span.appendChild(text);
 			const width = span.getBoundingClientRect().width;
 			cell.replaceChild(text, span);
 			return width;
@@ -159,7 +159,7 @@ async function measureColumn(rows: Locator, column: number): Promise<Column> {
 			const span = document.createElement('span');
 			span.textContent = digit;
 			span.style.fontVariantNumeric = variant;
-			cells[0].append(span);
+			cells[0].appendChild(span);
 			const width = span.getBoundingClientRect().width;
 			span.remove();
 			return width;
@@ -244,7 +244,7 @@ test('the /pace flights label draws Inter’s normal hyphen', async ({ page }) =
 test('the footer’s backup date draws Inter’s normal hyphen', async ({ page }) => {
 	await page.route('**/api/*/status', async (route) => {
 		const response = await route.fetch();
-		const body = await response.json();
+		const body = (await response.json()) as Record<string, unknown>;
 		body.latestBackup = { state: 'current', takenAt: `${BACKUP_DATE}T04:05:06Z` };
 		await route.fulfill({ response, json: body });
 	});

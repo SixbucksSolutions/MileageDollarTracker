@@ -586,9 +586,10 @@
 		white-space: nowrap;
 	}
 
-	/* RFC 2119 keywords; the capitals are load-bearing. Only a number column, a line number or a
-	   PQP, and its header MUST be in tabular figures, so that its digits line up, and a table MUST
-	   NOT be, because Inter's tabular hyphen would widen each date (card #122). */
+	/* RFC 2119 keywords; the capitals are load-bearing. Tabular figures MUST be set only on the
+	   number columns, the line numbers and the PQP, and their headers, which carry the class num, so
+	   that their digits line up. A table MUST NOT have them, because Inter's tabular hyphen would
+	   widen each date (card #122). */
 	:is(th, td).num {
 		font-variant-numeric: tabular-nums;
 	}
