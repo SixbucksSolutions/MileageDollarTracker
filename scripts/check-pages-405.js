@@ -8,6 +8,10 @@
 // from every one. A unit test can only check that a module exports no `actions`, and this checks
 // what SvelteKit does with the module.
 //
+// It also fetches the two icons browsers request by themselves, /favicon.ico and
+// /apple-touch-icon.png, and requires 200, an image content type and the file's own first four
+// bytes (an ICO header, a PNG signature), so that a 404 or an HTML page in their place fails.
+//
 // It needs no Access token, because the dev server skips the token check, and SvelteKit decides a
 // 405 before it runs a page's `load`. No page has a server load, and the root layout's universal
 // `load` reads the status read in the browser, so the server reads no database for a POST and the
@@ -49,9 +53,10 @@ const PATHS = [
 ];
 
 // The icons that browsers fetch from these paths on their own, with their content types.
+/** @type {[string, string, number[]][]} */
 const ICONS = [
-	['/favicon.ico', 'image/'],
-	['/apple-touch-icon.png', 'image/png']
+	['/favicon.ico', 'image/', [0x00, 0x00, 0x01, 0x00]],
+	['/apple-touch-icon.png', 'image/png', [0x89, 0x50, 0x4e, 0x47]]
 ];
 
 const server = await createServer({ server: { port: 0, host: '127.0.0.1' }, logLevel: 'error' });
@@ -82,16 +87,19 @@ try {
 	}
 	// The icons browsers fetch by themselves MUST answer 200, not 404. They are static files with
 	// no personal data, served before the Worker's Access check.
-	for (const [path, type] of ICONS) {
+	for (const [path, type, magic] of ICONS) {
 		const response = await fetch(`${origin}${path}`);
-		const bytes = (await response.arrayBuffer()).byteLength;
+		const body = new Uint8Array(await response.arrayBuffer());
+		const contentType = response.headers.get('content-type') ?? '';
 		if (
 			response.status !== 200 ||
-			bytes === 0 ||
-			!response.headers.get('content-type')?.includes(type)
+			!contentType.startsWith(type) ||
+			!magic.every((byte, i) => body[i] === byte)
 		) {
 			failed = true;
-			console.error(`GET ${path} answered ${response.status} (${type} wanted), not 200.`);
+			console.error(
+				`GET ${path} answered ${response.status}, ${contentType}, ${body.length} bytes; 200 and ${type} with the right first bytes wanted.`
+			);
 		}
 	}
 } catch (error) {
