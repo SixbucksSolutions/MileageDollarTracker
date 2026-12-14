@@ -337,7 +337,7 @@
 			<p>These rows are not imported.</p>
 			<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 			<div class="scroller" role="region" aria-labelledby="bad-caption" tabindex="0">
-				<table>
+				<table class="bad">
 					<caption id="bad-caption">Rows that are not imported, and why</caption>
 					<thead>
 						<tr>
@@ -348,7 +348,7 @@
 					<tbody>
 						{#each preview.bad as row (row.line)}
 							<tr>
-								<th scope="row">{row.line}</th>
+								<th scope="row" class="mark">{row.line}</th>
 								<td class="wrap">{row.reason}</td>
 							</tr>
 						{/each}
@@ -374,7 +374,13 @@
 		</p>
 	{:else if newCount > 0}
 		<p>
-			<button type="button" bind:this={saveButton} disabled={busy || !ready} onclick={save}>
+			<button
+				type="button"
+				bind:this={saveButton}
+				disabled={busy || !ready}
+				onclick={save}
+				class="primary"
+			>
 				{saveLabel(
 					preview.newFlights.length,
 					preview.changedFlights.length,
@@ -516,15 +522,27 @@
 {/snippet}
 
 <style>
+	/* The page is drawn from the variables of global.css (AGENTS.md, Look and feel), and its tables
+	   take that file's navy header and striped rows. */
 	.field {
 		display: flex;
 		flex-direction: column;
-		gap: 0.25rem;
-		margin-block-end: 1rem;
+		gap: var(--mdt-space-1);
+		margin-block-end: var(--mdt-space-4);
 	}
 
+	/* An error is marked by more than its colour: a bar beside it, a warning sign before it and bold
+	   text. The sign is generated with an empty alternative text. */
 	.error {
+		padding-inline-start: var(--mdt-space-2);
+		border-inline-start: 4px solid var(--mdt-error);
 		color: var(--mdt-error);
+		font-weight: 600;
+	}
+
+	.error::before {
+		content: '\26A0\FE0E\00A0';
+		content: '\26A0\FE0E\00A0' / '';
 	}
 
 	/* The status line is read out by a screen reader; the headings show the same counts. */
@@ -540,29 +558,60 @@
 		border: 0;
 	}
 
-	/* A table scrolls sideways inside this box, so that the page never does on a phone. The box
-	   takes focus, so that a keyboard can scroll it. */
-	.scroller {
-		max-width: 100%;
-		overflow-x: auto;
+	/* Each group of the preview is under a heading on a navy tab, with its count, as a year is on
+	   the pace page. */
+	section {
+		margin-block-end: var(--mdt-space-5);
 	}
 
-	.scroller:focus-visible {
-		outline: 3px solid #3b8ff0;
-		outline-offset: 2px;
+	section > h2 {
+		display: inline-block;
+		margin-block-end: var(--mdt-space-3);
+		padding: var(--mdt-space-1) var(--mdt-space-3);
+		background: var(--mdt-tab);
+		color: var(--mdt-on-tab);
+		font-size: var(--mdt-text-lg);
+	}
+
+	/* A table scrolls sideways inside this box, so that the page never does on a phone. The box
+	   takes focus, so that a keyboard can scroll it, and the focus ring comes from global.css. */
+	.scroller {
+		max-width: 100%;
+		margin-block-end: var(--mdt-space-3);
+		overflow-x: auto;
 	}
 
 	th,
 	td {
 		white-space: nowrap;
-		padding: 0.25rem 0.75rem;
-		text-align: start;
-		border-block-end: 1px solid #ccc;
 	}
 
 	/* A reason or a description is a sentence, so it wraps, and the row stays readable on a phone. */
 	td.wrap {
 		white-space: normal;
 		min-width: 12rem;
+	}
+
+	/*
+		A bad row is marked by more than colour: its table has a header in the danger colour, and
+		each row's line number has a bar beside it and a cross before it. The cross is generated with
+		an empty alternative text.
+	*/
+	table.bad thead th {
+		background: var(--mdt-danger);
+		color: var(--mdt-on-danger);
+	}
+
+	table.bad th.mark {
+		border-inline-start: 4px solid var(--mdt-error);
+	}
+
+	table.bad th.mark::before {
+		content: '\2715\FE0E\00A0';
+		content: '\2715\FE0E\00A0' / '';
+	}
+
+	button {
+		appearance: none;
 	}
 </style>

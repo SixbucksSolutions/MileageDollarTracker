@@ -186,7 +186,7 @@
 		{@render notes('pqf')}
 	</div>
 
-	<button type="submit" bind:this={submitButton} disabled={busy || !ready}>
+	<button type="submit" bind:this={submitButton} disabled={busy || !ready} class="primary">
 		{busy ? 'Saving…' : submitLabel}
 	</button>
 	{#if message}
@@ -195,29 +195,84 @@
 </form>
 
 <style>
-	.field {
-		margin-block-end: 1rem;
+	/* The form's looks follow the Signage direction (AGENTS.md, Look and feel): every colour is a
+	   variable of global.css, and the base look of a field and a button comes from that file. */
+	form {
+		max-width: 32rem;
 	}
 
+	.field {
+		margin-block-end: var(--mdt-space-4);
+	}
+
+	/* A label sits above its field. */
 	label {
 		display: block;
+		margin-block-end: var(--mdt-space-1);
 		font-weight: 600;
 	}
 
+	/* A checkbox's label sits beside it. */
 	input[type='checkbox'] + label {
 		display: inline;
+		margin: 0;
 		font-weight: normal;
+	}
+
+	.field > input:not([type='checkbox']) {
+		width: 100%;
 	}
 
 	small {
 		display: block;
+		margin-block-start: var(--mdt-space-1);
 	}
 
+	.hint {
+		color: var(--mdt-muted);
+	}
+
+	/*
+		An error is marked by more than its colour: a bar beside it, a warning sign before it and
+		bold text. The sign is generated with an empty alternative text, so that a screen reader says
+		the message only, and the field's aria-invalid carries the state.
+	*/
 	.error {
+		padding-inline-start: var(--mdt-space-2);
+		border-inline-start: 4px solid var(--mdt-error);
 		color: var(--mdt-error);
+		font-weight: 600;
 	}
 
+	.error::before {
+		content: '\26A0\FE0E\00A0';
+		content: '\26A0\FE0E\00A0' / '';
+	}
+
+	/* An invalid field has a thicker border in the error colour, as well as the message beside it. */
 	[aria-invalid='true'] {
+		border-width: 3px;
 		border-color: var(--mdt-error);
+		padding: calc(var(--mdt-space-2) - 1px) calc(var(--mdt-space-3) - 1px);
+	}
+
+	/*
+		In desktop Safari an empty date field shows a placeholder date in an engine colour of about
+		2:1. Each part of the field is drawn from the variables instead, through
+		-webkit-text-fill-color, which WebKit paints with.
+	*/
+	input[type='date']::-webkit-datetime-edit,
+	input[type='date']::-webkit-datetime-edit-fields-wrapper,
+	input[type='date']::-webkit-datetime-edit-text,
+	input[type='date']::-webkit-datetime-edit-month-field,
+	input[type='date']::-webkit-datetime-edit-day-field,
+	input[type='date']::-webkit-datetime-edit-year-field {
+		color: var(--mdt-ink);
+		-webkit-text-fill-color: var(--mdt-ink);
+	}
+
+	button {
+		appearance: none;
+		margin-block-end: var(--mdt-space-3);
 	}
 </style>

@@ -243,33 +243,56 @@
 </div>
 
 <style>
+	/* Every colour is a variable of global.css (AGENTS.md, Look and feel). */
 	.field {
-		margin-block-end: 1rem;
+		margin-block-end: var(--mdt-space-4);
 	}
 
+	/* A label sits above its field. */
 	label {
 		display: block;
+		margin-block-end: var(--mdt-space-1);
 		font-weight: 600;
 	}
 
 	small {
 		display: block;
+		margin-block-start: var(--mdt-space-1);
 	}
 
+	.hint {
+		color: var(--mdt-muted);
+	}
+
+	/* An error is marked by more than its colour: a bar beside it, a warning sign before it and bold
+	   text. The sign is generated with an empty alternative text. */
 	.error {
+		padding-inline-start: var(--mdt-space-2);
+		border-inline-start: 4px solid var(--mdt-error);
 		color: var(--mdt-error);
+		font-weight: 600;
 	}
 
+	.error::before {
+		content: '\26A0\FE0E\00A0';
+		content: '\26A0\FE0E\00A0' / '';
+	}
+
+	/* An invalid field has a thicker border in the error colour, as well as the message beside it. */
 	[aria-invalid='true'] {
+		border-width: 3px;
 		border-color: var(--mdt-error);
+		padding: calc(var(--mdt-space-2) - 1px) calc(var(--mdt-space-3) - 1px);
 	}
 
 	.combobox {
 		position: relative;
+		max-width: 100%;
 	}
 
 	/* A font size of 16 pixels or more keeps iOS from zooming the page when the field is focused. */
 	input {
+		width: 100%;
 		font-size: 1rem;
 	}
 
@@ -279,6 +302,8 @@
 		text-transform: uppercase;
 	}
 
+	/* The list follows the scheme: the raised surface and the text colour, with a border that is
+	   at least 3:1 against the page in both schemes. */
 	ul {
 		position: absolute;
 		inset-inline: 0;
@@ -286,9 +311,9 @@
 		margin: 0;
 		padding: 0;
 		list-style: none;
-		background: #ffffff;
-		color: #000000;
-		border: 1px solid #767676;
+		background: var(--mdt-surface);
+		color: var(--mdt-ink);
+		border: 2px solid var(--mdt-field-border);
 		max-width: 100%;
 		/* The list scrolls rather than run under the iOS keyboard. */
 		max-height: 50vh;
@@ -299,11 +324,19 @@
 		display: none;
 	}
 
-	/* Each suggestion is at least 44 pixels tall, a size a fingertip hits. */
+	/*
+		Each suggestion is at least 44 pixels tall, a size a fingertip hits. The bar at its start is
+		clear, and the highlighted suggestion's is in the text colour, so that the highlight is shown
+		by more than its fill. That colour is at least 3:1 against the list in both schemes, and
+		against the highlight's fill in the dark one. In the light scheme no colour is 3:1 against
+		both, because the list is white and the fill is dark blue, so there the fill itself is the
+		cue, at 8.4:1 against the list.
+	*/
 	li {
 		min-height: 2.75rem;
 		box-sizing: border-box;
 		padding: 0.5rem 0.75rem;
+		border-inline-start: 4px solid transparent;
 		display: flex;
 		align-items: center;
 		cursor: pointer;
@@ -313,11 +346,13 @@
 
 	li.highlight {
 		background: var(--mdt-option-highlight);
+		border-inline-start-color: var(--mdt-ink);
 		color: var(--mdt-on-option-highlight);
+		font-weight: 600;
 	}
 
 	li:hover:not(.highlight) {
-		background: #e5e7eb;
+		background: var(--mdt-hover);
 	}
 
 	.visually-hidden {
