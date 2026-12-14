@@ -51,6 +51,17 @@ describe('the flight list', () => {
 		expect(reached.has(resolve(ROOT, 'src/lib/airports.ts'))).toBe(false);
 		expect(reached.has(resolve(ROOT, 'src/lib/airports-data.ts'))).toBe(false);
 	});
+
+	it('does not reach it from the page’s load or the flight reads either', () => {
+		for (const file of ['src/routes/flights/+page.ts', 'src/lib/flight-reads.ts']) {
+			const reached = reach(resolve(ROOT, file));
+			expect(reached.has(resolve(ROOT, 'src/lib/api-client.ts'))).toBe(true);
+			expect(reached.has(resolve(ROOT, 'src/lib/airports.ts'))).toBe(false);
+			expect(reached.has(resolve(ROOT, 'src/lib/airports-data.ts'))).toBe(false);
+			const server = resolve(ROOT, 'src/lib/server') + '/';
+			expect([...reached].filter((path) => path.startsWith(server))).toEqual([]);
+		}
+	});
 });
 
 describe('the PQP activity pages', () => {

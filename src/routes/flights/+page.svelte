@@ -12,20 +12,23 @@
 		formatFlownMiles,
 		formatPrice
 	} from '#lib/flight-display.ts';
-	import type { Flight } from '#lib/server/flights.ts';
+	import type { ReadFlight } from '#lib/flight-reads.ts';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
 
 	// The dialog's `open`, typed here because ESLint cannot see the types a `.svelte` file exports.
-	let dialog: { open(flight: Flight, from: HTMLElement | null): void } | undefined = $state();
+	let dialog: { open(flight: ReadFlight, from: HTMLElement | null): void } | undefined = $state();
 
 	let heading: HTMLHeadingElement | undefined = $state();
 	let announcement = $state('');
 
 	// A click on a Delete button opens the dialog, which is the only way to delete a flight. It does
 	// nothing when the dialog is not ready.
-	function openDialog(event: MouseEvent & { currentTarget: HTMLButtonElement }, flight: Flight) {
+	function openDialog(
+		event: MouseEvent & { currentTarget: HTMLButtonElement },
+		flight: ReadFlight
+	) {
 		announcement = '';
 		dialog?.open(flight, event.currentTarget);
 	}

@@ -19,6 +19,7 @@
 // longer reads it.
 
 import { AIRLINE, CURRENCY } from '#lib/deployment.ts';
+import { addWithKey, bodySha256, type KeyedAddResult } from './idempotency.ts';
 
 /** The cabins the `flights.cabin` column accepts. */
 export type Cabin = 'economy' | 'premium_economy' | 'business' | 'first';
@@ -194,13 +195,56 @@ export async function getFlight(db: D1Database, id: string): Promise<Flight | nu
  */
 export async function createFlight(db: D1Database, input: FlightInput): Promise<string> {
 	const id = crypto.randomUUID();
+	await prepareInsertFlight(db, id, input).run();
+	return id;
+}
+
+/** Prepares the INSERT of a new flight under `id`, without running it. */
+function prepareInsertFlight(db: D1Database, id: string, input: FlightInput): D1PreparedStatement {
 	const insertColumns = ['uuid', ...writeColumns];
 	const placeholders = insertColumns.map(() => '?').join(', ');
-	await db
+	return db
 		.prepare(`INSERT INTO flights (${insertColumns.join(', ')}) VALUES (${placeholders})`)
-		.bind(id, ...toParams(input))
-		.run();
-	return id;
+		.bind(id, ...toParams(input));
+}
+
+/**
+ * The SHA-256 of a flight's body as an `Idempotency-Key` compares it: its ten input fields by name,
+ * a missing optional one as null, in the canonical form that `idempotency.ts` describes.
+ */
+export function flightBodySha256(input: FlightInput): Promise<string> {
+	return bodySha256({
+		departureDate: input.departureDate,
+		origin: input.origin,
+		destination: input.destination,
+		flightNumber: input.flightNumber ?? null,
+		cabin: input.cabin ?? null,
+		fareClass: input.fareClass ?? null,
+		priceCents: input.priceCents ?? null,
+		pqp: input.pqp,
+		pqf: input.pqf,
+		flownMiles: input.flownMiles ?? null
+	});
+}
+
+/**
+ * Stores a new flight for an add that carries an `Idempotency-Key`, by the rules of
+ * `idempotency.ts`: the key and the flight are saved in one batch, and a key that an earlier add
+ * saved answers the add without saving anything. Throws on the same terms as {@link createFlight}.
+ */
+export async function createFlightWithKey(
+	db: D1Database,
+	input: FlightInput,
+	key: string,
+	now: Date = new Date()
+): Promise<KeyedAddResult> {
+	return addWithKey(db, {
+		key,
+		resource: 'flights',
+		bodySha256: await flightBodySha256(input),
+		now,
+		insert: (id) => prepareInsertFlight(db, id, input)
+	});
 }
 
 /**

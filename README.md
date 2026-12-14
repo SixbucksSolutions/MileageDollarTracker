@@ -167,7 +167,7 @@ What each idea adds:
 | What-ifs | One more trip at the average rate, or a cabin upgrade, and how each would change the projection. Moved out of v0.07 on the same day |
 | Recovery estimate | What it would take to get back on target from today: the PQP rate needed for the rest of the year, set against Terry's own history, such as "You need 84% of your highest PQP-a-year rate, from today, to reach Silver", so that he knows whether to book much more travel or a premium cabin (Terry, 2026-12-09) |
 | Recovery by cabin | The recovery estimate broken out by how Terry flies: his typical PQP per trip in economy, Premium Plus (United's premium economy), First and Polaris (United's lie-flat business cabin, on international flights and some long domestic ones such as Hawaii), from his own history. The cabin entered for each flight sets its tier, not whether the route is domestic. It turns the gap into trips, such as "9 more economy trips, or 4 in First, or 1 international business round trip", so that it says when only premium cabins can close it (Terry, 2026-12-09) |
-| Idempotent add | An optional `Idempotency-Key` header on the API's flight `POST`, generated once per form, so that retrying an add whose answer was lost cannot create a duplicate. Optional, so it keeps the API's date. Until then the network error tells Terry to check the list before adding again, and a duplicate shows in the list and can be deleted (review of PR #26, 2026-12-09) |
+| Idempotent add | Done in v1.1 (card #103): an optional `Idempotency-Key` header on the API's flight and PQP activity `POST`, generated once per add form, so that retrying an add whose answer was lost cannot create a duplicate. Optional, so it keeps the API's date. The Status section describes it (review of PR #26, 2026-12-09; Terry, 2026-12-13, on #83) |
 | Single-page app | Every page drawn in the browser from the JSON API, rather than on the Worker. Today SvelteKit draws each page's first load on the Worker, reading D1 directly, and moves between pages in the browser after that. The move would turn server-side rendering off and have each page load its data through the API, as the forms already save through it, so the API becomes the app's only way to its data. The app shell then carries no personal data, and every API route still checks the Access token (Terry, 2026-12-10; epic #83, into which card #63 was folded) |
 | Phone layout for every page | The flight and activity lists, the forms and the import page laid out for a phone, such as a stacked block per row instead of a table. Until then they are desktop pages, and only `/pace` and `/years` are built for the phone (Terry, 2026-12-11) |
 | Pace graph | A graph of the year's progress against that ideal line. On a phone it replaces the table for readability; a computer shows the table, the rate and the graph (Terry, 2026-12-09) |
@@ -540,6 +540,38 @@ a `GET` of the collection lists the newest activity date first, a `POST` answers
 `Location`, and an id that is not a lower-case UUIDv4 is a 404. Every other answer below holds for
 these resources as for a flight's.
 
+An optional `Idempotency-Key` request header (card #103; Terry, 2026-12-13, question 3 on #83)
+makes `POST .../flights` and `POST .../pqp-activity` safe to retry, following the IETF draft
+`draft-ietf-httpapi-idempotency-key-header`. It is optional, so the API keeps its date, and a
+`POST` without it is answered as before. Its value MUST be a lower-case UUIDv4, either as the
+draft's Structured Field String, such as `Idempotency-Key: "00000000-0000-4000-8000-000000000000"`,
+or bare; any other value, an empty one included, is a 400 that names the header in its `detail`,
+checked after the media type and before the body. Every other route ignores the header. Migration
+`0007`, at schema version 7, adds the `idempotency_keys` table, for both adds: the key as its
+primary key, the resource (`flights` or `pqp-activity`), the id of the row the add saved, the
+SHA-256 of the body and `created_at`. The hash covers the body's fields after the API has read and
+checked them, as the row is saved, by name, in canonical JSON with sorted keys and no whitespace.
+So the order of the keys, the spacing, an ignored `id`, a lower-case airport code that is saved in
+capitals, a missing optional field that is saved as null, a PQP of `12.50` that is saved as 12.5 and
+a description that is saved trimmed all count as the same body. A new key is saved in the same D1
+batch as the row, so both are saved or neither, and an add refused before its write, such as a
+400, saves no key. A repeat, with the same key, collection and body while the row is still saved,
+answers 201 with the same id, `Location` and the row as it is now, and saves nothing. The same key
+with another body or collection is a 422 problem, and the same key whose row has since been deleted
+is a 409 problem that says the add was saved and the row later deleted; neither saves anything. Two
+requests with one key racing save one row: the loser's batch fails on the key's primary key, saves
+nothing, and is answered from the winner's key. A key lasts 24 hours, `IDEMPOTENCY_KEY_TTL_MS`,
+and its age is counted in whole seconds of `created_at`, which keeps no fraction of a second. A key
+24 hours old or older counts as unknown, whether or not it has been deleted, and the batch of each
+keyed `POST` that saves a row deletes every such key, so the backup cron does not. The add
+pages each make one key with `crypto.randomUUID()` when the form opens and send it on every attempt
+from that form, so the message for a network failure says that adding again from the same form is
+safe, and a 422 or a 409 shows a message of its own. A reload makes a new key. Edits, deletes and
+the import send none. The logic is in `src/lib/server/idempotency.ts` and
+`src/lib/idempotency-key.ts`, and `src/lib/server/idempotency.spec.ts` and
+`src/routes/api/2026-12-14/idempotency-key.spec.ts` test each case, the race and the 24 hours with a
+fixed clock.
+
 For the flights, `cabin`, `fareClass` and `priceCents` are optional: a missing or `null` one is saved and returned as `null`,
 and any other value is checked by the same rule as before. An origin or destination that is not a
 code in the airport table is refused, and a known code in lower case is saved in capitals. The
@@ -595,7 +627,10 @@ each field's message beside the field and keeps what was typed. A network failur
 submit button, and the dialog's Delete and Cancel, are disabled while a request is in flight. The
 pages' form actions are gone, so a `POST` to `/flights`, `/flights/new`, `/flights/import` or
 `/flights/<id>` is answered with 405, which CI checks on a running server with
-`scripts/check-pages-405.js`, and the pages' `load` functions still read the database directly.
+`scripts/check-pages-405.js`. The flight pages' `load` functions are universal and read the API through
+`readJson`: `/flights` reads the flight list, `/flights/<id>` reads that flight, with "Flight not found."
+for a 404 and for an id that is not a lower-case UUIDv4, and `/flights/new` reads nothing. The other
+pages' `load` functions still read the database directly.
 
 ## Development
 
