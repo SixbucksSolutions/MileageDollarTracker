@@ -185,8 +185,8 @@
 	.site :global(nav) {
 		display: flex;
 		flex-wrap: wrap;
-		gap: 0 var(--mdt-space-4);
-		margin: var(--mdt-space-2) calc(-1 * var(--mdt-space-1)) 0;
+		gap: 0 var(--mdt-space-2);
+		margin: var(--mdt-space-2) calc(-1 * var(--mdt-space-2)) 0;
 	}
 
 	/*
@@ -197,7 +197,7 @@
 	.site :global(nav a),
 	.site :global(nav a:visited) {
 		margin-bottom: -4px;
-		padding: var(--mdt-space-3) var(--mdt-space-1);
+		padding: var(--mdt-space-3) var(--mdt-space-2);
 		border-bottom: 4px solid transparent;
 		color: var(--mdt-on-navy);
 		font-weight: 600;

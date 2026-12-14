@@ -219,14 +219,64 @@ describe('the look of the layout, the notice and the error page', () => {
 		return block ?? '';
 	}
 
-	it('writes no colour literal in the layout, the error page or the notice', () => {
-		for (const file of [
-			'./+layout.svelte',
-			'./+error.svelte',
-			'../lib/components/NewVersionNotice.svelte'
-		]) {
-			expect(colourLiterals(style(file)), file).toEqual([]);
+	const FILES = [
+		'./+layout.svelte',
+		'./+error.svelte',
+		'../lib/components/NewVersionNotice.svelte'
+	];
+
+	/** The markup of a source file: everything outside its script and style blocks and comments. */
+	function markup(file: string): string {
+		return readFileSync(new URL(file, import.meta.url), 'utf8')
+			.replace(/<!--[\s\S]*?-->/g, '')
+			.replace(/<script[\s\S]*?<\/script>/g, '')
+			.replace(/<style>[\s\S]*?<\/style>/g, '');
+	}
+
+	/** The colour literals in a file's attributes, such as `fill="#f5b700"` or a `style` attribute. */
+	function markupColourLiterals(source: string): string[] {
+		const colourAttributes =
+			/^(?:fill|stroke|color|stop-color|flood-color|lighting-color|bgcolor)$/;
+		const found: string[] = [];
+		for (const [, name, value] of source.matchAll(/\s([a-z][\w:-]*)="([^"]*)"/gi)) {
+			if (name === 'href') continue;
+			if (name === 'style') found.push(...colourLiterals(`x {${value}}`));
+			else if (colourAttributes.test(name)) found.push(...colourLiterals(`x {${name}: ${value};}`));
+			else found.push(...colourLiterals(`x {${name}: ${value};}`).filter((c) => /^#|\($/.test(c)));
 		}
+		return found;
+	}
+
+	it('writes no colour literal in the layout, the error page or the notice, in style or markup', () => {
+		for (const file of FILES) {
+			expect(colourLiterals(style(file)), `${file} style`).toEqual([]);
+			expect(markupColourLiterals(markup(file)), `${file} markup`).toEqual([]);
+		}
+	});
+
+	it('finds a colour literal in a markup attribute', () => {
+		expect(markupColourLiterals('<rect fill="#f5b700" /><p style="color: red">x</p>')).toEqual([
+			'#f5b700',
+			'red'
+		]);
+		expect(
+			markupColourLiterals('<rect class="mark-fill" d="M8 17.5l5 5" /><a href="#main">')
+		).toEqual([]);
+	});
+
+	it('draws the focus ring on the header in the on-navy colour', () => {
+		const rule = /\.site :global\(:focus-visible\)\s*\{([^}]*)\}/.exec(
+			style('./+layout.svelte')
+		)?.[1];
+		expect(rule, 'No focus rule on the header').toBeDefined();
+		expect(rule).toMatch(/outline-color:\s*var\(--mdt-focus-on-navy\)/);
+	});
+
+	it('keeps a focused navigation link above the yellow rule, with the same height', () => {
+		const rule = /nav a:focus-visible\)\s*\{([^}]*)\}/.exec(style('./+layout.svelte'))?.[1] ?? '';
+		expect(rule).toMatch(/margin-bottom:\s*0\s*;/);
+		expect(rule).toMatch(/padding-bottom:\s*calc\(var\(--mdt-space-3\) - 4px\)/);
+		expect(rule).toMatch(/outline-offset:\s*-3px/);
 	});
 
 	it('marks a stale, a future and an unreadable backup as a warning, and no other backup line', () => {
