@@ -533,9 +533,9 @@ these resources as for a flight's.
 An optional `Idempotency-Key` request header (card #103; Terry, 2026-12-13, question 3 on #83)
 makes `POST .../flights` and `POST .../pqp-activity` safe to retry, following the IETF draft
 `draft-ietf-httpapi-idempotency-key-header`. It is optional, so the API keeps its date, and a
-`POST` without it is answered as before. Its value is a lower-case UUIDv4, sent as the draft's
-Structured Field String, such as `Idempotency-Key: "00000000-0000-4000-8000-000000000000"`, or
-bare. Any other value, an empty one included, is a 400 problem whose `detail` names the header,
+`POST` without it is answered as before. Its value MUST be a lower-case UUIDv4, either as the
+draft's Structured Field String, such as `Idempotency-Key: "00000000-0000-4000-8000-000000000000"`,
+or bare; any other value, an empty one included, is a 400 that names the header in its `detail`,
 checked after the media type and before the body. Every other route ignores the header. Migration
 `0007`, at schema version 7, adds the `idempotency_keys` table, for both adds: the key as its
 primary key, the resource (`flights` or `pqp-activity`), the id of the row the add saved, the
@@ -550,9 +550,10 @@ answers 201 with the same id, `Location` and the row as it is now, and saves not
 with another body or collection is a 422 problem, and the same key whose row has since been deleted
 is a 409 problem that says the add was saved and the row later deleted; neither saves anything. Two
 requests with one key racing save one row: the loser's batch fails on the key's primary key, saves
-nothing, and is answered from the winner's key. A key lasts 24 hours, `IDEMPOTENCY_KEY_TTL_MS`. A
-key 24 hours old or older counts as unknown, whether or not it has been deleted, and the batch of
-each keyed `POST` that saves a row deletes every such key, so the backup cron does not. The add
+nothing, and is answered from the winner's key. A key lasts 24 hours, `IDEMPOTENCY_KEY_TTL_MS`,
+and its age is counted in whole seconds of `created_at`, which keeps no fraction of a second. A key
+24 hours old or older counts as unknown, whether or not it has been deleted, and the batch of each
+keyed `POST` that saves a row deletes every such key, so the backup cron does not. The add
 pages each make one key with `crypto.randomUUID()` when the form opens and send it on every attempt
 from that form, so the message for a network failure says that adding again from the same form is
 safe, and a 422 or a 409 shows a message of its own. A reload makes a new key. Edits, deletes and

@@ -6,6 +6,7 @@ import {
 	activityAdder,
 	createActivity,
 	createActivitySubmitter,
+	deleteActivity,
 	updateActivity
 } from './activity-client.ts';
 import type { ActivityFormValue } from './activity-form.ts';
@@ -206,11 +207,13 @@ describe('the PQP activity add form’s save', () => {
 		});
 	});
 
-	it('sends no key with an edit', async () => {
+	it('sends no key with an edit or a delete', async () => {
 		const { fn, keys } = fakeFetch(
-			new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } })
+			new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } }),
+			new Response(null, { status: 204 })
 		);
 		await updateActivity(fn, ID, activity);
-		expect(keys).toEqual([undefined]);
+		await deleteActivity(fn, ID);
+		expect(keys).toEqual([undefined, undefined]);
 	});
 });

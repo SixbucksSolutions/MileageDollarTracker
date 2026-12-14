@@ -17,7 +17,8 @@
 //   The backup cron MUST NOT be changed to delete keys.
 // - `created_at` is written from the caller's clock, `now`, in the form of `datetime('now')`, UTC
 //   to the second, so that a test can fix the time. Its age is compared as that text, which sorts
-//   in time order because it has a fixed width.
+//   in time order because it has a fixed width, so a key's age is counted in whole seconds of
+//   `created_at`: the fraction of a second in which it was saved is not kept.
 //
 // What a key's `body_sha256` covers, so that a retry of the same add matches however its JSON is
 // written: SHA-256, in lower-case hex, of the UTF-8 bytes of the canonical form (`canonicalJson` in
