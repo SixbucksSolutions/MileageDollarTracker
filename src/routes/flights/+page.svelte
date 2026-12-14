@@ -271,11 +271,12 @@
 		text-transform: uppercase;
 	}
 
-	/* No heading or cell wraps. */
+	/* No heading or cell wraps. Each cell's side padding is between space-2 and space-3, so that on
+	   the seed the twelve columns fit a 1,280-pixel window's content width (card #126). */
 	th,
 	td {
 		white-space: nowrap;
-		padding: var(--mdt-space-1) var(--mdt-space-3);
+		padding: var(--mdt-space-1) calc((var(--mdt-space-2) + var(--mdt-space-3)) / 2);
 		text-align: start;
 	}
 
@@ -316,6 +317,8 @@
 	/* A year's cell spans that year's rows, centred across and down. It sits on the page colour, so
 	   that it takes no row's stripe. The stripes start again in each year, whose first row is plain. */
 	th.year {
+		/* As narrow as its year: a table cell is never narrower than its content. */
+		width: 1px;
 		vertical-align: middle;
 		background: var(--mdt-page);
 	}
@@ -326,12 +329,13 @@
 	}
 
 	/* A route is centred on its " to ": the origin ends, and the destination starts, at the same place
-	   in every row, because each sits in a box as wide as three of Inter's widest capitals, W, which
-	   is 1.13em. The boxes are inline, so that the cell reads and copies as "AAA to BBB". */
+	   in every row, because each sits in a box as wide as "WWW", three of Inter's widest capitals,
+	   which WebKit draws 3.434em wide. The boxes are inline, so that the cell reads and copies as
+	   "AAA to BBB". */
 	.route .from,
 	.route .dest {
 		display: inline-block;
-		width: 3.5em;
+		width: 3.44em;
 	}
 
 	.route .from {

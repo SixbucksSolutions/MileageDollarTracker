@@ -478,7 +478,7 @@ describe('parseWholeNumber', () => {
 		expect('value' in beyond && beyond.value > Number.MAX_SAFE_INTEGER).toBe(true);
 		expect(errorsOf({ pqp: '9'.repeat(400) }).pqp).toBe('The PQP is too large.');
 		expect(errorsOf({ flownMiles: '9'.repeat(400) }).flownMiles).toBe(
-			'The flown miles are too large.'
+			'The miles flown are too large.'
 		);
 	});
 });
@@ -534,7 +534,7 @@ describe('flown miles', () => {
 	});
 
 	it('rejects zero', () => {
-		expect(errorsOf({ flownMiles: '0' }).flownMiles).toMatch(/Enter flown miles above zero/);
+		expect(errorsOf({ flownMiles: '0' }).flownMiles).toMatch(/Enter miles flown above zero/);
 	});
 
 	it.each(['1.5', '1e3', '-1', '0x10', 'abc', '1,00', '00'])('rejects %j', (flownMiles) => {
@@ -543,7 +543,7 @@ describe('flown miles', () => {
 
 	it('rejects a value beyond the safe integers', () => {
 		expect(errorsOf({ flownMiles: '9007199254740992' }).flownMiles).toBe(
-			'The flown miles are too large.'
+			'The miles flown are too large.'
 		);
 	});
 });

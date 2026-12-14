@@ -8,7 +8,8 @@
 //   codes of Inter's widest and narrowest capitals. Nothing is saved.
 // - It runs under the phone guard's configuration, `playwright.config.ts`, against `npm run dev`, at
 //   402 by 874 pixels, and reads no secret. The table is wider than that and scrolls in its own box,
-//   which the test requires, so that every column is measured where it is drawn.
+//   which the test requires, so that every column is measured where it is drawn. One test opens the
+//   seeded list of `e2e/seed.sql` at 1280 pixels, where the table MUST fit its box.
 // - Each position is an inline span's, because WebKit snaps a range's rectangle inside a text node to
 //   whole pixels. Where the page has no span around the text measured, the test moves the text into a
 //   span for the measurement and back again.
@@ -100,9 +101,12 @@ const COLUMNS: Record<string, 'center' | 'end' | 'start'> = {
 	Actions: 'start'
 };
 
-/** Opens /flights on `FLIGHTS` and waits until the page is stable: Inter loaded and the page revealed. */
-async function open(page: Page): Promise<void> {
-	await page.route('**/api/*/flights', (route) => route.fulfill({ json: FLIGHTS }));
+/**
+ * Opens /flights and waits until the page is stable: Inter loaded and the page revealed. The list
+ * is `FLIGHTS`, or with `seed`, the seeded flights of `e2e/seed.sql`.
+ */
+async function open(page: Page, seed = false): Promise<void> {
+	if (!seed) await page.route('**/api/*/flights', (route) => route.fulfill({ json: FLIGHTS }));
 	await page.goto('/flights');
 	await expect(page.locator('html')).not.toHaveClass(/mdt-loading/, { timeout: FIRST_VISIT_MS });
 	await expect
@@ -116,7 +120,11 @@ async function open(page: Page): Promise<void> {
 			{ message: 'Inter did not load', timeout: FIRST_VISIT_MS }
 		)
 		.toBe(true);
-	await expect(page.locator('tbody tr')).toHaveCount(FLIGHTS.length, { timeout: FIRST_VISIT_MS });
+	if (!seed) {
+		await expect(page.locator('tbody tr')).toHaveCount(FLIGHTS.length, { timeout: FIRST_VISIT_MS });
+	} else {
+		await expect(page.locator('tbody tr').first()).toBeVisible({ timeout: FIRST_VISIT_MS });
+	}
 }
 
 test('each year is one cell that spans its rows, centred, off the stripes', async ({ page }) => {
@@ -361,4 +369,44 @@ test('every column is aligned as its header says, found by header text', async (
 	const text = (name: string) => columns.find((c) => c.name === name)!.cells.map((c) => c.text);
 	expect(text('PQP')).toContain('1,234');
 	expect(text('Miles Flown')).toContain('12,345');
+});
+
+test('at 1280 pixels the seeded table fits its box, with Actions wholly visible', async ({
+	page
+}) => {
+	await page.setViewportSize({ width: 1280, height: 900 });
+	await open(page, true);
+	const fit = await page.evaluate(() => {
+		const scroller = document.querySelector('.scroller')!;
+		const box = scroller.getBoundingClientRect();
+		const header = [...document.querySelectorAll('thead th')].find(
+			(th) => th.textContent?.trim() === 'Actions'
+		)!;
+		const left = header.getBoundingClientRect().left;
+		// The Actions header, and each row's cell under it.
+		const cells = [
+			header,
+			...[...document.querySelectorAll('tbody tr')].map((row) =>
+				[...row.children].find(
+					(child) => Math.abs(child.getBoundingClientRect().left - left) < 0.5
+				)!
+			)
+		];
+		return {
+			table: scroller.scrollWidth,
+			box: scroller.clientWidth,
+			page: document.documentElement.scrollWidth,
+			window: innerWidth,
+			rows: cells.length - 1,
+			outside: cells.filter((cell) => {
+				const r = cell.getBoundingClientRect();
+				return r.left < box.left - 0.5 || r.right > box.right + 0.5;
+			}).length
+		};
+	});
+	console.log(`At 1280 pixels: table ${fit.table}px in a ${fit.box}px box, ${fit.rows} rows`);
+	expect(fit.rows, 'the seed has no flights').toBeGreaterThan(0);
+	expect(fit.page, 'the page scrolls sideways').toBeLessThanOrEqual(fit.window);
+	expect(fit.table, 'the table scrolls in its box').toBeLessThanOrEqual(fit.box);
+	expect(fit.outside, 'Actions cells outside the box').toBe(0);
 });

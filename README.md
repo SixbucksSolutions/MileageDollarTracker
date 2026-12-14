@@ -216,7 +216,7 @@ line and reason, such as another airline, an airport not in the table or anythin
 refuse; and non-flight activity that earns PQP, which is shown and not saved. A flight of a United
 Express operating carrier in `src/lib/united-express.ts` (`OO`, `YV`, `YX`, `C5`, `G7` and `ZW`,
 extended by PR) is read as `UA` with its flight number as written, and the preview says so. One Save
-sends every new flight to the bulk import, with cabin, fare class, price and flown miles left blank,
+sends every new flight to the bulk import, with cabin, fare class, price and miles flown left blank,
 then opens `/flights`. A 400 or 409 saves nothing and names the rows by line. Importing the same
 file again saves nothing, because every flight shows as a duplicate. The logic is in
 `src/lib/import-preview.ts` and `src/lib/import-client.ts`, which send the write through the shared
