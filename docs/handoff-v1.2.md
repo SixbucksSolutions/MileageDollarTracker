@@ -38,6 +38,10 @@ RFC 2119 keywords; the capitals are load-bearing.
 - **One looks item has no card:** the app serves no `favicon.ico`, so a browser's console shows a
   404 for it (Terry's demo, 2026-12-14). It is visual design, so it waits for v1.5 (#87), and the
   architect SHOULD offer Terry a card for it there.
+- **The epic report on #83 lists five follow-ups**, the favicon among them. The one with no epic yet
+  is CI's dev-server steps printing wrangler's "Missing required secrets: ACCESS_EXPORT_CLIENT_ID"
+  warning, which is harmless, because CI rightly has no such secret, but is noise in a public log;
+  the architect SHOULD offer Terry a card for it under v1.6 (#88).
 
 ## Starting v1.2
 
