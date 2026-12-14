@@ -8,8 +8,10 @@
 // page in `PATHS` of scripts/page-paths.js, a missing flight's 404 page and `/flights` with its
 // delete dialog open. Each is checked in both schemes, set by `data-theme` on the html element (and
 // by the stored choice `mdt-theme`), at the phone's 402 by 874 and at 1280 by 800, once the page is
-// stable: the footer's `Latest backup:` line is visible, no `mdt-loading` class remains, the network
-// is idle and the fonts have loaded. It MUST run with the local database migrated and seeded
+// stable: the footer's `Latest backup:` line is visible, no `mdt-loading` class remains, the body's
+// fade has ended and it is opaque (`pageIsSettled` in src/lib/scheme.ts, card #123), the network
+// is idle and the fonts have loaded. It waits for the fade again after it sets the scheme, so no
+// text is ever judged half-faded. It MUST run with the local database migrated and seeded
 // (`npm run db:migrate:local`, then `npm run e2e:seed`), because the pages' text comes from the seed.
 //
 // What it measures, in `collectTexts` below:
@@ -50,6 +52,7 @@
 import { createServer } from 'vite';
 import { webkit } from '@playwright/test';
 import { API_VERSION } from '../src/lib/api.ts';
+import { SETTLED_NAMES, pageIsSettled } from '../src/lib/scheme.ts';
 import { ACTIVITY_ID, FLIGHT_ID, PATHS } from './page-paths.js';
 
 /** @typedef {{ r: number, g: number, b: number, a: number }} Rgba */
@@ -1286,7 +1289,7 @@ async function openStable(context, origin, target, scheme) {
 		.getByText(/^Latest backup:/)
 		.first()
 		.waitFor({ state: 'visible', timeout: 30_000 });
-	await page.waitForFunction(() => !document.documentElement.classList.contains('mdt-loading'));
+	await page.waitForFunction(pageIsSettled, SETTLED_NAMES);
 	await page.waitForLoadState('networkidle');
 	if (target.openDialog) {
 		await page.locator('button[title="Delete"]').first().click();
@@ -1297,6 +1300,7 @@ async function openStable(context, origin, target, scheme) {
 		await document.fonts.ready;
 		await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
 	}, scheme);
+	await page.waitForFunction(pageIsSettled, SETTLED_NAMES);
 	return page;
 }
 
