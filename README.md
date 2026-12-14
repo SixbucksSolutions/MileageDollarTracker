@@ -709,7 +709,13 @@ only pages that need to work there (Terry, 2026-12-11). `e2e/phone.e2e.ts` opens
 at the iPhone 16 Pro's 402 by 874 CSS pixels at 3 device pixels per CSS pixel (`playwright.config.ts`),
 waits for the footer's `Latest backup:` line, which arrives by its own read of the status, and
 fails when `document.documentElement.scrollWidth` is greater than the viewport's width, naming the
-page and the widest element. It runs against `npm run dev`, which needs no Access token, and
+page and the widest element. It checks each page in both schemes, dark and light, set by the stored
+choice `mdt-theme` before the page loads, and requires the html element's `data-theme` to match. On
+`/pace` it also requires at least one verdict badge, and that each badge sits on its own line under
+its sentence, at the body's size or larger, without wrapping (card #117). Before the tests, a
+warm-up visits each page once and waits up to a minute for its footer, because `npm run dev` builds
+a page's modules on its first visit, and on a slow runner that build outlasted the 5-second wait of
+a test's first check (card #117). It runs against `npm run dev`, which needs no Access token, and
 reads no secret. To run it, install WebKit once with `npx playwright install --with-deps webkit`,
 then run `npm run db:migrate:local`, `npm run e2e:seed` and `npm run e2e`. `e2e/seed.sql` is
 fictional, with flight numbers 9990 to 9999 and only the airports `NRT`, `CDG`, `SYD`, `GRU` and
