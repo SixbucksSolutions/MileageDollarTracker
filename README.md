@@ -134,26 +134,32 @@ Sign-in is part of v0.01 rather than an epic of its own, so that nothing is ever
 | v0.08 Export and polish | CSV and JSON export of all data through a new API date, callable by Terry signed in and by an unattended script with an Access service token that reaches only the export; a daily backup of every table to a private R2 bucket by the Worker's own cron, keeping the last 90, with a dispatched drill that restores the latest to a scratch D1 database; and `/pace` and `/years` guarded in CI at the phone's size, while the lists, forms and import stay desktop pages (Terry, 2026-12-11) | Terry exports his data, restores a backup to a scratch database, and checks status on his phone |
 | v1.0 Production | The app on its own domain, with all of Terry's history entered and 2027's tracking live | Terry opens it on his phone, signs in with Google and sees his 2027 Silver pace |
 | v1.1 Single-page app | Every page drawn in the browser from the JSON API, so the API is the app's only path to its data, and an optional idempotency key on the flight `POST`. First after v1.0 because it changes how every page loads, and later epics add pages | Every page works as before, loaded through the API, and a retried add saves one flight |
-| v1.2 Pace insight | The burndown rate, the recovery estimate and the recovery by cabin | On his phone Terry sees his burndown rate; on a computer, what it would take to get back on target, in trips by cabin |
-| v1.3 Confidence and what-ifs | The confidence projection and the what-ifs, on v1.2's rates | Terry sees his chance of reaching Silver and Gold, and how one more trip would change it |
-| v1.4 Flight costs | Flown miles, a ticket record that splits one fare across its flights by PQP, and the flight ratios | Terry enters a ticket of two flights and sees each flight's ratios and his averages |
-| v1.5 Phone layout and visual design | Every page laid out for a phone, the pace graph that replaces the pace table on a phone, and the typefaces, colours and look of every page. Last, because it is looks | Terry uses every page on his phone, in the design he chose |
-| v1.6 Upkeep in 2027 | The export token's renewal before December 11, 2027, and later dated chores. Done whenever its date comes, ahead of the epics before it if need be | The export check passes with the renewed token |
+| v1.2 Burndown rate | The burndown rate for each paced year. First after v1.1 because every later projection builds on it | On his phone and on a computer, Terry sees his burndown rate for each paced year |
+| v1.3 Pace graph | The year's progress against v1.2's ideal line, drawn as a graph that replaces the pace table on a phone | On his phone Terry sees the graph in place of the table; on a computer, the table, the rate and the graph |
+| v1.4 Pace insight | The recovery estimate and the recovery by cabin | On a computer, Terry sees what it would take to get back on target, in trips by cabin |
+| v1.5 Confidence and what-ifs | The confidence projection and the what-ifs, on v1.2's and v1.4's rates | Terry sees his chance of reaching Silver and Gold, and how one more trip would change it |
+| v1.6 Flight costs | Flown miles, a ticket record that splits one fare across its flights by PQP, and the flight ratios | Terry enters a ticket of two flights and sees each flight's ratios and his averages |
+| v1.7 Phone layout and visual design | Every page laid out for a phone, and the typefaces, colours and look of every page. Last, because it is looks | Terry uses every page on his phone, in the design he chose |
+| v1.8 Upkeep in 2027 | The export token's renewal before December 11, 2027, and later dated chores. Done whenever its date comes, ahead of the epics before it if need be | The export check passes with the renewed token |
 
 ## After v1.0
 
 Planned by Terry for after v1.0. At his request on 2026-12-12 ("Get all cards into epic cards"), the
-architect grouped them into the epics v1.1 to v1.6 in the milestone table above, cards #83 to #88.
-Terry kept that order on 2026-12-12. An epic's stories
+architect grouped them into the epics v1.1 to v1.6, cards #83 to #88, and Terry kept that order on
+2026-12-12. On 2026-12-14 Terry made the burndown rate and the pace graph epics of their own, v1.2
+and v1.3, cards #109 and #110, and the later epics became v1.4 to v1.8, cards #84 to #88, as the
+milestone table above shows. An epic's stories
 MUST NOT be laid out until Terry says so for that epic.
 
 | Idea | Epic |
 |---|---|
 | Single-page app, idempotent add | v1.1 |
-| Burndown rate, recovery estimate, recovery by cabin | v1.2 |
-| Confidence projection, what-ifs | v1.3 |
-| Flown miles, flight ratios | v1.4 |
-| Phone layout for every page, pace graph, visual design | v1.5 |
+| Burndown rate | v1.2 |
+| Pace graph | v1.3 |
+| Recovery estimate, recovery by cabin | v1.4 |
+| Confidence projection, what-ifs | v1.5 |
+| Flown miles, flight ratios | v1.6 |
+| Phone layout for every page, visual design | v1.7 |
 
 What each idea adds:
 
@@ -170,7 +176,7 @@ What each idea adds:
 | Idempotent add | Done in v1.1 (card #103): an optional `Idempotency-Key` header on the API's flight and PQP activity `POST`, generated once per add form, so that retrying an add whose answer was lost cannot create a duplicate. Optional, so it keeps the API's date. The Status section describes it (review of PR #26, 2026-12-09; Terry, 2026-12-13, on #83) |
 | Single-page app | Done in v1.1 (epic #83, into which card #63 was folded): every page is drawn in the browser from the JSON API, so the API is the app's only way to its data. Server-side rendering is off, no page has a server load, the app shell carries no personal data, and every API route still checks the Access token. A check in CI keeps the shell free of data (Terry, 2026-12-10; Development describes it) |
 | Phone layout for every page | The flight and activity lists, the forms and the import page laid out for a phone, such as a stacked block per row instead of a table. Until then they are desktop pages, and only `/pace` and `/years` are built for the phone (Terry, 2026-12-11) |
-| Pace graph | A graph of the year's progress against that ideal line. On a phone it replaces the table for readability; a computer shows the table, the rate and the graph (Terry, 2026-12-09). Split from the burndown rate into v1.5, card #108, because on a phone it replaces the table, which is v1.5's phone layout, and its look is v1.5's design (Terry, 2026-12-14, on the architect's recommendation) |
+| Pace graph | A graph of the year's progress against that ideal line. On a phone it replaces the table for readability; a computer shows the table, the rate and the graph (Terry, 2026-12-09). An epic of its own, v1.3 (epic card #110, with #108), after the burndown rate it plots against; its typefaces and colours wait for v1.7's visual design (Terry, 2026-12-14) |
 
 ## Status
 

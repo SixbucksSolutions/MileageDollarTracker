@@ -32,33 +32,34 @@ RFC 2119 keywords; the capitals are load-bearing.
 - **The v1.1 dev lead's session is archived** once its epic report is on #83, as AGENTS.md says. Its
   title had become "MDT v1.1 T03 dev lead (EC2)" during T03; it did not rename itself, Terry did not
   say whether he had, and the cause is not known.
-- **The open epics are v1.2 to v1.6, cards #84 to #88**: v1.2 Pace insight (#84, with #40), v1.3
-  Confidence and what-ifs (#85), v1.4 Flight costs (#86), v1.5 Phone layout and visual design (#87, with #108, the pace graph)
-  and v1.6 Upkeep in 2027 (#88, with #81). None has its stories laid out.
+- **The open epics are v1.2 to v1.8**, in the order Terry set on 2026-12-14: v1.2 Burndown rate
+  (#109, with #40), v1.3 Pace graph (#110, with #108), v1.4 Pace insight (#84), v1.5 Confidence and
+  what-ifs (#85), v1.6 Flight costs (#86), v1.7 Phone layout and visual design (#87) and v1.8 Upkeep
+  in 2027 (#88, with #81). Terry made the burndown rate and the pace graph epics of their own that
+  day, and the later epics moved up two. None has its stories laid out.
 - **One looks item has no card:** the app serves no `favicon.ico`, so a browser's console shows a
-  404 for it (Terry's demo, 2026-12-14). It is visual design, so it waits for v1.5 (#87), and the
+  404 for it (Terry's demo, 2026-12-14). It is visual design, so it waits for v1.7 (#87), and the
   architect SHOULD offer Terry a card for it there.
 - **The epic report on #83 lists five follow-ups**, the favicon among them. The one with no epic yet
   is CI's dev-server steps printing wrangler's "Missing required secrets: ACCESS_EXPORT_CLIENT_ID"
   warning, which is harmless, because CI rightly has no such secret, but is noise in a public log;
-  the architect SHOULD offer Terry a card for it under v1.6 (#88).
+  the architect SHOULD offer Terry a card for it under v1.8 (#88).
 
 ## Starting v1.2
 
-Card #84, card #40 and the README's v1.2 row are the plan: the burndown rate, the recovery estimate
-and the recovery by cabin. The demo is Terry seeing his burndown rate on his phone, and on a
-computer what it would take to get back on target, in trips by cabin. The pace graph is not in
-v1.2: Terry split it from #40 into v1.5 (#87) as #108 on 2026-12-14, because on a phone it replaces
-the table, which is v1.5's phone layout.
+Epic card #109, card #40 under it and the README's v1.2 row are the plan: the burndown rate for
+each paced year, and nothing else. The demo is Terry seeing it on `/pace`, on his phone and on a
+computer. The pace graph (v1.3, #110), the recovery estimate (v1.4, #84) and the confidence
+projection (v1.5, #85) all build on this rate, so its definition SHOULD be settled with them in
+mind.
 Its stories MUST NOT be laid out until Terry says so. These are the questions the first turn SHOULD
 settle with him, one at a time:
 
 - **What the burndown rate measures.** Card #40 has 1.0 as the ideal straight line that reaches the
   target on December 31. Which target (each tier, or the next one not met), whether booked flights
   count, and what a year shows once its target is met are his to say.
-- **What "his own history" means** for the recovery estimate and the recovery by cabin: which
-  years or which window, and what a cabin with no past flights shows. The cabins are economy,
-  Premium Plus, First and Polaris (card #84); the saved flights' cabin field MAY be empty.
+- **Where the rate shows**: on `/pace` only, or on `/years` as well, and how it reads on the
+  phone, where `/pace` and `/years` MUST still not scroll sideways.
 - **Whether the API keeps its date.** New fields on the years report, or a new read, are the
   architect's to weigh against the API's date rules (README, Stack, the API row): a new method or a
   breaking change gets a new date, and a new optional field keeps it. A new date retires
@@ -106,8 +107,8 @@ Terry MAY paste this into a fresh or cleared architect session on the host:
 > You are "MDT Architect (EC2)" on the Mileage Dollar Tracker agentspace host, in
 > `~/MileageDollarTracker`. Pull main, then read AGENTS.md, README.md and docs/handoff-v1.2.md in
 > full, then the working-knowledge sections of docs/handoff-v1.1.md, docs/handoff-v1.0.md and
-> docs/handoff-v0.08.md. Load the board credentials and read epic card #84 (v1.2 Pace insight) and
-> card #40 under it. I'm saying go on v1.2: settle the first-turn questions in the handoff with me
+> docs/handoff-v0.08.md. Load the board credentials and read epic card #109 (v1.2 Burndown rate)
+> and card #40 under it. I'm saying go on v1.2: settle the first-turn questions in the handoff with me
 > one at a time, then lay out v1.2's stories on the board, add the `v1.2` milestone and tell the
 > keeper to start the reporter, and start one Opus/high dev lead titled "MDT v1.2 dev lead (EC2)".
 > Walk any step of mine one per turn.
