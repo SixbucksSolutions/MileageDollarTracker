@@ -671,10 +671,11 @@ version. Run `npm ci` once, then `npm run db:migrate:local` once, then:
 | `npm run e2e` | Runs the phone guard below in WebKit against `npm run dev` |
 | `node scripts/check-shell.js` | Runs the shell check below against `npm run dev`'s pages, with the local database migrated and seeded |
 | `npm run contrast` | Runs the contrast check below in WebKit against `npm run dev`'s pages, with the local database migrated and seeded |
+| `node scripts/check-built-shell-preload.js` | Checks every page's shell from the built Worker preloads the root error page's module once; see "Page-load speed" below |
 | `node scripts/measure-page-load.js` | Times `/pace` and `/flights` in WebKit on a phone's connection against the built Worker; see "Page-load speed" below |
 
 CI runs `npm ci`, check, lint, test, the 405 check, the shell check, the phone guard, the contrast
-check and build on every pull request and every push to `main`, then
+check, build and the built shell's preload check on every pull request and every push to `main`, then
 starts `npm run preview` and requires the built Worker to answer 403 to a request without an Access
 token, which proves the token check is live in the build. It then fires the built Worker's
 `scheduled` handler under `npm run preview` and requires a valid backup in local R2
@@ -1358,16 +1359,24 @@ revalidates, and the two API reads.
   its client imports the root error page's module, `nodes[1]`, beside the root layout before it runs
   any load, and only then asks for it, so both API reads waited one round trip more on every cold
   visit. The module's name carries the build's hash, so `src/app.html` holds a marker after the
-  scheme script, and the build replaces it in the built Worker's shell with the link, and fails when
-  it cannot. Measured again in turns against the build before, 15 visits a case, it saved a median
+  scheme script, and the build replaces it in the built Worker's shell with the link. The build
+  fails when it cannot: when the marker is missing or appears more than once, when SvelteKit's record
+  of the error node does not start with node 1's own module, when that file was not built, or when
+  SvelteKit's `paths.base` or `paths.assets` is set, because the link's href is from the site root. CI's
+  `node scripts/check-built-shell-preload.js` then asks the built Worker for every page's shell, an
+  unknown route's and a missing flight's, and requires the link once in each and a JavaScript answer
+  from its href. Measured again in turns against the build before, 15 visits a case, it saved a median
   of 162 ms a turn on `/pace` cold and 51 ms on `/flights` cold, and nothing measurable warm. The
   final times, on a quiet host, 15 visits a case: `/pace` cold 1,205 ms (1,204–1,210), `/flights`
   cold 1,319 ms (1,318–1,322), `/pace` warm 381 ms (379–384) and `/flights` warm 382 ms (381–387).
   `/flights` gains less because the font, which the page waits for, then ends last.
 - **Dropped: a preload of the Inter file.** It started the font at the same time as the app's code,
   and the 48 KB then took the downlink from the code that every read waits for, so the page came
-  later. With the error node preloaded as well, it moved `/pace` and `/flights` in opposite
-  directions by less than the spread. The browser asks for Inter by itself once the stylesheet has
+  later. With the error node preloaded as well, it made `/pace` cold 47 ms slower than the error
+  node's preload alone, more than the spread, and `/flights` cold 26 ms faster. PR #91's review
+  measured the font's preload on top of the error node's separately and found `/pace` cold 88 to
+  95 ms slower. A measure that slows a page by more than the spread is not one that a measurement
+  shows helps, so it was dropped. The browser asks for Inter by itself once the stylesheet has
   arrived, while the code is still running.
 - **Dropped: starting the API reads from the shell.** WebKit reuses a
   `<link rel="preload" as="fetch">` for a later `fetch` only through its HTTP cache, and every API

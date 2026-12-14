@@ -1,17 +1,21 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import type { Adapter, Builder } from '@sveltejs/kit';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
 	addShellPreloads,
+	checkPaths,
 	errorNodeModule,
 	insertPreloads,
 	preloadLink,
-	SHELL_PRELOADS_MARKER
+	SHELL_PRELOADS_MARKER,
+	withShellPreloads
 } from './shell-preloads.ts';
+import { WORKER_DIR } from './scheduled-adapter.ts';
 
 const ERROR_NODE = '_app/immutable/nodes/1.AbCd1234.js';
-const errorPage = { imports: [ERROR_NODE, '_app/immutable/chunks/Shared.js'] };
+const errorPage = { index: 1, imports: [ERROR_NODE, '_app/immutable/chunks/Shared.js'] };
 
 /** A shell as the built server code holds it: a double-quoted JavaScript string literal. */
 const builtCode = `const app = () => ${JSON.stringify(
@@ -49,15 +53,44 @@ describe('src/app.html', () => {
 
 describe('the module the shell preloads', () => {
 	it("is the error node's own module, the first of its imports", () => {
-		expect(errorNodeModule(errorPage)).toBe(ERROR_NODE);
+		expect(errorNodeModule(errorPage, '_app')).toBe(ERROR_NODE);
 	});
 
-	it('is refused when the record names no module, or a path outside the built modules', () => {
-		expect(() => errorNodeModule({})).toThrow(/error node/);
-		expect(() => errorNodeModule({ imports: [] })).toThrow(/error node/);
-		expect(() => errorNodeModule({ imports: ['https://example.test/x.js'] })).toThrow(/error node/);
-		expect(() => errorNodeModule({ imports: ['_app/immutable/assets/x.css'] })).toThrow(
-			/error node/
+	it('follows the configured app directory', () => {
+		const record = { index: 1, imports: ['assets-dir/immutable/nodes/1.AbCd1234.js'] };
+		expect(errorNodeModule(record, 'assets-dir')).toBe(record.imports[0]);
+		expect(() => errorNodeModule(errorPage, 'assets-dir')).toThrow(/node 1's own module/);
+	});
+
+	it("is refused when the record is not node 1's", () => {
+		expect(() => errorNodeModule({ ...errorPage, index: 0 }, '_app')).toThrow(/not node 1's/);
+		expect(() => errorNodeModule({ imports: errorPage.imports }, '_app')).toThrow(/not node 1's/);
+	});
+
+	it("is refused when the first import is not node 1's own module", () => {
+		const first = (path: string) => ({ index: 1, imports: [path, ERROR_NODE] });
+		for (const record of [
+			{ index: 1 },
+			{ index: 1, imports: [] },
+			first('https://example.test/x.js'),
+			first('_app/immutable/assets/x.css'),
+			// A shared chunk or another node, as a reordered list would put first.
+			first('_app/immutable/chunks/Shared.js'),
+			first('_app/immutable/nodes/0.AbCd1234.js'),
+			first('_app/immutable/nodes/10.AbCd1234.js'),
+			first('_app/immutable/entry/app.AbCd1234.js')
+		]) {
+			expect(() => errorNodeModule(record, '_app')).toThrow(/node 1's own module/);
+		}
+	});
+});
+
+describe("the site's paths", () => {
+	it('MUST be empty, because the link is an href from the site root', () => {
+		expect(() => checkPaths({ base: '', assets: '' })).not.toThrow();
+		expect(() => checkPaths({ base: '/tracker', assets: '' })).toThrow(/MUST stay empty/);
+		expect(() => checkPaths({ base: '', assets: 'https://cdn.example.test' })).toThrow(
+			/MUST stay empty/
 		);
 	});
 });
@@ -83,7 +116,7 @@ describe('the link', () => {
 
 describe('addShellPreloads', () => {
 	const built: Record<string, string> = {
-		'bundle/server/nodes/1.js': `export const imports = ${JSON.stringify(errorPage.imports)};\n`,
+		'bundle/server/nodes/1.js': `export const index = 1;\nexport const imports = ${JSON.stringify(errorPage.imports)};\n`,
 		'bundle/server/chunks/internal.js': builtCode,
 		'bundle/server/index.js': 'export const server = 1;\n',
 		[`assets/${ERROR_NODE}`]: ''
@@ -97,6 +130,22 @@ describe('addShellPreloads', () => {
 		expect(code).not.toContain(SHELL_PRELOADS_MARKER);
 	});
 
+	it('fails when the site has a base path, before it writes anything', async () => {
+		const dir = workerDir(built);
+		const config = { appDir: '_app', paths: { base: '/tracker', assets: '' } };
+		await expect(addShellPreloads(dir, config)).rejects.toThrow(/MUST stay empty/);
+		expect(readFileSync(join(dir, 'bundle/server/chunks/internal.js'), 'utf8')).toBe(builtCode);
+	});
+
+	it("fails when the record's first import is not node 1's own module", async () => {
+		const reordered = [...errorPage.imports].reverse();
+		const dir = workerDir({
+			...built,
+			'bundle/server/nodes/1.js': `export const index = 1;\nexport const imports = ${JSON.stringify(reordered)};\n`
+		});
+		await expect(addShellPreloads(dir)).rejects.toThrow(/node 1's own module/);
+	});
+
 	it('fails when the module was not built', async () => {
 		const missing = { ...built };
 		delete missing[`assets/${ERROR_NODE}`];
@@ -108,5 +157,49 @@ describe('addShellPreloads', () => {
 		await expect(addShellPreloads(workerDir(none))).rejects.toThrow(/0 built server files/);
 		const two = { ...built, 'bundle/server/chunks/other.js': builtCode };
 		await expect(addShellPreloads(workerDir(two))).rejects.toThrow(/2 built server files/);
+	});
+});
+
+describe('withShellPreloads', () => {
+	/** Runs the wrapped adapter against a project in a temp directory, with the given paths. */
+	function adapt(base: string) {
+		const root = workerDir({});
+		const files = {
+			'bundle/index.js': 'export default {};\n',
+			'bundle/server/nodes/1.js': `export const index = 1;\nexport const imports = ${JSON.stringify(errorPage.imports)};\n`,
+			'bundle/server/chunks/internal.js': builtCode,
+			[`assets/${ERROR_NODE}`]: ''
+		};
+		const inner: Adapter = {
+			name: 'stand-in',
+			adapt() {
+				for (const [path, text] of Object.entries(files)) {
+					mkdirSync(dirname(join(root, WORKER_DIR, path)), { recursive: true });
+					writeFileSync(join(root, WORKER_DIR, path), text);
+				}
+			}
+		};
+		const logged: string[] = [];
+		const builder = {
+			config: { appDir: '_app', paths: { base, assets: '' } },
+			log: { minor: (message: string) => logged.push(message) }
+		} as unknown as Builder;
+		const outcome = withShellPreloads(inner, { root }).adapt(builder);
+		return { root, logged, outcome };
+	}
+
+	it('adds the link after the adapter has written the Worker', async () => {
+		const { root, logged, outcome } = adapt('');
+		await outcome;
+		expect(
+			readFileSync(join(root, WORKER_DIR, 'bundle/server/chunks/internal.js'), 'utf8')
+		).toContain(`href=\\"/${ERROR_NODE}\\"`);
+		expect(logged).toEqual([`Preloaded the error node's module, ${ERROR_NODE}, from the shell.`]);
+	});
+
+	it("fails the build and removes the Worker's entry when it cannot", async () => {
+		const { root, outcome } = adapt('/tracker');
+		await expect(outcome).rejects.toThrow(/MUST stay empty/);
+		expect(existsSync(join(root, WORKER_DIR, 'bundle/index.js'))).toBe(false);
 	});
 });

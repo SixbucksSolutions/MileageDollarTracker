@@ -2,7 +2,7 @@
 // are computed from the values in global.css, so a changed colour that drops a pair below AAA fails
 // here before any page is drawn. The CI contrast check (card #114) measures the drawn pages.
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join, matchesGlob } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
@@ -328,11 +328,62 @@ describe('the import', () => {
 		);
 	}
 
-	/** The source files, outside the specs, that import a path ending in `file`. */
-	function importersOf(file: string): string[] {
+	/**
+	 * `code` without its comments: block, line and HTML comments. A comment only opens after the
+	 * start of a line, white space or punctuation that ends code, so that a URL or a glob such as
+	 * `'./**\/*.css'` inside a string is kept. A prose comment that names a file is not an import.
+	 */
+	function withoutCodeComments(code: string): string {
+		return code
+			.replace(/<!--[\s\S]*?-->/g, '')
+			.replace(/(^|[\s;,{}()[\]])\/\*[\s\S]*?\*\//g, '$1')
+			.replace(/(^|[\s;,{}()[\]])\/\/.*$/gm, '$1');
+	}
+
+	/** The patterns that each `import.meta.glob` call in `code` names, its exclusions included. */
+	function globPatterns(code: string): string[][] {
+		const calls = code.matchAll(
+			/import\.meta\.glob(?:Eager)?\s*(?:<[^>]*>)?\s*\(\s*(\[[^\]]*\]|(['"`])[^'"`]*\2)/g
+		);
+		return [...calls].map(([, args]) =>
+			[...args.matchAll(/['"`]([^'"`]+)['"`]/g)].map((m) => m[1])
+		);
+	}
+
+	/**
+	 * Whether an `import.meta.glob` with these patterns, in the file at `path`, loads the file at
+	 * `target`. A pattern is relative to the file, to the project's root when it starts with `/`, or
+	 * to `src/lib` when it starts with `#lib/` or `$lib/`, as Vite resolves them.
+	 */
+	function globLoads(path: string, patterns: string[], target: string): boolean {
+		const resolved = (pattern: string) =>
+			pattern.startsWith('/')
+				? join(src, '..', pattern)
+				: /^[#$]lib\//.test(pattern)
+					? join(src, 'lib', pattern.slice(5))
+					: join(dirname(path), pattern);
+		const included = patterns.filter((p) => !p.startsWith('!'));
+		const excluded = patterns.filter((p) => p.startsWith('!')).map((p) => p.slice(1));
+		return (
+			included.some((p) => matchesGlob(target, resolved(p))) &&
+			!excluded.some((p) => matchesGlob(target, resolved(p)))
+		);
+	}
+
+	/**
+	 * The source files, outside the specs, that import a path ending in `file`, or whose
+	 * `import.meta.glob` loads the file at `target`, with their comments left out.
+	 */
+	function importersOf(file: string, target = join(src, 'lib/styles', file)): string[] {
 		const pattern = importPattern(file);
 		return sources(src)
-			.filter((path) => pattern.test(readFileSync(path, 'utf8')))
+			.filter((path) => {
+				const code = withoutCodeComments(readFileSync(path, 'utf8'));
+				return (
+					pattern.test(code) ||
+					globPatterns(code).some((patterns) => globLoads(path, patterns, target))
+				);
+			})
 			.map((path) => path.slice(src.length));
 	}
 
@@ -365,6 +416,54 @@ describe('the import', () => {
 		);
 	});
 
+	it.each([
+		['a line comment', '// Only the root layout MAY import global.css.'],
+		['a block comment', '/* A page MUST NOT import global.css itself. */'],
+		['a JSDoc comment', '/**\n * Imports global.css once.\n */'],
+		['an HTML comment', '<!-- @import url(./global.css) is not used here. -->']
+	])('does not take %s for an import', (_, line) => {
+		expect(importPattern('global.css').test(withoutCodeComments(line))).toBe(false);
+	});
+
+	it('keeps code after a URL or a glob in a string when it leaves comments out', () => {
+		const code = "fetch('https://example.test/a'); import './global.css'; // a note";
+		expect(importPattern('global.css').test(withoutCodeComments(code))).toBe(true);
+		const glob = "import.meta.glob('./**/*.css') /* note */";
+		expect(globPatterns(withoutCodeComments(glob))).toEqual([['./**/*.css']]);
+	});
+
+	const STYLES = join(src, 'lib/styles');
+	const GLOBAL = join(STYLES, 'global.css');
+
+	it.each([
+		['the file by its path', "import.meta.glob('./global.css')", 'lib/styles/a.ts'],
+		['a pattern from the root', "import.meta.glob('/src/lib/**/*.css')", 'routes/a.ts'],
+		['a pattern through #lib', "import.meta.glob('#lib/styles/*', { eager: true })", 'a.ts'],
+		[
+			'a type argument and braces',
+			"import.meta.glob<string>('../styles/*.{css,ts}')",
+			'lib/x/a.ts'
+		],
+		['an array', "import.meta.glob(['./*.svg', './*.css'])", 'lib/styles/a.ts'],
+		['import.meta.globEager', "import.meta.globEager('./global.css')", 'lib/styles/a.ts']
+	])('finds an import.meta.glob of %s', (_, code, file) => {
+		const loads = globPatterns(code).some((p) => globLoads(join(src, file), p, GLOBAL));
+		expect(loads).toBe(true);
+	});
+
+	it.each([
+		['another type of file', "import.meta.glob('./*.svg')", 'lib/styles/a.ts'],
+		['another folder', "import.meta.glob('/src/routes/**/*.css')", 'routes/a.ts'],
+		[
+			'a pattern that excludes it',
+			"import.meta.glob(['./*.css', '!./global.css'])",
+			'lib/styles/a.ts'
+		]
+	])('does not take an import.meta.glob of %s for an import', (_, code, file) => {
+		const loads = globPatterns(code).some((p) => globLoads(join(src, file), p, GLOBAL));
+		expect(loads).toBe(false);
+	});
+
 	it('does not take a URL built from the path for an import', () => {
 		const line = "readFileSync(new URL('./global.css', import.meta.url))";
 		expect(importPattern('global.css').test(line)).toBe(false);
@@ -372,6 +471,6 @@ describe('the import', () => {
 
 	it('keeps palette-support.ts for the specs: no other source file imports it', () => {
 		expect(importersOf('palette-support.ts')).toEqual([]);
-		expect(importersOf('palette-support')).toEqual([]);
+		expect(importersOf('palette-support', join(src, 'lib/styles/palette-support.ts'))).toEqual([]);
 	});
 });

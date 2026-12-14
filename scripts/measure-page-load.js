@@ -24,12 +24,9 @@
 //   throttling. It cannot slow the phone's processor; WebKit runs at this host's speed. The summary
 //   names the HTTP versions the browser used, and the run fails unless it used HTTP/2 alone, as
 //   it does with Cloudflare.
-// - `vite preview`, as `npm run preview` runs it: the built Worker and its static assets in
-//   workerd, with the local D1 database. The Worker's Access check stays on. This process gives
-//   that Worker a fictional team domain and AUD tags, and answers its fetch of the team's signing
-//   keys with the public half of a key made for the run, by wrapping the Miniflare that Cloudflare's
-//   Vite plugin starts. Any other outgoing fetch from the Worker MUST fail the run. Nothing in the
-//   build is changed, so no way past the check can ship.
+// - `vite preview`, as `npm run preview` runs it, with the Worker's Access check on and a fictional
+//   token it accepts, from `fictional-access-preview.js`. Any other outgoing fetch from the Worker
+//   MUST fail the run. Nothing in the build is changed, so no way past the check can ship.
 //
 // Each run is one visit to a page in a new browser profile, because Playwright's WebKit keeps no
 // HTTP cache in a context made by `newContext`. A cold visit starts with an empty cache. A warm
@@ -41,21 +38,19 @@
 // of them. For each case it prints the median, the quartiles, the extremes, the number of requests
 // that reached the edge and the bytes they carried, and when the font and the API reads started.
 //
-// - Every value here MUST be fictional: the team domain, the AUD tags and the email. The local
-//   database MUST hold only fictional rows, such as `e2e/seed.sql`'s.
+// - The local database MUST hold only fictional rows, such as `e2e/seed.sql`'s.
 // - It prints paths, counts, sizes and times, and nothing from an answer's body.
 import { execFileSync } from 'node:child_process';
 import { request as httpRequest } from 'node:http';
 import { createSecureServer } from 'node:http2';
-import { createRequire, registerHooks } from 'node:module';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { brotliCompressSync, constants as zlibConstants, gzipSync } from 'node:zlib';
-import { SignJWT, exportJWK, generateKeyPair } from 'jose';
 import { flightsPath, statusPath, yearsPath } from '../src/lib/api.ts';
+// It MUST come before anything that imports Vite, so that its hook sees the plugin's import.
+import { hasBuild, startPreview, strayFetches, token } from './fictional-access-preview.js';
 
 /** @param {string} name @param {string} fallback */
 function option(name, fallback) {
@@ -75,20 +70,13 @@ const CHUNK_BYTES = 1460 * 8;
 const HEADER_BYTES = 300;
 const REVEAL_TIMEOUT_MS = 20_000;
 
-const TEAM = 'example-team.cloudflareaccess.com';
-const AUD = '0123456789abcdef'.repeat(4);
-const EXPORT_AUD = 'abcdef0123456789'.repeat(4);
-const EMAIL = 'traveller@example.test';
-const CERTS = `https://${TEAM}/cdn-cgi/access/certs`;
-
 /** The pages measured, and the API read each one's own load makes besides the footer's. */
 const PAGES = [
 	{ path: '/pace', read: yearsPath() },
 	{ path: '/flights', read: flightsPath() }
 ];
 
-const root = new URL('../', import.meta.url);
-if (!existsSync(new URL('.cloudflare/output/v1/workers/default/bundle/index.js', root))) {
+if (!hasBuild()) {
 	console.error('There is no build: run npm run build first.');
 	process.exit(1);
 }
@@ -97,72 +85,6 @@ if (![RUNS, RTT_MS, DOWN_BITS_PER_MS, UP_BITS_PER_MS].every((n) => Number.isFini
 	process.exit(2);
 }
 
-// The key that signs the run's token, and the signing keys the Worker is given for the team.
-const { publicKey, privateKey } = await generateKeyPair('RS256');
-const jwk = { ...(await exportJWK(publicKey)), kid: 'run-key', alg: 'RS256', use: 'sig' };
-const token = await new SignJWT({ type: 'app', sub: 'fictional-subject-0001', email: EMAIL })
-	.setProtectedHeader({ alg: 'RS256', kid: 'run-key' })
-	.setIssuer(`https://${TEAM}`)
-	.setAudience([AUD])
-	.setIssuedAt()
-	.setExpirationTime('2h')
-	.sign(privateKey);
-
-// Cloudflare's Vite plugin imports Miniflare itself, so its import is pointed at a wrapper that
-// passes every option through `withFictionalAccess`. Only this process sees the wrapper.
-const require = createRequire(root);
-const miniflareUrl = pathToFileURL(require.resolve('miniflare')).href;
-/** @type {unknown} */
-const miniflareModule = await import(miniflareUrl);
-const MiniflareResponse = /** @type {{ Response: typeof Response }} */ (miniflareModule).Response;
-
-/** @type {string[]} */
-const strayFetches = [];
-
-/**
- * Gives the Worker the fictional Access settings and answers its outgoing fetches.
- *
- * @param {{ workers: { config: { env: Record<string, unknown> }, dev: Record<string, unknown> }[] }} options
- */
-function withFictionalAccess(options) {
-	for (const worker of options.workers) {
-		const env = worker.config.env;
-		if (!('ACCESS_AUD' in env)) continue;
-		env.ACCESS_TEAM_DOMAIN = { type: 'text', value: TEAM };
-		env.ACCESS_AUD = { type: 'text', value: AUD };
-		env.ACCESS_EXPORT_AUD = { type: 'text', value: EXPORT_AUD };
-		worker.dev.outboundService = {
-			type: 'fetcher',
-			/** @param {Request} request */
-			handler: (request) => {
-				if (request.url === CERTS) return MiniflareResponse.json({ keys: [jwk] });
-				strayFetches.push(request.url);
-				return new MiniflareResponse('Outgoing fetch blocked', { status: 599 });
-			}
-		};
-	}
-	return options;
-}
-
-/** @type {Record<string, unknown>} */ (globalThis).__mdtWithFictionalAccess = withFictionalAccess;
-const wrapper = `data:text/javascript,${encodeURIComponent(
-	`import * as real from ${JSON.stringify(miniflareUrl)};
-export * from ${JSON.stringify(miniflareUrl)};
-export class Miniflare extends real.Miniflare {
-	constructor(options) { super(globalThis.__mdtWithFictionalAccess(options)); }
-	setOptions(options) { return super.setOptions(globalThis.__mdtWithFictionalAccess(options)); }
-}`
-)}`;
-registerHooks({
-	resolve(specifier, context, nextResolve) {
-		if (specifier === 'miniflare' && context.parentURL?.includes('/@cloudflare/vite-plugin/')) {
-			return { url: wrapper, shortCircuit: true };
-		}
-		return nextResolve(specifier, context);
-	}
-});
-
-const { preview } = await import('vite');
 const { webkit } = await import('@playwright/test');
 
 /**
@@ -206,10 +128,8 @@ function compress(body, type, accepted) {
 	return { body };
 }
 
-const app = await preview({ preview: { port: 0, host: '127.0.0.1' }, logLevel: 'error' });
-const appAddress = app.httpServer.address();
-if (appAddress === null || typeof appAddress === 'string') throw new Error('No preview port.');
-const appPort = appAddress.port;
+const app = await startPreview();
+const appPort = app.port;
 
 /**
  * Sends one request on to the preview server with the token, and reads its whole answer.

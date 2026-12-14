@@ -116,9 +116,27 @@ describe('revealWhenStable', () => {
 });
 
 describe('the font the reveal waits for', () => {
-	/** The family of a CSS font shorthand such as `1em Inter`, without quotes. */
+	/**
+	 * The first family of a CSS font shorthand, without quotes: what follows the size, after any
+	 * style, variant, weight or stretch before it and any line height after it, up to the first
+	 * comma. It is undefined when the shorthand has no size or no family.
+	 */
 	function familyOf(shorthand: string): string | undefined {
-		return /^\S+\s+(['"]?)(.+)\1$/.exec(shorthand)?.[2];
+		const size =
+			/^(?:\d*\.?\d+(?:[a-z]+|%)|0|(?:xxx-|xx-|x-)?(?:small|large)|medium|smaller|larger)(?:\/\S+)?$/i;
+		const tokens = shorthand
+			.trim()
+			.replace(/\s*\/\s*/, '/')
+			.split(/\s+/);
+		const at = tokens.findIndex((token) => size.test(token));
+		if (at === -1) return undefined;
+		const first = tokens
+			.slice(at + 1)
+			.join(' ')
+			.split(',')[0]
+			.trim();
+		if (first === '') return undefined;
+		return /^(['"])(.*)\1$/.exec(first)?.[2] ?? first;
 	}
 
 	/** The family that global.css's one @font-face declares, without quotes. */
@@ -142,6 +160,21 @@ describe('the font the reveal waits for', () => {
 		expect(familyOf('1em "Inter Variable"')).toBe('Inter Variable');
 		expect(familyOf('1em "Inter Variable"')).not.toBe(declaredFamily());
 		expect(familyOf("1em 'Inter'")).toBe('Inter');
+	});
+
+	it.each([
+		['a weight before the size', 'bold 1em Inter'],
+		['a fallback after the family', '1em Inter, sans-serif'],
+		['a style, variant, weight and line height', 'italic small-caps 700 1em/1.5 "Inter", serif'],
+		['a line height with spaces', '16px / 1.2 Inter'],
+		['a size keyword', 'medium Inter']
+	])('reads the first family of a shorthand with %s', (_, shorthand) => {
+		expect(familyOf(shorthand)).toBe('Inter');
+	});
+
+	it('reads no family from a shorthand without a size or a family', () => {
 		expect(familyOf('Inter')).toBeUndefined();
+		expect(familyOf('bold Inter')).toBeUndefined();
+		expect(familyOf('1em')).toBeUndefined();
 	});
 });

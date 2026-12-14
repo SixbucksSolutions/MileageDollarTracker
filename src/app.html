@@ -97,14 +97,6 @@
 				}, 3000);
 			})();
 		</script>
-		<!--
-			Where the built shell starts the root error page's module with the rest of the app's code
-			(card #120). RFC 2119 keywords; the capitals are load-bearing. When the app is built,
-			scripts/shell-preloads.ts replaces the marker below with a modulepreload of that module, whose
-			name carries the build's hash; README, "Page-load speed", gives what it saves. The marker MUST
-			stay after the scheme script and before SvelteKit's head placeholder, and MUST appear in this
-			file once. Under npm run dev it stays a comment and nothing is preloaded.
-		-->
 		<!-- mdt-shell-preloads -->
 		%sveltekit.head%
 	</head>
