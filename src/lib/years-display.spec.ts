@@ -471,10 +471,18 @@ describe('the share of the threshold, to one decimal place', () => {
 		expect(sharePercentText(-2, 3)).toBe('−66.7%');
 	});
 
-	it('writes a share that rounds to zero as 0.0%, with no sign', () => {
+	it('gives a share that rounds to zero the sign of its difference, and none to a zero one', () => {
 		expect(sharePercentText(0, 10)).toBe('0.0%');
-		expect(sharePercentText(1, 2001)).toBe('0.0%');
-		expect(sharePercentText(-1, 2001)).toBe('0.0%');
+		expect(sharePercentText(1, 2001)).toBe('+0.0%');
+		expect(sharePercentText(-1, 2001)).toBe('\u22120.0%');
+		// 0.1 PQP over or under 2,000 PQP is 0.005%, which rounds to zero.
+		expect(pqpDeltaText({ requiredTenths: 20000, differenceTenths: 1, met: true })).toBe(
+			'+0.1, +0.0%'
+		);
+		expect(pqpDeltaText({ requiredTenths: 20000, differenceTenths: -1, met: false })).toBe(
+			'\u22120.1, \u22120.0%'
+		);
+		expect(pqpDeltaText({ requiredTenths: 20000, differenceTenths: 0, met: true })).toBe('0, 0.0%');
 	});
 
 	it('puts commas in a large share, and is exact for large whole numbers', () => {

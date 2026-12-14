@@ -13,8 +13,10 @@
 //     (delta: ...); 20 earned / 18 PQF needed (delta: ...)`. A positive difference or share
 //     carries `+`, a negative one the minus sign U+2212, and zero reads `0` and `0.0%` with no
 //     sign. The share has one decimal place, rounded half away from zero, so a share of 6.25%
-//     reads `+6.3%` over the threshold and `−6.3%` under it; a share that rounds to `0.0%` is zero
-//     as shown, and carries no sign. A threshold of zero has no share, and its line gives the difference alone.
+//     reads `+6.3%` over the threshold and `−6.3%` under it. The share's sign is always the
+//     difference's, so a share that rounds to zero reads `+0.1, +0.0%` or `−0.1, −0.0%`, and only
+//     a difference of zero reads `0, 0.0%` (architect, 2026-12-14). A threshold of zero has no
+//     share, and its line gives the difference alone.
 //   - The `Without booked flights` lines say how far a threshold is in words: `N over`, `exactly
 //     met` or `short by N`, where N is the distance from the threshold, never negative.
 //   - A tier reads `met by PQP alone`, `met by PQP and PQF` or `not met`. When both paths are met
@@ -86,8 +88,9 @@ function floorDiv(numerator: number, denominator: number): number {
  * The difference as a share of the threshold, to one decimal place, with its sign: `+6.3%`,
  * `−6.3%` or `0.0%`. Both are in the same unit, tenths of a PQP or whole counts. The share is
  * worked out in integers, in tenths of a percent, and rounded half away from zero, so `6.25%`
- * reads `6.3%` whichever its sign. A share that rounds to zero reads `0.0%`, with no sign. It is
- * null when the threshold is zero, which no share can be taken of.
+ * reads `6.3%` whichever its sign. The sign is the difference's, so a share that rounds to zero
+ * reads `+0.0%` or `−0.0%`, and only a difference of zero reads `0.0%`. It is null when the
+ * threshold is zero, which no share can be taken of.
  */
 export function sharePercentText(difference: number, required: number): string | null {
 	if (!Number.isSafeInteger(difference) || !Number.isSafeInteger(required) || required < 0) {
@@ -98,7 +101,7 @@ export function sharePercentText(difference: number, required: number): string |
 	// the division rounds a half up, away from zero.
 	const tenths = floorDiv(Math.abs(difference) * 2000 + required, required * 2);
 	const whole = floorDiv(tenths, 10);
-	return signed(tenths === 0 ? 0 : Math.sign(difference), `${formatCount(whole)}.${tenths % 10}%`);
+	return signed(Math.sign(difference), `${formatCount(whole)}.${tenths % 10}%`);
 }
 
 /** The PQP difference and its share: `+100, +1.1%`, `−800, −13.3%` or `0, 0.0%`. */

@@ -176,11 +176,30 @@ test('a choice shows that year, keeps it in the address, and leaves the focus on
 	await expect(select).toBeFocused();
 });
 
-test('a choice neither reloads the page nor reads the API', async ({ page }) => {
+/**
+ * What SvelteKit keeps about the history entry in `history.state`: the index of the navigation it
+ * belongs to, and whether it is a shallow entry, which alone carries `pageUrl`. A navigation, even
+ * one that reruns no load, starts a new index or leaves an entry without `pageUrl`; a shallow
+ * `replaceState` keeps the index and writes `pageUrl`.
+ */
+async function historyEntry(page: Page): Promise<{ navigationIndex: unknown; shallow: boolean }> {
+	return page.evaluate(() => {
+		const meta = (history.state as Record<string, Record<string, unknown> | undefined> | null)?.[
+			'sveltekit:metadata'
+		];
+		return { navigationIndex: meta?.navigationIndex, shallow: typeof meta?.pageUrl === 'string' };
+	});
+}
+
+test('a choice neither reloads the page, navigates, nor reads the API', async ({ page }) => {
 	await open(page, `/years?year=${OLDER}`);
 	await page.evaluate(() => {
 		(window as unknown as { yearsMark: boolean }).yearsMark = true;
 	});
+	const before = await historyEntry(page);
+	expect(before.navigationIndex, 'SvelteKit keeps no navigation index in history.state').toEqual(
+		expect.any(Number)
+	);
 	const reads = countApiReads(page);
 	for (const year of [NEWER, OLDER, NEWER]) {
 		await page.getByLabel('Year').selectOption(String(year));
@@ -189,6 +208,10 @@ test('a choice neither reloads the page nor reads the API', async ({ page }) => 
 	// Time for a read that a choice set off to be sent.
 	await page.waitForTimeout(1000);
 	expect(reads.count(), 'A choice of year read the API').toBe(0);
+	expect(await historyEntry(page), 'A choice of year was a SvelteKit navigation').toEqual({
+		navigationIndex: before.navigationIndex,
+		shallow: true
+	});
 	expect(
 		await page.evaluate(() => (window as unknown as { yearsMark?: boolean }).yearsMark),
 		'A choice of year reloaded the page'

@@ -323,12 +323,20 @@ describe('the years page', () => {
 
 describe('the years page on a narrow window', () => {
 	const source = readFileSync(new URL('./+page.svelte', import.meta.url), 'utf8');
-	// The live region's `.visually-hidden` rule is left out: it takes its line out of the flow and
-	// clips it to one pixel, so its width and nowrap cannot widen the page.
-	const style = (/<style>([\s\S]*?)<\/style>/.exec(source)?.[1] ?? '').replace(
-		/\.visually-hidden \{[^}]*\}/,
-		''
-	);
+	const whole = /<style>([\s\S]*?)<\/style>/.exec(source)?.[1] ?? '';
+	// The live region's `.visually-hidden` rule is left out only while it takes its line out of the
+	// flow and clips it away, so that its width and nowrap cannot widen the page.
+	const hidden = /\.visually-hidden \{([^}]*)\}/.exec(whole);
+	const clipped =
+		hidden !== null &&
+		/(^|;)\s*position:\s*absolute;/.test(hidden[1]) &&
+		/(^|;)\s*clip-path:\s*inset\(50%\);/.test(hidden[1]);
+	const style = clipped && hidden ? whole.replace(hidden[0], '') : whole;
+
+	it('leaves out the live region’s rule only because it is out of the flow and clipped', () => {
+		expect(hidden, 'The .visually-hidden rule is missing').not.toBeNull();
+		expect(clipped, 'The .visually-hidden rule is not absolute and clipped').toBe(true);
+	});
 
 	it('uses no table and no fixed width, so that the page never scrolls sideways', () => {
 		expect(source).not.toContain('<table');

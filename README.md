@@ -352,8 +352,8 @@ over `daysInYear`.
 
 The years page (card #57) is `/years`, linked as Years in the main navigation, and shows one year
 at a time under a heading such as `2027 Status (2026 Activity)`, chosen by a select labelled `Year`
-(card #128). It is drawn in the browser
-from `GET /api/2026-12-14/years`: its universal load, `src/routes/years/+page.ts`, reads the list
+(card #128). It is drawn in the browser from `GET /api/2026-12-14/years`: its universal load,
+`src/routes/years/+page.ts`, reads the list
 through `readJson` and turns each year back into a `YearReport` with `parseYearReports` in
 `src/lib/years-reads.ts`, which converts every PQP from the API's number of PQP back to exact tenths
 with `Math.round(pqp * 10)`, so the page shows what it showed when it was drawn on the Worker. The
@@ -376,12 +376,12 @@ the year has on it, the threshold, and the difference with its share of the thre
 parts, `PQP with PQF: 9,100 earned / 8,000 PQP needed (delta: +1,100, +13.8%); 16 earned / 18 PQF
 needed (delta: −2, −11.1%)` (Terry, 2026-12-14). A negative value carries the minus sign U+2212,
 and zero reads `0` and `0.0%` with no sign. The share has one decimal place, rounded half away from
-zero, and a share that rounds to `0.0%` carries no sign. After the tiers, the United-operated
-flights are the pace page's row of checks, below, from `reportFlightRows` in
-`src/lib/pace-display.ts`, the same rows that `/pace` draws for a year with a pace: one check for
-each flight the minimum asks for, every check met once the minimum is, and nothing said of any
-flights past it. A year with no
-entry in the thresholds file shows its totals and says that it has no thresholds and no standing.
+zero, and its sign is the difference's, so a share that rounds to zero reads `+0.0%` or `−0.0%`.
+After the tiers, the United-operated flights are the pace page's row of checks, below, from
+`reportFlightRows` in `src/lib/pace-display.ts`, the same rows that `/pace` draws for a year with a
+pace: one check for each flight the minimum asks for, every check met once the minimum is, and
+nothing said of any flights past it. A year with no entry in the thresholds file shows its totals
+and says that it has no thresholds and no standing.
 PQP has thousands separators and a decimal place only when it has one. The headline counts booked
 flights, as Terry counts them; a year with a booked flight says how much of its PQP and PQF and how
 many of its United-operated flights are booked, and gives the standing without them as one
@@ -748,8 +748,8 @@ has them, and the seed script and the test both use it. The latest seeded flight
 date. The seed script writes the year it used to `.cloudflare/e2e-seed-year.txt`, and the test reads
 that file instead of working the year out again, so a run that crosses midnight UTC on December 31
 tests the year it seeded. The test requires that year's section on each page. On `/years` it also
-requires `10,700.6`, a figure only the seed produces, which the seed's year shows first while it is
-the year of today. On `/pace` it requires the date line `As of
+requires `10,700.6`, a figure only the seed produces, and it opens `/years` at the seed's year,
+`/years?year=<seed year>`, because the page shows today's year first. On `/pace` it requires the date line `As of
 your latest flight, December 31:` (or `As of today, December 31:` on that day, which an unseeded
 year says too) and that the section does not say `No PQP yet this year.`, which an unseeded paced
 year always says and the seeded one never does, so a database the seed did not reach fails. It does not count an overflow
