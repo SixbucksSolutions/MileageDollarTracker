@@ -168,6 +168,12 @@ RFC 2119 keywords; the capitals are load-bearing.
   shows helps (Terry: "do as many tricks as possible to speed page load").
 - **Every text MUST meet WCAG 2.x AAA contrast** in both schemes: 7:1, or 4.5:1 for large text
   (Terry: "definitely keep WCAG AAA contrast"). CI checks it on every page.
+- **Text MUST sit on a solid fill.** A page MUST NOT put an image, a gradient, a filter, a blend
+  mode, a mask or `background-clip: text` behind or over text, because the contrast check
+  (`npm run contrast`, card #114) cannot judge such text and fails it (architect, 2026-12-14). An
+  SVG graphic that holds no text, such as the logo mark and the flight checks, is outside this rule.
+  A new page MUST be added to `PATHS` in `scripts/page-paths.js`, and its `h1` to `HEADINGS` in
+  `scripts/check-contrast.js`.
 - **The app MUST have a light and a dark scheme, dark by default, with a toggle** (Terry: "let's
   support both, default dark, offer toggle"). The choice is kept in the browser's `localStorage`.
 - **Styles MUST be plain CSS with custom properties**: one global stylesheet of `--mdt-*` variables
