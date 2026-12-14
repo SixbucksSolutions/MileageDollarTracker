@@ -308,15 +308,6 @@ describe('the lists’ numbers', () => {
 
 	it.each([
 		[
-			'flights',
-			FlightsPage,
-			flightsProps,
-			'../../routes/flights/+page.svelte',
-			['Flight', 'Price', 'PQP', 'Flown miles'],
-			// A flight number is a label, not a number a reader compares (architect, #122).
-			['Price', 'PQP', 'Flown miles']
-		],
-		[
 			'activity',
 			ActivityPage,
 			activityProps,
@@ -359,4 +350,106 @@ describe('the lists’ numbers', () => {
 			expect(rule(style, 'table').width).toBe('100%');
 		}
 	);
+
+	/*
+		Card #126. RFC 2119 keywords; the capitals are load-bearing. The flight list's first column, Year,
+		spans its rows, so a body row's cells MUST NOT be matched to a header by position. Each column's
+		alignment is a class on its header and on every one of its cells, and this test names every
+		header, so that a column added later fails it instead of taking another column's alignment.
+	*/
+	const FLIGHT_COLUMNS: Record<string, 'mid' | 'end' | 'num' | 'start'> = {
+		Year: 'mid',
+		Date: 'mid',
+		Route: 'mid',
+		Airline: 'mid',
+		// A flight number is a label, not a number a reader compares down the column (architect, #122).
+		Flight: 'end',
+		Cabin: 'mid',
+		'Fare class': 'mid',
+		Price: 'num',
+		PQP: 'num',
+		PQF: 'mid',
+		'Miles Flown': 'num',
+		Actions: 'start'
+	};
+
+	/** Each body row of `body`, as the class of the cell under each header, a spanning cell in each row it spans. */
+	function classesByHeader(body: string, headers: string[]): Map<string, string>[] {
+		const result: Map<string, string>[] = [];
+		for (const tbody of body.matchAll(/<tbody\b[^>]*>([\s\S]*?)<\/tbody>/g)) {
+			const spanning: { classes: string; left: number }[] = [];
+			for (const tr of tbody[1].matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/g)) {
+				const row = new Map<string, string>();
+				let column = 0;
+				const skipSpanned = () => {
+					while (spanning[column]?.left > 0) {
+						row.set(headers[column], spanning[column].classes);
+						spanning[column].left--;
+						column++;
+					}
+				};
+				for (const cell of tr[1].matchAll(/<t[hd]\b([^>]*)>/g)) {
+					skipSpanned();
+					const classes = /class="([^"]*)"/.exec(cell[1])?.[1] ?? '';
+					const span = Number(/rowspan="(\d+)"/.exec(cell[1])?.[1] ?? '1');
+					spanning[column] = { classes, left: span - 1 };
+					row.set(headers[column], classes);
+					column++;
+				}
+				skipSpanned();
+				expect(column, 'a row has as many cells as the header').toBe(headers.length);
+				result.push(row);
+			}
+		}
+		return result;
+	}
+
+	it('aligns every flight list column by its header’s class, found by header text', () => {
+		const flights = [
+			flight,
+			{ ...flight, id: '7c0d1e2f-3a4b-4c5d-9e6f-1a2b3c4d5e6f', departureDate: '2199-01-02' },
+			{ ...flight, id: 'a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d', departureDate: '2198-06-15' }
+		];
+		const body = render(FlightsPage as never, {
+			props: { ...flightsProps, data: { ...flightsProps.data, flights } } as never
+		}).body;
+		const thead = /<thead\b[^>]*>([\s\S]*?)<\/thead>/.exec(body)?.[1] ?? '';
+		const headerCells = [...thead.matchAll(/<th\b([^>]*)>([^<]*)<\/th>/g)].map((m) => ({
+			text: m[2].trim(),
+			classes: /class="([^"]*)"/.exec(m[1])?.[1] ?? ''
+		}));
+		const headers = headerCells.map((cell) => cell.text);
+		// Every header is named here, and nothing else is.
+		expect(headers.toSorted()).toEqual(Object.keys(FLIGHT_COLUMNS).toSorted());
+		const alignment = (classes: string) =>
+			(['mid', 'end', 'num'] as const).filter((name) => classes.split(/\s+/).includes(name));
+		const rows = classesByHeader(body, headers);
+		expect(rows).toHaveLength(3);
+		for (const [name, wanted] of Object.entries(FLIGHT_COLUMNS)) {
+			const expected = wanted === 'start' ? [] : [wanted];
+			const header = headerCells.find((cell) => cell.text === name)!;
+			expect(alignment(header.classes), `the ${name} header`).toEqual(expected);
+			rows.forEach((row, index) => {
+				expect(alignment(row.get(name) ?? ''), `the ${name} cell of row ${index + 1}`).toEqual(
+					expected
+				);
+			});
+		}
+
+		const style = styleOf('../../routes/flights/+page.svelte');
+		// No rule picks a column by position.
+		expect(style).not.toContain('nth-child');
+		expect(rule(style, ':is(th, td).mid')).toEqual({ 'text-align': 'center' });
+		expect(rule(style, ':is(th, td).end')).toEqual({ 'text-align': 'end' });
+		expect(rule(style, ':is(th, td).num')).toEqual({
+			'text-align': 'end',
+			'font-variant-numeric': 'tabular-nums'
+		});
+		// Card #122: only the numbers a reader compares are in tabular figures, and no other rule sets them.
+		const tabular = [...style.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+			.filter((m) => /tabular-nums|['"]tnum['"]/.test(m[2]))
+			.map((m) => m[1].trim());
+		expect(tabular).toEqual([':is(th, td).num']);
+		expect(rule(style, 'table').width).toBe('100%');
+	});
 });

@@ -168,7 +168,7 @@ export const FIELD_LABELS: Record<FlightField, string> = {
 	priceCents: 'Price',
 	pqp: 'PQP',
 	pqf: 'PQF',
-	flownMiles: 'Flown miles'
+	flownMiles: 'Miles flown'
 };
 
 /** The name of each activity field in a reason, as a person reads it. */

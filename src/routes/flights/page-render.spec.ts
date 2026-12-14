@@ -40,20 +40,86 @@ function html(flights: Flight[]): string {
 /** The cells of the header row, in order. */
 function headers(body: string): string[] {
 	const thead = /<thead>([\s\S]*?)<\/thead>/.exec(body)?.[1] ?? '';
-	return [...thead.matchAll(/<th scope="col">([^<]*)<\/th>/g)].map((match) => match[1]);
+	return [...thead.matchAll(/<th scope="col"[^>]*>([^<]*)<\/th>/g)].map((match) => match[1]);
 }
 
-/** The first body row's cells, as the raw HTML between each cell's tags. */
-function firstRow(body: string): string[] {
-	const row = /<tbody>(?:<!--.*?-->|\s)*<tr>([\s\S]*?)<\/tr>/.exec(body)?.[1] ?? '';
-	return [...row.matchAll(/<t[hd][^>]*>([\s\S]*?)<\/t[hd]>/g)].map((match) => match[1].trim());
+/** One cell as the page wrote it: its opening tag's attributes and the raw HTML inside it. */
+interface Cell {
+	attributes: string;
+	html: string;
+}
+
+/**
+ * The body rows, each a map from a column's header text to that row's cell in the column. A cell
+ * that spans rows, such as a year's, is in each row it spans, so a column is found by its header
+ * and never by its position in a row's markup.
+ */
+function rows(body: string): Map<string, Cell>[] {
+	const names = headers(body);
+	const result: Map<string, Cell>[] = [];
+	for (const tbody of body.matchAll(/<tbody\b[^>]*>([\s\S]*?)<\/tbody>/g)) {
+		// The cells of an earlier row that still span down, by column, with the rows they have left.
+		const spanning: { cell: Cell; left: number }[] = [];
+		for (const tr of tbody[1].matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/g)) {
+			const row = new Map<string, Cell>();
+			let column = 0;
+			const skipSpanned = () => {
+				while (spanning[column]?.left > 0) {
+					row.set(names[column], spanning[column].cell);
+					spanning[column].left--;
+					column++;
+				}
+			};
+			for (const match of tr[1].matchAll(/<(t[hd])\b([^>]*)>([\s\S]*?)<\/\1>/g)) {
+				skipSpanned();
+				const cell = { attributes: match[2], html: match[3].trim() };
+				const span = Number(/rowspan="(\d+)"/.exec(match[2])?.[1] ?? '1');
+				spanning[column] = { cell, left: span - 1 };
+				row.set(names[column], cell);
+				column++;
+			}
+			skipSpanned();
+			expect(column, 'a row has as many cells as the header').toBe(names.length);
+			result.push(row);
+		}
+	}
+	return result;
+}
+
+/**
+ * The text of a cell as a reader hears it, with its markup removed: a price cell's hidden span, whose
+ * drawn parts are hidden from a screen reader, or else the whole cell's text.
+ */
+function text(cell: Cell | undefined): string {
+	const read = /<span class="visually-hidden">([^<]*)<\/span>/.exec(cell?.html ?? '');
+	if (read !== null) return read[1];
+	return (cell?.html ?? '')
+		.replace(/<!--[\s\S]*?-->/g, '')
+		.replace(/<[^>]*>/g, '')
+		.trim();
+}
+
+/** The text of the first row's cell under the header `name`. */
+function first(body: string, name: string): string {
+	return text(rows(body)[0].get(name));
+}
+
+/** The first row's Actions cell, as raw HTML. */
+function actionsCell(body: string): string {
+	return rows(body)[0].get('Actions')?.html ?? '';
 }
 
 describe('the flight list', () => {
-	it('has one Airline column, then a Flight column, and no carrier columns', () => {
+	it('has a Year column first, one Airline column, then a Flight column, and no carrier columns', () => {
 		const columns = headers(html([flight]));
-		expect(columns.slice(0, 4)).toEqual(['Date', 'Route', 'Airline', 'Flight']);
+		expect(columns.slice(0, 5)).toEqual(['Year', 'Date', 'Route', 'Airline', 'Flight']);
 		expect(columns.join(' ')).not.toMatch(/carrier/i);
+	});
+
+	it('heads the distance column Miles Flown (card #126)', () => {
+		const columns = headers(html([flight]));
+		expect(columns).toContain('Miles Flown');
+		expect(columns).not.toContain('Flown miles');
 	});
 
 	it('ends with one Actions column', () => {
@@ -63,36 +129,40 @@ describe('the flight list', () => {
 	});
 
 	it('shows the airline, and the flight number without a thousands comma', () => {
-		const cells = firstRow(html([flight]));
-		expect(cells[2]).toBe('UA');
-		expect(cells[3]).toBe('1234');
+		const body = html([flight]);
+		expect(first(body, 'Airline')).toBe('UA');
+		expect(first(body, 'Flight')).toBe('1234');
 	});
 
 	it('shows a dash for a flight with no number', () => {
-		const cells = firstRow(html([{ ...flight, flightNumber: null }]));
-		expect(cells[3]).toBe('—');
+		expect(first(html([{ ...flight, flightNumber: null }]), 'Flight')).toBe('—');
 	});
 
 	it('shows a known cabin, fare class and price', () => {
-		const cells = firstRow(html([flight]));
-		expect(cells.slice(4, 7)).toEqual(['Economy', 'Y', '$100.00']);
+		const body = html([flight]);
+		expect(['Cabin', 'Fare class', 'Price'].map((name) => first(body, name))).toEqual([
+			'Economy',
+			'Y',
+			'$100.00'
+		]);
 	});
 
 	it('shows an unknown cabin, fare class and price as blank cells', () => {
-		const cells = firstRow(html([{ ...flight, cabin: null, fareClass: null, priceCents: null }]));
-		expect(headers(html([flight])).slice(4, 7)).toEqual(['Cabin', 'Fare class', 'Price']);
-		expect(cells.slice(4, 7)).toEqual(['', '', '']);
-		expect(cells[7]).toBe('100');
+		const body = html([{ ...flight, cabin: null, fareClass: null, priceCents: null }]);
+		expect(['Cabin', 'Fare class', 'Price'].map((name) => first(body, name))).toEqual(['', '', '']);
+		expect(first(body, 'PQP')).toBe('100');
+		// A blank price's hidden span is empty too, so the cell is read as empty.
+		expect(rows(body)[0].get('Price')?.html).toContain('<span class="visually-hidden"></span>');
 	});
 
 	it('shows the airline as stored, not a constant', () => {
-		expect(firstRow(html([{ ...flight, airline: 'ZQ' }]))[2]).toBe('ZQ');
+		expect(first(html([{ ...flight, airline: 'ZQ' }]), 'Airline')).toBe('ZQ');
 	});
 
 	it('shows the date as plain text in the row header, not as a link', () => {
 		const body = html([flight]);
-		expect(firstRow(body)[0]).toBe('2199-11-30');
-		expect(body).toMatch(/<th scope="row">2199-11-30<\/th>/);
+		expect(first(body, 'Date')).toBe('2199-11-30');
+		expect(body).toMatch(/<th scope="row" class="mid">2199-11-30<\/th>/);
 		expect(body).not.toMatch(/<a[^>]*>\s*2199-11-30/);
 	});
 
@@ -120,9 +190,9 @@ describe('the flight list', () => {
 		// Two flights on the same date and route have different names, by their numbers.
 		expect(links[2]).toContain('href="/flights/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d"');
 		expect(links[2]).toContain('aria-label="Edit flight 4322 on 2199-11-30 from ZZA to ZZB"');
-		const actionsCell = firstRow(body).at(-1) ?? '';
-		expect(actionsCell).toMatch(/<svg[^>]*aria-hidden="true"[^>]*focusable="false"/);
-		expect(actionsCell).toContain('stroke="currentColor"');
+		const actions = actionsCell(body);
+		expect(actions).toMatch(/<svg[^>]*aria-hidden="true"[^>]*focusable="false"/);
+		expect(actions).toContain('stroke="currentColor"');
 	});
 
 	it('gives each row a Delete button after the Edit link, named for the flight, with no href', () => {
@@ -148,11 +218,94 @@ describe('the flight list', () => {
 		expect(buttons[1]).toContain('aria-label="Delete the flight on 1901-03-04 from ZZA to ZZB"');
 		expect(buttons[2]).toContain('aria-label="Delete flight 4322 on 2199-11-30 from ZZA to ZZB"');
 		// The Edit link comes first in each row's cell, and only Edit is a link.
-		const cell = firstRow(body).at(-1) ?? '';
+		const cell = actionsCell(body);
 		expect(cell.indexOf('title="Edit"')).toBeLessThan(cell.indexOf('title="Delete"'));
 		const links = [...body.matchAll(/<a\b[^>]*class="action"[^>]*>/g)].map((m) => m[0]);
 		expect(links).toHaveLength(3);
 		for (const link of links) expect(link).toContain('title="Edit"');
+	});
+
+	it('shows each year once, in a body of its own that spans the year’s rows (card #126)', () => {
+		const flights = [
+			{ ...flight, id: 'a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d', departureDate: '2199-12-31' },
+			{ ...flight, departureDate: '2199-01-02' },
+			{ ...flight, id: '7c0d1e2f-3a4b-4c5d-9e6f-1a2b3c4d5e6f', departureDate: '2198-06-15' }
+		];
+		const body = html(flights);
+		const bodies = [...body.matchAll(/<tbody\b[^>]*>([\s\S]*?)<\/tbody>/g)].map((m) => m[1]);
+		expect(bodies).toHaveLength(2);
+		const years = [
+			...body.matchAll(/<th scope="rowgroup" rowspan="(\d+)"[^>]*>\s*(\d+)\s*<\/th>/g)
+		];
+		expect(years.map((m) => [m[2], m[1]])).toEqual([
+			['2199', '2'],
+			['2198', '1']
+		]);
+		// The year spans its rows, the date keeps its year and stays each row's header, and the
+		// newest-first order is kept.
+		const all = rows(body);
+		expect(all.map((row) => text(row.get('Year')))).toEqual(['2199', '2199', '2198']);
+		expect(all.map((row) => text(row.get('Date')))).toEqual([
+			'2199-12-31',
+			'2199-01-02',
+			'2198-06-15'
+		]);
+		expect(all.map((row) => row.get('Date')?.attributes)).toEqual(
+			Array(3).fill(' scope="row" class="mid"')
+		);
+	});
+
+	it('writes a route as "AAA to BBB" in three spans with no space between them (card #126)', () => {
+		const route = rows(html([flight]))[0].get('Route');
+		expect(route?.html.replace(/<!--[\s\S]*?-->/g, '')).toBe(
+			'<span class="from">ZZA</span><span class="to"> to </span><span class="dest">ZZB</span>'
+		);
+		expect(text(route)).toBe('ZZA to ZZB');
+	});
+
+	it('draws a price in three hidden parts, and holds it whole for a reader and a copy', () => {
+		const flights = [
+			{ ...flight, priceCents: 1234567 },
+			{ ...flight, id: '7c0d1e2f-3a4b-4c5d-9e6f-1a2b3c4d5e6f', priceCents: 123450, currency: 'EUR' }
+		];
+		const body = html(flights);
+		const [usd, eur] = rows(body).map((row) => row.get('Price')?.html ?? '');
+		/** The drawn parts, hidden from a screen reader, and the hidden span's text. */
+		const parts = (cell: string) => ({
+			drawn: [
+				.../^<span class="parts" aria-hidden="true">(.*)<\/span><span/
+					.exec(cell)![1]
+					.matchAll(/<span class="(\w+)">([^<]*)<\/span>/g)
+			].map((m) => [m[1], m[2]]),
+			read: /<span class="visually-hidden">([^<]*)<\/span>$/.exec(cell)?.[1]
+		});
+		expect(parts(usd)).toEqual({
+			drawn: [
+				['before', '$'],
+				['figures', '12,345.67'],
+				['after', '']
+			],
+			read: '$12,345.67'
+		});
+		expect(parts(eur)).toEqual({
+			drawn: [
+				['before', ''],
+				['figures', '1,234.50'],
+				['after', ' EUR']
+			],
+			read: '1,234.50 EUR'
+		});
+		// No accessible name of its own: the hidden span is what a reader hears.
+		for (const row of rows(body)) expect(row.get('Price')?.attributes).not.toContain('aria-label');
+		// A mark's box is drawn only when the list has such a mark.
+		expect(body).toMatch(/<table style="--mark-before: 1; --mark-after: 1;">/);
+		expect(html([flight])).toMatch(/<table style="--mark-before: 1; --mark-after: 0;">/);
+	});
+
+	it('writes PQP and miles with thousands commas (card #126)', () => {
+		const body = html([{ ...flight, pqp: 12345, flownMiles: 12345 }]);
+		expect(first(body, 'PQP')).toBe('12,345');
+		expect(first(body, 'Miles Flown')).toBe('12,345');
 	});
 
 	it('links to no delete page', () => {
@@ -162,8 +315,9 @@ describe('the flight list', () => {
 	});
 
 	it('hides the Delete glyph from screen readers and draws it in the text colour', () => {
-		const actionsCell = firstRow(html([flight])).at(-1) ?? '';
-		const glyphs = [...actionsCell.matchAll(/<svg\b[^>]*>/g)].map((match) => match[0]);
+		const glyphs = [...actionsCell(html([flight])).matchAll(/<svg\b[^>]*>/g)].map(
+			(match) => match[0]
+		);
 		expect(glyphs).toHaveLength(2);
 		for (const glyph of glyphs) {
 			expect(glyph).toContain('aria-hidden="true"');
@@ -217,7 +371,7 @@ describe('the flight list on a narrow window', () => {
 	it('puts the table in a sideways-scrolling container', () => {
 		const body = html([flight]);
 		expect(body).toMatch(
-			/<div class="scroller" role="region" aria-labelledby="flights-caption" tabindex="0"><table>/
+			/<div class="scroller" role="region" aria-labelledby="flights-caption" tabindex="0"><table\b[^>]*>/
 		);
 		expect(body).toMatch(/<\/table><\/div>/);
 		expect(body).toContain('<caption id="flights-caption">');
@@ -230,7 +384,7 @@ describe('the flight list on a narrow window', () => {
 	});
 
 	it('puts the Edit and Delete glyphs in one cell, as inline items with no break', () => {
-		const actions = firstRow(html([flight])).at(-1) ?? '';
+		const actions = actionsCell(html([flight]));
 		expect(actions).toMatch(/^<a class="action"[\s\S]*<\/a>\s*<button[\s\S]*<\/button>$/);
 		expect(actions).not.toMatch(/<br|<div|<p[ >]|<ul/);
 		expect(rule('.action')).toMatch(/display:\s*inline-flex/);
