@@ -281,7 +281,7 @@ between the new and the duplicate flights. The rule, which `src/lib/import-previ
 - Save is offered when anything is new or changed. It sends each changed flight as an update of its
   saved flight, with the saved values the preview saw, beside the new flights and activity, and the
   server saves all of them in the one all-or-nothing D1 batch. An update changes only the flight's
-  PQP, its PQF and its `updated_at`, so a cabin, fare class, price or flown miles entered by hand
+  PQP, its PQF and its `updated_at`, so a cabin, fare class, price or miles flown entered by hand
   stay.
 - Importing the same file again saves nothing, because the corrected flights now match. A flight
   whose PQP or PQF was changed, or that was deleted, after the preview makes Save fail with a 409

@@ -86,8 +86,13 @@ function rows(body: string): Map<string, Cell>[] {
 	return result;
 }
 
-/** The text of a cell, with its markup removed. */
+/**
+ * The text of a cell as a reader hears it, with its markup removed: a price cell's hidden span, whose
+ * drawn parts are hidden from a screen reader, or else the whole cell's text.
+ */
 function text(cell: Cell | undefined): string {
+	const read = /<span class="visually-hidden">([^<]*)<\/span>/.exec(cell?.html ?? '');
+	if (read !== null) return read[1];
 	return (cell?.html ?? '')
 		.replace(/<!--[\s\S]*?-->/g, '')
 		.replace(/<[^>]*>/g, '')
@@ -146,8 +151,8 @@ describe('the flight list', () => {
 		const body = html([{ ...flight, cabin: null, fareClass: null, priceCents: null }]);
 		expect(['Cabin', 'Fare class', 'Price'].map((name) => first(body, name))).toEqual(['', '', '']);
 		expect(first(body, 'PQP')).toBe('100');
-		// A blank price has no accessible name of its own, so it is read as an empty cell.
-		expect(rows(body)[0].get('Price')?.attributes).not.toContain('aria-label');
+		// A blank price's hidden span is empty too, so the cell is read as empty.
+		expect(rows(body)[0].get('Price')?.html).toContain('<span class="visually-hidden"></span>');
 	});
 
 	it('shows the airline as stored, not a constant', () => {
@@ -258,33 +263,43 @@ describe('the flight list', () => {
 		expect(text(route)).toBe('ZZA to ZZB');
 	});
 
-	it('writes a price in three parts that read as formatPrice wrote it, and names the cell with it', () => {
+	it('draws a price in three hidden parts, and holds it whole for a reader and a copy', () => {
 		const flights = [
 			{ ...flight, priceCents: 1234567 },
 			{ ...flight, id: '7c0d1e2f-3a4b-4c5d-9e6f-1a2b3c4d5e6f', priceCents: 123450, currency: 'EUR' }
 		];
 		const body = html(flights);
-		const [usd, eur] = rows(body).map((row) => row.get('Price'));
-		const parts = (cell: Cell | undefined) =>
-			[...(cell?.html ?? '').matchAll(/<span class="(\w+)">([^<]*)<\/span>/g)].map((m) => [
-				m[1],
-				m[2]
-			]);
-		expect(parts(usd)).toEqual([
-			['before', '$'],
-			['figures', '12,345.67'],
-			['after', '']
-		]);
-		expect(parts(eur)).toEqual([
-			['before', ''],
-			['figures', '1,234.50'],
-			['after', ' EUR']
-		]);
-		expect(text(usd)).toBe('$12,345.67');
-		expect(usd?.attributes).toContain('aria-label="$12,345.67"');
-		expect(eur?.attributes).toContain('aria-label="1,234.50 EUR"');
-		// The marks' boxes are as wide as the longest mark in the list, in characters.
-		expect(body).toMatch(/<table style="--mark-before: 1; --mark-after: 4;">/);
+		const [usd, eur] = rows(body).map((row) => row.get('Price')?.html ?? '');
+		/** The drawn parts, hidden from a screen reader, and the hidden span's text. */
+		const parts = (cell: string) => ({
+			drawn: [
+				.../^<span class="parts" aria-hidden="true">(.*)<\/span><span/
+					.exec(cell)![1]
+					.matchAll(/<span class="(\w+)">([^<]*)<\/span>/g)
+			].map((m) => [m[1], m[2]]),
+			read: /<span class="visually-hidden">([^<]*)<\/span>$/.exec(cell)?.[1]
+		});
+		expect(parts(usd)).toEqual({
+			drawn: [
+				['before', '$'],
+				['figures', '12,345.67'],
+				['after', '']
+			],
+			read: '$12,345.67'
+		});
+		expect(parts(eur)).toEqual({
+			drawn: [
+				['before', ''],
+				['figures', '1,234.50'],
+				['after', ' EUR']
+			],
+			read: '1,234.50 EUR'
+		});
+		// No accessible name of its own: the hidden span is what a reader hears.
+		for (const row of rows(body)) expect(row.get('Price')?.attributes).not.toContain('aria-label');
+		// A mark's box is drawn only when the list has such a mark.
+		expect(body).toMatch(/<table style="--mark-before: 1; --mark-after: 1;">/);
+		expect(html([flight])).toMatch(/<table style="--mark-before: 1; --mark-after: 0;">/);
 	});
 
 	it('writes PQP and miles with thousands commas (card #126)', () => {

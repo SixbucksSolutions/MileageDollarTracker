@@ -31,14 +31,13 @@
 	let years = $derived(groupByYear(data.flights));
 
 	// Each price is drawn in three parts, so that it lines up on its sign and its decimal point: the
-	// mark before the figures, the figures, and the mark after them. Each mark's box is as wide as the
-	// longest such mark in the list allows, counted in characters, so that every price's figures end
-	// at the same place.
+	// mark before the figures, the figures, and the mark after them. A mark's box is drawn only when
+	// some price in the list has such a mark, so that every price's figures end at the same place.
 	let prices = $derived(
 		data.flights.map((flight) => splitPrice(formatPrice(flight.priceCents, flight.currency)))
 	);
-	let markBefore = $derived(Math.max(0, ...prices.map((price) => price.before.length)));
-	let markAfter = $derived(Math.max(0, ...prices.map((price) => price.after.length)));
+	let markBefore = $derived(prices.some((price) => price.before !== '') ? 1 : 0);
+	let markAfter = $derived(prices.some((price) => price.after !== '') ? 1 : 0);
 	let announcement = $state('');
 
 	// A click on a Delete button opens the dialog, which is the only way to delete a flight. It does
@@ -117,11 +116,11 @@
 							<td class="end">{formatFlightNumber(flight.flightNumber)}</td>
 							<td class="mid">{cabinLabel(flight.cabin)}</td>
 							<td class="mid">{formatFareClass(flight.fareClass)}</td>
-							<!-- One line with no space between the parts, so that the cell reads and copies as formatPrice
-							     wrote it. The parts are boxes, and an accessible name puts a space between boxes, so the
-							     cell is named with the text whole. -->
+							<!-- One line with no space between the parts. The parts are boxes, which a screen reader would
+							     read with a space between them, so they are hidden from it and cannot be selected, and the
+							     cell's one hidden span holds the price as formatPrice wrote it, for a reader and a copy. -->
 							<!-- prettier-ignore -->
-							<td class="num price" aria-label={priceText === '' ? undefined : priceText}><span class="before">{price.before}</span><span class="figures">{price.figures}</span><span class="after">{price.after}</span></td>
+							<td class="num price"><span class="parts" aria-hidden="true"><span class="before">{price.before}</span><span class="figures">{price.figures}</span><span class="after">{price.after}</span></span><span class="visually-hidden">{priceText}</span></td>
 							<td class="num">{formatCount(flight.pqp)}</td>
 							<td class="mid">{flight.pqf ? 'Yes' : 'No'}</td>
 							<td class="num">{formatFlownMiles(flight.flownMiles)}</td>
@@ -329,13 +328,13 @@
 	}
 
 	/* A route is centred on its " to ": the origin ends, and the destination starts, at the same place
-	   in every row, because each sits in a box as wide as "WWW", three of Inter's widest capitals,
-	   which WebKit draws 3.434em wide. The boxes are inline, so that the cell reads and copies as
-	   "AAA to BBB". */
+	   in every row, because each sits in a box as wide as "WWW", three of Inter's widest capital, W,
+	   which WebKit draws 3.005em wide at the cell's size (W alone is about 1.0em). The boxes are
+	   inline, so that the cell reads and copies as "AAA to BBB". */
 	.route .from,
 	.route .dest {
 		display: inline-block;
-		width: 3.44em;
+		width: 3.01em;
 	}
 
 	.route .from {
@@ -347,10 +346,24 @@
 	}
 
 	/* A price lines up on its sign and on its decimal point. Its marks sit in boxes as wide as the
-	   longest mark in the list, at 1.17em, Inter's widest capital with room to spare, a character:
-	   the mark before at the column's start, against the figures, and the mark after at its end. The
-	   figures take the rest of the cell and end against the mark after, in tabular figures, so that
-	   every decimal point and comma lines up. A mark's leading space, as in " EUR", is kept. */
+	   widest mark formatPrice writes there, measured in WebKit at the cell's size: before the figures
+	   the dollar sign, 0.642em, and after them a space and a code, which is at most " WWW", 3.286em.
+	   A box is drawn only when the list has such a mark (--mark-before and --mark-after are 1 or 0).
+	   The mark before sits at the column's start, against the figures, and the mark after at its end.
+	   The figures take the rest of the cell and end against the mark after, in tabular figures, so
+	   that every decimal point and comma lines up. A mark's leading space, as in " EUR", is kept.
+	   The boxes cannot be selected, so that a copy takes the hidden span's text alone. */
+	/* The hidden span is placed in its cell, inside the scrolling box, so that the page itself never
+	   scrolls sideways to reach it. */
+	td.price {
+		position: relative;
+	}
+
+	.price .parts {
+		user-select: none;
+		-webkit-user-select: none;
+	}
+
 	.price .before,
 	.price .figures,
 	.price .after {
@@ -358,17 +371,17 @@
 	}
 
 	.price .before {
-		width: calc(var(--mark-before) * 1.17em);
+		width: calc(var(--mark-before) * 0.65em);
 		text-align: end;
 	}
 
 	.price .figures {
-		width: calc(100% - (var(--mark-before) + var(--mark-after)) * 1.17em);
+		width: calc(100% - var(--mark-before) * 0.65em - var(--mark-after) * 3.29em);
 		text-align: end;
 	}
 
 	.price .after {
-		width: calc(var(--mark-after) * 1.17em);
+		width: calc(var(--mark-after) * 3.29em);
 		text-align: start;
 		white-space-collapse: preserve;
 	}

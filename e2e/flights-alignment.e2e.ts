@@ -156,6 +156,8 @@ test('each year is one cell that spans its rows, centred, off the stripes', asyn
 				down: (drawn.top + drawn.bottom) / 2 - (box.top + box.bottom) / 2,
 				background: style.backgroundColor,
 				page,
+				// The rule above the year's body: none above the first year, which the header closes.
+				rule: `${getComputedStyle(tbody).borderTopWidth} ${getComputedStyle(tbody).borderTopStyle}`,
 				// Each row's background, so that the stripes are seen to alternate inside the year.
 				stripes: rows.map((row) => getComputedStyle(row).backgroundColor)
 			};
@@ -169,6 +171,8 @@ test('each year is one cell that spans its rows, centred, off the stripes', asyn
 			.join('\n')
 	);
 	expect(years.map((y) => y.year)).toEqual(['2199', '2198']);
+	// A heavier rule between one year's rows and the next.
+	expect(years.slice(1).map((y) => y.rule)).toEqual(['2px solid']);
 	for (const y of years) {
 		expect(y.cells, `${y.year} has one year cell`).toBe(1);
 		expect(y.inFirstRow, `${y.year}'s cell is in its first row`).toBe(true);
@@ -208,7 +212,19 @@ test('every route’s “to” starts at the same left, and the route reads “A
 				box.replaceChild(text, span);
 				return box.getBoundingClientRect().width - width;
 			});
+			/** The drawn edges of a code's text, measured in a span and put back. */
+			const drawn = (box: Element) => {
+				const text = box.firstChild!;
+				const span = document.createElement('span');
+				box.replaceChild(span, text);
+				span.appendChild(text);
+				const rect = span.getBoundingClientRect();
+				box.replaceChild(text, span);
+				return rect;
+			};
 			return {
+				origin: drawn(cell.querySelector('.from')!).right,
+				destination: drawn(cell.querySelector('.dest')!).left,
 				to: to.getBoundingClientRect().left,
 				text: cell.textContent,
 				read: (cell as HTMLElement).innerText,
@@ -227,6 +243,14 @@ test('every route’s “to” starts at the same left, and the route reads “A
 			`"${route.text}" has its "to" off the others' left`
 		).toBeLessThan(SAME_PX);
 		expect(route.fits, `"${route.text}" has a code wider than its box`).toBeGreaterThanOrEqual(0);
+		expect(
+			Math.abs(route.origin - routes[0].origin),
+			`"${route.text}" has its origin ending off the others' right`
+		).toBeLessThan(SAME_PX);
+		expect(
+			Math.abs(route.destination - routes[0].destination),
+			`"${route.text}" has its destination starting off the others' left`
+		).toBeLessThan(SAME_PX);
 	}
 });
 
@@ -246,23 +270,40 @@ test('every price’s sign and decimal point start at the same left', async ({ p
 				parent.normalize();
 				return left;
 			};
-			const text = (cell.textContent ?? '').trim();
+			const read = cell.querySelector('.visually-hidden')!;
+			const parts = cell.querySelector('.parts')!;
+			const text = read.textContent ?? '';
 			const sign = cell.querySelector('.before')!.firstChild as Text | null;
 			const figures = cell.querySelector('.figures')!.firstChild as Text | null;
 			const point = figures?.data.indexOf('.') ?? -1;
 			const selection = getSelection()!;
 			selection.selectAllChildren(cell);
 			const copied = selection.toString();
+			selection.selectAllChildren(cell.parentElement!);
+			const row = selection.toString();
 			selection.removeAllRanges();
+			// Each mark's text is no wider than its box.
+			const spill = [...cell.querySelectorAll('.before, .after')].map((box) => {
+				const text = box.firstChild;
+				if (text === null || text.textContent === '') return 0;
+				const span = document.createElement('span');
+				box.replaceChild(span, text);
+				span.appendChild(text);
+				const width = span.getBoundingClientRect().width;
+				box.replaceChild(text, span);
+				return width - box.getBoundingClientRect().width;
+			});
 			return {
 				text,
-				read: (cell as HTMLElement).innerText,
 				copied,
-				name: cell.getAttribute('aria-label'),
+				// The row's copy, cut to this cell's place in it.
+				inRow: row.split('\t').filter((part) => part === text).length,
+				hidden: parts.getAttribute('aria-hidden'),
+				spill: Math.max(...spill),
 				sign: sign === null || sign.data === '' ? null : leftOf(sign, 0),
 				point: figures === null || point < 0 ? null : leftOf(figures, point),
 				variant: getComputedStyle(cell).fontVariantNumeric,
-				after: cell.textContent
+				drawn: parts.textContent
 			};
 		})
 	);
@@ -271,12 +312,22 @@ test('every price’s sign and decimal point start at the same left', async ({ p
 			.map((p) => `"${p.text}": sign ${p.sign?.toFixed(2)}, point ${p.point?.toFixed(2)}`)
 			.join('\n')
 	);
-	expect(prices.map((p) => p.read)).toEqual(PRICES);
+	// A reader and a copy get the price as formatPrice wrote it, once: the drawn parts are hidden from
+	// a screen reader and cannot be selected, and a hidden span holds the text whole.
+	expect(prices.map((p) => p.text)).toEqual(PRICES);
 	expect(prices.map((p) => p.copied)).toEqual(PRICES);
-	// The measuring put every text back as it was.
-	expect(prices.map((p) => p.after)).toEqual(PRICES);
-	// A cell is named with the price whole, because its parts are boxes, which a name would space.
-	expect(prices.map((p) => p.name)).toEqual(PRICES.map((p) => (p === '' ? null : p)));
+	expect(prices.filter((p) => p.text !== '').map((p) => p.inRow)).toEqual(
+		PRICES.filter((p) => p !== '').map(() => 1)
+	);
+	expect(new Set(prices.map((p) => p.hidden))).toEqual(new Set(['true']));
+	for (const price of PRICES.filter((p) => p !== '')) {
+		await expect(page.getByRole('cell', { name: price, exact: true })).toHaveCount(1);
+	}
+	// The measuring put every drawn text back as it was.
+	expect(prices.map((p) => p.drawn)).toEqual(PRICES);
+	for (const p of prices) {
+		expect(p.spill, `"${p.text}" has a mark wider than its box`).toBeLessThanOrEqual(0);
+	}
 	const signs = prices.filter((p) => p.sign !== null);
 	const points = prices.filter((p) => p.point !== null);
 	expect(signs.length, 'too few signs to compare').toBeGreaterThan(2);
