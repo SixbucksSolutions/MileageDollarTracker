@@ -58,6 +58,9 @@ describe('the shell check', () => {
 		'"value":9990}',
 		'"flightNumber":9995,"cabin"',
 		'9995,',
+		'9990,9995',
+		'[9990,9995]',
+		'[9990,9995,9993]',
 		'Flight UA 9995.',
 		'Flight 9990 to'
 	])('finds the flight number in %s', (text) => {
@@ -67,7 +70,7 @@ describe('the shell check', () => {
 	it.each([
 		'19990',
 		'99901',
-		'1,9990',
+		'1.9995',
 		'9990.5',
 		'9995,5',
 		'a9990b',

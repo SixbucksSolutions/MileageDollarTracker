@@ -43,8 +43,7 @@ export const SEED_ONLY = [
 	'Fictional card spend',
 	// The seeded flights' numbers, written as the pages would write them.
 	'9990',
-	'9995',
-	'9999'
+	'9995'
 ];
 
 /**
@@ -56,11 +55,15 @@ function carries(body, index) {
 	const value = SEED_ONLY[index];
 	// A flight number is a whole number. It MUST NOT match next to a letter, a digit or a hyphen, so
 	// the dev shell's absolute paths, such as a worktree named `agent-a9990b`, are not taken for
-	// one, and MUST NOT match as the start or the end of a decimal or a grouped number, such as
-	// `9990.5` or `1,9990`. A comma or a full stop that ends a phrase, as in `"flightNumber":9995,`,
-	// does not stop it matching.
+	// one, and MUST NOT match as the start or the end of a decimal number, such as `1.9995` or
+	// `9990.5`, or before a comma and one to three digits, such as `9995,5`. A comma and four
+	// digits is the next item of a list, so each item of `9990,9995,9993` is caught. A comma or a
+	// full stop that ends a phrase, as in `"flightNumber":9995,`, does not stop it matching. The
+	// flight form's help text says "1 to 9999", so 9999 is not listed.
 	return /^\d+$/.test(value)
-		? new RegExp(`(?<![A-Za-z0-9#-])(?<!\\d[.,])${value}(?![A-Za-z0-9-])(?![.,]\\d)`).test(body)
+		? new RegExp(
+				`(?<![A-Za-z0-9#-])(?<!\\d\\.)${value}(?![A-Za-z0-9-])(?!\\.\\d)(?!,\\d{1,3}(?!\\d))`
+			).test(body)
 		: body.includes(value);
 }
 
