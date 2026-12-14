@@ -8,13 +8,13 @@
 // - Only the page's own scroll counts: `overflow-x: clip` on html or body, or an inner
 //   `overflow-x: auto` scroller, hides an overflow without the page scrolling sideways, and is not
 //   counted, because the card's test is whether the page itself scrolls sideways.
-// - The pages read the local database, which `npm run e2e:seed` fills with the fictional rows of
-//   `e2e/seed.sql`. Neither page shows a flight's number, airport or carrier, or an activity's
-//   description, so what the rows exercise is a paced year with PQP totals over 10,000. Each test
-//   requires the seed year's section and a figure that only the seed produces and that does not
-//   move with the date, so that a database the seed missed fails instead of passing. The seed year
-//   is the activity year that contains today in UTC if it has thresholds, and otherwise the
-//   earliest later one (`scripts/seed-year.js`). The seed script writes the year it used to
+// - The pages read the API, which reads the local database, which `npm run e2e:seed` fills with the
+//   fictional rows of `e2e/seed.sql`. Neither page shows a flight's number, airport or carrier, or
+//   an activity's description, so what the rows exercise is a paced year with PQP totals over
+//   10,000. Each test requires the seed year's section and a figure that only the seed produces and
+//   that does not move with the date, so that a database the seed missed fails instead of passing.
+//   The seed year is the activity year that contains today in UTC if it has thresholds, and
+//   otherwise the earliest later one (`scripts/seed-year.js`). The seed script writes the year it used to
 //   `.cloudflare/e2e-seed-year.txt` and this file reads it, rather than work it out again, so a
 //   job that crosses midnight UTC on December 31 does not seed one year and test the next. The
 //   date makes the guard fail only when no year from today on has thresholds. The seed's latest
@@ -24,6 +24,8 @@
 //   the section does not say `No PQP yet this year.`, which an unseeded year always says and the
 //   seeded one never does. `/years` says `10,700.6` for the PQP in all. The thresholds alone give
 //   the sections of the other years, and the seed year's section too, so a heading proves nothing.
+//   Each test also waits for the footer's `Latest backup:` line before it measures, because the
+//   footer arrives by its own read, the status read, and not with the page's data.
 import { expect, test, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 
@@ -103,6 +105,14 @@ for (const path of ['/pace', '/years']) {
 		// The seeded content, so that an empty or failed page cannot pass.
 		if (path === '/pace') {
 			await expectSeeded(page, year, /As of (your latest flight|today), December 31:/);
+			// `scripts/shell-verdict.js` relies on this line: it looks for `10,700 PQP` in the shell as
+			// the one value `/pace` shows from the seed. A tier that the total reaches drops the line.
+			await expect(
+				page.locator(`section[aria-labelledby="year-${year}"]`),
+				`The ${year} section lacks "10,700 PQP", which scripts/shell-verdict.js relies on to find the ` +
+					'seed on /pace: a tier of the seed year may now be at or below the seed total, so the shell ' +
+					'check would pass in silence. Choose another seeded value there.'
+			).toContainText('10,700 PQP');
 			await expect(
 				page.locator(`section[aria-labelledby="year-${year}"]`),
 				`The ${year} section says no PQP yet, so the seed is not in the database that the app reads`
@@ -110,6 +120,13 @@ for (const path of ['/pace', '/years']) {
 		} else {
 			await expectSeeded(page, year, '10,700.6');
 		}
+
+		// The footer comes from the status read, by its own read after the shell loads, and its longest
+		// line could scroll the page sideways, so it MUST be drawn before the page is measured.
+		await expect(
+			page.getByText(/^Latest backup:/),
+			`${path} never showed the footer's "Latest backup:" line`
+		).toBeVisible();
 
 		const { scrollWidth, viewportWidth, widest } = await measure(page);
 		expect(viewportWidth, 'The viewport is not the iPhone 16 Pro width').toBe(402);

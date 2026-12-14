@@ -170,13 +170,6 @@ describe('the pace page', () => {
 		}
 	});
 
-	it('does not reach it from the server module that reads the years either', () => {
-		const reached = reach(resolve(ROOT, 'src/lib/server/pace-years.ts'));
-		expect(reached.has(resolve(ROOT, 'src/lib/server/years.ts'))).toBe(true);
-		expect(reached.has(resolve(ROOT, 'src/lib/airports.ts'))).toBe(false);
-		expect(reached.has(resolve(ROOT, 'src/lib/airports-data.ts'))).toBe(false);
-	});
-
 	it('imports nothing under src/lib/server/ into the page’s load', () => {
 		const reached = reach(resolve(ROOT, 'src/routes/pace/+page.ts'));
 		const server = resolve(ROOT, 'src/lib/server') + '/';
@@ -245,11 +238,12 @@ describe('the export page', () => {
 		expect(reached.has(resolve(ROOT, 'src/lib/api.ts'))).toBe(true);
 	});
 
-	it('does not reach airports.ts or the airport table from the page or its server module', () => {
-		for (const file of ['src/routes/export/+page.svelte', 'src/routes/export/+page.server.ts']) {
-			const reached = reach(resolve(ROOT, file));
-			expect(reached.has(resolve(ROOT, 'src/lib/airports.ts'))).toBe(false);
-			expect(reached.has(resolve(ROOT, 'src/lib/airports-data.ts'))).toBe(false);
+	it('does not reach airports.ts or the airport table, and has no load of its own', () => {
+		const reached = reach(resolve(ROOT, 'src/routes/export/+page.svelte'));
+		expect(reached.has(resolve(ROOT, 'src/lib/airports.ts'))).toBe(false);
+		expect(reached.has(resolve(ROOT, 'src/lib/airports-data.ts'))).toBe(false);
+		for (const name of ['+page.ts', '+page.server.ts', '+layout.ts', '+layout.server.ts']) {
+			expect(existsSync(resolve(ROOT, 'src/routes/export', name)), name).toBe(false);
 		}
 	});
 
