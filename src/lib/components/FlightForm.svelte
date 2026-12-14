@@ -384,7 +384,7 @@
 	}
 
 	.error {
-		color: #b00020;
+		color: var(--mdt-error);
 	}
 
 	/* The server upper-cases the fare class, so that field shows a capital as it is typed, and what

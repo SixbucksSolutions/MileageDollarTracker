@@ -1173,15 +1173,27 @@ which MUST stay the only global stylesheet. It holds:
 
 A component's scoped style MUST take its colours from these variables and MUST NOT write a colour of
 its own; the colours that components written before v1.02 still carry are moved to the variables as
-v1.02's second turn restyles each page. A CSS framework or preprocessor MUST NOT be added.
+v1.02's second turn restyles each page. `--mdt-focus-on-navy` is the focus ring for anything focusable
+on the header bar or a tab. A CSS framework or preprocessor MUST NOT be added.
 
 [`src/lib/styles/global-css.spec.ts`](src/lib/styles/global-css.spec.ts) reads the palette from the
 stylesheet and computes the WCAG 2.x contrast of every pair of a text colour and a background it is
-drawn on, in both schemes, and fails below 7:1. It also holds the focus ring and the field borders
-to 3:1 and the flight checks to 7:1 against the page, and fails if a colour is written in the
-stylesheet outside the two palette blocks or if signal yellow is drawn as text. A new text colour or
-background MUST be added to its `TEXT_PAIRS`. It first shows that its formula finds a known pair
-below AAA.
+drawn on, in both schemes, and fails below 7:1. It also holds the focus ring (`--mdt-focus` on the
+page, a stripe, a surface and the hover colour, and `--mdt-focus-on-navy` on the header bar and a
+tab) and the field borders to 3:1, and the flight checks to 7:1 against the page. It fails if signal
+yellow is drawn as text, or if a colour literal is written in the stylesheet outside the two palette
+blocks. A colour literal is a hex colour, a colour function (`rgb`, `rgba`, `hsl`, `hsla`, `hwb`,
+`lab`, `lch`, `oklab`, `oklch`, `color` or `color-mix`) or a CSS named colour such as `gray`, found
+in a declaration's value; `transparent`, `currentColor`, `inherit` and system colours such as
+`CanvasText` are not. The same check covers the scoped rules that card #112 moved onto the palette,
+listed in its `MOVED_RULES`: the icon buttons' hover and focus ring on `/flights` and `/activity`,
+`.error` in the flight and activity forms, the airport input and the import page, and the whole of
+`FlightChecks`, whose `flight-checks-render.spec.ts` computes the checks' 7:1 against the page in
+both schemes from the palette. Other scoped colours are not checked yet. A new text colour or
+background MUST be added to `TEXT_PAIRS`. The spec first shows that its formula finds a known pair
+below AAA, and that its finder finds each kind of literal. It also fails if any source file under
+`src/` other than its specs, the root layout and `src/lib/styles/palette-support.ts`, which reads the
+stylesheet for the specs, names `global.css` in a quoted path, as a relative import would.
 
 **Inter** is self-hosted from one file,
 `src/lib/styles/fonts/inter-latin-wght-normal.woff2`: the variable Latin subset, weights 100 to

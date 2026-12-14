@@ -5,35 +5,22 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import {
+	GLOBAL_CSS,
+	colourLiterals,
+	contrast,
+	variables as readVariables,
+	withoutComments as strip
+} from './palette-support.ts';
 
-const css = readFileSync(new URL('./global.css', import.meta.url), 'utf8');
-const withoutComments = css.replace(/\/\*[\s\S]*?\*\//g, '');
-
-// The WCAG 2.x relative luminance and contrast ratio, written out so that the test does not depend
-// on a library. https://www.w3.org/TR/WCAG22/#dfn-relative-luminance
-function channel(value: number): number {
-	const c = value / 255;
-	return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-}
-
-function luminance(hex: string): number {
-	const n = parseInt(hex.slice(1), 16);
-	return 0.2126 * channel(n >> 16) + 0.7152 * channel((n >> 8) & 255) + 0.0722 * channel(n & 255);
-}
-
-function contrast(a: string, b: string): number {
-	const [x, y] = [luminance(a), luminance(b)];
-	return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
-}
+const css = readFileSync(GLOBAL_CSS, 'utf8');
+const withoutComments = strip(css);
 
 /** The `--mdt-*` declarations of the block whose selector is exactly `selector`. */
 function variables(selector: string): Record<string, string> {
-	const escaped = selector.replace(/[[\]().'=-]/g, '\\$&');
-	const body = new RegExp(`(?:^|\\})\\s*${escaped}\\s*\\{([^}]*)\\}`).exec(withoutComments)?.[1];
-	expect(body, `No ${selector} block in global.css`).toBeDefined();
-	return Object.fromEntries(
-		[...(body ?? '').matchAll(/(--mdt-[a-z0-9-]+)\s*:\s*([^;]+);/g)].map((m) => [m[1], m[2].trim()])
-	);
+	const found = readVariables(css, selector);
+	expect(found, `No ${selector} block in global.css`).toBeDefined();
+	return found ?? {};
 }
 
 /** The stylesheet with its two palette blocks taken out. */
@@ -92,6 +79,9 @@ const SHAPE_PAIRS: [string, string, number][] = [
 	['--mdt-focus', '--mdt-page', 3],
 	['--mdt-focus', '--mdt-stripe', 3],
 	['--mdt-focus', '--mdt-surface', 3],
+	['--mdt-focus', '--mdt-hover', 3],
+	['--mdt-focus-on-navy', '--mdt-navy', 3],
+	['--mdt-focus-on-navy', '--mdt-tab', 3],
 	['--mdt-field-border', '--mdt-field', 3],
 	['--mdt-field-border', '--mdt-page', 3],
 	['--mdt-field-border', '--mdt-surface', 3]
@@ -182,8 +172,78 @@ describe('the palette', () => {
 	});
 
 	it('writes no colour outside the two palette blocks', () => {
-		const rules = outsidePalette();
-		expect(rules).not.toMatch(/#[0-9a-f]{3,8}\b|\brgba?\(|\bhsla?\(/i);
+		expect(colourLiterals(outsidePalette())).toEqual([]);
+	});
+});
+
+describe('the colour-literal finder', () => {
+	it('finds hex, colour functions and named colours', () => {
+		expect(
+			colourLiterals(
+				'a { color: gray; background: #fff; border-color: rgb(0 0 0); } ' +
+					'b { color: oklch(50% 0.1 200); fill: lab(50 0 0); stroke: color-mix(in srgb, red, blue); } ' +
+					'c { outline-color: hsl(0 0% 0%); }'
+			)
+		).toEqual(['gray', '#fff', 'rgb(', 'oklch(', 'lab(', 'color-mix(', 'red', 'blue', 'hsl(']);
+	});
+
+	it('passes keywords that are not literal colours, and words outside a value', () => {
+		expect(
+			colourLiterals(
+				'.white-space, td.red { white-space: nowrap; background: transparent; color: currentColor; ' +
+					'fill: CanvasText; stroke: Canvas; border-color: inherit; outline: 3px solid var(--mdt-focus); ' +
+					"font-family: 'Inter', system-ui, sans-serif; }"
+			)
+		).toEqual([]);
+	});
+});
+
+/**
+ * The scoped rules that card #112 moved onto the palette (the architect's ruling of 2026-12-14),
+ * each with the property, the variable it MUST use, and the file it lives in, under src/.
+ */
+const MOVED_RULES: [string, string, string, string][] = [
+	['routes/flights/+page.svelte', '.action:hover', 'background', '--mdt-hover'],
+	['routes/flights/+page.svelte', '.action:focus-visible', 'outline', '--mdt-focus'],
+	['routes/activity/+page.svelte', '.action:hover', 'background', '--mdt-hover'],
+	['routes/activity/+page.svelte', '.action:focus-visible', 'outline', '--mdt-focus'],
+	['routes/flights/import/+page.svelte', '.error', 'color', '--mdt-error'],
+	['lib/components/FlightForm.svelte', '.error', 'color', '--mdt-error'],
+	['lib/components/ActivityForm.svelte', '.error', 'color', '--mdt-error'],
+	['lib/components/AirportInput.svelte', '.error', 'color', '--mdt-error'],
+	['lib/components/FlightChecks.svelte', '.box.filled', 'fill', '--mdt-check-met'],
+	['lib/components/FlightChecks.svelte', '.box.outlined', 'stroke', '--mdt-check-unmet'],
+	['lib/components/FlightChecks.svelte', '.tick.on-fill', 'stroke', '--mdt-check-met-tick'],
+	['lib/components/FlightChecks.svelte', '.tick.on-page', 'stroke', '--mdt-check-unmet']
+];
+
+describe('the scoped rules moved onto the palette', () => {
+	const src = fileURLToPath(new URL('../..', import.meta.url));
+
+	/** The first rule in `file`'s style whose selector is exactly `selector`, outside any media query. */
+	function ruleBody(file: string, selector: string): string | undefined {
+		const style = strip(readFileSync(join(src, file), 'utf8').split('<style>')[1] ?? '');
+		const outer = style.split('@media')[0];
+		const escaped = selector.replace(/[.:()-]/g, '\\$&');
+		return new RegExp(`(?:^|\\})\\s*${escaped}\\s*\\{([^}]*)\\}`).exec(outer)?.[1];
+	}
+
+	for (const [file, selector, property, variable] of MOVED_RULES) {
+		it(`gives ${selector} in ${file} its ${property} from ${variable}, with no colour literal`, () => {
+			const body = ruleBody(file, selector);
+			expect(body, `No ${selector} rule in ${file}`).toBeDefined();
+			const value = new RegExp(`(?:^|[;{\\s])${property}:\\s*([^;]+);`).exec(body ?? '')?.[1];
+			expect(value).toContain(`var(${variable})`);
+			expect(colourLiterals(`x {${body ?? ''}}`)).toEqual([]);
+		});
+	}
+
+	it('leaves no colour literal anywhere in FlightChecks, whose forced colours are system colours', () => {
+		const style = readFileSync(join(src, 'lib/components/FlightChecks.svelte'), 'utf8').split(
+			'<style>'
+		)[1];
+		expect(colourLiterals(style)).toEqual([]);
+		expect(style).toMatch(/CanvasText/);
 	});
 });
 
@@ -244,8 +304,11 @@ describe('the import', () => {
 	}
 
 	it('is made once, by the root layout', () => {
-		const importers = sources(src).filter((path) =>
-			readFileSync(path, 'utf8').includes('styles/global.css')
+		// palette-support.ts reads the stylesheet for the specs, and no app code imports it.
+		const importers = sources(src).filter(
+			(path) =>
+				!path.endsWith('lib/styles/palette-support.ts') &&
+				/global\.css['"]/.test(readFileSync(path, 'utf8'))
 		);
 		expect(importers.map((path) => path.slice(src.length))).toEqual(['routes/+layout.svelte']);
 		expect(readFileSync(join(src, 'routes/+layout.svelte'), 'utf8')).toContain(

@@ -214,7 +214,7 @@
 	}
 
 	.error {
-		color: #b00020;
+		color: var(--mdt-error);
 	}
 
 	[aria-invalid='true'] {

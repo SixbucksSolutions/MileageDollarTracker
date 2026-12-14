@@ -13,7 +13,7 @@
 	  file and fails below that, so a changed value that breaks one fails the tests.
 	- A colour MUST come from a variable here, never be written into a component. A CSS framework
 	  or preprocessor MUST NOT be added.
-	- Signal yellow MUST NOT be used as text on the light page, where it is 1.9:1. It is kept for
+	- Signal yellow MUST NOT be used as text on the light page, where it is 1.8:1. It is kept for
 	  the header rule, the logo and Behind pace, with navy text on it.
 	- Inter is self-hosted from the one variable Latin file beside this stylesheet, which Vite
 	  bundles under a hashed name. A font service MUST NOT be used.
@@ -68,6 +68,8 @@
 	--mdt-link: #9ec5ff;
 	--mdt-link-visited: #d4b8ff;
 	--mdt-focus: #8ab4f8;
+	/* The focus ring on the header bar or a tab, where --mdt-focus would be too faint. */
+	--mdt-focus-on-navy: #ffffff;
 
 	/* The primary button, with the text on it, and under the pointer. */
 	--mdt-primary: #e6ebf2;
@@ -137,6 +139,7 @@
 	--mdt-link: #1747a6;
 	--mdt-link-visited: #5a2d91;
 	--mdt-focus: #1747a6;
+	--mdt-focus-on-navy: #ffffff;
 
 	--mdt-primary: #0e1f38;
 	--mdt-on-primary: #ffffff;

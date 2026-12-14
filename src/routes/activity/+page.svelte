@@ -168,11 +168,11 @@
 	}
 
 	.action:hover {
-		background: #eee;
+		background: var(--mdt-hover);
 	}
 
 	.action:focus-visible {
-		outline: 3px solid #1a56db;
+		outline: 3px solid var(--mdt-focus);
 		outline-offset: 1px;
 	}
 

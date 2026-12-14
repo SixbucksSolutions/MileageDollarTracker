@@ -524,7 +524,7 @@
 	}
 
 	.error {
-		color: #8b0000;
+		color: var(--mdt-error);
 	}
 
 	/* The status line is read out by a screen reader; the headings show the same counts. */
