@@ -315,13 +315,22 @@ describe('the import', () => {
 		});
 	}
 
+	/**
+	 * A pattern that finds an import of a path ending in `name`: a JavaScript import, with or
+	 * without bindings, a dynamic `import()`, or a CSS `@import`, with or without `url()` and quotes,
+	 * and with or without a query suffix such as `?url` or `?inline` (card #120). Each of these
+	 * would load the file again or give its contents to another module.
+	 */
+	function importPattern(name: string): RegExp {
+		const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+		return new RegExp(
+			`(?:import\\s*\\(?\\s*(?:[^;]*from\\s*)?|@import\\s*(?:url\\(\\s*)?)['"]?[^'"()\\s]*${escaped}(?:\\?[^'")\\s]*)?['"]?\\)?`
+		);
+	}
+
 	/** The source files, outside the specs, that import a path ending in `file`. */
 	function importersOf(file: string): string[] {
-		const name = file.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-		// A JavaScript import, with or without bindings, or a CSS @import, with or without url().
-		const pattern = new RegExp(
-			`(?:import\\s*(?:[^;]*from\\s*)?|@import\\s*(?:url\\()?)['"][^'"]*${name}['"]`
-		);
+		const pattern = importPattern(file);
 		return sources(src)
 			.filter((path) => pattern.test(readFileSync(path, 'utf8')))
 			.map((path) => path.slice(src.length));
@@ -334,13 +343,31 @@ describe('the import', () => {
 		);
 	});
 
-	it('finds an import with bindings, a bare import and a CSS @import, and not a URL', () => {
-		const pattern = /(?:import\s*(?:[^;]*from\s*)?|@import\s*(?:url\()?)['"][^'"]*global\.css['"]/;
-		expect(pattern.test("import styles from './global.css';")).toBe(true);
-		expect(pattern.test("import '../../lib/styles/global.css';")).toBe(true);
-		expect(pattern.test("@import url('./global.css');")).toBe(true);
-		expect(pattern.test("@import './global.css';")).toBe(true);
-		expect(pattern.test("readFileSync(new URL('./global.css', import.meta.url))")).toBe(false);
+	it.each([
+		['an import with bindings', "import styles from './global.css';"],
+		['a bare import', "import '../../lib/styles/global.css';"],
+		['a CSS @import of a quoted url()', "@import url('./global.css');"],
+		['a CSS @import of a string', "@import './global.css';"],
+		['a dynamic import()', "await import('./global.css');"],
+		['a dynamic import() with spaces', 'import ( "#lib/styles/global.css" )'],
+		['a CSS @import of an unquoted url()', '@import url(./global.css);'],
+		['an import with the ?url suffix', "import href from './global.css?url';"],
+		['an import with the ?inline suffix', "import css from './global.css?inline';"],
+		['a dynamic import() with a suffix', "import('./global.css?inline')"]
+	])('finds %s', (_, line) => {
+		expect(importPattern('global.css').test(line)).toBe(true);
+	});
+
+	it('finds a dynamic import() of palette-support, with or without its extension', () => {
+		expect(importPattern('palette-support.ts').test("import('./palette-support.ts')")).toBe(true);
+		expect(importPattern('palette-support').test("import('$lib/styles/palette-support')")).toBe(
+			true
+		);
+	});
+
+	it('does not take a URL built from the path for an import', () => {
+		const line = "readFileSync(new URL('./global.css', import.meta.url))";
+		expect(importPattern('global.css').test(line)).toBe(false);
 	});
 
 	it('keeps palette-support.ts for the specs: no other source file imports it', () => {

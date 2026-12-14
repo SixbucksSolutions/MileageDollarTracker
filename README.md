@@ -671,6 +671,7 @@ version. Run `npm ci` once, then `npm run db:migrate:local` once, then:
 | `npm run e2e` | Runs the phone guard below in WebKit against `npm run dev` |
 | `node scripts/check-shell.js` | Runs the shell check below against `npm run dev`'s pages, with the local database migrated and seeded |
 | `npm run contrast` | Runs the contrast check below in WebKit against `npm run dev`'s pages, with the local database migrated and seeded |
+| `node scripts/measure-page-load.js` | Times `/pace` and `/flights` in WebKit on a phone's connection against the built Worker; see "Page-load speed" below |
 
 CI runs `npm ci`, check, lint, test, the 405 check, the shell check, the phone guard, the contrast
 check and build on every pull request and every push to `main`, then
@@ -1019,7 +1020,10 @@ The app has a dark and a light scheme, dark by default (card #113, epic v1.02).
 
 `src/app-scheme.spec.ts` runs the inline script for each stored value, a throwing `localStorage`
 and a refused browser, and `src/lib/scheme.spec.ts` and
-`src/lib/components/theme-toggle.spec.ts` test the reveal and the toggle. `e2e/schemes.e2e.ts`
+`src/lib/components/theme-toggle.spec.ts` test the reveal and the toggle. `src/lib/scheme.spec.ts`
+also requires the family the reveal waits for, in `PAGE_FONT`, to be the one the global stylesheet's
+`@font-face` declares, because `document.fonts.ready` would wait for the real face whatever
+`PAGE_FONT` named, so no other test would fail on a wrong name (card #120). `e2e/schemes.e2e.ts`
 runs with the phone guard under `npm run e2e`, in WebKit against `npm run dev`. With a stored
 `light`, it requires `data-theme` and `mdt-loading` to be set before the body or any stylesheet is
 in the document, and every frame before the reveal to draw the html element on the light page
@@ -1291,7 +1295,8 @@ both schemes from the palette. Other scoped colours are not checked yet. A new t
 background MUST be added to `TEXT_PAIRS`. The spec first shows that its formula finds a known pair
 below AAA, and that its finder finds each kind of literal. It also fails if any source file under
 `src/` other than a spec and the root layout imports `global.css`, by any path, in a JavaScript
-`import` or a CSS `@import`, and if any source file other than a spec imports
+`import`, a dynamic `import()` or a CSS `@import`, quoted or not, in `url()` or not, and with or
+without a suffix such as `?url` or `?inline`, and if any source file other than a spec imports
 `src/lib/styles/palette-support.ts`, which holds the specs' contrast formula and palette reader.
 
 **Inter** is self-hosted from one file,
@@ -1305,6 +1310,81 @@ served before the Worker's token check, as every built asset is, which is allowe
 no personal data. To update it, run `npm pack @fontsource-variable/inter` in a scratch folder, and
 copy `package/files/inter-latin-wght-normal.woff2` and `package/LICENSE`, as `OFL.txt`, over the two
 files.
+
+### Page-load speed
+
+RFC 2119 keywords; the capitals are load-bearing.
+
+v1.02 SHOULD take every measure that speeds up page load and that a measurement shows helps, and
+MUST NOT keep one that a measurement does not (card #120, from Terry's "do as many tricks as possible
+to speed page load"). A change meant to speed up a page SHOULD be measured before and after with
+[`scripts/measure-page-load.js`](scripts/measure-page-load.js), and its effect recorded here.
+
+**The measurement.** `node scripts/measure-page-load.js`, after `npm run build`,
+`npm run db:migrate:local` and `npm run e2e:seed`, times `/pace` and `/flights` from the start of
+navigation to the html element losing `mdt-loading`, in WebKit at the phone guard's iPhone size,
+cold (an empty cache) and warm (after one visit to the same page). It runs the built Worker under
+`vite preview`, as `npm run preview` does, in workerd with its Access check on: the script gives that
+Worker a fictional team domain and AUD tags, answers its fetch of the signing keys with a key made
+for the run, and sends a token signed with it, so nothing in the build changes. In front of it is a
+stand-in for Cloudflare's edge, on a free port, that speaks HTTP/2 over TLS, compresses text as
+Cloudflare does and throttles to Lighthouse's mobile settings: a 150 ms round trip, 1,638.4 kbit/s
+down and 675 kbit/s up, two round trips more for each new connection's handshakes, and one downlink
+that every answer shares. It cannot slow the processor. A run fails when the page was shown without
+its footer, its main content or Inter, which would mean the 3-second fallback showed it, and when the
+browser used anything but HTTP/2. It prints, for each case, the median, the quartiles and the
+extremes, the requests that reached the edge and their bytes, and when the font and the two API
+reads started. CI does not run it, because its times depend on the machine.
+
+**What it found** (2026-12-14, on the agentspace host). Each variant was built, and the variants
+were measured in turns, 3 visits a case a turn, for 15 visits a case, so that the host's load fell
+on all of them alike. A difference counts only when it is larger than the spread between the
+quartiles.
+
+| Case | Before | Font preloaded | Error node preloaded | Both |
+|---|---|---|---|---|
+| `/pace` cold | 1,385 ms (1,367–1,403) | +83 ms | −135 ms | −88 ms |
+| `/flights` cold | 1,394 ms (1,381–1,400) | +72 ms | −56 ms | −82 ms |
+| `/pace` warm | 393 ms (388–415) | No change | No change | No change |
+| `/flights` warm | 391 ms (383–413) | No change | No change | No change |
+
+The first column is the median, with the quartiles; the others are the median of each turn's
+difference from the build before. A cold visit made 28 requests to `/pace` and 31 to `/flights`, about
+109 KB on the wire, of which Inter is 48 KB. A warm visit made 3: the shell, which the browser
+revalidates, and the two API reads.
+
+- **Kept: a `modulepreload` of the root error page's module** (`scripts/shell-preloads.ts`).
+  SvelteKit's shell already preloads the entry, the root layout, the page and their stylesheets, but
+  its client imports the root error page's module, `nodes[1]`, beside the root layout before it runs
+  any load, and only then asks for it, so both API reads waited one round trip more on every cold
+  visit. The module's name carries the build's hash, so `src/app.html` holds a marker after the
+  scheme script, and the build replaces it in the built Worker's shell with the link, and fails when
+  it cannot. Measured again in turns against the build before, 15 visits a case, it saved a median
+  of 162 ms a turn on `/pace` cold and 51 ms on `/flights` cold, and nothing measurable warm. The
+  final times, on a quiet host, 15 visits a case: `/pace` cold 1,205 ms (1,204–1,210), `/flights`
+  cold 1,319 ms (1,318–1,322), `/pace` warm 381 ms (379–384) and `/flights` warm 382 ms (381–387).
+  `/flights` gains less because the font, which the page waits for, then ends last.
+- **Dropped: a preload of the Inter file.** It started the font at the same time as the app's code,
+  and the 48 KB then took the downlink from the code that every read waits for, so the page came
+  later. With the error node preloaded as well, it moved `/pace` and `/flights` in opposite
+  directions by less than the spread. The browser asks for Inter by itself once the stylesheet has
+  arrived, while the code is still running.
+- **Dropped: starting the API reads from the shell.** WebKit reuses a
+  `<link rel="preload" as="fetch">` for a later `fetch` only through its HTTP cache, and every API
+  answer is `Cache-Control: no-store`, which MUST stay: a WebKit check on 2026-12-14 found two
+  requests for each read whenever the answer was `no-store`, with or without the load's own
+  `accept` header and `redirect: 'manual'`, and one only when the answer could be cached. SvelteKit's
+  `load` takes a response started elsewhere only from the `data-sveltekit-fetched` script elements
+  that server-side rendering writes, which is a private format, so feeding it from an inline script
+  would be a second cache and was not built.
+- **Already in place: long-lived caching.** `@sveltejs/adapter-cloudflare` writes a `_headers` file
+  into the Worker's static assets that sends `Cache-Control: public, immutable, max-age=31536000` for
+  every file under `/_app/immutable/`, Inter included, and `no-cache` for the rest of `/_app/`, and
+  `npm run preview` sends the same. Nothing was added.
+- **Already in place: fewer round trips for the code.** The shell already preloads every module of
+  the page it serves. Bundling the whole app into one file (`bundleStrategy: 'single'`) would put the
+  airport table, which the flight list MUST NOT load (`src/lib/airport-table-loading.spec.ts`), into
+  every page's one file, and was not tried.
 
 ## License
 

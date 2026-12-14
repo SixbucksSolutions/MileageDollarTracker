@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import {
 	applyScheme,
@@ -111,5 +112,36 @@ describe('revealWhenStable', () => {
 		const html = root();
 		await revealWhenStable(html, undefined);
 		expect(html.classes.has(LOADING_CLASS)).toBe(false);
+	});
+});
+
+describe('the font the reveal waits for', () => {
+	/** The family of a CSS font shorthand such as `1em Inter`, without quotes. */
+	function familyOf(shorthand: string): string | undefined {
+		return /^\S+\s+(['"]?)(.+)\1$/.exec(shorthand)?.[2];
+	}
+
+	/** The family that global.css's one @font-face declares, without quotes. */
+	function declaredFamily(): string | undefined {
+		const css = readFileSync(new URL('./styles/global.css', import.meta.url), 'utf8').replace(
+			/\/\*[\s\S]*?\*\//g,
+			''
+		);
+		const face = /@font-face\s*\{([^}]*)\}/.exec(css)?.[1] ?? '';
+		return /font-family:\s*(['"]?)([^;'"]+)\1\s*;/.exec(face)?.[2];
+	}
+
+	// The reveal also waits for `document.fonts.ready`, which waits for the real face whatever
+	// PAGE_FONT names, so a wrong name would fail no other test (card #120).
+	it("is the family that global.css's @font-face declares", () => {
+		expect(declaredFamily()).toBe('Inter');
+		expect(familyOf(PAGE_FONT)).toBe(declaredFamily());
+	});
+
+	it('tells a wrong family from the right one, quoted or not', () => {
+		expect(familyOf('1em "Inter Variable"')).toBe('Inter Variable');
+		expect(familyOf('1em "Inter Variable"')).not.toBe(declaredFamily());
+		expect(familyOf("1em 'Inter'")).toBe('Inter');
+		expect(familyOf('Inter')).toBeUndefined();
 	});
 });
