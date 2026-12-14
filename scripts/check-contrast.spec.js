@@ -30,7 +30,8 @@ import {
 	parseColor,
 	shortText
 } from './check-contrast.js';
-import { PATHS } from './page-paths.js';
+import { readFileSync } from 'node:fs';
+import { PATHS, SEED_YEAR_FILE, seededAddress } from './page-paths.js';
 
 describe('the verdict on a colour pair', () => {
 	it('fails #ffffff on #2e7d32, at 5.13:1 against the 7:1 that AAA needs', () => {
@@ -150,6 +151,34 @@ describe('the pages it visits', () => {
 			'/flights'
 		]);
 		expect(TARGETS[TARGETS.length - 1].openDialog).toBe(true);
+	});
+
+	it('opens /years at the seed year, and every other page as it is (card #128)', () => {
+		const year = () => 2026;
+		expect(PATHS.map((path) => seededAddress(path, year))).toEqual(
+			PATHS.map((path) => (path === '/years' ? '/years?year=2026' : path))
+		);
+		// The year is read for /years alone, so the other pages need no seed year file.
+		const never = () => {
+			throw new Error('read');
+		};
+		for (const path of PATHS.filter((each) => each !== '/years')) {
+			expect(seededAddress(path, never)).toBe(path);
+		}
+		expect(() => seededAddress('/years', never)).toThrow('read');
+		expect(readFileSync(new URL('./check-contrast.js', import.meta.url), 'utf8')).toContain(
+			'page.goto(`${origin}${seededAddress(target.path)}`)'
+		);
+		expect(readFileSync(new URL('./check-shell.js', import.meta.url), 'utf8')).toContain(
+			'PATHS.map((each) => seededAddress(each))'
+		);
+	});
+
+	it('reads the seed year from the file that the seed script writes', () => {
+		const seeder = readFileSync(new URL('./db-seed-e2e.js', import.meta.url), 'utf8');
+		const written = /new URL\('([^']+)', import\.meta\.url\);\s*mkdirSync/.exec(seeder)?.[1];
+		expect(written).toBeDefined();
+		expect(SEED_YEAR_FILE.href).toBe(new URL(written ?? '', import.meta.url).href);
 	});
 
 	it('knows the heading of every page it visits', () => {

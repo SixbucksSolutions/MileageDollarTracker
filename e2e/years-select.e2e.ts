@@ -3,29 +3,69 @@
 // RFC 2119 keywords; the capitals are load-bearing.
 //
 // - It runs with the phone guard under `npm run e2e`, against `npm run dev` with the local database
-//   migrated and seeded with the fictional rows of `e2e/seed.sql`, and reads no secret. Its years
-//   are those of the thresholds file and the seed's year, so it does not fix them: it reads today
-//   from the page's own line `Booked: flights dated after YYYY-MM-DD, which is today in UTC.`, and
-//   the years from the select. Each test that chooses a year requires at least two, so that a
-//   choice can change the year shown.
+//   migrated and seeded with the fictional rows of `e2e/seed.sql`, and reads no secret.
+// - No test MAY depend on today's date (architect, 2026-12-14). The year shown first depends on
+//   today, so the tests of it serve fictional reports, on a fixed today far in the future, in place
+//   of the years API's answer, as `e2e/pace-rows.e2e.ts` does. Every other test opens `/years` at a
+//   year it names: the two oldest years of the thresholds file, which `/years` always lists, or the
+//   seed's year, read by `seededAddress` of scripts/page-paths.js.
 // - The year shown first MUST be the year of today when the page has it, and otherwise the newest.
-//   A choice MUST show the chosen year's section, keep it in the address as `?year=`, leave the
+//   A `?year=` the page lacks MUST show that year, with no error.
+// - A choice MUST show the chosen year's section, keep it in the address as `?year=`, leave the
 //   focus on the select, and tell a screen reader the new heading through the page's polite live
 //   region. It MUST NOT reload the page, which a mark left on `window` would not survive, and MUST
 //   NOT read the API, which the test counts by every request whose path starts `/api/`.
 // - A reload and a return by the back button MUST show the chosen year, and the back button MUST
-//   leave the page rather than step back through the years chosen. A `?year=` the page lacks MUST
-//   show the year it would show first, with no error.
+//   leave the page rather than step back through the years chosen.
 // - The select MUST be at least 44 CSS pixels tall, and its border MUST be at least 3:1 against the
 //   page (WCAG 1.4.11), in both schemes. The page MUST NOT scroll sideways at 320, 402 or 1280.
 // - Each test waits for the footer's `Latest backup:` line and for the page to be settled, as
 //   `e2e/phone.e2e.ts` does, and a warm-up first builds the page's modules, as it does too.
 import { expect, test, type Page, type Request } from '@playwright/test';
+import { seededAddress } from '../scripts/page-paths.js';
+import { QUALIFICATION_YEARS, validateQualificationYears } from '../src/lib/qualification-years.ts';
 import { pageIsSettled, SCHEME_KEY, SETTLED_NAMES, type Scheme } from '../src/lib/scheme.ts';
+import { yearReportJson } from '../src/lib/server/years.ts';
+import { yearReport } from '../src/lib/year-standing.ts';
 
 const FOOTER_LINE = /^Latest backup:/;
 
-const TODAY_LINE = /Booked: flights dated after (\d{4})-\d{2}-\d{2}, which is today in UTC\./;
+// The two oldest years of the thresholds file, which `/years` lists whatever the date.
+const [OLDER, NEWER] = QUALIFICATION_YEARS.slice(0, 2).map((entry) => entry.activityYear);
+
+// Fictional thresholds and reports for the tests of the year shown first, on a fixed today.
+const TODAY = '2101-06-15';
+const fictional = validateQualificationYears({
+	years: [2099, 2101, 2103].map((activityYear) => ({
+		activityYear,
+		statusYear: activityYear + 1,
+		source: 'https://example.com/fictional-thresholds',
+		checked: '2099-01-01',
+		tiers: {
+			silver: { pqp: 6000, unitedFlights: 4 },
+			gold: { pqp: 12000, unitedFlights: 4 }
+		}
+	}))
+});
+if (!fictional.ok) throw new Error(fictional.errors.join('\n'));
+
+/** A fictional year's report on `TODAY`, with one made-up flight. */
+function report(year: number) {
+	const entry = fictional.ok ? fictional.years.find((each) => each.activityYear === year) : null;
+	return yearReport(
+		year,
+		[{ departureDate: `${year}-01-05`, pqp: 100, pqf: true }],
+		[],
+		entry ?? null,
+		TODAY
+	);
+}
+
+/** Serves fictional years, newest first as the API lists them, in place of the years API's answer. */
+async function serve(page: Page, years: number[]): Promise<void> {
+	const body = [...years].sort((a, b) => b - a).map((year) => yearReportJson(report(year)));
+	await page.route('**/api/*/years', (route) => route.fulfill({ json: body }));
+}
 
 const SCHEMES: readonly Scheme[] = ['dark', 'light'];
 
@@ -51,21 +91,6 @@ async function options(page: Page): Promise<{ year: number; label: string }[]> {
 	);
 }
 
-/** The year that the page's line about today names. */
-async function todayYear(page: Page): Promise<number> {
-	const line = await page.getByText(TODAY_LINE).textContent();
-	const match = TODAY_LINE.exec(line ?? '');
-	if (!match) throw new Error('The page does not say which day is today.');
-	return Number(match[1]);
-}
-
-/** The year the page MUST show first: today's year when it has it, else the newest. */
-async function defaultYear(page: Page): Promise<number> {
-	const years = (await options(page)).map((option) => option.year);
-	const today = await todayYear(page);
-	return years.includes(today) ? today : Math.max(...years);
-}
-
 /** Requires the page to show `year`'s section alone, under its heading, with it selected. */
 async function expectShown(page: Page, year: number): Promise<void> {
 	await expect(
@@ -86,14 +111,6 @@ function countApiReads(page: Page): { count: () => number } {
 		if (new URL(request.url()).pathname.startsWith('/api/')) reads += 1;
 	});
 	return { count: () => reads };
-}
-
-/** A year the page has that is not `year`: the oldest, or the newest when `year` is the oldest. */
-async function another(page: Page, year: number): Promise<number> {
-	const years = (await options(page)).map((option) => option.year);
-	expect(years.length, 'The page has one year only, so no choice can change it').toBeGreaterThan(1);
-	const oldest = Math.min(...years);
-	return oldest === year ? Math.max(...years) : oldest;
 }
 
 /** The WCAG contrast ratio of two `rgb(...)` colours. */
@@ -118,39 +135,54 @@ test.beforeAll(async ({ browser }) => {
 	await page.close();
 });
 
-test('shows the year of today first, or the newest, with no ?year= in the address', async ({
+test('shows the year of today first, though a newer one exists, with no ?year= in the address', async ({
 	page
 }) => {
+	await serve(page, [2099, 2101, 2103]);
 	await open(page, '/years');
-	const years = (await options(page)).map((option) => option.year);
-	expect(years, 'The options are not newest first').toEqual([...years].sort((a, b) => b - a));
-	await expectShown(page, await defaultYear(page));
+	expect((await options(page)).map((option) => option.year)).toEqual([2103, 2101, 2099]);
+	await expectShown(page, 2101);
 	expect(new URL(page.url()).search).toBe('');
 	await expect(page.getByRole('status')).toHaveText('');
+});
+
+test('shows the newest year first when it does not have the year of today', async ({ page }) => {
+	await serve(page, [2099, 2103]);
+	await open(page, '/years');
+	await expectShown(page, 2103);
+});
+
+test('a ?year= the page lacks shows the year it would show first, with no error', async ({
+	page
+}) => {
+	await serve(page, [2099, 2101, 2103]);
+	for (const value of ['1999', '2102', 'abc', '']) {
+		await open(page, `/years?year=${value}`);
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Years');
+		await expectShown(page, 2101);
+	}
 });
 
 test('a choice shows that year, keeps it in the address, and leaves the focus on the select', async ({
 	page
 }) => {
-	await open(page, '/years');
-	const chosen = await another(page, await defaultYear(page));
+	await open(page, `/years?year=${OLDER}`);
+	await expectShown(page, OLDER);
 	const select = page.getByLabel('Year');
 	await select.focus();
-	await select.selectOption(String(chosen));
-	await expectShown(page, chosen);
-	await expect(page).toHaveURL(new RegExp(`/years\\?year=${chosen}$`));
+	await select.selectOption(String(NEWER));
+	await expectShown(page, NEWER);
+	await expect(page).toHaveURL(new RegExp(`/years\\?year=${NEWER}$`));
 	await expect(select).toBeFocused();
 });
 
 test('a choice neither reloads the page nor reads the API', async ({ page }) => {
-	await open(page, '/years');
+	await open(page, `/years?year=${OLDER}`);
 	await page.evaluate(() => {
 		(window as unknown as { yearsMark: boolean }).yearsMark = true;
 	});
 	const reads = countApiReads(page);
-	const first = await defaultYear(page);
-	const chosen = await another(page, first);
-	for (const year of [chosen, first, chosen]) {
+	for (const year of [NEWER, OLDER, NEWER]) {
 		await page.getByLabel('Year').selectOption(String(year));
 		await expectShown(page, year);
 	}
@@ -164,27 +196,25 @@ test('a choice neither reloads the page nor reads the API', async ({ page }) => 
 });
 
 test('a choice is announced: the live region says the new year’s heading', async ({ page }) => {
-	await open(page, '/years');
+	await open(page, `/years?year=${OLDER}`);
 	const status = page.getByRole('status');
 	await expect(status).toHaveText('');
 	await expect(status).toHaveAttribute('class', /visually-hidden/);
-	const chosen = await another(page, await defaultYear(page));
-	await page.getByLabel('Year').selectOption(String(chosen));
-	await expectShown(page, chosen);
-	const heading = (await page.locator(`#year-${chosen}`).textContent()) ?? '';
-	expect(heading).toContain(String(chosen));
+	await page.getByLabel('Year').selectOption(String(NEWER));
+	await expectShown(page, NEWER);
+	const heading = (await page.locator(`#year-${NEWER}`).textContent()) ?? '';
+	expect(heading).toContain(String(NEWER));
 	await expect(status).toHaveText(heading);
 });
 
 test('?year= keeps the year on a reload', async ({ page }) => {
-	await open(page, '/years');
-	const chosen = await another(page, await defaultYear(page));
-	await page.getByLabel('Year').selectOption(String(chosen));
-	await expect(page).toHaveURL(new RegExp(`\\?year=${chosen}$`));
+	await open(page, `/years?year=${OLDER}`);
+	await page.getByLabel('Year').selectOption(String(NEWER));
+	await expect(page).toHaveURL(new RegExp(`\\?year=${NEWER}$`));
 	await page.reload();
 	await settle(page);
-	await expectShown(page, chosen);
-	await expect(page).toHaveURL(new RegExp(`\\?year=${chosen}$`));
+	await expectShown(page, NEWER);
+	await expect(page).toHaveURL(new RegExp(`\\?year=${NEWER}$`));
 });
 
 test('the back button leaves the page, and a return to it keeps the year chosen', async ({
@@ -194,9 +224,7 @@ test('the back button leaves the page, and a return to it keeps the year chosen'
 	await page.getByRole('link', { name: 'Years' }).click();
 	await expect(page).toHaveURL(/\/years$/);
 	await settle(page);
-	const first = await defaultYear(page);
-	const chosen = await another(page, first);
-	for (const year of [chosen, first, chosen]) {
+	for (const year of [OLDER, NEWER, OLDER]) {
 		await page.getByLabel('Year').selectOption(String(year));
 		await expectShown(page, year);
 	}
@@ -208,24 +236,14 @@ test('the back button leaves the page, and a return to it keeps the year chosen'
 
 	// Forward, and back from another page, both return to the year chosen.
 	await page.goForward();
-	await expect(page).toHaveURL(new RegExp(`/years\\?year=${chosen}$`));
-	await expectShown(page, chosen);
+	await expect(page).toHaveURL(new RegExp(`/years\\?year=${OLDER}$`));
+	await expectShown(page, OLDER);
 	await page.getByRole('link', { name: 'Flights' }).click();
 	await expect(page).toHaveURL(/\/flights$/);
 	await expect(page.getByRole('heading', { level: 1 })).toHaveText('Flights');
 	await page.goBack();
-	await expect(page).toHaveURL(new RegExp(`/years\\?year=${chosen}$`));
-	await expectShown(page, chosen);
-});
-
-test('a ?year= the page lacks shows the year it would show first, with no error', async ({
-	page
-}) => {
-	for (const value of ['1999', 'abc', '']) {
-		await open(page, `/years?year=${value}`);
-		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Years');
-		await expectShown(page, await defaultYear(page));
-	}
+	await expect(page).toHaveURL(new RegExp(`/years\\?year=${OLDER}$`));
+	await expectShown(page, OLDER);
 });
 
 for (const scheme of SCHEMES) {
@@ -240,7 +258,8 @@ for (const scheme of SCHEMES) {
 		);
 		for (const width of [320, 402, 1280]) {
 			await page.setViewportSize({ width, height: 874 });
-			await open(page, '/years');
+			// The seed's year, whose lines are the longest the seed gives.
+			await open(page, seededAddress('/years'));
 			await expect(page.locator('html')).toHaveAttribute('data-theme', scheme);
 			const measured = await page.getByLabel('Year').evaluate((select) => {
 				const style = getComputedStyle(select);

@@ -17,7 +17,7 @@
 import { createServer } from 'vite';
 import { API_VERSION } from '../src/lib/api.ts';
 import { judgeShell } from './shell-verdict.js';
-import { ACTIVITY_ID, FLIGHT_ID, PATHS } from './page-paths.js';
+import { ACTIVITY_ID, FLIGHT_ID, PATHS, seededAddress } from './page-paths.js';
 
 const API = `/api/${API_VERSION}`;
 
@@ -43,7 +43,8 @@ try {
 		}
 	}
 
-	for (const path of PATHS) {
+	// `/years` is fetched at the seeded year, as the other checks open it (scripts/page-paths.js).
+	for (const path of PATHS.map((each) => seededAddress(each))) {
 		const response = await fetch(`${origin}${path}`, {
 			headers: { accept: 'text/html' },
 			redirect: 'manual'

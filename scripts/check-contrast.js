@@ -6,7 +6,7 @@
 //
 // It starts Vite's dev server on a free port, which needs no Access token, and opens in WebKit every
 // page in `PATHS` of scripts/page-paths.js, a missing flight's 404 page and `/flights` with its
-// delete dialog open. Each is checked in both schemes, set by `data-theme` on the html element (and
+// delete dialog open, with `/years` at the seed's year. Each is checked in both schemes, set by `data-theme` on the html element (and
 // by the stored choice `mdt-theme`), at the phone's 402 by 874 and at 1280 by 800, once the page is
 // stable: the footer's `Latest backup:` line is visible, no `mdt-loading` class remains, the body's
 // fade has ended and it is opaque (`pageIsSettled` in src/lib/scheme.ts, card #123), the network
@@ -53,7 +53,7 @@ import { createServer } from 'vite';
 import { webkit } from '@playwright/test';
 import { API_VERSION } from '../src/lib/api.ts';
 import { SETTLED_NAMES, pageIsSettled } from '../src/lib/scheme.ts';
-import { ACTIVITY_ID, FLIGHT_ID, PATHS } from './page-paths.js';
+import { ACTIVITY_ID, FLIGHT_ID, PATHS, seededAddress } from './page-paths.js';
 
 /** @typedef {{ r: number, g: number, b: number, a: number }} Rgba */
 /** @typedef {{ text: string, ratio: number, need: number, fg: string, bg: string }} Judged */
@@ -1281,7 +1281,8 @@ export function judgeRun(target, { results, modal, headings }) {
  */
 async function openStable(context, origin, target, scheme) {
 	const page = await context.newPage();
-	const response = await page.goto(`${origin}${target.path}`);
+	// `/years` is opened at the seeded year, whichever year it shows first (scripts/page-paths.js).
+	const response = await page.goto(`${origin}${seededAddress(target.path)}`);
 	if (response?.status() !== 200) {
 		throw new Error(`${target.label} answered ${response?.status()}.`);
 	}
