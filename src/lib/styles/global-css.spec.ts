@@ -330,15 +330,17 @@ describe('the import', () => {
 	}
 
 	/**
-	 * `code` without its comments: block, line and HTML comments. A comment only opens after the
-	 * start of a line, white space or punctuation that ends code, so that a URL or a glob such as
-	 * `'./**\/*.css'` inside a string is kept. A prose comment that names a file is not an import.
+	 * `code` without its comments: block, line and HTML comments. It reads quoted strings on one
+	 * line first and keeps them whole, so that a comment opener inside a string, such as `' /*'`
+	 * or `'<!--'`, opens no comment and a URL or a glob such as `'./**\/*.css'` is kept. A block or
+	 * line comment also only opens after the start of a line, white space or punctuation that ends
+	 * code. A prose comment that names a file is not an import.
 	 */
 	function withoutCodeComments(code: string): string {
-		return code
-			.replace(/<!--[\s\S]*?-->/g, '')
-			.replace(/(^|[\s;,{}()[\]])\/\*[\s\S]*?\*\//g, '$1')
-			.replace(/(^|[\s;,{}()[\]])\/\/.*$/gm, '$1');
+		return code.replace(
+			/(['"`])(?:\\.|(?!\1)[^\\\n])*\1|<!--[\s\S]*?-->|(^|[\s;,{}()[\]])(?:\/\*[\s\S]*?\*\/|\/\/.*$)/gm,
+			(match: string, quote?: string, lead?: string) => (quote !== undefined ? match : (lead ?? ''))
+		);
 	}
 
 	/** The patterns that each `import.meta.glob` call in `code` names, its exclusions included. */
@@ -424,6 +426,14 @@ describe('the import', () => {
 		['an HTML comment', '<!-- @import url(./global.css) is not used here. -->']
 	])('does not take %s for an import', (_, line) => {
 		expect(importPattern('global.css').test(withoutCodeComments(line))).toBe(false);
+	});
+
+	it.each([
+		['a block comment opener', "const a = ' /*'; import './global.css'; const b = '*/';"],
+		['an HTML comment opener', 'const a = "<!--"; import \'./global.css\'; const b = "-->";'],
+		['a line comment opener', "const a = ' //'; import './global.css';"]
+	])('keeps an import after %s inside a string', (_, code) => {
+		expect(importPattern('global.css').test(withoutCodeComments(code))).toBe(true);
 	});
 
 	it('keeps code after a URL or a glob in a string when it leaves comments out', () => {

@@ -9,7 +9,8 @@
 // fails the build when it cannot. This check runs the built Worker as `npm run preview` does, in
 // workerd with its Access check on, and asks it for every page in scripts/page-paths.js, an unknown
 // route, which MUST answer 404, and a flight that does not exist. Each shell MUST carry the link
-// exactly once, and its href MUST answer 200 with a JavaScript type (scripts/shell-preload-verdict.js).
+// exactly once, outside any comment, script or style, and its href MUST answer 200 with a
+// JavaScript type (scripts/shell-preload-verdict.js).
 // The expected module is read from SvelteKit's record of the built error node.
 //
 // - It sends a fictional Access token from scripts/fictional-access-preview.js, reads no secret,
@@ -19,7 +20,7 @@
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PATHS } from './page-paths.js';
-import { judgeModule, judgeShell } from './shell-preload-verdict.js';
+import { judgeModule, judgeShell, times } from './shell-preload-verdict.js';
 import { DEFAULT_CONFIG, errorNodeModule, errorNodeRecord } from './shell-preloads.ts';
 import { WORKER_DIR } from './scheduled-adapter.ts';
 // It MUST come before anything that imports Vite, so that its hook sees the plugin's import.
@@ -58,7 +59,7 @@ try {
 			html: await answer.text(),
 			expected
 		});
-		console.log(`${target.path}: ${answer.status}, error node preloaded ${verdict.count} times.`);
+		console.log(`${target.path}: ${answer.status}, error node preloaded ${times(verdict.count)}.`);
 		reasons.push(...verdict.reasons);
 		for (const href of verdict.rootHrefs) rootHrefs.add(href);
 	}

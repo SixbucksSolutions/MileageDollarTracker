@@ -1343,7 +1343,8 @@ browser used anything but HTTP/2. It prints, for each case, the median, the quar
 extremes, the requests that reached the edge and their bytes, and when the font and the two API
 reads started. CI does not run it, because its times depend on the machine.
 
-**What it found** (2026-12-14, on the agentspace host). Each variant was built, and the variants
+**What it found** (2026-12-14, on the agentspace host, on `main` at 0382f8a, after S02 and before the
+other v1.02 stories). Each variant was built, and the variants
 were measured in turns, 3 visits a case a turn, for 15 visits a case, so that the host's load fell
 on all of them alike. A difference counts only when it is larger than the spread between the
 quartiles.
@@ -1366,16 +1367,20 @@ revalidates, and the two API reads.
   any load, and only then asks for it, so both API reads waited one round trip more on every cold
   visit. The module's name carries the build's hash, so `src/app.html` holds a marker after the
   scheme script, and the build replaces it in the built Worker's shell with the link. The build
-  fails when it cannot: when the marker is missing or appears more than once, when SvelteKit's record
+  fails when it cannot: when the marker is missing or appears more than once, when it sits inside
+  an HTML comment or a `<script>` or `<style>` element left open before it, when SvelteKit's record
   of the error node does not start with node 1's own module, when that file was not built, or when
-  SvelteKit's `paths.base` or `paths.assets` is set, because the link's href is from the site root. CI's
-  `node scripts/check-built-shell-preload.js` then asks the built Worker for every page's shell, an
-  unknown route's and a missing flight's, and requires the link once in each and a JavaScript answer
-  from its href. Measured again in turns against the build before, 15 visits a case, it saved a median
-  of 162 ms a turn on `/pace` cold and 51 ms on `/flights` cold, and nothing measurable warm. The
-  final times, on a quiet host, 15 visits a case: `/pace` cold 1,205 ms (1,204–1,210), `/flights`
-  cold 1,319 ms (1,318–1,322), `/pace` warm 381 ms (379–384) and `/flights` warm 382 ms (381–387).
-  `/flights` gains less because the font, which the page waits for, then ends last.
+  SvelteKit's `paths.base` or `paths.assets` is set, because the link's href is from the site root.
+  CI's `node scripts/check-built-shell-preload.js` then asks the built Worker for every page's
+  shell, an unknown route's and a missing flight's, and requires the link once in each, outside any
+  comment, script or style, and a JavaScript answer from its href. Measured again in turns against
+  the build before, 15 visits a case, it saved a median of 162 ms a turn on `/pace` cold and 51 ms
+  on `/flights` cold, and nothing measurable warm. `/flights` gains less because the font, which
+  the page waits for, then ends last. The final times, on the same base of 0382f8a and a quiet
+  host, 15 visits a case: `/pace` cold 1,205 ms (1,204–1,210), `/flights` cold 1,319 ms
+  (1,318–1,322), `/pace` warm 381 ms (379–384) and `/flights` warm 382 ms (381–387). The later
+  v1.02 stories added weight to the pages: PR #91's review measured `/pace` cold at about 1,460 ms
+  on `main` later the same day, after they had merged.
 - **Dropped: a preload of the Inter file.** It started the font at the same time as the app's code,
   and the 48 KB then took the downlink from the code that every read waits for, so the page came
   later. With the error node preloaded as well, it made `/pace` cold 47 ms slower than the error

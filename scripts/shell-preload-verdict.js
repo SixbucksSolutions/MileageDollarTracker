@@ -7,11 +7,41 @@
 // - Every page's shell, the unknown route's 404 included, MUST carry exactly one `modulepreload`
 //   link that resolves to the error node's module, `expected`, which the check reads from
 //   SvelteKit's record of the built error node.
+// - A link inside an HTML comment, or in the text of a `<script>` or `<style>` element, MUST count
+//   as absent, because the browser does not load it. A comment or element left open runs to the
+//   end of the page, as it does in the browser.
 // - A shell MUST NOT carry a `modulepreload` link with an href from the site root that resolves to
 //   anything else, because SvelteKit's own links are relative and so such a link is a wrong copy of
 //   the build's.
 // - Each href the shells preload from the site root MUST answer 200 with a JavaScript type.
 // - A reason names the path and what was wrong, and never any other text of the page.
+
+/**
+ * Splits `html` into what the browser reads as markup and what it does not: HTML comments and the
+ * text of `<script>` and `<style>` elements. `visible` is the markup alone, and `open` names the
+ * comment or element still open at the end of `html`, or is `null`.
+ *
+ * @param {string} html
+ * @returns {{ visible: string, open: 'comment' | 'script' | 'style' | null }}
+ */
+export function scanHidden(html) {
+	let visible = '';
+	let at = 0;
+	for (;;) {
+		const rest = html.slice(at);
+		const opener = /<!--|<(script|style)\b[^>]*>/i.exec(rest);
+		if (opener === null) return { visible: visible + rest, open: null };
+		visible += rest.slice(0, opener.index);
+		const element = opener[1]?.toLowerCase();
+		const start = at + opener.index + opener[0].length;
+		const closer = element === undefined ? /-->/ : new RegExp(`</${element}\\s*>`, 'i');
+		const close = closer.exec(html.slice(start));
+		if (close === null) {
+			return { visible, open: element === 'script' || element === 'style' ? element : 'comment' };
+		}
+		at = start + close.index + close[0].length;
+	}
+}
 
 /** The `href` of every `<link>` in `html` whose `rel` is `modulepreload`. */
 function modulepreloadHrefs(/** @type {string} */ html) {
@@ -23,6 +53,11 @@ function modulepreloadHrefs(/** @type {string} */ html) {
 		if (rel?.toLowerCase() === 'modulepreload' && href !== undefined) hrefs.push(href);
 	}
 	return hrefs;
+}
+
+/** `once`, or the number of times. */
+export function times(/** @type {number} */ count) {
+	return count === 1 ? 'once' : `${count} times`;
 }
 
 /**
@@ -41,14 +76,17 @@ export function judgeShell({ path, status, expectedStatus, html, expected }) {
 		reasons.push(`${path} answered ${status}, not ${expectedStatus}.`);
 	}
 	const page = new URL(path, 'https://app.example.test');
-	const hrefs = modulepreloadHrefs(html);
-	const count = hrefs.filter((href) => new URL(href, page).pathname === expected).length;
+	const isExpected = (/** @type {string} */ href) => new URL(href, page).pathname === expected;
+	const hrefs = modulepreloadHrefs(scanHidden(html).visible);
+	const count = hrefs.filter(isExpected).length;
 	if (count !== 1) {
-		reasons.push(`${path} preloads the error node's module ${count} times, not once.`);
+		const hidden = modulepreloadHrefs(html).filter(isExpected).length - count;
+		const where = hidden > 0 ? `, and ${times(hidden)} where the browser does not load it` : '';
+		reasons.push(`${path} preloads the error node's module ${times(count)}${where}, not once.`);
 	}
 	const rootHrefs = hrefs.filter((href) => href.startsWith('/') && !href.startsWith('//'));
 	for (const href of rootHrefs) {
-		if (new URL(href, page).pathname !== expected) {
+		if (!isExpected(href)) {
 			reasons.push(`${path} preloads ${href}, which is not the error node's module.`);
 		}
 	}

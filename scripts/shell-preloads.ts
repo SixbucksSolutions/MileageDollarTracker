@@ -23,6 +23,11 @@
 //      page while SvelteKit's own links are relative to each page. So SvelteKit's `paths.base` and
 //      `paths.assets` MUST stay empty, or the build fails.
 //   3. The marker MUST appear exactly once in the bundle's server code, or the build fails.
+//   4. The marker MUST NOT sit inside an HTML comment, or a `<script>` or `<style>` element, that is
+//      still open before it in the built shell, or the build fails, because the browser would not
+//      load the link. Comments do not nest, so an unclosed comment above the marker closes at the
+//      marker under `npm run dev` and works there, while in the build it hides the link and the
+//      whole of SvelteKit's head.
 //
 // Under `npm run dev` the marker stays an HTML comment and nothing is preloaded. The link names a
 // built file and carries no personal data. A failure fails the build and removes the Worker's
@@ -34,6 +39,7 @@ import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { Adapter } from '@sveltejs/kit';
 import { WORKER_DIR } from './scheduled-adapter.ts';
+import { scanHidden } from './shell-preload-verdict.js';
 
 /** The comment in src/app.html that the built shell's preload link replaces. */
 export const SHELL_PRELOADS_MARKER = '<!-- mdt-shell-preloads -->';
@@ -98,9 +104,68 @@ export function insertPreloads(code: string, links: string): string {
 			`The shell's preload marker appears ${parts.length - 1} times in the built server code, not once.`
 		);
 	}
+	const { open } = scanHidden(shellBeforeMarker(code));
+	if (open !== null) {
+		const where = open === 'comment' ? 'an HTML comment' : `a <${open}> element`;
+		throw new Error(
+			`The shell's preload marker sits inside ${where} left open before it, so the browser would not load the link.`
+		);
+	}
 	// The links are escaped as the inside of a double-quoted string literal, which is how the
 	// built code holds the shell.
 	return parts.join(JSON.stringify(links).slice(1, -1));
+}
+
+/** Where SvelteKit's built code starts the shell: `app: ({ head, body, ... }) => "`. */
+const APP_TEMPLATE = /\bapp:\s*\(\{[^}]*\}\)\s*=>\s*"/g;
+
+/** The text of a JavaScript string literal's body, with its escapes read. */
+function decodeLiteral(body: string): string {
+	const simple: Record<string, string> = { n: '\n', t: '\t', r: '\r', b: '\b', f: '\f', v: '\v' };
+	return body.replace(
+		/\\(u\{[0-9a-fA-F]+\}|u[0-9a-fA-F]{4}|x[0-9a-fA-F]{2}|0(?![0-9])|\r\n|[\s\S])/g,
+		(_, escape: string) => {
+			if (escape.startsWith('u{')) return String.fromCodePoint(parseInt(escape.slice(2, -1), 16));
+			if (/^(u....|x..)$/.test(escape)) return String.fromCharCode(parseInt(escape.slice(1), 16));
+			if (escape === '0') return '\0';
+			// A backslash before a line break continues the literal on the next line.
+			if (/^(\r\n|[\n\r\u2028\u2029])$/.test(escape)) return '';
+			return simple[escape] ?? escape;
+		}
+	);
+}
+
+/**
+ * The built shell's HTML from its start to the marker, read from the built code, where the shell
+ * is double-quoted string literals joined with SvelteKit's placeholders, such as `" + head + "`.
+ * The placeholders are left out. It throws when the code does not hold one shell before the
+ * marker, or when anything but literals and placeholders comes between the shell's start and the
+ * marker.
+ */
+export function shellBeforeMarker(code: string): string {
+	const before = code.slice(0, code.indexOf(SHELL_PRELOADS_MARKER));
+	const starts = [...before.matchAll(APP_TEMPLATE)];
+	if (starts.length !== 1) {
+		throw new Error(
+			`The built server code holds ${starts.length} app shells before the preload marker, not one.`
+		);
+	}
+	const expression = `${before.slice(starts[0].index + starts[0][0].length - 1)}"`;
+	const literal = /"((?:[^"\\]|\\[\s\S])*)"/g;
+	let shell = '';
+	let end = 0;
+	for (const match of expression.matchAll(literal)) {
+		const between = expression.slice(end, match.index);
+		if (end > 0 ? !/^\s*\+\s*[A-Za-z_$][\w$]*\s*\+\s*$/.test(between) : between !== '') {
+			throw new Error('The built shell before the preload marker could not be read.');
+		}
+		shell += decodeLiteral(match[1]);
+		end = match.index + match[0].length;
+	}
+	if (end !== expression.length) {
+		throw new Error('The built shell before the preload marker could not be read.');
+	}
+	return shell;
 }
 
 /** Every `.js` file under `dir`, recursively. */
