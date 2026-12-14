@@ -248,7 +248,7 @@ describe('routeClicksDuring (card #127)', () => {
 		};
 		const { fake, end } = transition();
 		const activate = vi.fn();
-		routeClicksDuring(fake, events as unknown as Window, () => box, activate);
+		routeClicksDuring(fake, events, () => box, activate);
 		return { listeners, click, end, activate };
 	}
 

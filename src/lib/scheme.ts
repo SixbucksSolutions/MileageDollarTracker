@@ -203,8 +203,11 @@ export function schemeCrossFade(
 	};
 }
 
-/** The part of the window that `routeClicksDuring` uses. */
-export type ClickEvents = Pick<Window, 'addEventListener' | 'removeEventListener'>;
+/** The part of the window that `routeClicksDuring` uses: its click listeners in the capture phase. */
+export interface ClickEvents {
+	addEventListener(type: 'click', listener: (event: Event) => void, capture: true): void;
+	removeEventListener(type: 'click', listener: (event: Event) => void, capture: true): void;
+}
 
 /** A box in the viewport's coordinates, such as `getBoundingClientRect` gives. */
 export type Box = Pick<DOMRect, 'left' | 'right' | 'top' | 'bottom'>;
