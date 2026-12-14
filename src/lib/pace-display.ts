@@ -200,7 +200,7 @@ export interface FlightRow {
 
 function flightRow(
 	label: string,
-	flights: PaceTier['unitedFlights'],
+	flights: FlightsTier['unitedFlights'],
 	tier: TierId | null
 ): FlightRow {
 	const required = Math.max(0, flights.required);
@@ -215,13 +215,16 @@ function flightRow(
 	};
 }
 
-/**
- * The United-operated flights as rows of checks: one row, `United-operated flights`, when every
- * tier has the same minimum and the same count, and a row for each tier otherwise, `United-operated
- * flights, Silver`, so that tiers with different minimums are never merged.
- */
-export function flightRows(pace: YearPace): FlightRow[] {
-	const [first, ...rest] = pace.tiers;
+/** What a row of checks reads of a tier: which tier, its name, and its flights' count and minimum. */
+export interface FlightsTier {
+	tier: TierId;
+	name: string;
+	unitedFlights: { count: number; required: number };
+}
+
+/** The rows of checks for the tiers given; `flightRows` and `reportFlightRows` both use it. */
+function tierFlightRows(tiers: readonly FlightsTier[]): FlightRow[] {
+	const [first, ...rest] = tiers;
 	if (first === undefined) return [];
 	const same = rest.every(
 		(tier) =>
@@ -229,8 +232,36 @@ export function flightRows(pace: YearPace): FlightRow[] {
 			tier.unitedFlights.required === first.unitedFlights.required
 	);
 	if (same) return [flightRow(FLIGHTS_LABEL, first.unitedFlights, null)];
-	return pace.tiers.map((tier) =>
+	return tiers.map((tier) =>
 		flightRow(`${FLIGHTS_LABEL}, ${tier.name}`, tier.unitedFlights, tier.tier)
+	);
+}
+
+/**
+ * The United-operated flights as rows of checks: one row, `United-operated flights`, when every
+ * tier has the same minimum and the same count, and a row for each tier otherwise, `United-operated
+ * flights, Silver`, so that tiers with different minimums are never merged.
+ */
+export function flightRows(pace: YearPace): FlightRow[] {
+	return tierFlightRows(pace.tiers);
+}
+
+/**
+ * The same rows for any year's report, as the years page shows them (card #128), whether or not
+ * the year has a pace: a finished year has none. Each tier counts the year's United-operated
+ * flights, flown and booked, against its minimum, as `pace.ts` counts them, so for a year with a
+ * pace these are exactly `flightRows` of it, and the two pages cannot disagree.
+ */
+export function reportFlightRows(report: YearReport): FlightRow[] {
+	return tierFlightRows(
+		report.tiers.map((tier) => ({
+			tier: tier.tier,
+			name: tier.name,
+			unitedFlights: {
+				count: report.totals.all.unitedFlights,
+				required: tier.unitedFlights.required
+			}
+		}))
 	);
 }
 
