@@ -12,18 +12,22 @@
 //   leaves the page, even on an answer that lacks `Content-Disposition: attachment`.
 // - The button MUST be disabled while the blank option is chosen; a click on it MUST start a
 //   download from the chosen export's path, without leaving the page; and the choice MUST then go
-//   back to blank. Before the download the page makes the status read: a download that cannot
-//   start, because that read is redirected to another origin (an expired sign-in), answers 500, is
-//   aborted or finds the browser offline, MUST say so, MUST leave the choice as it was and MUST
-//   start no download, and a second such failure MUST put a new alert in place of the first, so
-//   that a screen reader says it again. A double click MUST start one download. After a download,
-//   the focus MUST be on the select, not lost to the page.
+//   back to blank. Before the download the page makes the status read, and discards its body: a
+//   download that cannot start, because that read is redirected to another origin (an expired
+//   sign-in), answers 204 or 500, is aborted or finds the browser offline, MUST say so, MUST leave
+//   the choice as it was and MUST start no download, and a second such failure MUST put a new
+//   alert in place of the first, so that a screen reader says it again. The redirect comes from a
+//   proxy of the test's own on a free port, in front of the dev server, so that the read is
+//   same-origin and the redirect has no CORS header, as in production. While the read runs the
+//   select MUST be disabled, so that the choice that downloads is the one shown at the click. A
+//   double click MUST start one download. After a download, the focus MUST be on the select, not
+//   lost to the page.
 // - The controls MUST each be at least 44 CSS pixels high, side by side on a wide window and the
 //   button under the select on the phone, and the page MUST NOT scroll sideways at 320, 402 or
 //   1280 pixels.
 import { expect, test, type BrowserContext, type Download, type Page } from '@playwright/test';
-import { createServer, type Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import { createServer, request as forward, type Server } from 'node:http';
+import { connect, type AddressInfo } from 'node:net';
 import { EXPORT_PATHS, statusPath } from '../src/lib/api.ts';
 
 const FOOTER_LINE = /^Latest backup:/;
@@ -53,9 +57,9 @@ const EXPORTS = [
 	}
 ] as const;
 
-/** Opens /export and waits until it is shown, with its footer drawn. */
-async function open(page: Page, timeout = 5_000): Promise<void> {
-	await page.goto('/export');
+/** Opens /export, from `base` when it is given, and waits until it is shown, with its footer drawn. */
+async function open(page: Page, timeout = 5_000, base = ''): Promise<void> {
+	await page.goto(`${base}/export`);
 	await expect(page.getByText(FOOTER_LINE)).toBeAttached({ timeout });
 	await expect(page.locator('html')).not.toHaveClass(/\bmdt-loading\b/);
 }
@@ -80,6 +84,22 @@ async function recordClickedLinks(page: Page): Promise<void> {
 	});
 }
 
+/** Counts the calls to cancel a response's body, as the page's status read makes. */
+async function countBodyCancels(page: Page): Promise<void> {
+	await page.addInitScript(() => {
+		const counter = { cancels: 0 };
+		Object.assign(window, { __bodyCancels: counter });
+		const prototype = ReadableStream.prototype as unknown as {
+			cancel: (this: ReadableStream, reason?: unknown) => Promise<void>;
+		};
+		const cancel = prototype.cancel;
+		prototype.cancel = function (this: ReadableStream, reason?: unknown) {
+			counter.cancels += 1;
+			return cancel.call(this, reason);
+		};
+	});
+}
+
 /** Reads what the test needs of a download, its URL and file name, and throws the file away. */
 async function discard(download: Download): Promise<{ path: string; file: string }> {
 	const seen = { path: new URL(download.url()).pathname, file: download.suggestedFilename() };
@@ -101,7 +121,11 @@ test('the button is disabled until a type is chosen, and each type downloads its
 	page
 }) => {
 	await recordClickedLinks(page);
+	await countBodyCancels(page);
 	await open(page);
+	const cancelsAtOpen = await page.evaluate(
+		() => (window as unknown as { __bodyCancels: { cancels: number } }).__bodyCancels.cancels
+	);
 	const select = page.getByLabel('Export type');
 	const button = page.getByRole('button', { name: 'Create Export' });
 	await expect(select).toHaveValue('');
@@ -128,20 +152,36 @@ test('the button is disabled until a type is chosen, and each type downloads its
 		() => (window as unknown as { __clickedLinks: { download: boolean }[] }).__clickedLinks
 	);
 	expect(clicked).toEqual(EXPORTS.map(() => ({ download: true })));
+	// Each status read's body was discarded, not read.
+	const cancels = await page.evaluate(
+		() => (window as unknown as { __bodyCancels: { cancels: number } }).__bodyCancels.cancels
+	);
+	expect(cancels - cancelsAtOpen).toBe(EXPORTS.length);
 });
 
 /** Each way the status read before the download can fail, and the start of what the page says. */
 const FAILURES: {
 	name: string;
 	message: RegExp;
+	/** Whether the page is opened through the proxy, which redirects the status read. */
+	viaProxy?: boolean;
 	arrange: (page: Page, context: BrowserContext) => Promise<unknown>;
 }[] = [
 	{
 		name: 'an expired sign-in, a redirect to another origin',
-		message: /^The export could not start, because the sign-in has ended\./,
-		// Playwright cannot fulfil a redirect status in WebKit, so the read goes on to a server of the
-		// test's own, which answers it as Access does for an expired session.
-		arrange: (page) => page.route(STATUS, (route) => route.continue({ url: redirector.url }))
+		message: /^The export could not start, because the sign-in has expired\./,
+		viaProxy: true,
+		// Playwright cannot fulfil a redirect status in WebKit, so the proxy answers it, as Access
+		// does for an expired session.
+		arrange: () => {
+			proxy.redirectStatus = true;
+			return Promise.resolve();
+		}
+	},
+	{
+		name: 'a 204',
+		message: /^The export could not start, because the server answered with status 204\./,
+		arrange: (page) => page.route(STATUS, (route) => route.fulfill({ status: 204 }))
 	},
 	{
 		name: 'a 500',
@@ -163,27 +203,60 @@ const FAILURES: {
 	}
 ];
 
-/** A server on a free port that redirects every request to a login page on another origin. */
-const redirector = { server: undefined as Server | undefined, url: '' };
+/**
+ * A proxy on a free port in front of the dev server. It forwards every request and WebSocket, and
+ * while `redirectStatus` is set it answers the status read itself with a redirect to a login page
+ * on another origin, with no CORS header, as Access does for an expired session.
+ */
+const proxy = { server: undefined as Server | undefined, url: '', redirectStatus: false };
 
 test.beforeAll(async () => {
-	const server = createServer((_request, response) => {
-		// The read reaches this server from the page's origin, so it allows that origin, as the
-		// Worker's own origin needs no allowing; the redirect itself is to yet another origin.
-		response.writeHead(302, {
-			location: 'http://127.0.0.2:9/login',
-			'access-control-allow-origin': '*'
+	const target = new URL(String(test.info().project.use.baseURL));
+	const port = Number(target.port);
+	const server = createServer((request, response) => {
+		const path = new URL(request.url ?? '/', target).pathname;
+		if (proxy.redirectStatus && path === statusPath()) {
+			response.writeHead(302, { location: 'http://127.0.0.2:9/login' });
+			response.end();
+			return;
+		}
+		const upstream = forward(
+			{
+				host: target.hostname,
+				port,
+				method: request.method,
+				path: request.url,
+				headers: request.headers
+			},
+			(answer) => {
+				response.writeHead(answer.statusCode ?? 502, answer.headers);
+				answer.pipe(response);
+			}
+		);
+		upstream.on('error', () => response.destroy());
+		request.pipe(upstream);
+	});
+	server.on('upgrade', (request, socket, head) => {
+		const upstream = connect(port, target.hostname, () => {
+			const lines = [`${request.method} ${request.url} HTTP/1.1`];
+			for (let i = 0; i < request.rawHeaders.length; i += 2) {
+				lines.push(`${request.rawHeaders[i]}: ${request.rawHeaders[i + 1]}`);
+			}
+			upstream.write(`${lines.join('\r\n')}\r\n\r\n`);
+			upstream.write(head);
+			socket.pipe(upstream).pipe(socket);
 		});
-		response.end();
+		upstream.on('error', () => socket.destroy());
+		socket.on('error', () => upstream.destroy());
 	});
 	await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
-	const { port } = server.address() as AddressInfo;
-	redirector.server = server;
-	redirector.url = `http://127.0.0.1:${port}/`;
+	proxy.server = server;
+	proxy.url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 });
 
 test.afterAll(async () => {
-	await new Promise((done) => redirector.server?.close(done));
+	proxy.server?.closeAllConnections();
+	await new Promise((done) => proxy.server?.close(done));
 });
 
 for (const failure of FAILURES) {
@@ -191,7 +264,7 @@ for (const failure of FAILURES) {
 		page,
 		context
 	}) => {
-		await open(page);
+		await open(page, 5_000, failure.viaProxy === true ? proxy.url : '');
 		const select = page.getByLabel('Export type');
 		const button = page.getByRole('button', { name: 'Create Export' });
 		await select.selectOption({ label: EXPORTS[1].label });
@@ -214,6 +287,7 @@ for (const failure of FAILURES) {
 			await expect.poll(() => first?.evaluate((element) => element.isConnected)).toBe(false);
 			await expect(alert).toHaveText(failure.message);
 		} finally {
+			proxy.redirectStatus = false;
 			await context.setOffline(false);
 			await page.unroute(STATUS);
 		}
@@ -229,6 +303,26 @@ for (const failure of FAILURES) {
 		await expect(select).toHaveValue('');
 	});
 }
+
+test('the select is disabled while the status read runs, so the choice shown downloads', async ({
+	page
+}) => {
+	await open(page);
+	const select = page.getByLabel('Export type');
+	await select.selectOption({ label: EXPORTS[0].label });
+	await page.route(STATUS, async (route) => {
+		await new Promise((done) => setTimeout(done, 800));
+		await route.continue();
+	});
+	const downloaded = page.waitForEvent('download');
+	await page.getByRole('button', { name: 'Create Export' }).click();
+	await expect(select).toBeDisabled();
+	await expect(select).toHaveValue(EXPORTS[0].path);
+	expect((await discard(await downloaded)).path).toBe(EXPORTS[0].path);
+	await expect(select).toBeEnabled();
+	await expect(select).toHaveValue('');
+	await page.unroute(STATUS);
+});
 
 test('a double click starts one download', async ({ page }) => {
 	await open(page);

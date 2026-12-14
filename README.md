@@ -535,8 +535,9 @@ in an alert and keeps the choice: the status read's redirect, which is an expire
 any other status of the status read; a network failure, offline included; and a click on the link
 that throws. A repeated failure puts a new alert in place of the old one, so that it is said again.
 The page does not detect an export that fails after the status read passed: the browser saves that
-answer as the file. A click while the status read runs is ignored, so that a double click gives one
-download, and after a download the focus goes to the select. `e2e/export.e2e.ts` checks this in
+answer as the file. While the status read runs the select is disabled, so that the choice shown is
+the one that downloads, and a click on the button is ignored, so that a double click gives one
+download; and after a download the focus goes to the select. `e2e/export.e2e.ts` checks this in
 WebKit on the seed, reading only each download's path and file name and deleting the file. The page
 is not prerendered, has no form action, so a `POST` to it is a 405, and does not load the airport
 table. An export holds personal data, so it MUST NOT be committed, as the Privacy section says.

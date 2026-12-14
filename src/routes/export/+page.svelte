@@ -28,7 +28,8 @@
 		- After the download starts, the choice MUST go back to blank, which disables the button, and
 		  the focus goes to the select. A click while the status read runs is ignored, so that a
 		  double click gives one download; the button is not disabled for it, which would drop the
-		  focus.
+		  focus. The select is disabled while the read runs, so that the choice that downloads is
+		  the one shown when the button was clicked.
 		- A repeated failure MUST be said again: its alert is a new element each time.
 	*/
 	const EXPORTS = [
@@ -39,7 +40,7 @@
 
 	const MESSAGES = {
 		signedOut:
-			'The export could not start, because the sign-in has ended. Reload the page to sign in again.',
+			'The export could not start, because the sign-in has expired. Reload the page to sign in again.',
 		network:
 			'The export could not start, because the server could not be reached. Check the connection and try again.',
 		status: (status: number) =>
@@ -115,7 +116,8 @@
 		failure = '';
 		chosen = '';
 		// The reset disables the button, which would drop the focus to the page, so it goes to the
-		// select, where the next choice is made.
+		// select, where the next choice is made, once the select is enabled again.
+		await tick();
 		select?.focus();
 	}
 </script>
@@ -135,7 +137,7 @@
 	<div class="field">
 		<label for="export-type">Export type</label>
 		<div class="select">
-			<select id="export-type" bind:value={chosen} bind:this={select}>
+			<select id="export-type" bind:value={chosen} bind:this={select} disabled={checking}>
 				<option value=""></option>
 				{#each EXPORTS as option (option.path)}
 					<option value={option.path}>{option.label}</option>

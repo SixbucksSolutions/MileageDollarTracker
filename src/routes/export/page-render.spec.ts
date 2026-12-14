@@ -4,7 +4,9 @@
 import { describe, expect, it } from 'vitest';
 import { render } from 'svelte/server';
 import Page from './+page.svelte';
+import { readFileSync } from 'node:fs';
 import { EXPORT_PATHS } from '#lib/api.ts';
+import { REDIRECT } from '#lib/api-client.ts';
 
 // The page takes no props, because it shows no data.
 function rendered() {
@@ -111,5 +113,32 @@ describe('the checks above', () => {
 		const unchosen = body.replace(/(<option value=""[^>]*?) selected=""/, '$1');
 		expect(unchosen).not.toBe(body);
 		expect(options(unchosen)[0].selected).toBe(false);
+	});
+});
+
+/** The options of the page's status read before a download, as its source writes them. */
+function statusReadOptions(source: string): string | undefined {
+	return /sendRequest\(fetch, resolve\(statusPath\(\)\), \{([\s\S]*?)\n\t*\}\)/.exec(source)?.[1];
+}
+
+describe('the status read before a download', () => {
+	const source = readFileSync(new URL('./+page.svelte', import.meta.url), 'utf8');
+
+	it('is a GET of the status that follows no redirect and takes nothing from a cache', () => {
+		const options = statusReadOptions(source);
+		expect(options).toBeDefined();
+		expect(options).toMatch(/\bmethod: 'GET',/);
+		expect(options).toMatch(/\bredirect: REDIRECT,/);
+		expect(REDIRECT).toBe('manual');
+		expect(options).toMatch(/\bcache: 'no-store'/);
+	});
+
+	it('fails without the cache option or the redirect option', () => {
+		expect(statusReadOptions(source.replace(/,\s*cache: 'no-store'/, ''))).not.toMatch(
+			/\bcache: 'no-store'/
+		);
+		expect(statusReadOptions(source.replace(/\s*redirect: REDIRECT,/, ''))).not.toMatch(
+			/\bredirect: REDIRECT,/
+		);
 	});
 });
