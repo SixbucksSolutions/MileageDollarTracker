@@ -442,8 +442,9 @@ set on 2026-12-13 for the status read (card #96; Terry, 2026-12-13, because the 
 new resource), and every other resource keeps the contract it had under `2026-12-12`. Versions
 `2026-12-09`, `2026-12-10`, `2026-12-11` and `2026-12-12` are retired, and answer 404 like any other
 version the app does not serve, with the problem `type` that tells an old tab the app was updated.
-The first three were retired because the app's pages were their only caller; `2026-12-12` was also
-called by Terry's unattended export script, which moves to `2026-12-14` in a later story of v1.1.
+All four were retired because the app's pages were their only caller. Terry has no unattended
+export script (cards #93 and #104), so retiring `2026-12-12` broke nothing outside the app. A script
+he writes later MUST call the date the app serves, and MUST change with it.
 
 The order of each list is part of the contract from version `2026-12-14`. `GET .../flights` lists
 the newest departure date first, then, within a date, the most recently saved first. `GET
