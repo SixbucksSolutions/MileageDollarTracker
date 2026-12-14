@@ -234,17 +234,23 @@
 
 	<div class="field">
 		<label for="{id}-cabin">Cabin</label>
-		<select
-			id="{id}-cabin"
-			name="cabin"
-			aria-invalid={errors.cabin ? 'true' : undefined}
-			aria-describedby={describedBy('cabin')}
-		>
-			<option value="" selected={values.cabin === ''}>Not known</option>
-			{#each CABINS as cabin (cabin.value)}
-				<option value={cabin.value} selected={values.cabin === cabin.value}>{cabin.label}</option>
-			{/each}
-		</select>
+		<div class="select">
+			<select
+				id="{id}-cabin"
+				name="cabin"
+				aria-invalid={errors.cabin ? 'true' : undefined}
+				aria-describedby={describedBy('cabin')}
+			>
+				<option value="" selected={values.cabin === ''}>Not known</option>
+				{#each CABINS as cabin (cabin.value)}
+					<option value={cabin.value} selected={values.cabin === cabin.value}>{cabin.label}</option>
+				{/each}
+			</select>
+			<!-- The arrow is drawn here, not as a background, so that no image sits under the text. -->
+			<svg class="chevron" viewBox="0 0 12 8" aria-hidden="true" focusable="false">
+				<path d="M1 1.5 6 6.5 11 1.5" />
+			</svg>
+		</div>
 		{@render notes('cabin')}
 	</div>
 
@@ -356,7 +362,7 @@
 		{@render notes('flownMiles')}
 	</div>
 
-	<button type="submit" bind:this={submitButton} disabled={busy || !ready}>
+	<button type="submit" bind:this={submitButton} disabled={busy || !ready} class="primary">
 		{busy ? 'Saving…' : submitLabel}
 	</button>
 	{#if message}
@@ -365,35 +371,126 @@
 </form>
 
 <style>
-	.field {
-		margin-block-end: 1rem;
+	/* The form's looks follow the Signage direction (AGENTS.md, Look and feel): every colour is a
+	   variable of global.css, and the base look of a field and a button comes from that file. */
+	form {
+		max-width: 32rem;
 	}
 
+	.field {
+		margin-block-end: var(--mdt-space-4);
+	}
+
+	/* A label sits above its field. */
 	label {
 		display: block;
+		margin-block-end: var(--mdt-space-1);
 		font-weight: 600;
 	}
 
+	/* A checkbox's label sits beside it. */
 	input[type='checkbox'] + label {
 		display: inline;
+		margin: 0;
 		font-weight: normal;
+	}
+
+	.field > input:not([type='checkbox']) {
+		width: 100%;
 	}
 
 	small {
 		display: block;
+		margin-block-start: var(--mdt-space-1);
 	}
 
+	.hint {
+		color: var(--mdt-muted);
+	}
+
+	/*
+		An error is marked by more than its colour: a bar beside it, a warning sign before it and
+		bold text. The sign is generated with an empty alternative text, so that a screen reader says
+		the message only, and the field's aria-invalid carries the state.
+	*/
 	.error {
+		padding-inline-start: var(--mdt-space-2);
+		border-inline-start: 4px solid var(--mdt-error);
 		color: var(--mdt-error);
+		font-weight: 600;
+	}
+
+	.error::before {
+		content: '\26A0\FE0E\00A0';
+		content: '\26A0\FE0E\00A0' / '';
+	}
+
+	/* An invalid field has a thicker border in the error colour, as well as the message beside it. */
+	[aria-invalid='true'] {
+		border-width: 3px;
+		border-color: var(--mdt-error);
+		padding: calc(var(--mdt-space-2) - 1px) calc(var(--mdt-space-3) - 1px);
+	}
+
+	/*
+		In desktop Safari an empty date field shows a placeholder date in an engine colour of about
+		2:1. Each part of the field is drawn from the variables instead, through
+		-webkit-text-fill-color, which WebKit paints with.
+	*/
+	input[type='date']::-webkit-datetime-edit,
+	input[type='date']::-webkit-datetime-edit-fields-wrapper,
+	input[type='date']::-webkit-datetime-edit-text,
+	input[type='date']::-webkit-datetime-edit-month-field,
+	input[type='date']::-webkit-datetime-edit-day-field,
+	input[type='date']::-webkit-datetime-edit-year-field {
+		color: var(--mdt-ink);
+		-webkit-text-fill-color: var(--mdt-ink);
+	}
+
+	button {
+		appearance: none;
+		margin-block-end: var(--mdt-space-3);
+	}
+
+	/*
+		The select is drawn from the variables, with no native appearance, so that the contrast check
+		judges what is painted. Its arrow is an SVG beside the text, in the padding that the select
+		keeps for it, so that no image sits under the text.
+	*/
+	.select {
+		position: relative;
+		max-width: 100%;
+	}
+
+	select {
+		width: 100%;
+		appearance: none;
+		padding-inline-end: 2.5rem;
+	}
+
+	option {
+		background: var(--mdt-field);
+		color: var(--mdt-ink);
+	}
+
+	.chevron {
+		position: absolute;
+		inset-inline-end: var(--mdt-space-3);
+		top: 50%;
+		width: 0.75rem;
+		height: 0.5rem;
+		margin-block-start: -0.25rem;
+		fill: none;
+		stroke: var(--mdt-ink);
+		stroke-width: 2;
+		stroke-linecap: round;
+		stroke-linejoin: round;
+		pointer-events: none;
 	}
 
 	/* The server upper-cases the fare class, so that field shows a capital as it is typed, and what
 	   the person sees is what is saved. This changes how the text is drawn, not the value it holds. */
 	.code {
 		text-transform: uppercase;
-	}
-
-	[aria-invalid='true'] {
-		border-color: var(--mdt-error);
 	}
 </style>
