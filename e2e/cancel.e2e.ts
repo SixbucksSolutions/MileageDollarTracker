@@ -11,18 +11,104 @@
 //   test, so no write reaches the database. Leaving does not cancel a request already sent, so the
 //   test requires that the request was sent before the click, and then requires that the list
 //   shows no error when the abandoned save fails, that a save that succeeds later does not take the
-//   person away from the page they have gone on to, and that no second write follows.
+//   person away from the page they have gone on to, that it does not reset what the person has
+//   typed on that page, that the list shows the save once it lands, and that no second write
+//   follows.
+// - Every edit MUST be one that would save: a valid change on an edit page and a complete valid
+//   form on an add page, so that a Cancel that submitted would send a write, and the no-write
+//   tests would see it.
 import { expect, test, type Page, type Request } from '@playwright/test';
 
 const FLIGHT_ID = '00000000-0000-4000-8000-000000009990';
 const ACTIVITY_ID = '00000000-0000-4000-8000-000000009890';
 
-const FORMS = [
-	{ name: 'flight edit', path: `/flights/${FLIGHT_ID}`, list: '/flights' },
-	{ name: 'flight add', path: '/flights/new', list: '/flights' },
-	{ name: 'activity edit', path: `/activity/${ACTIVITY_ID}`, list: '/activity' },
-	{ name: 'activity add', path: '/activity/new', list: '/activity' }
+interface Form {
+	name: string;
+	path: string;
+	list: string;
+	/** The page's own link to its add page, which the person goes on to. */
+	addLink: RegExp;
+	/** Makes an edit that the form accepts, and returns the text that the list then shows. */
+	edit: (page: Page, token: string) => Promise<string>;
+	/** What the person types on the add page, as label and value, with fictional values. */
+	typed: Array<[string, string]>;
+	isEdit: boolean;
+}
+
+/** A complete valid flight, far in the future, between two airports. */
+async function fillFlight(page: Page): Promise<void> {
+	await page.getByLabel('Departure date', { exact: true }).fill('2099-01-02');
+	await page.getByLabel('Origin airport', { exact: true }).fill('SYD');
+	await page.getByLabel('Destination airport', { exact: true }).fill('MEL');
+	await page.getByLabel('Flight number', { exact: true }).fill('4321');
+	await page.getByLabel('PQP earned', { exact: true }).fill('10');
+}
+
+async function fillActivity(page: Page): Promise<void> {
+	await page.getByLabel('Activity date', { exact: true }).fill('2099-01-02');
+	await page.getByLabel('Description', { exact: true }).fill('Fictional note');
+	await page.getByLabel('PQP', { exact: true }).fill('25');
+}
+
+const FLIGHT_TYPED: Array<[string, string]> = [
+	['Origin airport', 'SYD'],
+	['Flight number', '4321']
 ];
+const ACTIVITY_TYPED: Array<[string, string]> = [['Description', 'Fictional typed note']];
+
+const FORMS: Form[] = [
+	{
+		name: 'flight edit',
+		path: `/flights/${FLIGHT_ID}`,
+		list: '/flights',
+		addLink: /^Add a flight$/,
+		isEdit: true,
+		typed: FLIGHT_TYPED,
+		edit: async (page, token) => {
+			const number = String(1000 + (Number(token) % 9000));
+			await page.getByLabel('Flight number', { exact: true }).fill(number);
+			return number;
+		}
+	},
+	{
+		name: 'flight add',
+		path: '/flights/new',
+		list: '/flights',
+		addLink: /^Add a flight$/,
+		isEdit: false,
+		typed: FLIGHT_TYPED,
+		edit: async (page) => {
+			await fillFlight(page);
+			return '4321';
+		}
+	},
+	{
+		name: 'activity edit',
+		path: `/activity/${ACTIVITY_ID}`,
+		list: '/activity',
+		addLink: /^Add PQP activity$/,
+		isEdit: true,
+		typed: ACTIVITY_TYPED,
+		edit: async (page, token) => {
+			const text = `Edited ${token}`;
+			await page.getByLabel('Description', { exact: true }).fill(text);
+			return text;
+		}
+	},
+	{
+		name: 'activity add',
+		path: '/activity/new',
+		list: '/activity',
+		addLink: /^Add PQP activity$/,
+		isEdit: false,
+		typed: ACTIVITY_TYPED,
+		edit: async (page) => {
+			await fillActivity(page);
+			return 'Fictional note';
+		}
+	}
+];
+const EDIT_FORMS = FORMS.filter((form) => form.isEdit);
 
 const WRITES = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
@@ -37,10 +123,23 @@ function watchWrites(page: Page): Request[] {
 	return writes;
 }
 
-/** Types into the form's first text field, so that the form is edited. */
-async function edit(page: Page): Promise<void> {
-	const field = page.locator('form input[type="text"]:not([disabled])').first();
-	await field.fill('Z');
+const cancelLink = (page: Page) => page.getByRole('link', { name: 'Cancel', exact: true });
+const submitButton = (page: Page) => page.getByRole('button', { name: /^(Add|Save)/ });
+
+/** Holds each write until `release` is called, then answers it as `answer` says. */
+async function holdWrites(
+	page: Page,
+	answer: (route: import('@playwright/test').Route) => Promise<void>
+): Promise<{ sent: string[]; release: () => void }> {
+	const sent: string[] = [];
+	const waiting: Array<() => void> = [];
+	await page.route('**/api/**', async (route) => {
+		if (!WRITES.has(route.request().method())) return route.continue();
+		sent.push(route.request().method());
+		await new Promise<void>((resolve) => waiting.push(resolve));
+		await answer(route);
+	});
+	return { sent, release: () => waiting.forEach((go) => go()) };
 }
 
 // `npm run dev` builds a page's modules on its first visit, so each form is visited once first.
@@ -57,9 +156,9 @@ for (const form of FORMS) {
 	test(`Cancel on the ${form.name} form leaves an edited form with no write`, async ({ page }) => {
 		const writes = watchWrites(page);
 		await page.goto(form.path);
-		await expect(page.getByRole('button', { name: /Add|Save/ })).toBeEnabled();
-		await edit(page);
-		const cancel = page.getByRole('link', { name: 'Cancel', exact: true });
+		await expect(submitButton(page)).toBeEnabled();
+		await form.edit(page, String(Date.now()));
+		const cancel = cancelLink(page);
 		await expect(cancel).toHaveAttribute('href', form.list);
 		await cancel.click();
 		await expect(page).toHaveURL(new RegExp(`${form.list}$`));
@@ -70,57 +169,65 @@ for (const form of FORMS) {
 	});
 }
 
-for (const form of FORMS.filter((entry) => entry.name.endsWith('edit'))) {
+for (const form of EDIT_FORMS) {
 	test(`Cancel stays usable while the ${form.name} save is in flight, and leaving shows no error`, async ({
 		page
 	}) => {
-		const sent: string[] = [];
-		const release: Array<() => void> = [];
-		await page.route('**/api/**', async (route) => {
-			if (!WRITES.has(route.request().method())) return route.continue();
-			sent.push(route.request().method());
-			// Held until the test lets it go, and then it fails, so that nothing is written.
-			await new Promise<void>((resolve) => release.push(resolve));
-			await route.fulfill({ status: 500, contentType: 'application/json', body: '{}' });
-		});
+		const held = await holdWrites(page, (route) =>
+			route.fulfill({ status: 500, contentType: 'application/json', body: '{}' })
+		);
 		await page.goto(form.path);
-		await expect(page.getByRole('button', { name: 'Save changes' })).toBeEnabled();
-		await page.getByRole('button', { name: 'Save changes' }).click();
+		await expect(submitButton(page)).toBeEnabled();
+		await submitButton(page).click();
 		await expect(page.getByRole('button', { name: 'Saving…' })).toBeDisabled();
-		expect(sent).toHaveLength(1);
-		const cancel = page.getByRole('link', { name: 'Cancel', exact: true });
-		await expect(cancel).toBeVisible();
-		await cancel.click();
+		expect(held.sent).toHaveLength(1);
+		await expect(cancelLink(page)).toBeVisible();
+		await cancelLink(page).click();
 		await expect(page).toHaveURL(new RegExp(`${form.list}$`));
-		release.forEach((go) => go());
+		held.release();
 		await page.waitForTimeout(1000);
 		await expect(page.getByRole('alert')).toHaveCount(0);
-		expect(sent).toHaveLength(1);
+		expect(held.sent).toHaveLength(1);
 	});
 
-	test(`A ${form.name} save that succeeds after Cancel does not pull the person back to the list`, async ({
+	test(`A ${form.name} save that succeeds after Cancel leaves what is typed on the next page`, async ({
 		page
 	}) => {
-		const release: Array<() => void> = [];
-		await page.route('**/api/**', async (route) => {
-			if (!WRITES.has(route.request().method())) return route.continue();
-			await new Promise<void>((resolve) => release.push(resolve));
-			// An answer that says the write was made, without making it.
-			await route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
-		});
+		const held = await holdWrites(page, (route) =>
+			route.fulfill({ status: 200, contentType: 'application/json', body: '{}' })
+		);
 		await page.goto(form.path);
-		await expect(page.getByRole('button', { name: 'Save changes' })).toBeEnabled();
-		await page.getByRole('button', { name: 'Save changes' }).click();
+		await expect(submitButton(page)).toBeEnabled();
+		await submitButton(page).click();
 		await expect(page.getByRole('button', { name: 'Saving…' })).toBeDisabled();
-		await page.getByRole('link', { name: 'Cancel', exact: true }).click();
+		await cancelLink(page).click();
 		await expect(page).toHaveURL(new RegExp(`${form.list}$`));
-		// The person goes on to another page before the save is answered.
 		// It goes by the page's own link, so that the app stays loaded and the abandoned save can
 		// still answer.
-		await page.getByRole('link', { name: /^Add (a flight|PQP activity)$/ }).click();
+		await page.getByRole('link', { name: form.addLink }).click();
 		await expect(page).toHaveURL(new RegExp(`${form.list}/new$`));
-		release.forEach((go) => go());
-		await page.waitForTimeout(1000);
+		await expect(submitButton(page)).toBeEnabled();
+		for (const [label, value] of form.typed)
+			await page.getByLabel(label, { exact: true }).fill(value);
+		held.release();
+		await page.waitForTimeout(1500);
 		await expect(page).toHaveURL(new RegExp(`${form.list}/new$`));
+		for (const [label, value] of form.typed)
+			await expect(page.getByLabel(label, { exact: true })).toHaveValue(value);
+	});
+
+	test(`The list shows the ${form.name} save once it lands after Cancel`, async ({ page }) => {
+		const held = await holdWrites(page, (route) => route.continue());
+		await page.goto(form.path);
+		await expect(submitButton(page)).toBeEnabled();
+		const shown = await form.edit(page, String(Date.now()));
+		await submitButton(page).click();
+		await expect(page.getByRole('button', { name: 'Saving…' })).toBeDisabled();
+		await cancelLink(page).click();
+		await expect(page).toHaveURL(new RegExp(`${form.list}$`));
+		await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+		held.release();
+		// The save is really written here, to the local seed, and the list reads it again.
+		await expect(page.locator('main')).toContainText(shown, { timeout: 10_000 });
 	});
 }

@@ -17,7 +17,12 @@ function plain(body: string): string {
 }
 
 function formHtml(
-	extra: { errors?: ActivityFormErrors; message?: string; values?: ActivityFormValues } = {}
+	extra: {
+		errors?: ActivityFormErrors;
+		message?: string;
+		values?: ActivityFormValues;
+		submitLabel?: string;
+	} = {}
 ): string {
 	const props = {
 		values: emptyActivityFormValues(),
@@ -179,7 +184,9 @@ describe('the Cancel link beside the submit button', () => {
 		expect(body.match(/type="submit"/g)).toHaveLength(1);
 	});
 
-	it('is on the form that an edit page shows too, as the same form', () => {
-		expect(cancel(formHtml({ message: 'Could not save.' })).tag).toMatch(/href="\/activity"/);
+	it('is on the form as the edit page renders it, with its label', () => {
+		const body = formHtml({ submitLabel: 'Save changes' });
+		expect(body).toContain('Save changes');
+		expect(cancel(body).tag).toMatch(/href="\/activity"/);
 	});
 });

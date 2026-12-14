@@ -10,8 +10,9 @@
 	// button. The submit button is disabled while a request is in flight. A Cancel link beside it, drawn
 	// as the secondary button, goes back to the list and saves nothing.
 	import { onMount, tick } from 'svelte';
-	import { goto, invalidateAll } from '$app/navigation';
+	import { goto, invalidate } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import { flightsPath } from '#lib/api.ts';
 	import { AIRLINE, CURRENCY } from '#lib/deployment.ts';
 	import AirportInput from '#lib/components/AirportInput.svelte';
 	import { allowCharacters } from '#lib/actions/allow-characters.ts';
@@ -67,7 +68,7 @@
 	// markup cannot submit the form natively.
 	let ready = $state(false);
 	// Set when the form is left, such as by Cancel, while a save is in flight. That save is not
-	// cancelled and its answer arrives later, so it MUST NOT take the person on to the list.
+	// cancelled and its answer arrives later, and it does not take the person on to the list.
 	let gone = false;
 	onMount(() => {
 		ready = true;
@@ -84,7 +85,9 @@
 		// The list is read again, so that it shows the flight that was just written.
 		onSaved: async () => {
 			if (gone) {
-				await invalidateAll();
+				// Only the list's read is run again, because it alone fetches this path. The page the
+				// person is on now may hold what they have typed, and a load that reran would reset it.
+				await invalidate((url) => url.pathname === flightsPath());
 				return;
 			}
 			await goto(resolve('/flights'), { invalidateAll: true });

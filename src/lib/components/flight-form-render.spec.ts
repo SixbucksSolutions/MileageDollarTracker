@@ -8,7 +8,14 @@ import { emptyFlightFormValues, parseFlightForm, type FlightFormErrors } from '#
 
 const save = () => Promise.resolve({ status: 'ok' as const });
 
-function html(extra: { errors?: FlightFormErrors; message?: string } = {}): string {
+function html(
+	extra: {
+		errors?: FlightFormErrors;
+		message?: string;
+		submitLabel?: string;
+		currency?: string;
+	} = {}
+): string {
 	const props = { values: emptyFlightFormValues(), submitLabel: 'Add flight', save, ...extra };
 	const body = render(FlightForm, { props }).body;
 	// Svelte adds a scoped-style class such as `svelte-p5gpns` to each element; drop it, so that the
@@ -339,7 +346,9 @@ describe('the Cancel link beside the submit button', () => {
 		expect(body.match(/type="submit"/g)).toHaveLength(1);
 	});
 
-	it('is on the form that an edit page shows too, as the same form', () => {
-		expect(cancel(html({ message: 'Could not save.' })).tag).toMatch(/href="\/flights"/);
+	it('is on the form as the edit page renders it, with its label and its stored currency', () => {
+		const body = html({ submitLabel: 'Save changes', currency: 'EUR' });
+		expect(body).toContain('Save changes');
+		expect(cancel(body).tag).toMatch(/href="\/flights"/);
 	});
 });
