@@ -1,11 +1,14 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import { onMount } from 'svelte';
 	import { beforeNavigate } from '$app/navigation';
 	import { page, updated } from '$app/state';
 	import NewVersionNotice from '#lib/components/NewVersionNotice.svelte';
+	import ThemeToggle from '#lib/components/ThemeToggle.svelte';
 	import favicon from '#lib/assets/favicon.svg';
 	import '#lib/styles/global.css';
 	import { onBeforeNavigate } from '#lib/new-version.ts';
+	import { revealWhenStable } from '#lib/scheme.ts';
 	import type { LayoutProps } from './$types';
 
 	let { children, data }: LayoutProps = $props();
@@ -20,17 +23,24 @@
 			}
 		)
 	);
+
+	// The page is shown once it is stable (card #113, src/lib/scheme.ts). SvelteKit draws this layout
+	// only after its load and the first page's load have ended, and `onMount` runs after the layout
+	// and its page, or the error page, have drawn, so the footer is on the page by then. The root
+	// layout is drawn once, so a later navigation never hides the page again.
+	onMount(() => {
+		void revealWhenStable(document.documentElement, document.fonts);
+	});
 </script>
 
 <svelte:head>
 	<link rel="icon" href={favicon} />
 </svelte:head>
 
-<noscript>
-	<p class="notice" role="alert">This app needs JavaScript. Turn it on and reload the page.</p>
-</noscript>
-
 <NewVersionNotice show={updated.current} />
+
+<!-- Placed here for now; E1.02-T02-S05 moves it into the header. -->
+<ThemeToggle />
 
 <nav aria-label="Main">
 	<a href={resolve('/pace')} aria-current={page.url.pathname === '/pace' ? 'page' : undefined}>
@@ -93,14 +103,5 @@
 
 	.schema p {
 		margin: 0;
-	}
-
-	.notice {
-		margin: 0;
-		padding: 0.75rem 1rem;
-		border: 2px solid #8b0000;
-		background: #fff0f0;
-		color: #5c0000;
-		font-weight: bold;
 	}
 </style>

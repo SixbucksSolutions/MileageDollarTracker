@@ -1,0 +1,115 @@
+import { describe, expect, it, vi } from 'vitest';
+import {
+	applyScheme,
+	currentScheme,
+	LOADING_CLASS,
+	otherScheme,
+	PAGE_FONT,
+	revealWhenStable,
+	schemeFromStored,
+	type FontsToWaitFor
+} from './scheme.ts';
+
+function root(theme: string | null = null) {
+	const attributes = new Map<string, string>();
+	if (theme !== null) attributes.set('data-theme', theme);
+	const classes = new Set([LOADING_CLASS]);
+	return {
+		attributes,
+		classes,
+		getAttribute: (name: string) => attributes.get(name) ?? null,
+		setAttribute: (name: string, value: string) => void attributes.set(name, value),
+		classList: { remove: (name: string) => void classes.delete(name) }
+	};
+}
+
+describe('the schemes', () => {
+	it.each([
+		['light', 'light'],
+		['dark', 'dark'],
+		[null, 'dark'],
+		[undefined, 'dark'],
+		['', 'dark'],
+		['Light', 'dark'],
+		['blue', 'dark']
+	] as const)('reads %j as %s', (value, scheme) => {
+		expect(schemeFromStored(value)).toBe(scheme);
+	});
+
+	it('reads the scheme from the html element, dark when it has no attribute', () => {
+		expect(currentScheme(root('light'))).toBe('light');
+		expect(currentScheme(root('dark'))).toBe('dark');
+		expect(currentScheme(root())).toBe('dark');
+	});
+
+	it('switches each scheme to the other', () => {
+		expect(otherScheme('dark')).toBe('light');
+		expect(otherScheme('light')).toBe('dark');
+	});
+});
+
+describe('applyScheme', () => {
+	it('sets the attribute and the stored choice together', () => {
+		const html = root('dark');
+		const setItem = vi.fn();
+		applyScheme(html, () => ({ setItem }), 'light');
+		expect(html.attributes.get('data-theme')).toBe('light');
+		expect(setItem).toHaveBeenCalledWith('mdt-theme', 'light');
+	});
+
+	it('still switches the page when storing throws, or reading localStorage throws', () => {
+		const html = root('dark');
+		const full = () => ({
+			setItem: () => {
+				throw new Error('The storage is full.');
+			}
+		});
+		expect(() => applyScheme(html, full, 'light')).not.toThrow();
+		expect(html.attributes.get('data-theme')).toBe('light');
+		const blocked = () => {
+			throw new Error('The browser blocks storage.');
+		};
+		expect(() => applyScheme(html, blocked, 'dark')).not.toThrow();
+		expect(html.attributes.get('data-theme')).toBe('dark');
+	});
+});
+
+describe('revealWhenStable', () => {
+	it('keeps the page hidden until Inter has loaded and every font is ready', async () => {
+		const html = root();
+		let loaded!: () => void;
+		let ready!: () => void;
+		const load = vi.fn(() => new Promise<FontFace[]>((resolve) => (loaded = () => resolve([]))));
+		const fonts = {
+			load,
+			ready: new Promise<FontFaceSet>((resolve) => (ready = () => resolve({} as FontFaceSet)))
+		} as unknown as FontsToWaitFor;
+		const reveal = revealWhenStable(html, fonts);
+		expect(load).toHaveBeenCalledWith(PAGE_FONT);
+		expect(PAGE_FONT).toContain('Inter');
+		await Promise.resolve();
+		expect(html.classes.has(LOADING_CLASS)).toBe(true);
+		loaded();
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		expect(html.classes.has(LOADING_CLASS)).toBe(true);
+		ready();
+		await reveal;
+		expect(html.classes.has(LOADING_CLASS)).toBe(false);
+	});
+
+	it('shows the page in the fallback font when Inter fails to load', async () => {
+		const html = root();
+		const fonts = {
+			load: () => Promise.reject(new Error('The font failed.')),
+			ready: Promise.resolve()
+		} as unknown as FontsToWaitFor;
+		await revealWhenStable(html, fonts);
+		expect(html.classes.has(LOADING_CLASS)).toBe(false);
+	});
+
+	it('shows the page at once in a browser without the font loading API', async () => {
+		const html = root();
+		await revealWhenStable(html, undefined);
+		expect(html.classes.has(LOADING_CLASS)).toBe(false);
+	});
+});
