@@ -54,37 +54,43 @@ describe('the layout', () => {
 		expect(html()).toMatch(/<footer[^>]*>[\s\S]*Schema version: 4[\s\S]*<\/footer>/);
 	});
 
-	it("shows the latest backup's date in the footer, as a date in UTC", () => {
+	it("shows the latest backup's date and time in the footer, in UTC and without parentheses", () => {
 		const body = html(undefined, undefined, {
 			status: 'found',
-			date: '2099-01-01',
+			date: '2099-01-02',
+			time: '2:05am',
 			state: 'current'
 		});
-		expect(body).toMatch(/<footer[^>]*>[\s\S]*Latest backup: 2099-01-01 \(UTC\)[\s\S]*<\/footer>/);
+		expect(body).toMatch(
+			/<footer[^>]*>[\s\S]*<p[^>]*>Latest backup: 2099-01-02 2:05am UTC<\/p>[\s\S]*<\/footer>/
+		);
+		expect(body).not.toContain('(UTC)');
 		expect(body).not.toContain('Backups have stopped');
 	});
 
 	it('warns in plain text after the date when the latest backup is stale', () => {
 		const body = html(undefined, undefined, {
 			status: 'found',
-			date: '2099-01-01',
+			date: '2099-01-02',
+			time: '2:05am',
 			state: 'stale'
 		});
 		const footer = /<footer[^>]*>([\s\S]*?)<\/footer>/.exec(body)?.[1] ?? '';
 		expect(footer.replace(/\s+/g, ' ')).toContain(
-			'Latest backup: 2099-01-01 (UTC). Backups have stopped: the latest is more than 2 days old.'
+			'Latest backup: 2099-01-02 2:05am UTC. Backups have stopped: the latest is more than 2 days old.'
 		);
 	});
 
 	it('warns in plain text after the date when the latest backup is dated in the future', () => {
 		const body = html(undefined, undefined, {
 			status: 'found',
-			date: '2099-01-01',
+			date: '2099-01-02',
+			time: '2:05am',
 			state: 'future'
 		});
 		const footer = /<footer[^>]*>([\s\S]*?)<\/footer>/.exec(body)?.[1] ?? '';
 		expect(footer.replace(/\s+/g, ' ')).toContain(
-			'Latest backup: 2099-01-01 (UTC). Its time is in the future, so the restore drill would refuse it.'
+			'Latest backup: 2099-01-02 2:05am UTC. Its time is in the future, so the restore drill would refuse it.'
 		);
 		expect(footer).not.toContain('Backups have stopped');
 	});
@@ -92,7 +98,7 @@ describe('the layout', () => {
 	it('does not warn of a future time when the backup is current or stale', () => {
 		for (const state of ['current', 'stale'] as const) {
 			expect(
-				html(undefined, undefined, { status: 'found', date: '2099-01-01', state })
+				html(undefined, undefined, { status: 'found', date: '2099-01-02', time: '2:05am', state })
 			).not.toContain('in the future');
 		}
 	});
@@ -287,11 +293,13 @@ describe('the look of the layout, the notice and the error page', () => {
 			return /<p class="warn[ "][^>]*>\s*Latest backup:/.test(footer ?? '');
 		};
 		for (const state of ['stale', 'future'] as const) {
-			expect(warned({ status: 'found', date: '2099-01-01', state })).toBe(true);
+			expect(warned({ status: 'found', date: '2099-01-02', time: '2:05am', state })).toBe(true);
 		}
 		expect(warned({ status: 'unknown' })).toBe(true);
 		expect(warned({ status: 'none' })).toBe(false);
-		expect(warned({ status: 'found', date: '2099-01-01', state: 'current' })).toBe(false);
+		expect(warned({ status: 'found', date: '2099-01-02', time: '2:05am', state: 'current' })).toBe(
+			false
+		);
 	});
 
 	it('marks an unavailable schema version as a warning, and a readable one not', () => {

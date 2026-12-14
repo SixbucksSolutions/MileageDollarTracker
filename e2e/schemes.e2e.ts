@@ -1,5 +1,5 @@
-// Checks in WebKit that the chosen scheme draws on the first frame and that the page stays hidden
-// until it is stable (card #113).
+// Checks in WebKit that the chosen scheme draws on the first frame, that the page stays hidden
+// until it is stable (card #113), and that it then fades in once (card #123).
 //
 // RFC 2119 keywords; the capitals are load-bearing.
 //
@@ -23,8 +23,18 @@
 //   so that a page hidden again until that load ends would have frames to show in. Another test
 //   holds back the Inter file past the status read, so that a reveal that skips the font wait
 //   would have frames to show in.
+// - The recorder also notes, at every frame, the body's and the html element's computed opacity
+//   and the body's background, and every CSS animation that starts, ends or is cancelled, so that
+//   the fade's tests see each frame of it and count its runs. A test that reads the page once it is
+//   stable waits for `pageIsSettled` from src/lib/scheme.ts, which is false until the fade has ended.
 import { expect, test, type Page } from '@playwright/test';
-import { REVEAL_FALLBACK_MS } from '../src/lib/scheme.ts';
+import {
+	FADE_ANIMATION,
+	FADE_MS,
+	pageIsSettled,
+	REVEAL_FALLBACK_MS,
+	SETTLED_NAMES
+} from '../src/lib/scheme.ts';
 
 /** How long the status read is held back, in milliseconds. */
 const STATUS_DELAY_MS = 800;
@@ -70,6 +80,21 @@ interface Moment {
 	body: boolean;
 	sheets: number;
 	footer: boolean;
+	/** The body's computed opacity, or null before it exists. */
+	opacity: string | null;
+	/** The html element's computed opacity, or null before it exists. */
+	rootOpacity: string | null;
+	/** The body's computed background colour, or null before it exists. */
+	bodyBackground: string | null;
+}
+
+/** A CSS animation event, as the recorder notes it. */
+interface AnimationNote {
+	type: 'animationstart' | 'animationend' | 'animationcancel';
+	name: string;
+	target: string;
+	elapsed: number;
+	at: number;
 }
 
 /** What the recorder keeps, on `window.__mdtRecord`. */
@@ -84,6 +109,8 @@ interface Record {
 	hides: (Moment & { via: string })[];
 	/** True once the inline script armed its fallback while the recorder held it back. */
 	fallbackHeld: boolean;
+	/** Every CSS animation that started, ended or was cancelled, in order. */
+	animations: AnimationNote[];
 }
 
 /** Installs the recorder. It runs in the page, before the page's own scripts. */
@@ -102,7 +129,8 @@ function recorder({
 		frames: [] as unknown[],
 		reveals: [] as unknown[],
 		hides: [] as unknown[],
-		fallbackHeld: false
+		fallbackHeld: false,
+		animations: [] as unknown[]
 	};
 	(window as unknown as { __mdtRecord: typeof record }).__mdtRecord = record;
 
@@ -120,9 +148,30 @@ function recorder({
 			),
 			body: document.body !== null,
 			sheets: document.styleSheets.length,
-			footer: footer !== null && (footer.textContent ?? '').includes('Latest backup:')
+			footer: footer !== null && (footer.textContent ?? '').includes('Latest backup:'),
+			opacity: document.body === null ? null : getComputedStyle(document.body).opacity,
+			rootOpacity: root === null ? null : getComputedStyle(root).opacity,
+			bodyBackground:
+				document.body === null ? null : getComputedStyle(document.body).backgroundColor
 		};
 	};
+
+	for (const type of ['animationstart', 'animationend', 'animationcancel']) {
+		window.addEventListener(
+			type,
+			(event) => {
+				const animation = event as AnimationEvent;
+				record.animations.push({
+					type,
+					name: animation.animationName,
+					target: animation.target instanceof Element ? animation.target.localName : '',
+					elapsed: animation.elapsedTime,
+					at: performance.now()
+				});
+			},
+			true
+		);
+	}
 
 	const frame = () => {
 		record.frames.push(moment());
@@ -215,6 +264,25 @@ async function htmlState(page: Page) {
 	}));
 }
 
+/** Waits until the page is shown and its fade has ended (src/lib/scheme.ts). */
+async function settled(page: Page): Promise<void> {
+	await page.waitForFunction(pageIsSettled, SETTLED_NAMES);
+}
+
+/** Lets the page draw frames for `ms` milliseconds, measured in the page. */
+async function frames(page: Page, ms: number): Promise<void> {
+	await page.evaluate(
+		(wait) =>
+			new Promise<void>((resolve) => {
+				const start = performance.now();
+				const next = () =>
+					performance.now() - start >= wait ? resolve() : requestAnimationFrame(next);
+				requestAnimationFrame(next);
+			}),
+		ms
+	);
+}
+
 /** Holds back every request that `pattern` matches by `ms`, `STATUS_DELAY_MS` unless given. */
 async function delay(page: Page, pattern: string, ms = STATUS_DELAY_MS): Promise<void> {
 	await page.route(pattern, async (route) => {
@@ -261,6 +329,7 @@ test('a stored light scheme draws light on the first frame, and the page shows o
 	await page.goto('/pace');
 	await expect(page.getByText(FOOTER_LINE)).toBeAttached();
 	await expect.poll(async () => (await htmlState(page)).loading).toBe(false);
+	await settled(page);
 
 	const record = await readRecord(page);
 	expect(record.fallbackHeld, 'The inline script did not arm its fallback').toBe(true);
@@ -369,6 +438,7 @@ test('with no stored choice the page draws dark, and the error page shows once d
 	await page.goto('/flights/00000000-0000-4000-8000-000000000001');
 	await expect(page.getByRole('heading', { name: 'Error 404' })).toBeAttached();
 	await expect.poll(async () => (await htmlState(page)).loading).toBe(false);
+	await settled(page);
 	expect(await htmlState(page)).toEqual({ theme: 'dark', loading: false });
 	const record = await readRecord(page);
 	const early = framesBeforeReveal(record.frames);
@@ -397,7 +467,13 @@ test('the page shows after 3 seconds even when the app never loads', async ({ pa
 	);
 	await page.goto('/pace', { waitUntil: 'domcontentloaded' });
 	await expect.poll(async () => (await htmlState(page)).loading, { timeout: 10_000 }).toBe(false);
-	const { hides, reveals } = await readRecord(page);
+	// The first-paint style fades the page in at the fallback too, with no app stylesheet, and it
+	// ends opaque.
+	await settled(page);
+	const { hides, reveals, animations } = await readRecord(page);
+	expect(animations.filter((note) => note.type === 'animationstart')).toMatchObject([
+		{ name: FADE_ANIMATION, target: 'body' }
+	]);
 	expect(hides).toHaveLength(1);
 	expect(reveals.map((reveal) => reveal.footer)).toEqual([false]);
 	// Measured in the page, from the moment the inline script put the class on. A timer never fires
@@ -409,10 +485,138 @@ test('the page shows after 3 seconds even when the app never loads', async ({ pa
 	await expect(page.getByText(FOOTER_LINE)).toHaveCount(0);
 });
 
+/** The frames from the first one drawn after the one call that took the class off. */
+function framesAfterReveal(record: Record): Moment[] {
+	expect(record.reveals).toHaveLength(1);
+	return record.frames.filter((frame) => frame.at >= record.reveals[0].at);
+}
+
+/** The starts of the fade, on any element. */
+function fadeStarts(record: Record): AnimationNote[] {
+	return record.animations.filter(
+		(note) => note.type === 'animationstart' && note.name === FADE_ANIMATION
+	);
+}
+
+/**
+ * Shows SvelteKit's new-version notice, as a newer deployment would. `npm run dev` never checks
+ * for a new version, so this calls, in the page, the same module instance of SvelteKit's state that
+ * the app uses, which a response's `x-sveltekit-version` header calls in production.
+ */
+async function showNewVersionNotice(page: Page): Promise<void> {
+	await page.evaluate(async () => {
+		const url = performance
+			.getEntriesByType('resource')
+			.map((entry) => entry.name)
+			.find((name) => /\/runtime\/app\/state\/client\.svelte\.js(\?|$)/.test(name));
+		if (url === undefined) throw new Error("SvelteKit's state module was not loaded.");
+		const state = (await import(/* @vite-ignore */ url)) as {
+			notify_version: (version: string) => void;
+		};
+		state.notify_version('a-newer-version');
+	});
+	await expect(page.getByText('A newer version of this app is available.')).toBeVisible();
+}
+
+test('the page fades in once over 200 ms, on its own colour, and never again', async ({ page }) => {
+	await page.addInitScript(recorder, {
+		stored: null,
+		holdFallback: true,
+		fallbackMs: REVEAL_FALLBACK_MS
+	});
+	await page.goto('/pace');
+	await expect(page.getByText(FOOTER_LINE)).toBeVisible();
+	await settled(page);
+	await frames(page, FADE_MS);
+	let record = await readRecord(page);
+
+	// Below 1 just after the reveal, rising, and exactly 1 from the end of the fade on.
+	const shown = framesAfterReveal(record);
+	const opacities = shown.map((frame) => Number(frame.opacity));
+	expect(opacities[0], 'The first frame after the reveal was not faded').toBeLessThan(1);
+	const opaque = opacities.indexOf(1);
+	expect(opaque, 'No frame after the reveal was opaque').toBeGreaterThan(0);
+	expect(opacities.slice(opaque).filter((value) => value !== 1)).toEqual([]);
+	for (let i = 1; i < opaque; i += 1) expect(opacities[i]).toBeGreaterThanOrEqual(opacities[i - 1]);
+	// The fade lasts FADE_MS from no earlier than the reveal, so the first opaque frame is no sooner.
+	const lasted = shown[opaque].at - record.reveals[0].at;
+	expect(lasted).toBeGreaterThanOrEqual(FADE_MS - 5);
+	expect(lasted).toBeLessThan(FADE_MS + 1000);
+	expect(fadeStarts(record)).toMatchObject([{ target: 'body' }]);
+	expect(
+		record.animations.filter((note) => note.type === 'animationend' && note.name === FADE_ANIMATION)
+	).toMatchObject([{ target: 'body', elapsed: FADE_MS / 1000 }]);
+
+	// No white frame: in every frame the page colour, the html element's background, is the dark
+	// one and opaque, and the body's own background is the same colour or none, so only the content
+	// fades.
+	const fading = shown.slice(0, opaque);
+	expect(fading.length, 'No frame was drawn mid-fade, so the test proved nothing').toBeGreaterThan(
+		2
+	);
+	for (const frame of record.frames.filter((f) => f.root && f.body)) {
+		expect(frame.background).toBe(BACKGROUND.dark);
+		expect(frame.rootOpacity).toBe('1');
+		expect([BACKGROUND.dark, 'rgba(0, 0, 0, 0)']).toContain(frame.bodyBackground);
+	}
+
+	// Nothing starts it again: a scheme change by the toggle, a navigation inside the app, and the
+	// new-version notice, each followed by twice the fade's time.
+	const settledAt = record.frames.length;
+	await page.getByRole('button', { name: 'Switch to light' }).click();
+	await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+	await frames(page, 2 * FADE_MS);
+	await page.getByRole('link', { name: 'Years' }).click();
+	await expect(page).toHaveURL(/\/years$/);
+	await expect(page.getByText(FOOTER_LINE)).toBeVisible();
+	await frames(page, 2 * FADE_MS);
+	await showNewVersionNotice(page);
+	await frames(page, 2 * FADE_MS);
+	record = await readRecord(page);
+	const later = record.frames.slice(settledAt);
+	expect(later.length).toBeGreaterThan(10);
+	expect(
+		later.filter((frame) => frame.opacity !== '1').map((frame) => frame.opacity),
+		'The page faded again'
+	).toEqual([]);
+	expect(fadeStarts(record), 'The fade started more than once').toHaveLength(1);
+	expect(await page.evaluate(() => document.body.getAnimations().length)).toBe(0);
+});
+
+test('with reduced motion the page appears at once, and a later change of it starts no fade', async ({
+	page
+}) => {
+	await page.emulateMedia({ reducedMotion: 'reduce' });
+	await page.addInitScript(recorder, {
+		stored: 'light',
+		holdFallback: true,
+		fallbackMs: REVEAL_FALLBACK_MS
+	});
+	await page.goto('/pace');
+	await expect(page.getByText(FOOTER_LINE)).toBeVisible();
+	await settled(page);
+	await frames(page, 2 * FADE_MS);
+	const shown = framesAfterReveal(await readRecord(page));
+	expect(shown.length).toBeGreaterThan(5);
+	expect(
+		shown.filter((frame) => frame.opacity !== '1').map((frame) => frame.opacity),
+		'The page faded under reduced motion'
+	).toEqual([]);
+
+	// Turning reduced motion off with the page open does not start the fade.
+	const before = (await readRecord(page)).frames.length;
+	await page.emulateMedia({ reducedMotion: 'no-preference' });
+	await frames(page, 2 * FADE_MS);
+	const later = (await readRecord(page)).frames.slice(before);
+	expect(later.length).toBeGreaterThan(5);
+	expect(later.filter((frame) => frame.opacity !== '1').map((frame) => frame.opacity)).toEqual([]);
+});
+
 test('the toggle switches the scheme and keeps the choice, with no reload', async ({ page }) => {
 	await page.goto('/pace');
 	await expect(page.getByText(FOOTER_LINE)).toBeVisible();
 	await expect.poll(async () => (await htmlState(page)).loading).toBe(false);
+	await settled(page);
 	expect((await htmlState(page)).theme).toBe('dark');
 	await page.evaluate(() => {
 		(window as unknown as { __sameDocument: boolean }).__sameDocument = true;
@@ -443,6 +647,9 @@ test('a refused browser keeps its notice visible, and nothing is hidden', async 
 	await page.goto('/pace');
 	await expect(page.getByRole('alert')).toContainText('This app needs a current version of');
 	expect(await htmlState(page)).toEqual({ theme: null, loading: false });
+	// Nothing fades: the fade's rule never applies, so the notice is opaque from the start.
+	await expect(page.locator('body')).toHaveCSS('animation-name', 'none');
+	await expect(page.locator('body')).toHaveCSS('opacity', '1');
 	// No fallback was armed either, so nothing changes later.
 	await page.waitForTimeout(REVEAL_FALLBACK_MS + 500);
 	expect(await htmlState(page)).toEqual({ theme: null, loading: false });
@@ -459,6 +666,9 @@ test('with JavaScript off nothing is hidden, and the notice shows', async ({ bro
 		await expect(page.getByRole('alert')).toBeVisible();
 		expect(await page.locator('html').getAttribute('class')).toBeNull();
 		expect(await page.locator('html').getAttribute('data-theme')).toBeNull();
+		// Nothing fades: the fade's rule never applies, so the notice is opaque from the start.
+		await expect(page.locator('body')).toHaveCSS('animation-name', 'none');
+		await expect(page.locator('body')).toHaveCSS('opacity', '1');
 	} finally {
 		await context.close();
 	}

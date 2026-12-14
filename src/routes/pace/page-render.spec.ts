@@ -100,8 +100,8 @@ function sectionOf(body: string, year: number): string {
  * comments removed, and nothing else changed, so that a stray space fails.
  */
 function paragraphs(body: string, year: number): string[] {
-	return [...sectionOf(body, year).matchAll(/<p>([\s\S]*?)<\/p>/g)].map((match) =>
-		match[1].replace(/<!--[\s\S]*?-->/g, '').replace(/<[^>]*>/g, '')
+	return [...sectionOf(body, year).matchAll(/<p(?: style="[^"]*")?>([\s\S]*?)<\/p>/g)].map(
+		(match) => match[1].replace(/<!--[\s\S]*?-->/g, '').replace(/<[^>]*>/g, '')
 	);
 }
 
@@ -124,10 +124,10 @@ describe('the pace page', () => {
 		const body = html([noPqp, booked, dated, met]);
 		expect([...body.matchAll(/<h2 id="year-(\d+)">([^<]*)<\/h2>/g)].map((m) => m.slice(1))).toEqual(
 			[
-				['2097', '2097 activity, for 2098 status'],
-				['2098', '2098 activity, for 2099 status'],
-				['2099', '2099 activity, for 2100 status'],
-				['2100', '2100 activity, for 2101 status']
+				['2097', '2098 Status (2097 Activity)'],
+				['2098', '2099 Status (2098 Activity)'],
+				['2099', '2100 Status (2099 Activity)'],
+				['2100', '2101 Status (2100 Activity)']
 			]
 		);
 	});
@@ -213,6 +213,17 @@ describe('the pace page', () => {
 				expect(line, `${year}: ${JSON.stringify(line)}`).not.toMatch(/\s{2}/);
 			}
 		}
+	});
+
+	it('puts each line and each row of flights in its tier’s row of the grid', () => {
+		const body = html([noPqp, met]);
+		const placed = (year: number) =>
+			[...sectionOf(body, year).matchAll(/style="--pace-row: ([a-z-]+);"/g)].map((m) => m[1]);
+		expect(placed(2097)).toEqual(['tiers', 'flights']);
+		expect(placed(2100)).toEqual(['tier-silver', 'tier-gold', 'flights-silver', 'flights-gold']);
+		expect(body).toMatch(
+			/<div class="years" style="--pace-rows: \[heading-start\] [^"]*; --pace-span: 6;">/
+		);
 	});
 
 	it('names no tier in bold in the line that says a year has no PQP', () => {

@@ -185,7 +185,7 @@ What each idea adds:
 RFC 2119 keywords; the capitals are load-bearing.
 
 The SvelteKit app runs on a Worker whose root address redirects to `/pace` (307), with the D1 database's schema version
-and the latest backup's date at the foot of every page, and the Worker checks the Cloudflare Access token on every request that reaches
+and the latest backup's date and time at the foot of every page, and the Worker checks the Cloudflare Access token on every request that reaches
 SvelteKit. Static files and prerendered pages are served before that check, as the Development
 section says. The configuration carries the remote D1 database's id and the Access application's
 AUD tag, and every push to `main` migrates the remote database and deploys the Worker, behind
@@ -351,7 +351,7 @@ recompute them; the exact shares, where one is wanted, are `pqp` over `threshold
 over `daysInYear`.
 
 The years page (card #57) is `/years`, linked as Years in the main navigation, and lists each year
-newest first under a heading such as `2026 activity, for 2027 status`. It is drawn in the browser
+newest first under a heading such as `2027 Status (2026 Activity)`. It is drawn in the browser
 from `GET /api/2026-12-14/years`: its universal load, `src/routes/years/+page.ts`, reads the list
 through `readJson` and turns each year back into a `YearReport` with `parseYearReports` in
 `src/lib/years-reads.ts`, which converts every PQP from the API's number of PQP back to exact tenths
@@ -375,7 +375,7 @@ table, so that it does not scroll sideways on a phone, and it does not load the 
 The pace page (card #67) is `/pace`, linked as Pace first in the main navigation, and the root
 address opens it with a 307 redirect. It shows each year's pace, from the year report's `pace`
 described above, as it is and not worked out again, one section for each year that has one, the
-earliest year first, under the years page's heading, such as `2027 activity, for 2028 status`; with
+earliest year first, under the years page's heading, such as `2028 Status (2027 Activity)`; with
 no year to pace it says so. Each section has a date line, `As of your latest flight, August 14:` or
 `As of today, March 3:`, then a line for each of Silver and Gold, then the United-operated flights.
 A projected tier reads `Silver: 40% of 6,000 PQP at 62% of the year. At this rate, Silver in
@@ -455,6 +455,8 @@ save goes on to `/activity` with `goto(..., { invalidateAll: true })` and a dele
 `invalidateAll()`, and both rerun the list's load. The logic is in `src/lib/activity-client.ts`,
 which sends its writes through the shared `src/lib/api-client.ts`, `src/lib/activity-form.ts` and
 `src/lib/activity-display.ts`, and the form and the dialog are in `src/lib/components/`.
+The activity form has the same Cancel link, to `/activity`, on its add and edit pages, and treats a
+save that lands after it was left the same way, reading the activity API path again.
 
 The JSON API of version `2026-12-14` serves the flights at `/api/2026-12-14/flights` (`GET` and
 `POST`) and `/api/2026-12-14/flights/<id>` (`GET`, `PUT` and `DELETE`), a bulk import at
@@ -657,6 +659,12 @@ dialog's Delete a `DELETE`, and no write reloads the whole page. An add or a sav
 each field's message beside the field and keeps what was typed. A network failure, a 404, a 413, a
 415, a 5xx, a redirect to a login or any other unexpected answer shows a message on the page. The
 submit button, and the dialog's Delete and Cancel, are disabled while a request is in flight. The
+flight form, on both the add and the edit page, also has a Cancel link after its submit button,
+drawn as the secondary button, to `/flights`. It saves nothing and stays usable while a save is in
+flight. Leaving does not cancel a request already sent, so that save can still be written, but the
+form, once left, shows no error from it and does not take the person on to the list. It only reads
+the list's API path again, with `invalidate`, so that a page the person has gone on to keeps what
+they typed. The
 pages' form actions are gone, so a `POST` to `/flights`, `/flights/new`, `/flights/import` or
 `/flights/<id>` is answered with 405, which CI checks on a running server with
 `scripts/check-pages-405.js`. The flight pages' `load` functions are universal and read the API through
@@ -752,6 +760,7 @@ that `overflow-x: clip` or an inner scroller hides, because only the page's own 
 the guard's test. The date makes the guard fail only when no year from today on has thresholds, which means
 `/pace` would show nothing, and its message names the activity year to add to
 `src/lib/qualification-years.json`. CI runs the guard before the build, and its `CI` check fails with it.
+`e2e/pace-rows.e2e.ts` runs with the phone guard under `npm run e2e`, in WebKit against `npm run dev`, and fails when the years on `/pace` come out of their rows at 1024 pixels and wider (card #124).
 
 **The contrast check** (card #114) fails when any text on any page is below WCAG 2.x AAA contrast,
 in either scheme (AGENTS.md, Look and feel).
@@ -1038,7 +1047,17 @@ The app has a dark and a light scheme, dark by default (card #113, epic v1.02).
   class after 3 seconds whatever happens, so that a failed font, a hung read or an app script that
   never loads cannot leave the page hidden. The class MUST NOT be added again after the first
   reveal, so a later navigation never hides the page; SvelteKit keeps the old page until the new
-  one's loads end.
+  one's loads end. When the class comes off, by the reveal or the fallback, the body fades in from
+  transparent to opaque over 200 ms (`FADE_MS`) with an ease-out curve, once for a page load
+  (card #123). The fade is a CSS animation on the body under `html[data-theme]:not(.mdt-loading)`,
+  in the first-paint style and again in the global stylesheet. A CSS animation starts only when its
+  name comes to apply, so a scheme change, a navigation inside the app or the new-version notice
+  cannot start it again. Only the body fades, on the html element's background, so the page colour
+  never does. Under `prefers-reduced-motion: reduce` it lasts no time. With JavaScript off, or in a
+  browser the ES2025 check refuses, nothing sets `data-theme`, so nothing fades. Its keyframes set
+  only the start, so it ends, or fails, on the body's own opacity, and no script cleans up. Every
+  check that reads a page once it is stable waits for `pageIsSettled` in `src/lib/scheme.ts`, which
+  stays false until the fade has ended.
 
 `src/app-scheme.spec.ts` runs the inline script for each stored value, a throwing `localStorage`
 and a refused browser, and `src/lib/scheme.spec.ts` and
@@ -1084,24 +1103,25 @@ scratch database, which Time Travel cannot do because it restores only in place.
   each table's SQL, columns and rows ordered by primary key, with each value's SQLite storage
   class kept, in a canonical JSON form whose SHA-256 is the backup's checksum. The same database
   gives the same bytes and checksum, apart from the time taken.
-- **Seeing that it runs:** the foot of every page shows the latest backup's date, such as
-  `Latest backup: 2099-01-01 (UTC)`, `Latest backup: none` before the first, or
-  `Latest backup: unknown` when R2 cannot be read or the newest object's name is not a real time.
-  A date that stops moving means the cron has stopped, and when the newest backup is more than 2
-  days older than the request, the footer says so in plain text after the date: `Latest backup:
-  2099-01-01 (UTC). Backups have stopped: the latest is more than 2 days old.` Exactly 2 days is
-  no warning. The limit is `MAX_AGE_MS` in `src/lib/server/backup-format.ts`, which the restore
-  drill uses too, and the age comes from the full time in the object's name, not its date. A
-  newest backup whose time is more than 5 minutes after the request's is dated in the future,
-  as the restore drill counts it, and the footer says so in plain text after the date: `Latest
-  backup: 2099-01-01 (UTC). Its time is in the future, so the restore drill would refuse it.`
-  Exactly 5 minutes ahead is no warning. The footer reads the status read above, so these states
-  are its `current`, `stale` and `future`, and the date is the UTC date of `takenAt`. If the
-  status read cannot be read at all, the footer says `Schema version unavailable: The app's status
-  could not be read. Reload the page to try again.` and `Latest backup: unknown`. If the server
-  could not read the schema version, which the status read says with a null, the footer says
-  `Schema version unavailable: The server could not read it.` and shows the backup as usual. The
-  time comes from the newest object's name; no page reads a backup's contents.
+- **Seeing that it runs:** the foot of every page shows the latest backup's date and time, such as
+  `Latest backup: 2099-01-02 2:05am UTC`, `Latest backup: none` before the first, or `Latest backup:
+  unknown` when R2 cannot be read or the newest object's name is not a real time. A date and time
+  that stop moving mean the cron has stopped, and when the newest backup is more than 2 days older
+  than the request, the footer says so in plain text after the time: `Latest backup: 2099-01-02
+  2:05am UTC. Backups have stopped: the latest is more than 2 days old.` Exactly 2 days is no
+  warning. The limit is `MAX_AGE_MS` in `src/lib/server/backup-format.ts`, which the restore drill
+  uses too, and the age comes from the full time in the object's name, not its date. A newest backup
+  whose time is more than 5 minutes after the request's is dated in the future, as the restore drill
+  counts it, and the footer says so in plain text after the time: `Latest backup: 2099-01-02 2:05am
+  UTC. Its time is in the future, so the restore drill would refuse it.` Exactly 5 minutes ahead is
+  no warning. The footer reads the status read above, so these states are its `current`, `stale` and
+  `future`, and the date and the time of day are the UTC ones of `takenAt`, the time as `h:mm` and
+  `am` or `pm` with no leading zero, so midnight is `12:00am` and noon is `12:00pm`. If the status
+  read cannot be read at all, the footer says `Schema version unavailable: The app's status could
+  not be read. Reload the page to try again.` and `Latest backup: unknown`. If the server could not
+  read the schema version, which the status read says with a null, the footer says `Schema version
+  unavailable: The server could not read it.` and shows the backup as usual. The time comes from the
+  newest object's name; no page reads a backup's contents.
 
 The rules, which `AGENTS.md`'s Privacy section also states:
 
@@ -1129,8 +1149,8 @@ footer says `none` until a backup is taken. `npm run preview` serves the Local E
 **The restore drill** (card #78) proves that the newest backup restores. Dispatch the Restore drill
 workflow ([`restore-drill.yml`](.github/workflows/restore-drill.yml)) from `main`, in the Actions
 tab or with `gh workflow run restore-drill.yml --ref main`. It MUST NOT be dispatched until the
-first cron run has written a backup, which the footer shows as a date; before then it fails at its
-first step, writing nothing. It runs only on a dispatch, never two at once, and only from `main`,
+first cron run has written a backup, which the footer shows as a date and time; before then it
+fails at its first step, writing nothing. It runs only on a dispatch, never two at once, and only from `main`,
 because it names the `production` environment. Its steps, each a command of
 `scripts/restore-drill.js`:
 

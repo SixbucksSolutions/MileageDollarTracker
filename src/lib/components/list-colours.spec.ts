@@ -312,33 +312,51 @@ describe('the lists’ numbers', () => {
 			FlightsPage,
 			flightsProps,
 			'../../routes/flights/+page.svelte',
-			['Flight', 'Price', 'PQP', 'Flown miles']
+			['Flight', 'Price', 'PQP', 'Flown miles'],
+			// A flight number is a label, not a number a reader compares (architect, #122).
+			['Price', 'PQP', 'Flown miles']
 		],
-		['activity', ActivityPage, activityProps, '../../routes/activity/+page.svelte', ['PQP']]
+		[
+			'activity',
+			ActivityPage,
+			activityProps,
+			'../../routes/activity/+page.svelte',
+			['PQP'],
+			['PQP']
+		]
 	] as const)(
-		'right-aligns exactly the %s columns whose headers are named, found by header text',
-		(_name, Page, props, file, numeric) => {
+		'right-aligns exactly the %s columns whose headers are named, found by header text, and sets the compared ones in tabular figures',
+		(_name, Page, props, file, numeric, compared) => {
 			const body = render(Page as never, { props: props as never }).body;
 			const { headers, cells } = columns(body);
 			// The header row and the rows have the same columns, so a position names one column.
 			expect(cells).toBe(headers.length);
-			const wanted = numeric.map((text) => {
-				expect(headers, `no "${text}" column`).toContain(text);
-				return headers.indexOf(text) + 1;
-			});
+			const positions = (names: readonly string[]) =>
+				names
+					.map((text) => {
+						expect(headers, `no "${text}" column`).toContain(text);
+						return headers.indexOf(text) + 1;
+					})
+					.toSorted((a, b) => a - b);
 			const style = styleOf(file);
-			const aligned = [...style.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
-				.filter((m) => /text-align\s*:\s*end\s*;/.test(m[2]) && m[1].includes(':nth-child('))
-				.flatMap((m) => m[1].split(/,(?![^()]*\))/).map((part) => part.replace(/\s+/g, '')));
-			// Each selector covers the header cell and the body cells of one column, by position.
-			const positions = aligned.map((selector) => {
-				const match = /^:is\(th,td\):nth-child\((\d+)\)$/.exec(selector);
-				expect(match, `unexpected selector ${selector}`).not.toBeNull();
-				return Number(match![1]);
-			});
-			expect(positions.toSorted((a, b) => a - b)).toEqual(wanted.toSorted((a, b) => a - b));
+			/** The columns, by position, of the selectors of every rule whose declarations match. */
+			const columnsWhere = (declaration: RegExp, inColumns: boolean) =>
+				[...style.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+					.filter((m) => declaration.test(m[2]) && (!inColumns || m[1].includes(':nth-child(')))
+					.flatMap((m) => m[1].split(/,(?![^()]*\))/).map((part) => part.replace(/\s+/g, '')))
+					.map((selector) => {
+						// Each selector covers the header cell and the body cells of one column, by position.
+						const match = /^:is\(th,td\):nth-child\((\d+)\)$/.exec(selector);
+						expect(match, `unexpected selector ${selector}`).not.toBeNull();
+						return Number(match![1]);
+					})
+					.toSorted((a, b) => a - b);
+			expect(columnsWhere(/text-align\s*:\s*end\s*;/, true)).toEqual(positions(numeric));
+			// Card #122: the columns of numbers a reader compares alone are in tabular figures, and no
+			// other rule, the table's included, sets them, because Inter's tabular hyphen widens each
+			// date.
+			expect(columnsWhere(/tabular-nums|['"]tnum['"]/i, false)).toEqual(positions(compared));
 			expect(rule(style, 'table').width).toBe('100%');
-			expect(rule(style, 'table')['font-variant-numeric']).toBe('tabular-nums');
 		}
 	);
 });

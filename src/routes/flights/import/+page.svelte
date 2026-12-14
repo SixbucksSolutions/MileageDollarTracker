@@ -248,12 +248,12 @@
 					<caption id="changed-caption">The saved flights Save corrects</caption>
 					<thead>
 						<tr>
-							<th scope="col">Line</th>
+							<th scope="col" class="num">Line</th>
 							<th scope="col">Date</th>
 							<th scope="col">Flight</th>
 							<th scope="col">Route</th>
-							<th scope="col">Saved PQP</th>
-							<th scope="col">Posted PQP</th>
+							<th scope="col" class="num">Saved PQP</th>
+							<th scope="col" class="num">Posted PQP</th>
 							<th scope="col">Saved PQF</th>
 							<th scope="col">Posted PQF</th>
 							<th scope="col">Carrier in file</th>
@@ -341,14 +341,14 @@
 					<caption id="bad-caption">Rows that are not imported, and why</caption>
 					<thead>
 						<tr>
-							<th scope="col">Line</th>
+							<th scope="col" class="num">Line</th>
 							<th scope="col">Reason</th>
 						</tr>
 					</thead>
 					<tbody>
 						{#each preview.bad as row (row.line)}
 							<tr>
-								<th scope="row" class="mark">{row.line}</th>
+								<th scope="row" class="mark num">{row.line}</th>
 								<td class="wrap">{row.reason}</td>
 							</tr>
 						{/each}
@@ -411,11 +411,11 @@
 			<caption id={captionId}>{caption}</caption>
 			<thead>
 				<tr>
-					<th scope="col">Line</th>
+					<th scope="col" class="num">Line</th>
 					<th scope="col">Date</th>
 					<th scope="col">Flight</th>
 					<th scope="col">Route</th>
-					<th scope="col">PQP</th>
+					<th scope="col" class="num">PQP</th>
 					<th scope="col">PQF</th>
 					<th scope="col">Carrier in file</th>
 					{#if duplicate}
@@ -426,11 +426,11 @@
 			<tbody>
 				{#each entries as entry (entry.line)}
 					<tr>
-						<th scope="row">{entry.line}</th>
+						<th scope="row" class="num">{entry.line}</th>
 						<td>{entry.flight.departureDate}</td>
 						<td>{flightName(entry)}</td>
 						<td>{entry.flight.origin} to {entry.flight.destination}</td>
-						<td>{formatCount(entry.flight.pqp)}</td>
+						<td class="num">{formatCount(entry.flight.pqp)}</td>
 						<td>{entry.flight.pqf ? 'Yes' : 'No'}</td>
 						<td>{carrierNote(entry)}</td>
 						{#if duplicate}
@@ -454,12 +454,12 @@
 
 {#snippet changedRow(entry: ChangedFlight)}
 	<tr>
-		<th scope="row">{entry.line}</th>
+		<th scope="row" class="num">{entry.line}</th>
 		<td>{entry.flight.departureDate}</td>
 		<td>{flightName(entry)}</td>
 		<td>{entry.flight.origin} to {entry.flight.destination}</td>
-		<td>{formatCount(entry.savedPqp)}</td>
-		<td>{formatCount(entry.flight.pqp)}</td>
+		<td class="num">{formatCount(entry.savedPqp)}</td>
+		<td class="num">{formatCount(entry.flight.pqp)}</td>
 		<td>{entry.savedPqf ? 'Yes' : 'No'}</td>
 		<td>{entry.flight.pqf ? 'Yes' : 'No'}</td>
 		<td>{carrierNote(entry)}</td>
@@ -491,10 +491,10 @@
 			<caption id={captionId}>{caption}</caption>
 			<thead>
 				<tr>
-					<th scope="col">Line</th>
+					<th scope="col" class="num">Line</th>
 					<th scope="col">Date</th>
 					<th scope="col">Description</th>
-					<th scope="col">PQP</th>
+					<th scope="col" class="num">PQP</th>
 					<th scope="col">PQF</th>
 					<th scope="col">Read as</th>
 					{#if duplicate}
@@ -505,10 +505,10 @@
 			<tbody>
 				{#each entries as entry (entry.line)}
 					<tr>
-						<th scope="row">{entry.line}</th>
+						<th scope="row" class="num">{entry.line}</th>
 						<td>{entry.activity.activityDate}</td>
 						<td class="wrap">{entry.activity.description}</td>
-						<td>{pqpFormat.format(pqpFromTenths(entry.activity.pqpTenths))}</td>
+						<td class="num">{pqpFormat.format(pqpFromTenths(entry.activity.pqpTenths))}</td>
 						<td>{entry.activity.pqf ? 'Yes' : 'No'}</td>
 						<td class="wrap">{readAs(entry)}</td>
 						{#if duplicate}
@@ -584,6 +584,14 @@
 	th,
 	td {
 		white-space: nowrap;
+	}
+
+	/* RFC 2119 keywords; the capitals are load-bearing. Tabular figures MUST be set only on the
+	   number columns, the line numbers and the PQP, and their headers, which carry the class num, so
+	   that their digits line up. A table MUST NOT have them, because Inter's tabular hyphen would
+	   widen each date (card #122). */
+	:is(th, td).num {
+		font-variant-numeric: tabular-nums;
 	}
 
 	/* A reason or a description is a sentence, so it wraps, and the row stays readable on a phone. */
