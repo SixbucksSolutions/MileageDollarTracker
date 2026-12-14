@@ -22,6 +22,10 @@
 //     reader says. It is one row when every tier has the same minimum and the same count, and a
 //     row for each tier otherwise, so that tiers with different minimums are never merged. A
 //     count over the minimum fills the row and shows no number past it.
+// - The page draws each line in parts (v1.02, card #117): the tier's name in bold, the words, and
+//   a projected tier's verdict as a badge of its own. `paceLineParts` gives those parts, and
+//   `paceLineText` joins them with single spaces into exactly the line that `paceTierLine` and
+//   `paceLines` give, so the parts MUST NOT change a line's wording.
 // - PQP is written with `formatPqp`, as the years page writes it, from the pace's tenths.
 // - This file MUST stay usable from both the client and the server, so it MUST NOT import anything
 //   from `src/lib/server/`, and it MUST NOT import `airports.ts`.
@@ -75,20 +79,72 @@ function moreFlights(needed: number): string {
 	return `${formatCount(needed)} more United-operated ${needed === 1 ? 'flight' : 'flights'}`;
 }
 
-function projectedText(tier: PaceTier, pace: YearPace): string {
+/** A projected tier's verdict, which the page draws as a badge. */
+export type PaceVerdict = 'onPace' | 'behind';
+
+/** The words of each verdict, which end a projected tier's line. */
+export const VERDICT_TEXT: Readonly<Record<PaceVerdict, string>> = {
+	onPace: 'On pace.',
+	behind: 'Behind pace: book more travel.'
+};
+
+/**
+ * One line under a year's date line, in the parts the page draws: `Silver:` in bold, then the
+ * words, then a projected tier's verdict as a badge. `paceLineText` joins them into the line.
+ */
+export interface PaceLine {
+	/** The tier's name with its colon, `Silver:`, or null for a line that names no tier. */
+	name: string | null;
+	/** The words after the name and before the verdict. */
+	text: string;
+	/** A projected tier's verdict, or null for any other line. */
+	verdict: PaceVerdict | null;
+}
+
+/** A line's parts joined with single spaces, as the line reads. */
+export function paceLineText(line: PaceLine): string {
+	const parts = [line.name, line.text, line.verdict === null ? null : VERDICT_TEXT[line.verdict]];
+	return parts.filter((part) => part !== null).join(' ');
+}
+
+function projectedParts(tier: PaceTier, pace: YearPace): PaceLine {
 	const { projection } = tier;
 	if (projection === null) {
 		throw new RangeError(`The ${tier.name} tier is projected but has no projection.`);
 	}
 	const share =
-		`${tier.name}: ${projection.percentOfThreshold}% of ${formatPqp(tier.thresholdTenths)} PQP ` +
+		`${projection.percentOfThreshold}% of ${formatPqp(tier.thresholdTenths)} PQP ` +
 		`at ${pace.percentOfYear}% of the year.`;
 	const rate =
 		projection.reachMonth !== null
 			? `At this rate, ${tier.name} in ${monthName(projection.reachMonth)}.`
 			: `At this rate, ${formatPqp(projection.yearEndTenths)} PQP by December 31, ` +
 				`${formatPqp(projection.shortfallTenths ?? 0)} short.`;
-	return `${share} ${rate} ${projection.onPace ? 'On pace.' : 'Behind pace: book more travel.'}`;
+	return {
+		name: `${tier.name}:`,
+		text: `${share} ${rate}`,
+		verdict: projection.onPace ? 'onPace' : 'behind'
+	};
+}
+
+/** One tier's line in parts; `paceTierLine` gives it as it reads. */
+export function paceTierParts(tier: PaceTier, pace: YearPace): PaceLine {
+	const named = (text: string): PaceLine => ({ name: `${tier.name}:`, text, verdict: null });
+	switch (tier.state) {
+		case 'met':
+			return named('met.');
+		case 'pqpReached':
+			return named(
+				tier.unitedFlights.needed > 0
+					? `${formatPqp(tier.thresholdTenths)} PQP reached; ` +
+							`${moreFlights(tier.unitedFlights.needed)} needed.`
+					: `${formatPqp(tier.thresholdTenths)} PQP reached.`
+			);
+		case 'noPqp':
+			return named('no PQP yet this year.');
+		case 'projected':
+			return projectedParts(tier, pace);
+	}
 }
 
 /**
@@ -98,19 +154,7 @@ function projectedText(tier: PaceTier, pace: YearPace): string {
  * has none says it once; see `paceLines`.
  */
 export function paceTierLine(tier: PaceTier, pace: YearPace): string {
-	switch (tier.state) {
-		case 'met':
-			return `${tier.name}: met.`;
-		case 'pqpReached':
-			return tier.unitedFlights.needed > 0
-				? `${tier.name}: ${formatPqp(tier.thresholdTenths)} PQP reached; ` +
-						`${moreFlights(tier.unitedFlights.needed)} needed.`
-				: `${tier.name}: ${formatPqp(tier.thresholdTenths)} PQP reached.`;
-		case 'noPqp':
-			return `${tier.name}: no PQP yet this year.`;
-		case 'projected':
-			return projectedText(tier, pace);
-	}
+	return paceLineText(paceTierParts(tier, pace));
 }
 
 /** The label in front of a row's checks, and the start of its accessible text. */
@@ -165,13 +209,20 @@ export function flightRows(pace: YearPace): FlightRow[] {
 }
 
 /**
- * The lines under a year's date line, one for each tier. A year whose tiers all have no PQP says
- * `No PQP yet this year.` once, in place of a line for each. The United-operated flights are not
- * lines but rows of checks; see `flightRows`.
+ * The lines under a year's date line, in parts, one for each tier. A year whose tiers all have no
+ * PQP says `No PQP yet this year.` once, in place of a line for each. The United-operated flights
+ * are not lines but rows of checks; see `flightRows`.
  */
-export function paceLines(pace: YearPace): string[] {
+export function paceLineParts(pace: YearPace): PaceLine[] {
 	const allNoPqp = pace.tiers.length > 0 && pace.tiers.every((tier) => tier.state === 'noPqp');
-	return allNoPqp ? ['No PQP yet this year.'] : pace.tiers.map((tier) => paceTierLine(tier, pace));
+	return allNoPqp
+		? [{ name: null, text: 'No PQP yet this year.', verdict: null }]
+		: pace.tiers.map((tier) => paceTierParts(tier, pace));
+}
+
+/** The lines under a year's date line, as they read; see `paceLineParts`. */
+export function paceLines(pace: YearPace): string[] {
+	return paceLineParts(pace).map(paceLineText);
 }
 
 /** One year of the pace page, as the lines to show. */
@@ -181,8 +232,10 @@ export interface PaceSection {
 	heading: string;
 	/** `As of your latest flight, August 14:`. */
 	dateLine: string;
-	/** A line for each tier. */
+	/** A line for each tier, as it reads. */
 	lines: string[];
+	/** The same lines in the parts the page draws, one for each of `lines`. */
+	parts: PaceLine[];
 	/** The United-operated flights, as rows of checks that come after the lines. */
 	flights: FlightRow[];
 }
@@ -198,11 +251,13 @@ export function pacedYears(reports: readonly YearReport[]): YearReport[] {
 /** A year's heading, date line and lines, or null for a year with no pace. */
 export function paceSection(report: YearReport): PaceSection | null {
 	if (report.pace === null) return null;
+	const parts = paceLineParts(report.pace);
 	return {
 		year: report.year,
 		heading: yearHeading(report),
 		dateLine: paceDateLine(report.pace),
-		lines: paceLines(report.pace),
+		lines: parts.map(paceLineText),
+		parts,
 		flights: flightRows(report.pace)
 	};
 }

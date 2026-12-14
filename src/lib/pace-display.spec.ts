@@ -4,11 +4,15 @@ import {
 	flightRows,
 	monthName,
 	paceDateLine,
+	paceLineParts,
+	paceLineText,
 	paceLines,
 	paceSection,
 	paceSections,
 	paceTierLine,
-	pacedYears
+	paceTierParts,
+	pacedYears,
+	VERDICT_TEXT
 } from './pace-display.ts';
 import type { PaceProjection, PaceTier, YearPace } from './pace.ts';
 import { validateQualificationYears } from './qualification-years.ts';
@@ -338,6 +342,76 @@ describe('paceLines', () => {
 	});
 });
 
+describe('paceTierParts and paceLineParts', () => {
+	const at = pace([]);
+
+	it('gives the name, the words and the verdict of an on-pace tier apart', () => {
+		expect(paceTierParts(tier(), at)).toEqual({
+			name: 'Silver:',
+			text: '40% of 6,000 PQP at 62% of the year. At this rate, Silver in November.',
+			verdict: 'onPace'
+		});
+	});
+
+	it('gives a behind-pace verdict as its own part', () => {
+		const behind = tier({ projection: projection({ onPace: false, reachMonth: 12 }) });
+		expect(paceTierParts(behind, at)).toEqual({
+			name: 'Silver:',
+			text: '40% of 6,000 PQP at 62% of the year. At this rate, Silver in December.',
+			verdict: 'behind'
+		});
+	});
+
+	it('gives no verdict to a tier that is not projected', () => {
+		const states = [
+			tier({ state: 'met', projection: null }),
+			tier({ state: 'pqpReached', projection: null }),
+			tier({ state: 'noPqp', pqpTenths: 0, projection: null })
+		];
+		expect(states.map((each) => paceTierParts(each, at))).toEqual([
+			{ name: 'Silver:', text: 'met.', verdict: null },
+			{
+				name: 'Silver:',
+				text: '6,000 PQP reached; 1 more United-operated flight needed.',
+				verdict: null
+			},
+			{ name: 'Silver:', text: 'no PQP yet this year.', verdict: null }
+		]);
+	});
+
+	it('names no tier in the line that says once that a year has no PQP', () => {
+		const none = { state: 'noPqp' as const, pqpTenths: 0, projection: null };
+		expect(paceLineParts(pace([tier(none), tier({ ...GOLD, ...none })]))).toEqual([
+			{ name: null, text: 'No PQP yet this year.', verdict: null }
+		]);
+	});
+
+	it('words the verdicts as the lines end', () => {
+		expect(VERDICT_TEXT).toEqual({
+			onPace: 'On pace.',
+			behind: 'Behind pace: book more travel.'
+		});
+	});
+
+	it('joins the parts into exactly the line, with single spaces', () => {
+		const paces = [
+			pace([tier(), tier({ ...GOLD, state: 'met', projection: null })], { basis: 'today' }),
+			pace([tier({ projection: projection({ onPace: false, reachMonth: 12 }) })]),
+			pace([tier({ state: 'noPqp', pqpTenths: 0, projection: null })])
+		];
+		for (const each of paces) {
+			expect(paceLineParts(each).map(paceLineText)).toEqual(paceLines(each));
+			for (const line of paceLines(each)) {
+				expect(line).not.toMatch(/\s{2}|^\s|\s$/);
+			}
+		}
+		expect(paceLineText({ name: 'Gold:', text: 'met.', verdict: null })).toBe('Gold: met.');
+		expect(paceLineText({ name: null, text: 'No PQP yet this year.', verdict: null })).toBe(
+			'No PQP yet this year.'
+		);
+	});
+});
+
 // Fictional thresholds: 2098 and 2099 are paced, 2100 is not, 2101 has none.
 const check = validateQualificationYears({
 	years: [2098, 2099, 2100].map((activityYear) => ({
@@ -378,6 +452,7 @@ describe('paceSection', () => {
 		expect(section?.heading).toBe('2099 activity, for 2100 status');
 		expect(section?.dateLine).toBe('As of today, March 3:');
 		expect(section?.lines).toHaveLength(2);
+		expect(section?.parts.map(paceLineText)).toEqual(section?.lines);
 		expect(section?.flights.map((row) => row.text)).toEqual(['United-operated flights: 1 of 4']);
 	});
 

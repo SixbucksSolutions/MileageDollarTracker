@@ -94,9 +94,26 @@ function sectionOf(body: string, year: number): string {
 	);
 }
 
-/** The paragraphs of one year's section, in order. */
+/**
+ * The text of each paragraph of one year's section, in order, as a reader reads it: the tags inside
+ * it, such as a tier's name in bold and its verdict's badge (card #117), removed, and its spaces
+ * collapsed.
+ */
 function paragraphs(body: string, year: number): string[] {
-	return [...sectionOf(body, year).matchAll(/<p>([^<]*)<\/p>/g)].map((match) => match[1]);
+	return [...sectionOf(body, year).matchAll(/<p>([\s\S]*?)<\/p>/g)].map((match) =>
+		match[1]
+			.replace(/<!--[\s\S]*?-->/g, '')
+			.replace(/<[^>]*>/g, '')
+			.replace(/\s+/g, ' ')
+			.trim()
+	);
+}
+
+/** The verdict badges of one year's section, in order, as `class: text`. */
+function badges(body: string, year: number): string[] {
+	return [
+		...sectionOf(body, year).matchAll(/<span class="verdict ([a-z-]+)">([^<]*)<\/span>/g)
+	].map((match) => `${match[1]}: ${match[2]}`);
 }
 
 /** The accessible text of each row of United-operated flights in one year's section, in order. */
@@ -174,6 +191,26 @@ describe('the pace page', () => {
 			expect(svg).toContain('aria-hidden="true"');
 			expect(svg).toContain('focusable="false"');
 		}
+	});
+
+	it('draws each verdict as a badge of its own and each tier’s name in bold', () => {
+		const body = html([booked, dated, met]);
+		expect(badges(body, 2098)).toEqual([
+			'behind: Behind pace: book more travel.',
+			'behind: Behind pace: book more travel.'
+		]);
+		expect(badges(body, 2099)).toEqual([
+			'on-pace: On pace.',
+			'behind: Behind pace: book more travel.'
+		]);
+		expect(badges(body, 2100)).toEqual([]);
+		expect(
+			[...sectionOf(body, 2100).matchAll(/<strong>([^<]*)<\/strong>/g)].map((m) => m[1])
+		).toEqual(['Silver:', 'Gold:']);
+	});
+
+	it('names no tier in bold in the line that says a year has no PQP', () => {
+		expect(sectionOf(html([noPqp]), 2097)).not.toContain('<strong');
 	});
 
 	it('says once that a year has no PQP yet', () => {

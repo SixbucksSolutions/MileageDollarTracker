@@ -26,8 +26,19 @@
 //   the sections of the other years, and the seed year's section too, so a heading proves nothing.
 //   Each test also waits for the footer's `Latest backup:` line before it measures, because the
 //   footer arrives by its own read, the status read, and not with the page's data.
+// - Each page is checked in both colour schemes (v1.02, card #117), dark and light, chosen as the
+//   toggle chooses them, by the scheme's key in `localStorage` before the page loads, and the
+//   test requires the html element to carry that scheme before it measures.
+// - On `/pace`, each verdict badge MUST sit on its own line under its sentence, at the body's size
+//   or larger, and MUST NOT wrap (card #117). The seed year falls short of a tier, so the section
+//   MUST show at least one badge, and a section with none fails.
+// - Before the tests, a warm-up visits each page once and waits up to a minute for its footer, as
+//   `e2e/schemes.e2e.ts` does, because `npm run dev` builds a page's modules on its first visit.
+//   On a slow runner that first build outlasted the 5-second wait of a test's first check, which
+//   then failed with "element(s) not found" (card #117). The tests themselves keep the 5 seconds.
 import { expect, test, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
+import { SCHEME_KEY, type Scheme } from '../src/lib/scheme.ts';
 
 interface Overflow {
 	scrollWidth: number;
@@ -97,42 +108,130 @@ function seededYear(): number {
 
 const year = seededYear();
 
-for (const path of ['/pace', '/years']) {
-	test(`${path} does not scroll sideways on the phone`, async ({ page }) => {
-		const response = await page.goto(path);
-		expect(response?.status(), `${path} did not answer 200`).toBe(200);
+const PATHS = ['/pace', '/years'];
 
-		// The seeded content, so that an empty or failed page cannot pass.
-		if (path === '/pace') {
-			await expectSeeded(page, year, /As of (your latest flight|today), December 31:/);
-			// `scripts/shell-verdict.js` relies on this line: it looks for `10,700 PQP` in the shell as
-			// the one value `/pace` shows from the seed. A tier that the total reaches drops the line.
+const SCHEMES: readonly Scheme[] = ['dark', 'light'];
+
+const FOOTER_LINE = /^Latest backup:/;
+
+/** Each verdict badge on the page: whether it wraps, sits on its own line, and its text's size. */
+interface Badge {
+	text: string;
+	/** The number of lines its text is drawn on. */
+	lines: number;
+	/** True when it is a block at the left edge of its paragraph, under its sentence. */
+	ownLine: boolean;
+	fontSize: number;
+	bodyFontSize: number;
+}
+
+async function badges(page: Page, year: number): Promise<Badge[]> {
+	return page.evaluate((year) => {
+		const section = document.querySelector(`section[aria-labelledby="year-${year}"]`);
+		const bodyFontSize = parseFloat(getComputedStyle(document.body).fontSize);
+		return [...(section?.querySelectorAll('.verdict') ?? [])].map((badge) => {
+			const range = document.createRange();
+			range.selectNodeContents(badge);
+			const tops = new Set([...range.getClientRects()].map((rect) => Math.round(rect.top)));
+			const paragraph = badge.parentElement?.getBoundingClientRect();
+			const own = badge.getBoundingClientRect();
+			return {
+				text: (badge.textContent ?? '').trim(),
+				lines: tops.size,
+				// A block of its own, at the paragraph's left edge, below the sentence's first line.
+				ownLine:
+					getComputedStyle(badge).display === 'block' &&
+					paragraph !== undefined &&
+					Math.abs(own.left - paragraph.left) < 1 &&
+					own.top > paragraph.top + 1,
+				fontSize: parseFloat(getComputedStyle(badge).fontSize),
+				bodyFontSize
+			};
+		});
+	}, year);
+}
+
+// The warm-up, so that no test pays for the dev server's first build of a page.
+test.beforeAll(async ({ browser }) => {
+	test.setTimeout(150_000);
+	const page = await browser.newPage();
+	for (const path of PATHS) {
+		await page.goto(path);
+		await expect(page.getByText(FOOTER_LINE)).toBeAttached({ timeout: 60_000 });
+	}
+	await page.close();
+});
+
+for (const scheme of SCHEMES) {
+	for (const path of PATHS) {
+		test(`${path} does not scroll sideways on the phone, in the ${scheme} scheme`, async ({
+			page
+		}) => {
+			await page.addInitScript(
+				([key, value]) => {
+					localStorage.setItem(key, value);
+				},
+				[SCHEME_KEY, scheme] as const
+			);
+			const response = await page.goto(path);
+			expect(response?.status(), `${path} did not answer 200`).toBe(200);
 			await expect(
-				page.locator(`section[aria-labelledby="year-${year}"]`),
-				`The ${year} section lacks "10,700 PQP", which scripts/shell-verdict.js relies on to find the ` +
-					'seed on /pace: a tier of the seed year may now be at or below the seed total, so the shell ' +
-					'check would pass in silence. Choose another seeded value there.'
-			).toContainText('10,700 PQP');
+				page.locator('html'),
+				`${path} is not drawn in the ${scheme} scheme`
+			).toHaveAttribute('data-theme', scheme);
+
+			// The seeded content, so that an empty or failed page cannot pass.
+			if (path === '/pace') {
+				await expectSeeded(page, year, /As of (your latest flight|today), December 31:/);
+				// `scripts/shell-verdict.js` relies on this line: it looks for `10,700 PQP` in the shell as
+				// the one value `/pace` shows from the seed. A tier that the total reaches drops the line.
+				await expect(
+					page.locator(`section[aria-labelledby="year-${year}"]`),
+					`The ${year} section lacks "10,700 PQP", which scripts/shell-verdict.js relies on to find the ` +
+						'seed on /pace: a tier of the seed year may now be at or below the seed total, so the shell ' +
+						'check would pass in silence. Choose another seeded value there.'
+				).toContainText('10,700 PQP');
+				await expect(
+					page.locator(`section[aria-labelledby="year-${year}"]`),
+					`The ${year} section says no PQP yet, so the seed is not in the database that the app reads`
+				).not.toContainText('No PQP yet this year.');
+			} else {
+				await expectSeeded(page, year, '10,700.6');
+			}
+
+			// The footer comes from the status read, by its own read after the shell loads, and its
+			// longest line could scroll the page sideways, so it MUST be drawn before the page is
+			// measured.
 			await expect(
-				page.locator(`section[aria-labelledby="year-${year}"]`),
-				`The ${year} section says no PQP yet, so the seed is not in the database that the app reads`
-			).not.toContainText('No PQP yet this year.');
-		} else {
-			await expectSeeded(page, year, '10,700.6');
-		}
+				page.getByText(FOOTER_LINE),
+				`${path} never showed the footer's "Latest backup:" line`
+			).toBeVisible();
 
-		// The footer comes from the status read, by its own read after the shell loads, and its longest
-		// line could scroll the page sideways, so it MUST be drawn before the page is measured.
-		await expect(
-			page.getByText(/^Latest backup:/),
-			`${path} never showed the footer's "Latest backup:" line`
-		).toBeVisible();
+			const { scrollWidth, viewportWidth, widest } = await measure(page);
+			expect(viewportWidth, 'The viewport is not the iPhone 16 Pro width').toBe(402);
+			expect(
+				scrollWidth,
+				`${path} scrolls sideways in the ${scheme} scheme: the page is ${scrollWidth}px wide in a ${viewportWidth}px viewport; the widest element is ${widest}`
+			).toBeLessThanOrEqual(viewportWidth);
 
-		const { scrollWidth, viewportWidth, widest } = await measure(page);
-		expect(viewportWidth, 'The viewport is not the iPhone 16 Pro width').toBe(402);
-		expect(
-			scrollWidth,
-			`${path} scrolls sideways: the page is ${scrollWidth}px wide in a ${viewportWidth}px viewport; the widest element is ${widest}`
-		).toBeLessThanOrEqual(viewportWidth);
-	});
+			if (path === '/pace') {
+				const shown = await badges(page, year);
+				expect(
+					shown.length,
+					`The ${year} section shows no verdict badge, so the seed no longer falls short of a tier`
+				).toBeGreaterThan(0);
+				for (const badge of shown) {
+					expect(badge.lines, `The badge "${badge.text}" wraps on the phone`).toBe(1);
+					expect(
+						badge.ownLine,
+						`The badge "${badge.text}" does not sit on its own line under its sentence`
+					).toBe(true);
+					expect(
+						badge.fontSize,
+						`The badge "${badge.text}" is smaller than the body's text`
+					).toBeGreaterThanOrEqual(badge.bodyFontSize);
+				}
+			}
+		});
+	}
 }
