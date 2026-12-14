@@ -1,8 +1,9 @@
 // Runs scripts/restore-drill.js end to end against a fake cf and a fake `fetch`, with a fictional
 // backup that the merged backup.ts made from Miniflare's D1. The fakes keep each D1 database in a
 // real SQLite file (node:sqlite), and R2's objects in files, so the drill migrates, loads and dumps
-// real tables. The drill runs with the repository's migrations plus a fictional 0007, which adds a
-// table that holds a REAL and a BLOB, which no real column can. Every value is fictional.
+// real tables. The drill runs with the repository's migrations plus a fictional one numbered after
+// the newest, which adds a table that holds a REAL and a BLOB, which no real column can. Every
+// value is fictional.
 import { spawnSync } from 'node:child_process';
 import {
 	chmodSync,
@@ -160,6 +161,9 @@ const MARKERS = {
 	blob: 'DEADBEEFCAFEF00D'
 };
 
+/** The fictional `body_sha256` of the fixture's idempotency key, distinctive enough to find. */
+const KEY_SHA256 = '5eed'.repeat(16);
+
 /** A fictional marker in the fake D1's error messages. It MUST NOT reach the output. */
 const ERROR_MARKER = 'Fictional-error-marker-ZK9';
 
@@ -239,7 +243,8 @@ const ROW_VALUES = [
 	'86753091',
 	'7654321',
 	'4815162',
-	'3141592'
+	'3141592',
+	KEY_SHA256
 ];
 
 /** Values from inside the fictional backup, and the token. None MAY appear in the drill's output. */
@@ -256,10 +261,20 @@ const SECRETS = [
 
 let testDb: TestDb | undefined;
 let content: BackupContent;
-/** The repository's migrations plus the fictional 0007. */
+/** The repository's migrations plus the fictional one. */
 let migrations = '';
 
-/** The fictional table of 0007: a column of each storage class, with no type check. */
+/** The newest of the repository's migrations, which every real backup is at or below. */
+const NEWEST = Math.max(
+	...readdirSync(MIGRATIONS_DIR)
+		.filter((file) => file.endsWith('.sql'))
+		.map((file) => Number.parseInt(file, 10))
+);
+
+/** The fictional migration's number, after the newest real one, as the restore checks it. */
+const FICTIONAL = NEWEST + 1;
+
+/** The fictional migration's table: a column of each storage class, with no type check. */
 const MARKERS_TABLE = 'CREATE TABLE zz_markers (n INTEGER, r REAL, b BLOB, t TEXT)';
 const dirs: string[] = [];
 
@@ -287,15 +302,21 @@ beforeAll(async () => {
 				'2099-03-04 01:02:03'),
 				('00000000-0000-4000-a000-000000000002', '2099-03-05', 'Fictional refund', -3141592, 0,
 				'2099-03-05 01:02:03', '2099-03-05 01:02:03')`
+		),
+		db.prepare(
+			`INSERT INTO idempotency_keys (idempotency_key, resource, created_id, body_sha256,
+				created_at)
+			VALUES ('00000000-0000-4000-b000-0000000000c1', 'pqp-activity',
+				'00000000-0000-4000-9000-000000000001', '${KEY_SHA256}', '2099-03-04 01:02:03')`
 		)
 	]);
-	// The fictional migration 0007, as the fake cf will apply it to the scratch database.
+	// The fictional migration, as the fake cf will apply it to the scratch database.
 	await db.batch([
 		db.prepare(MARKERS_TABLE),
 		db.prepare(
 			`INSERT INTO zz_markers VALUES (${MARKERS.integer}, ${MARKERS.real}, X'${MARKERS.blob}', '${MARKERS.text}')`
 		),
-		db.prepare('INSERT INTO schema_version (version) VALUES (7)')
+		db.prepare(`INSERT INTO schema_version (version) VALUES (${FICTIONAL})`)
 	]);
 	content = await readBackupContent(db);
 	migrations = mkdtempSync(join(tmpdir(), 'restore-drill-migrations-'));
@@ -303,8 +324,8 @@ beforeAll(async () => {
 		copyFileSync(join(MIGRATIONS_DIR, file), join(migrations, file));
 	}
 	writeFileSync(
-		join(migrations, '0007_fictional_markers.sql'),
-		`${MARKERS_TABLE};\nINSERT INTO schema_version (version) VALUES (7);\n`
+		join(migrations, `${String(FICTIONAL).padStart(4, '0')}_fictional_markers.sql`),
+		`${MARKERS_TABLE};\nINSERT INTO schema_version (version) VALUES (${FICTIONAL});\n`
 	);
 });
 
@@ -472,9 +493,10 @@ describe('the restore drill', () => {
 		expect(fetched.status, fetched.out).toBe(0);
 		expect(fetched.out).toContain(`The newest backup is ${key}.`);
 		expect(fetched.out).toMatch(/It is (1 hour and 0 minutes|59 minutes) old\./);
-		expect(fetched.out).toContain('It is at schema version 7');
+		expect(fetched.out).toContain(`It is at schema version ${FICTIONAL}`);
 		expect(fetched.out).toContain('  flights: 2 rows');
 		expect(fetched.out).toContain('  pqp_activity: 2 rows');
+		expect(fetched.out).toContain('  idempotency_keys: 1 row');
 		expect(fetched.out).toContain('  zz_markers: 1 row');
 
 		const created = drill(s, 'create', s.work);
@@ -492,8 +514,11 @@ describe('the restore drill', () => {
 
 		const restored = drill(s, 'restore', s.work, id);
 		expect(restored.status, restored.out).toBe(0);
-		expect(restored.out).toContain('Applied migrations 1 to 7 to the scratch database.');
-		expect(restored.out).toContain('Loaded 12 rows in 1 batch of at most 100 statements.');
+		expect(restored.out).toContain(`Applied migrations 1 to ${FICTIONAL} to the scratch database.`);
+		// 2 flights, 2 activity rows, 1 idempotency key, 1 marker and a schema_version row per migration.
+		expect(restored.out).toContain(
+			`Loaded ${6 + FICTIONAL} rows in 1 batch of at most 100 statements.`
+		);
 		expect(restored.out).toContain(
 			"The checksums match: the scratch database dumps to the backup's checksum."
 		);
@@ -510,7 +535,7 @@ describe('the restore drill', () => {
 			`https://api.cloudflare.com/client/v4/accounts/${ACCOUNT}/d1/database/${id}/query`
 		]);
 		expect(readdirSync(s.work).sort()).toEqual(['backup.json', CREATED_ID_FILE, 'migrations']);
-		// The migrations were applied from a copy of 0001 to 0007.
+		// The migrations were applied from a copy of 0001 to the fictional one.
 		const apply = calls(s).find(([a, b]) => a === 'd1' && b === 'migrations');
 		expect(apply?.[3]).toBe(id);
 
@@ -575,7 +600,7 @@ describe('the restore drill', () => {
 		const { status, out } = drill(s, 'fetch', s.work);
 		expect(status).toBe(1);
 		expect(out).toContain(
-			'The backup is at schema version 99, and the migrations here run from 1 to 7'
+			`The backup is at schema version 99, and the migrations here run from 1 to ${FICTIONAL}`
 		);
 		expect(writes(s)).toEqual([]);
 	});

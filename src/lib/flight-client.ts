@@ -15,12 +15,27 @@
 // - A submit MUST be ignored while an earlier one is in flight, and the flag MUST stay set
 //   until the page has gone on to the flight list, because a click between the answer and the
 //   navigation would send the write a second time.
+// - The add form MUST make one `Idempotency-Key` when it opens, with `flightAdder`, and send it on
+//   every attempt from that form, so that adding again after a lost answer cannot save the flight
+//   twice. A save of an edit and a delete send none.
 // - This file MUST stay usable from both the client and the server, so it MUST NOT import anything
 //   from `src/lib/server/`.
 import { flightPath, flightsPath } from './api.ts';
-import { API_MESSAGES, JSON_HEADERS, REDIRECT, write, type ApiFetch } from './api-client.ts';
+import {
+	API_MESSAGES,
+	JSON_HEADERS,
+	REDIRECT,
+	mediaType,
+	write,
+	type ApiFetch
+} from './api-client.ts';
 import { EDITABLE_FIELDS } from './flight-format.ts';
 import type { FlightFormErrors, FlightFormResult, FlightFormValue } from './flight-form.ts';
+import {
+	IDEMPOTENCY_KEY_HEADER,
+	idempotencyKeyHeaderValue,
+	newIdempotencyKey
+} from './idempotency-key.ts';
 
 /** The part of `fetch` this file uses, so that a test can pass a fake one. */
 export type FlightFetch = ApiFetch;
@@ -28,9 +43,16 @@ export type FlightFetch = ApiFetch;
 /** The messages for an answer that has no field to blame. */
 export const CLIENT_MESSAGES = {
 	...API_MESSAGES,
-	// The message tells the person to check the flight list before adding the flight again.
+	// The add form sends one `Idempotency-Key` on every attempt, so adding again from the same form
+	// is safe. A reload makes a new key, so the message asks for the list to be checked first.
 	networkOnAdd:
-		'Could not reach the server, so the flight may already have been saved. Check the flight list before adding it again. If the connection is fine, reload the page to sign in again.',
+		'Could not reach the server, so the flight may not have been saved. You can safely add it again from this form, which cannot save it twice. If the connection is fine and it still fails, check the flight list before you reload the page to sign in again.',
+	// A 422 to an add with a key: an earlier attempt from this form saved the flight with other values.
+	keyReused:
+		'An earlier attempt from this form saved the flight with other values, so this one was not saved. Check the flight list, and reload this page to add another flight.',
+	// A 409 to an add with a key: an earlier attempt saved the flight, which was then deleted.
+	addedThenDeleted:
+		'An earlier attempt from this form saved the flight, and it has since been deleted, so it was not saved again. Reload this page to add it again.',
 	gone: 'This flight no longer exists. Go back to the flight list.',
 	goneOnDelete:
 		'This flight no longer exists. Close this dialog and reload the page to see the current list.',
@@ -92,15 +114,61 @@ function send(
 	});
 }
 
-/** Adds a flight: `POST` to the collection, which answers 201. */
-export function createFlight(fetchFn: FlightFetch, value: FlightFormValue): Promise<WriteResult> {
+/**
+ * Adds a flight: `POST` to the collection, which answers 201. With `idempotencyKey`, it sends the
+ * key in the `Idempotency-Key` header, and words the API's 422 and 409 for a key.
+ */
+export async function createFlight(
+	fetchFn: FlightFetch,
+	value: FlightFormValue,
+	idempotencyKey?: string
+): Promise<WriteResult> {
+	const headers: Record<string, string> = { ...JSON_HEADERS };
+	if (idempotencyKey !== undefined) {
+		headers[IDEMPOTENCY_KEY_HEADER] = idempotencyKeyHeaderValue(idempotencyKey);
+	}
 	const init = {
 		method: 'POST',
-		headers: JSON_HEADERS,
+		headers,
 		redirect: REDIRECT,
 		body: JSON.stringify(toRequestBody(value))
 	} satisfies RequestInit;
-	return send(fetchFn, flightsPath(), init, 201, null, CLIENT_MESSAGES.networkOnAdd);
+	let answered: Response | undefined;
+	const result = await send(
+		async (path, request) => (answered = await fetchFn(path, request)),
+		flightsPath(),
+		init,
+		201,
+		null,
+		CLIENT_MESSAGES.networkOnAdd
+	);
+	if (result.status !== 'failed' || idempotencyKey === undefined) return result;
+	return keyFailure(answered, CLIENT_MESSAGES) ?? result;
+}
+
+/**
+ * The message for the API's answer to an add with a key that an earlier attempt saved: a 422 when
+ * it saved other values, a 409 when its row has since been deleted. Null for any other answer.
+ */
+export function keyFailure(
+	answered: Response | undefined,
+	messages: { keyReused: string; addedThenDeleted: string }
+): { status: 'failed'; message: string } | null {
+	if (answered === undefined || mediaType(answered) !== 'application/problem+json') return null;
+	if (answered.status === 422) return { status: 'failed', message: messages.keyReused };
+	if (answered.status === 409) return { status: 'failed', message: messages.addedThenDeleted };
+	return null;
+}
+
+/**
+ * The add form's save: it makes one `Idempotency-Key`, unless one is given, and sends it with every
+ * flight it adds. The page calls it once, when the form opens.
+ */
+export function flightAdder(
+	fetchFn: FlightFetch,
+	idempotencyKey: string = newIdempotencyKey()
+): (value: FlightFormValue) => Promise<WriteResult> {
+	return (value) => createFlight(fetchFn, value, idempotencyKey);
 }
 
 /** Replaces a flight's fields: `PUT` to the flight, which answers 200. */

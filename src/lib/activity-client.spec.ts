@@ -217,10 +217,13 @@ describe('createActivity', () => {
 		expect(MESSAGES.refused).toContain('Reload the page to sign in again');
 	});
 
-	it('tells an add that may have been saved to check the list before adding again', async () => {
+	it('tells an add that may have been saved that adding again from this form is safe', async () => {
 		const result = await createActivity(fakeFetch(new TypeError('Failed to fetch')).fn, value);
 		expect(result).toEqual({ status: 'failed', message: MESSAGES.networkOnAdd });
-		expect(MESSAGES.networkOnAdd).toContain('Check the activity list before adding it again');
+		expect(MESSAGES.networkOnAdd).toContain(
+			'You can safely add it again from this form, which cannot save it twice.'
+		);
+		expect(MESSAGES.networkOnAdd).toContain('check the activity list before you reload');
 		expect(MESSAGES.network).not.toContain('activity list');
 	});
 });

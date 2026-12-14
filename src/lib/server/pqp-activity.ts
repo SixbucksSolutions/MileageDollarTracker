@@ -14,6 +14,7 @@
 
 import { activityDuplicateKey } from '#lib/flight-import.ts';
 import type { PqpActivityFields } from '#lib/pqp-activity-rules.ts';
+import { addWithKey, bodySha256, type KeyedAddResult } from './idempotency.ts';
 
 /** The fields of a PQP activity row that a caller supplies, as `checkPqpActivity` returns them. */
 export type PqpActivityInput = PqpActivityFields;
@@ -116,13 +117,54 @@ export async function getPqpActivity(db: D1Database, id: string): Promise<PqpAct
  */
 export async function createPqpActivity(db: D1Database, input: PqpActivityInput): Promise<string> {
 	const id = crypto.randomUUID();
+	await prepareInsertPqpActivity(db, id, input).run();
+	return id;
+}
+
+/** Prepares the INSERT of a new row under `id`, without running it. */
+function prepareInsertPqpActivity(
+	db: D1Database,
+	id: string,
+	input: PqpActivityInput
+): D1PreparedStatement {
 	const insertColumns = ['uuid', ...writeColumns];
 	const placeholders = insertColumns.map(() => '?').join(', ');
-	await db
+	return db
 		.prepare(`INSERT INTO pqp_activity (${insertColumns.join(', ')}) VALUES (${placeholders})`)
-		.bind(id, ...toParams(input))
-		.run();
-	return id;
+		.bind(id, ...toParams(input));
+}
+
+/**
+ * The SHA-256 of a row's body as an `Idempotency-Key` compares it: its four input fields by name,
+ * PQP as whole tenths, in the canonical form that `idempotency.ts` describes.
+ */
+export function pqpActivityBodySha256(input: PqpActivityInput): Promise<string> {
+	return bodySha256({
+		activityDate: input.activityDate,
+		description: input.description,
+		pqpTenths: input.pqpTenths,
+		pqf: input.pqf
+	});
+}
+
+/**
+ * Stores a new row for an add that carries an `Idempotency-Key`, by the rules of
+ * `idempotency.ts`: the key and the row are saved in one batch, and a key that an earlier add saved
+ * answers the add without saving anything. Throws when the database refuses the row or fails.
+ */
+export async function createPqpActivityWithKey(
+	db: D1Database,
+	input: PqpActivityInput,
+	key: string,
+	now: Date = new Date()
+): Promise<KeyedAddResult> {
+	return addWithKey(db, {
+		key,
+		resource: 'pqp-activity',
+		bodySha256: await pqpActivityBodySha256(input),
+		now,
+		insert: (id) => prepareInsertPqpActivity(db, id, input)
+	});
 }
 
 /**
