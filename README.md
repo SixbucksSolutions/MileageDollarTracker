@@ -1024,7 +1024,17 @@ The app has a dark and a light scheme, dark by default (card #113, epic v1.02).
   class after 3 seconds whatever happens, so that a failed font, a hung read or an app script that
   never loads cannot leave the page hidden. The class MUST NOT be added again after the first
   reveal, so a later navigation never hides the page; SvelteKit keeps the old page until the new
-  one's loads end.
+  one's loads end. When the class comes off, by the reveal or the fallback, the body fades in from
+  transparent to opaque over 200 ms (`FADE_MS`) with an ease-out curve, once for a page load
+  (card #123). The fade is a CSS animation on the body under `html[data-theme]:not(.mdt-loading)`,
+  in the first-paint style and again in the global stylesheet. A CSS animation starts only when its
+  name comes to apply, so a scheme change, a navigation inside the app or the new-version notice
+  cannot start it again. Only the body fades, on the html element's background, so the page colour
+  never does. Under `prefers-reduced-motion: reduce` it lasts no time. With JavaScript off, or in a
+  browser the ES2025 check refuses, nothing sets `data-theme`, so nothing fades. Its keyframes set
+  only the start, so it ends, or fails, on the body's own opacity, and no script cleans up. Every
+  check that reads a page once it is stable waits for `pageIsSettled` in `src/lib/scheme.ts`, which
+  stays false until the fade has ended.
 
 `src/app-scheme.spec.ts` runs the inline script for each stored value, a throwing `localStorage`
 and a refused browser, and `src/lib/scheme.spec.ts` and
