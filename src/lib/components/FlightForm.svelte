@@ -7,9 +7,10 @@
 	// typed in the fields. The cabin, the fare class and the price can be left blank, and the cabin's
 	// blank choice is "Not known"; the API saves each blank one as null. Each field's error shows
 	// beside the field, and a message that belongs to no field shows in an alert by the submit
-	// button. The submit button is disabled while a request is in flight.
+	// button. The submit button is disabled while a request is in flight. A Cancel link beside it, drawn
+	// as the secondary button, goes back to the list and saves nothing.
 	import { onMount, tick } from 'svelte';
-	import { goto } from '$app/navigation';
+	import { goto, invalidateAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { AIRLINE, CURRENCY } from '#lib/deployment.ts';
 	import AirportInput from '#lib/components/AirportInput.svelte';
@@ -65,8 +66,14 @@
 	// The button stays disabled until the page's JavaScript runs, so that a click on the server's
 	// markup cannot submit the form natively.
 	let ready = $state(false);
+	// Set when the form is left, such as by Cancel, while a save is in flight. That save is not
+	// cancelled and its answer arrives later, so it MUST NOT take the person on to the list.
+	let gone = false;
 	onMount(() => {
 		ready = true;
+		return () => {
+			gone = true;
+		};
 	});
 
 	let form: HTMLFormElement | undefined = $state();
@@ -76,6 +83,10 @@
 		save: (value) => save(value),
 		// The list is read again, so that it shows the flight that was just written.
 		onSaved: async () => {
+			if (gone) {
+				await invalidateAll();
+				return;
+			}
 			await goto(resolve('/flights'), { invalidateAll: true });
 			// After a deploy the layout starts a full load and cancels this navigation, so the guard
 			// MUST stay busy until the new page arrives. See src/lib/new-version.ts.
@@ -362,9 +373,12 @@
 		{@render notes('flownMiles')}
 	</div>
 
-	<button type="submit" bind:this={submitButton} disabled={busy || !ready} class="primary">
-		{busy ? 'Saving…' : submitLabel}
-	</button>
+	<div class="actions">
+		<button type="submit" bind:this={submitButton} disabled={busy || !ready} class="primary">
+			{busy ? 'Saving…' : submitLabel}
+		</button>
+		<a class="button" href={resolve('/flights')}>Cancel</a>
+	</div>
 	{#if message}
 		<p class="error" role="alert">{message}</p>
 	{/if}
@@ -454,7 +468,22 @@
 
 	button {
 		appearance: none;
+	}
+
+	/* The submit button and Cancel sit on one line where they fit and wrap where they do not. */
+	.actions {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--mdt-space-3);
 		margin-block-end: var(--mdt-space-3);
+	}
+
+	.actions button,
+	.actions a.button {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		min-height: 2.75rem;
 	}
 
 	/*

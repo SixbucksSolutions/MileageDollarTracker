@@ -314,3 +314,32 @@ describe('the flight form’s airport fields', () => {
 		}
 	});
 });
+
+describe('the Cancel link beside the submit button', () => {
+	/** The tag of the link whose text is Cancel, and the position of the tag in the markup. */
+	function cancel(body: string): { tag: string; at: number } {
+		const match = /<a\b[^>]*>\s*Cancel\s*<\/a>/.exec(body);
+		return { tag: match?.[0] ?? '', at: match?.index ?? -1 };
+	}
+
+	it('is a link to /flights, drawn as the secondary button', () => {
+		const { tag } = cancel(html());
+		expect(tag).toMatch(/\shref="\/flights"/);
+		expect(tag).toMatch(/\sclass="button"/);
+		expect(tag).not.toMatch(/primary/);
+		expect(tag).not.toMatch(/type=/);
+	});
+
+	it('comes after the submit button, which stays the only primary one', () => {
+		const body = html();
+		const submit = body.search(/<button\b[^>]*type="submit"/);
+		expect(submit).toBeGreaterThan(-1);
+		expect(cancel(body).at).toBeGreaterThan(submit);
+		expect(body.match(/class="[^"]*\bprimary\b/g)).toHaveLength(1);
+		expect(body.match(/type="submit"/g)).toHaveLength(1);
+	});
+
+	it('is on the form that an edit page shows too, as the same form', () => {
+		expect(cancel(html({ message: 'Could not save.' })).tag).toMatch(/href="\/flights"/);
+	});
+});

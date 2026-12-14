@@ -641,7 +641,11 @@ dialog's Delete a `DELETE`, and no write reloads the whole page. An add or a sav
 `/flights` with fresh data, and a delete stays on `/flights` and refreshes the list. A 400 shows
 each field's message beside the field and keeps what was typed. A network failure, a 404, a 413, a
 415, a 5xx, a redirect to a login or any other unexpected answer shows a message on the page. The
-submit button, and the dialog's Delete and Cancel, are disabled while a request is in flight. The
+submit button, and the dialog's Delete and Cancel, are disabled while a request is in flight. Each form, on its add and its edit page, also has a Cancel
+link after its submit button, drawn as the secondary button, to `/flights` or `/activity`; it saves
+nothing and stays usable while a save is in flight. Leaving does not cancel a request already sent,
+so that save can still be written, but the form, once left, shows no error from it and does not take
+the person on to the list. The
 pages' form actions are gone, so a `POST` to `/flights`, `/flights/new`, `/flights/import` or
 `/flights/<id>` is answered with 405, which CI checks on a running server with
 `scripts/check-pages-405.js`. The flight pages' `load` functions are universal and read the API through
