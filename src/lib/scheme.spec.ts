@@ -1,13 +1,17 @@
 import { readFileSync } from 'node:fs';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
 	applyScheme,
 	currentScheme,
+	FADE_ANIMATION,
+	FADE_MS,
 	LOADING_CLASS,
 	otherScheme,
 	PAGE_FONT,
+	pageIsSettled,
 	revealWhenStable,
 	schemeFromStored,
+	SETTLED_NAMES,
 	type FontsToWaitFor
 } from './scheme.ts';
 
@@ -176,5 +180,69 @@ describe('the font the reveal waits for', () => {
 		expect(familyOf('Inter')).toBeUndefined();
 		expect(familyOf('bold Inter')).toBeUndefined();
 		expect(familyOf('1em')).toBeUndefined();
+	});
+});
+
+describe('pageIsSettled (card #123)', () => {
+	afterEach(() => {
+		vi.unstubAllGlobals();
+	});
+
+	interface Shown {
+		loading?: boolean;
+		body?: boolean;
+		opacity?: string;
+		animations?: { animationName?: string; playState: AnimationPlayState }[];
+	}
+
+	/** Puts a stand-in page in the globals that `pageIsSettled` reads, and asks it. */
+	function settled({ loading = false, body = true, opacity = '1', animations = [] }: Shown) {
+		const classes = new Set(loading ? [LOADING_CLASS] : []);
+		const element = { getAnimations: () => animations };
+		vi.stubGlobal('document', {
+			body: body ? element : null,
+			documentElement: { classList: { contains: (name: string) => classes.has(name) } }
+		});
+		vi.stubGlobal('getComputedStyle', (target: unknown) => {
+			expect(target).toBe(element);
+			return { opacity };
+		});
+		return pageIsSettled(SETTLED_NAMES);
+	}
+
+	const fade = (playState: AnimationPlayState) => ({ animationName: FADE_ANIMATION, playState });
+
+	it('names the fade of 200 ms and the loading class', () => {
+		expect(FADE_MS).toBe(200);
+		expect(SETTLED_NAMES).toEqual({ loadingClass: LOADING_CLASS, fadeAnimation: FADE_ANIMATION });
+	});
+
+	it('is true once the class is off, the fade has ended and the body is opaque', () => {
+		expect(settled({})).toBe(true);
+		expect(settled({ animations: [fade('finished')] })).toBe(true);
+	});
+
+	it('is false while the page is hidden, or has no body yet', () => {
+		expect(settled({ loading: true })).toBe(false);
+		expect(settled({ body: false })).toBe(false);
+	});
+
+	it('is false while the fade runs, even at a frame whose opacity reads 1', () => {
+		expect(settled({ opacity: '0.4', animations: [fade('running')] })).toBe(false);
+		expect(settled({ opacity: '0', animations: [fade('paused')] })).toBe(false);
+		expect(settled({ opacity: '1', animations: [fade('running')] })).toBe(false);
+	});
+
+	it('is false while the body is not opaque for any other reason', () => {
+		expect(settled({ opacity: '0.5' })).toBe(false);
+	});
+
+	it('ignores an animation that is not the fade', () => {
+		expect(settled({ animations: [{ animationName: 'other', playState: 'running' }] })).toBe(true);
+	});
+
+	it('uses nothing from this file but its argument, so that it runs in the page as source', () => {
+		const source = pageIsSettled.toString();
+		expect(source).not.toMatch(/LOADING_CLASS|FADE_ANIMATION|FADE_MS|SETTLED_NAMES|mdt-/);
 	});
 });

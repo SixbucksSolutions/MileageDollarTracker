@@ -2,8 +2,15 @@ import { readFileSync } from 'node:fs';
 import { createContext, runInContext } from 'node:vm';
 import { parse } from 'acorn';
 import { describe, expect, it } from 'vitest';
-import { LOADING_CLASS, REVEAL_FALLBACK_MS, SCHEME_ATTRIBUTE, SCHEME_KEY } from '#lib/scheme.ts';
-import { readPalette } from '#lib/styles/palette-support.ts';
+import {
+	FADE_ANIMATION,
+	FADE_MS,
+	LOADING_CLASS,
+	REVEAL_FALLBACK_MS,
+	SCHEME_ATTRIBUTE,
+	SCHEME_KEY
+} from '#lib/scheme.ts';
+import { GLOBAL_CSS, readPalette, withoutComments } from '#lib/styles/palette-support.ts';
 
 // The scheme script is the second inline script in src/app.html, after the ES2025 check. These
 // tests read both from there and run them, in order, in a fresh V8 context with a stand-in for the
@@ -202,7 +209,60 @@ describe('the first-paint style in src/app.html', () => {
 	});
 
 	it('carries no personal data and loads nothing', () => {
-		expect(style).not.toMatch(/@|https?:|url\(/);
+		// The only at-rules are the fade's keyframes and its reduced-motion query (card #123).
+		expect(style.replace(/@keyframes |@media \(prefers-reduced-motion: reduce\)/g, '')).not.toMatch(
+			/@|https?:|url\(/
+		);
+	});
+
+	describe('the fade (card #123)', () => {
+		/** The fade's three rules, as src/lib/scheme.ts names its time and keyframes. */
+		const fade = squeeze(`
+			html[data-theme]:not(.${LOADING_CLASS}) body {
+				animation: ${FADE_ANIMATION} ${FADE_MS}ms ease-out;
+			}
+			@keyframes ${FADE_ANIMATION} {
+				from {
+					opacity: 0;
+				}
+			}
+			@media (prefers-reduced-motion: reduce) {
+				html[data-theme]:not(.${LOADING_CLASS}) body {
+					animation-duration: 0s;
+				}
+			}
+		`);
+
+		it("fades the body in over scheme.ts's FADE_MS, ease-out, once the class is off", () => {
+			expect(FADE_MS).toBe(200);
+			expect(rules).toContain(fade);
+		});
+
+		it('is the same in the global stylesheet, so that a late stylesheet changes nothing', () => {
+			const css = squeeze(withoutComments(readFileSync(GLOBAL_CSS, 'utf8')));
+			expect(css).toContain(fade);
+			expect(css.split(FADE_ANIMATION)).toHaveLength(3);
+		});
+
+		it('fades only the body, from the start alone, with no fill, so it ends on its own opacity', () => {
+			// One animation and one keyframe block, and opacity only in that block.
+			expect(rules.split(FADE_ANIMATION)).toHaveLength(3);
+			expect(rules.match(/animation/g)).toEqual(['animation', 'animation']);
+			expect(rules.match(/opacity/g)).toEqual(['opacity']);
+			expect(rules).not.toMatch(/forwards|backwards|both|infinite|alternate|\bto\{|%\{/);
+			// The page colour is the html element's, which no rule makes transparent.
+			expect(rules).not.toMatch(/html(?:\[[^\]]*\])?\{[^}]*(?:opacity|animation)/);
+		});
+
+		it('is keyed on data-theme being present, never on its value, which the toggle changes', () => {
+			const selectors = [...rules.matchAll(/([^{};]*)\{animation/g)].map((m) => m[1]);
+			// The fade's rule, and the same selector again under reduced motion.
+			expect(selectors).toEqual([
+				`html[data-theme]:not(.${LOADING_CLASS})body`,
+				`html[data-theme]:not(.${LOADING_CLASS})body`
+			]);
+			expect(rules).not.toMatch(/data-theme=[^\]]*\][^{]*\{animation/);
+		});
 	});
 
 	it("draws each scheme on global.css's --mdt-page, so the first frame matches the app's", () => {

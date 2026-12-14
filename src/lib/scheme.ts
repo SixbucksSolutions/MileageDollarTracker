@@ -25,6 +25,23 @@
 // - The reveal MUST only ever remove the class. The class MUST NOT be added again after the first
 //   reveal, so that a later navigation never hides the page; SvelteKit keeps the old page until the
 //   new one's loads end.
+// - When the class comes off, by the reveal or by the fallback, the body fades in from transparent
+//   to opaque over `FADE_MS` with an ease-out curve (card #123). The fade is a CSS animation named
+//   `FADE_ANIMATION` on the body under `html[data-theme]:not(.mdt-loading)`, in the first-paint
+//   style in src/app.html and again in the global stylesheet, so that it runs at the fallback even
+//   if the stylesheet never arrives. A CSS animation starts only when its name comes to apply to an
+//   element, so it runs once: a later change to `data-theme`, a navigation inside the app or the
+//   new-version notice leaves the body's animation name as it was. The rule MUST stay keyed on
+//   that selector, and MUST NOT name the scheme's value, so that the toggle cannot start it again.
+// - Only the scheme script sets `data-theme`, so with JavaScript off, or in a browser the ES2025
+//   check refuses, the rule never applies and nothing is transparent at any moment.
+// - The keyframes set only the start, and the animation fills neither way, so its end state is the
+//   body's own opacity: a fade that never runs or is cut short leaves the page opaque, and no
+//   script has to clean up.
+// - Under `prefers-reduced-motion: reduce` the animation lasts no time, so the page appears at
+//   once. Its name stays, so that a change of that setting while the page is open cannot start it.
+// - Only the body fades. The page colour is the html element's background, which never fades, so
+//   the fade is of the content on its scheme's colour, never from white.
 
 /** A colour scheme. */
 export type Scheme = 'dark' | 'light';
@@ -40,6 +57,16 @@ export const LOADING_CLASS = 'mdt-loading';
 
 /** How long the inline script in src/app.html waits before it shows the page whatever happens. */
 export const REVEAL_FALLBACK_MS = 3000;
+
+/**
+ * How long the page takes to fade in when it is first shown, in milliseconds (card #123). The
+ * first-paint style in src/app.html and the global stylesheet each write it into the fade's rule,
+ * and src/app-scheme.spec.ts and src/lib/styles/global-css.spec.ts fail when they disagree with it.
+ */
+export const FADE_MS = 200;
+
+/** The name of the fade's keyframes, in the first-paint style and the global stylesheet. */
+export const FADE_ANIMATION = 'mdt-fade-in';
 
 /** The font that the reveal waits for, by the family name the global stylesheet gives Inter. */
 export const PAGE_FONT = '1em Inter';
@@ -113,4 +140,38 @@ export async function revealWhenStable(
 	} finally {
 		root.classList.remove(LOADING_CLASS);
 	}
+}
+
+/** The names that `pageIsSettled` reads, which a check passes into the page with it. */
+export interface SettledNames {
+	loadingClass: string;
+	fadeAnimation: string;
+}
+
+/** This file's names, for `pageIsSettled`. */
+export const SETTLED_NAMES: SettledNames = {
+	loadingClass: LOADING_CLASS,
+	fadeAnimation: FADE_ANIMATION
+};
+
+/**
+ * True once the page is shown and fully opaque: the html element has lost the loading class, the
+ * body's fade is not still to run, and the body's opacity is 1. The checks that read a page once it
+ * is stable wait for it with `page.waitForFunction(pageIsSettled, SETTLED_NAMES)`, so that no text
+ * is read half-faded (card #123); the app itself does not call it. Playwright sends it to the page
+ * as source, so it MUST use only its argument and the page's own globals.
+ */
+export function pageIsSettled(names: SettledNames): boolean {
+	const body = document.body as HTMLElement | null;
+	if (body === null || document.documentElement.classList.contains(names.loadingClass)) {
+		return false;
+	}
+	const fading = body
+		.getAnimations()
+		.some(
+			(animation) =>
+				(animation as CSSAnimation).animationName === names.fadeAnimation &&
+				animation.playState !== 'finished'
+		);
+	return !fading && getComputedStyle(body).opacity === '1';
 }

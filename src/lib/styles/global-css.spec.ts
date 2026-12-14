@@ -5,6 +5,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, matchesGlob } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { FADE_ANIMATION, FADE_MS } from '../scheme.ts';
 import {
 	GLOBAL_CSS,
 	colourLiterals,
@@ -270,6 +271,31 @@ describe('the rules shared with the scheme script (card #113)', () => {
 	it('hides the body while the html element has the class mdt-loading', () => {
 		expect(withoutComments).toMatch(/html\.mdt-loading body\s*\{\s*visibility:\s*hidden;\s*\}/);
 	});
+
+	it("fades the body in over scheme.ts's FADE_MS once the class is off, and not under reduced motion", () => {
+		const squeeze = (text: string) => text.replace(/\s+/g, '');
+		const rules = squeeze(withoutComments);
+		expect(rules).toContain(
+			squeeze(`
+				html[data-theme]:not(.mdt-loading) body {
+					animation: ${FADE_ANIMATION} ${FADE_MS}ms ease-out;
+				}
+				@keyframes ${FADE_ANIMATION} {
+					from {
+						opacity: 0;
+					}
+				}
+				@media (prefers-reduced-motion: reduce) {
+					html[data-theme]:not(.mdt-loading) body {
+						animation-duration: 0s;
+					}
+				}
+			`)
+		);
+		// No other rule animates anything, so nothing else can start or restart the fade.
+		expect(rules.match(/animation[a-z-]*:/g)).toEqual(['animation:', 'animation-duration:']);
+		expect(rules.match(/@keyframes/g)).toHaveLength(1);
+	});
 });
 
 describe('Inter', () => {
@@ -298,10 +324,150 @@ describe('Inter', () => {
 		expect(licence).toContain('SIL OPEN FONT LICENSE Version 1.1');
 	});
 
-	it('is the body’s first font, with tabular figures', () => {
+	it('is the body’s first font, in its proportional figures', () => {
 		expect(dark['--mdt-font']).toMatch(/^'Inter',/);
 		expect(withoutComments).toMatch(/body\s*\{[^}]*font-family:\s*var\(--mdt-font\);/);
-		expect(withoutComments).toMatch(/body\s*\{[^}]*font-variant-numeric:\s*tabular-nums;/);
+		// Card #122: Inter's tabular figures widen its hyphen, so the body MUST NOT have them.
+		expect(withoutComments).toMatch(/(?:^|\})\s*body\s*\{/);
+		expect(withoutComments).not.toMatch(/(?:^|\})\s*body\s*\{[^}]*(?:font-variant|tnum)/i);
+	});
+});
+
+/*
+	Card #122. RFC 2119 keywords; the capitals are load-bearing. With tabular figures, Inter draws its
+	hyphen at a figure's width, which widens it in a date or a label, and draws its period, comma
+	and colon narrower. Tabular figures MUST be set only on a table cell or header whose content is a
+	number a reader compares down its column, such as a price, PQP or miles, and MUST NOT be set on
+	the body, a whole table, a date, a label such as a flight number, or a definition list's values.
+	`NUMBER_CELLS` names every rule allowed to set them, by file and selector, and the scan MUST find
+	exactly those. e2e/figures.e2e.ts measures the widths in WebKit.
+*/
+describe('tabular figures (card #122)', () => {
+	const src = fileURLToPath(new URL('../..', import.meta.url));
+
+	/**
+	 * Every selector allowed to set tabular figures, by path from src. A new number column MUST be
+	 * added here by name.
+	 */
+	const NUMBER_CELLS: Record<string, string[]> = {
+		// Price, PQP and Flown miles; list-colours.spec.ts finds them by their header text.
+		'routes/flights/+page.svelte': [
+			':is(th, td):nth-child(7)',
+			':is(th, td):nth-child(8)',
+			':is(th, td):nth-child(10)'
+		],
+		// PQP; list-colours.spec.ts finds it by its header text.
+		'routes/activity/+page.svelte': [':is(th, td):nth-child(3)'],
+		// The cells with the class num, which the test below names.
+		'routes/flights/import/+page.svelte': [':is(th, td).num']
+	};
+
+	/**
+	 * The import preview's cells that MAY carry the class num, by their content: the line numbers,
+	 * the PQP and their headers. A date, a flight, a route or any other text MUST NOT.
+	 */
+	const IMPORT_NUMBER_CELLS = [
+		'Line',
+		'PQP',
+		'Saved PQP',
+		'Posted PQP',
+		'{entry.line}',
+		'{row.line}',
+		'{formatCount(entry.flight.pqp)}',
+		'{formatCount(entry.savedPqp)}',
+		'{pqpFormat.format(pqpFromTenths(entry.activity.pqpTenths))}'
+	];
+
+	/** Every stylesheet in src, by path from src: global.css, and each Svelte file's style block. */
+	function stylesheets(dir: string): [string, string][] {
+		return readdirSync(dir).flatMap((name): [string, string][] => {
+			const path = join(dir, name);
+			if (statSync(path).isDirectory()) return stylesheets(path);
+			const text = /\.(css|svelte)$/.test(name) ? readFileSync(path, 'utf8') : '';
+			const style = name.endsWith('.svelte')
+				? [...text.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)].map((m) => m[1]).join('\n')
+				: text;
+			return style === '' ? [] : [[path.slice(src.length), strip(style)]];
+		});
+	}
+
+	/** The selectors of each rule in `style` that sets tabular figures, by any property or case. */
+	function tabularSelectors(style: string): string[] {
+		return [...style.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+			.filter((m) => /tabular-nums|['"]tnum['"]/i.test(m[2]))
+			.flatMap((m) => m[1].split(/,(?![^()]*\))/))
+			.map((selector) => selector.trim().replace(/\s+/g, ' '));
+	}
+
+	/** The selectors in the stylesheet at `path` that set tabular figures and are not named. */
+	function unnamed(path: string, style: string): string[] {
+		const allowed = NUMBER_CELLS[path] ?? [];
+		return tabularSelectors(style).filter((selector) => !allowed.includes(selector));
+	}
+
+	it.each([
+		['body', 'lib/styles/global.css'],
+		[':root', 'lib/styles/global.css'],
+		['*', 'lib/styles/global.css'],
+		['main', 'routes/+layout.svelte'],
+		['footer', 'routes/+layout.svelte'],
+		[':global(body)', 'routes/+layout.svelte'],
+		['table', 'routes/flights/+page.svelte'],
+		['td', 'routes/flights/+page.svelte'],
+		[':is(th, td)', 'routes/flights/+page.svelte'],
+		[':is(th, td):nth-child(1)', 'routes/flights/+page.svelte'],
+		[':is(th, td):nth-child(4)', 'routes/flights/+page.svelte'],
+		['tbody th', 'routes/activity/+page.svelte'],
+		['table.bad', 'routes/flights/import/+page.svelte'],
+		['td.num', 'routes/flights/+page.svelte'],
+		['dd', 'routes/years/+page.svelte'],
+		['dd', 'lib/components/DeleteActivityDialog.svelte'],
+		['.label', 'lib/components/FlightChecks.svelte']
+	])('refuses tabular figures on %s in %s', (selector, path) => {
+		expect(unnamed(path, `${selector} {\n\tfont-variant-numeric: tabular-nums;\n}`)).toEqual([
+			selector
+		]);
+	});
+
+	it('finds them in any case and by font-variant or font-feature-settings too', () => {
+		expect(
+			tabularSelectors(
+				'main { FONT-VARIANT-NUMERIC: TABULAR-NUMS; }\n' +
+					'table { font-variant: tabular-nums; }\n' +
+					"body { font-feature-settings: 'TNUM'; }"
+			)
+		).toEqual(['main', 'table', 'body']);
+	});
+
+	it('sets them on exactly the named number cells, in every stylesheet', () => {
+		const sheets = stylesheets(src);
+		expect(sheets.map(([path]) => path)).toContain('lib/styles/global.css');
+		expect(sheets.map(([path]) => path)).toContain('routes/years/+page.svelte');
+		const found = Object.fromEntries(
+			sheets
+				.map(([path, style]): [string, string[]] => [path, tabularSelectors(style)])
+				.filter(([, selectors]) => selectors.length > 0)
+		);
+		expect(found).toEqual(NUMBER_CELLS);
+	});
+
+	it('gives the import preview’s class num only to its number cells', () => {
+		const page = readFileSync(join(src, 'routes/flights/import/+page.svelte'), 'utf8');
+		const markup = page.replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, '');
+		// Each opening tag with num in its class, and its content up to its closing tag.
+		const marked = [
+			...markup.matchAll(/<(\w+)\b[^>]*\bclass\s*=\s*["'{][^"'}]*\bnum\b[^>]*>/gi)
+		].map((m) => {
+			const rest = markup.slice((m.index ?? 0) + m[0].length);
+			return { tag: m[1].toLowerCase(), content: rest.slice(0, rest.indexOf(`</${m[1]}>`)).trim() };
+		});
+		expect(marked.length).toBeGreaterThan(0);
+		for (const { tag, content } of marked) {
+			expect(['th', 'td'], `<${tag}> has the class num`).toContain(tag);
+			expect(IMPORT_NUMBER_CELLS, `a cell holding ${content} has the class num`).toContain(content);
+		}
+		// Every number cell is marked, so that the list above is not wider than the page.
+		expect(new Set(marked.map(({ content }) => content))).toEqual(new Set(IMPORT_NUMBER_CELLS));
 	});
 });
 

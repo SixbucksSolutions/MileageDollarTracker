@@ -26,6 +26,7 @@ function row(fields: Partial<FlightRow> = {}): FlightRow {
 		met: 3,
 		required: 4,
 		text: 'United-operated flights: 3 of 4',
+		tier: null,
 		...fields
 	};
 }

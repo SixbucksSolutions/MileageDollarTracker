@@ -351,7 +351,7 @@ recompute them; the exact shares, where one is wanted, are `pqp` over `threshold
 over `daysInYear`.
 
 The years page (card #57) is `/years`, linked as Years in the main navigation, and lists each year
-newest first under a heading such as `2026 activity, for 2027 status`. It is drawn in the browser
+newest first under a heading such as `2027 Status (2026 Activity)`. It is drawn in the browser
 from `GET /api/2026-12-14/years`: its universal load, `src/routes/years/+page.ts`, reads the list
 through `readJson` and turns each year back into a `YearReport` with `parseYearReports` in
 `src/lib/years-reads.ts`, which converts every PQP from the API's number of PQP back to exact tenths
@@ -375,7 +375,7 @@ table, so that it does not scroll sideways on a phone, and it does not load the 
 The pace page (card #67) is `/pace`, linked as Pace first in the main navigation, and the root
 address opens it with a 307 redirect. It shows each year's pace, from the year report's `pace`
 described above, as it is and not worked out again, one section for each year that has one, the
-earliest year first, under the years page's heading, such as `2027 activity, for 2028 status`; with
+earliest year first, under the years page's heading, such as `2028 Status (2027 Activity)`; with
 no year to pace it says so. Each section has a date line, `As of your latest flight, August 14:` or
 `As of today, March 3:`, then a line for each of Silver and Gold, then the United-operated flights.
 A projected tier reads `Silver: 40% of 6,000 PQP at 62% of the year. At this rate, Silver in
@@ -737,6 +737,7 @@ that `overflow-x: clip` or an inner scroller hides, because only the page's own 
 the guard's test. The date makes the guard fail only when no year from today on has thresholds, which means
 `/pace` would show nothing, and its message names the activity year to add to
 `src/lib/qualification-years.json`. CI runs the guard before the build, and its `CI` check fails with it.
+`e2e/pace-rows.e2e.ts` runs with the phone guard under `npm run e2e`, in WebKit against `npm run dev`, and fails when the years on `/pace` come out of their rows at 1024 pixels and wider (card #124).
 
 **The contrast check** (card #114) fails when any text on any page is below WCAG 2.x AAA contrast,
 in either scheme (AGENTS.md, Look and feel).
@@ -1023,7 +1024,17 @@ The app has a dark and a light scheme, dark by default (card #113, epic v1.02).
   class after 3 seconds whatever happens, so that a failed font, a hung read or an app script that
   never loads cannot leave the page hidden. The class MUST NOT be added again after the first
   reveal, so a later navigation never hides the page; SvelteKit keeps the old page until the new
-  one's loads end.
+  one's loads end. When the class comes off, by the reveal or the fallback, the body fades in from
+  transparent to opaque over 200 ms (`FADE_MS`) with an ease-out curve, once for a page load
+  (card #123). The fade is a CSS animation on the body under `html[data-theme]:not(.mdt-loading)`,
+  in the first-paint style and again in the global stylesheet. A CSS animation starts only when its
+  name comes to apply, so a scheme change, a navigation inside the app or the new-version notice
+  cannot start it again. Only the body fades, on the html element's background, so the page colour
+  never does. Under `prefers-reduced-motion: reduce` it lasts no time. With JavaScript off, or in a
+  browser the ES2025 check refuses, nothing sets `data-theme`, so nothing fades. Its keyframes set
+  only the start, so it ends, or fails, on the body's own opacity, and no script cleans up. Every
+  check that reads a page once it is stable waits for `pageIsSettled` in `src/lib/scheme.ts`, which
+  stays false until the fade has ended.
 
 `src/app-scheme.spec.ts` runs the inline script for each stored value, a throwing `localStorage`
 and a refused browser, and `src/lib/scheme.spec.ts` and

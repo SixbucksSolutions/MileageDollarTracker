@@ -56,7 +56,12 @@
 		align-items: center;
 		column-gap: var(--mdt-space-2);
 		row-gap: var(--mdt-space-1);
-		margin-block: var(--mdt-space-3);
+		/*
+			The space is above the row only. In a page's flow the space below it collapsed into what
+			came next, so it looks the same there, and on the pace page's grid, where margins add, it
+			keeps the rows the same distance apart (card #124).
+		*/
+		margin-block: var(--mdt-space-3) 0;
 	}
 
 	/* The label is semibold, as Signage draws it (AGENTS.md, Look and feel). */
