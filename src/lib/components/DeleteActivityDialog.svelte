@@ -154,30 +154,26 @@
 
 <style>
 	dialog {
-		border: 1px solid #888;
-		border-radius: 0.5rem;
-		padding: 1rem 1.5rem;
+		padding: var(--mdt-space-4) var(--mdt-space-5);
+		border: 2px solid var(--mdt-ink);
 		max-width: min(30rem, calc(100vw - 2rem));
 	}
 
-	dialog::backdrop {
-		background: rgb(0 0 0 / 0.4);
-		-webkit-backdrop-filter: blur(4px);
-		backdrop-filter: blur(4px);
-	}
-
+	/* The signal-yellow rule of the header bar, under the dialog's heading. */
 	h2 {
 		margin-block-start: 0;
+		padding-block-end: var(--mdt-space-2);
+		border-block-end: 3px solid var(--mdt-signal);
 	}
 
 	dl {
 		display: grid;
 		grid-template-columns: max-content 1fr;
-		gap: 0.25rem 1rem;
+		gap: var(--mdt-space-1) var(--mdt-space-4);
 	}
 
 	dt {
-		font-weight: bold;
+		font-weight: 600;
 	}
 
 	dd {
@@ -187,7 +183,7 @@
 
 	.buttons {
 		display: flex;
-		gap: 0.75rem;
+		gap: var(--mdt-space-3);
 	}
 
 	.error {

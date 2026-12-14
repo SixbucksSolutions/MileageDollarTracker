@@ -5,9 +5,13 @@
 	//
 	// RFC 2119 keywords; the capitals are load-bearing.
 	//
-	// The colours MUST keep a contrast ratio of at least 7:1 between the text and the background in
-	// every state (WCAG 2.x level AAA), and the focus ring MUST keep at least 3:1 against the white
-	// page and against the button. `delete-button.spec.ts` computes the ratios from this file's CSS.
+	// Every colour MUST come from a `--mdt-*` variable of global.css. The text MUST keep a contrast
+	// ratio of at least 7:1 against the background in every state and in both schemes (WCAG 2.x level
+	// AAA). The button is marked as destructive by more than its colour: its label says Delete, and a
+	// 2px border in the error colour sets it apart from Cancel in both schemes. The focus ring is
+	// global.css's, which keeps at least 3:1 against the dialog and the button's gap. Its Deleting…
+	// state is the dashed muted outline that global.css gives every disabled button.
+	// `delete-button.spec.ts` computes the ratios from this file's CSS and global.css.
 	import type { Snippet } from 'svelte';
 
 	let {
@@ -21,23 +25,23 @@
 
 <style>
 	.delete {
-		background: #8b0000;
-		color: #ffffff;
-		font-weight: bold;
-		border: 2px solid #8b0000;
-		border-radius: 0.25rem;
-		padding: 0.4rem 0.9rem;
-		cursor: pointer;
+		border-color: var(--mdt-error);
+		background: var(--mdt-danger);
+		color: var(--mdt-on-danger);
+		font-weight: 700;
 	}
 
-	.delete:hover {
-		background: #6b0000;
-		border-color: #6b0000;
+	/* Under the pointer the colours swap, so that the button stays AAA without a darker red. */
+	.delete:hover:not(:disabled) {
+		background: var(--mdt-on-danger);
+		color: var(--mdt-danger);
 	}
 
-	.delete:focus-visible {
-		/* The offset leaves a gap of page colour between the button and the ring. */
-		outline: 3px solid #3b8ff0;
-		outline-offset: 2px;
+	.delete:disabled {
+		border-style: dashed;
+		border-color: var(--mdt-muted);
+		background: transparent;
+		color: var(--mdt-muted);
+		cursor: not-allowed;
 	}
 </style>

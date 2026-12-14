@@ -4,9 +4,9 @@
 	// RFC 2119 keywords; the capitals are load-bearing.
 	//
 	// It is a native `<dialog>` opened with `showModal()`, so the browser traps focus and Escape
-	// cancels it. Its `::backdrop` blurs and dims the page behind it. Cancel has focus first and
-	// closes the dialog with nothing deleted. The list's Delete buttons open it, and it is the only
-	// way to delete a flight.
+	// cancels it. Its `::backdrop`, which global.css draws, dims the page behind it. Cancel has
+	// focus first and closes the dialog with nothing deleted. The list's Delete buttons open it, and
+	// it is the only way to delete a flight.
 	//
 	// Its Delete button sends `DELETE` to the flight through the API. While that request is in flight
 	// the Delete and Cancel buttons are disabled, a second click sends no second request and Escape is
@@ -131,19 +131,15 @@
 
 <style>
 	dialog {
-		border: 1px solid #888;
-		border-radius: 0.5rem;
-		padding: 1rem 1.5rem;
+		padding: var(--mdt-space-4) var(--mdt-space-5);
+		border: 2px solid var(--mdt-ink);
 		max-width: min(30rem, calc(100vw - 2rem));
 	}
 
-	dialog::backdrop {
-		background: rgb(0 0 0 / 0.4);
-		-webkit-backdrop-filter: blur(4px);
-		backdrop-filter: blur(4px);
-	}
-
+	/* The signal-yellow rule of the header bar, under the dialog's heading. */
 	h2 {
 		margin-block-start: 0;
+		padding-block-end: var(--mdt-space-2);
+		border-block-end: 3px solid var(--mdt-signal);
 	}
 </style>
