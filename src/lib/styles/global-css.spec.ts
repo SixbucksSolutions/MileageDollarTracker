@@ -1,0 +1,350 @@
+// Checks the global stylesheet's palette, its font and its import (card #112). The contrast pairs
+// are computed from the values in global.css, so a changed colour that drops a pair below AAA fails
+// here before any page is drawn. The CI contrast check (card #114) measures the drawn pages.
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+import {
+	GLOBAL_CSS,
+	colourLiterals,
+	contrast,
+	variables as readVariables,
+	withoutComments as strip
+} from './palette-support.ts';
+
+const css = readFileSync(GLOBAL_CSS, 'utf8');
+const withoutComments = strip(css);
+
+/** The `--mdt-*` declarations of the block whose selector is exactly `selector`. */
+function variables(selector: string): Record<string, string> {
+	const found = readVariables(css, selector);
+	expect(found, `No ${selector} block in global.css`).toBeDefined();
+	return found ?? {};
+}
+
+/** The stylesheet with its two palette blocks taken out. */
+function outsidePalette(): string {
+	return withoutComments.replace(/(?<=^|\})\s*:root(?:\[[^\]]*\])?\s*\{[^}]*\}/g, '');
+}
+
+const dark = variables(':root');
+const light = variables(":root[data-theme='light']");
+const schemes = { dark, light };
+
+const HEX = /^#[0-9a-f]{6}$/;
+const colourNames = Object.keys(dark).filter((name) => HEX.test(dark[name]));
+
+/**
+ * Every pair of a text colour and a background it is drawn on, by variable name. A new text colour
+ * or background MUST be added here, so that its pairs are checked.
+ */
+const TEXT_PAIRS: [string, string][] = [
+	['--mdt-ink', '--mdt-page'],
+	['--mdt-ink', '--mdt-stripe'],
+	['--mdt-ink', '--mdt-surface'],
+	['--mdt-ink', '--mdt-hover'],
+	['--mdt-ink', '--mdt-field'],
+	['--mdt-muted', '--mdt-page'],
+	['--mdt-muted', '--mdt-stripe'],
+	['--mdt-muted', '--mdt-surface'],
+	['--mdt-muted', '--mdt-field'],
+	['--mdt-muted', '--mdt-field-disabled'],
+	['--mdt-link', '--mdt-page'],
+	['--mdt-link', '--mdt-stripe'],
+	['--mdt-link', '--mdt-surface'],
+	['--mdt-link-visited', '--mdt-page'],
+	['--mdt-link-visited', '--mdt-stripe'],
+	['--mdt-link-visited', '--mdt-surface'],
+	['--mdt-error', '--mdt-page'],
+	['--mdt-error', '--mdt-stripe'],
+	['--mdt-error', '--mdt-surface'],
+	['--mdt-on-navy', '--mdt-navy'],
+	['--mdt-on-tab', '--mdt-tab'],
+	['--mdt-on-signal', '--mdt-signal'],
+	['--mdt-on-ok', '--mdt-ok'],
+	['--mdt-on-danger', '--mdt-danger'],
+	['--mdt-on-primary', '--mdt-primary'],
+	['--mdt-on-primary', '--mdt-primary-hover'],
+	['--mdt-on-option-highlight', '--mdt-option-highlight']
+];
+
+/**
+ * Shapes held to 7:1 as the flight checks have been since v0.06, and shapes held to WCAG 1.4.11's
+ * 3:1: the focus ring against what it sits on, and a field's border against the field and page.
+ */
+const SHAPE_PAIRS: [string, string, number][] = [
+	['--mdt-check-met', '--mdt-page', 7],
+	['--mdt-check-met-tick', '--mdt-check-met', 7],
+	['--mdt-check-unmet', '--mdt-page', 7],
+	['--mdt-focus', '--mdt-page', 3],
+	['--mdt-focus', '--mdt-stripe', 3],
+	['--mdt-focus', '--mdt-surface', 3],
+	['--mdt-focus', '--mdt-hover', 3],
+	['--mdt-focus-on-navy', '--mdt-navy', 3],
+	['--mdt-focus-on-navy', '--mdt-tab', 3],
+	['--mdt-field-border', '--mdt-field', 3],
+	['--mdt-field-border', '--mdt-page', 3],
+	['--mdt-field-border', '--mdt-surface', 3],
+	// A field marked invalid takes the error colour as its border.
+	['--mdt-error', '--mdt-field', 3],
+	['--mdt-error', '--mdt-page', 3],
+	['--mdt-error', '--mdt-surface', 3]
+];
+
+describe('the contrast formula', () => {
+	it('gives 21:1 for black on white and 1:1 for a colour on itself', () => {
+		expect(contrast('#000000', '#ffffff')).toBeCloseTo(21, 5);
+		expect(contrast('#0e1f38', '#0e1f38')).toBe(1);
+	});
+
+	it('finds a known pair below AAA, so a pass below means something', () => {
+		// The dark mockup's first On pace badge, which the architect's audit failed (#111).
+		expect(contrast('#ffffff', '#2e7d32')).toBeLessThan(7);
+		expect(contrast('#ffffff', '#2e7d32')).toBeCloseTo(5.13, 2);
+	});
+});
+
+describe('the palette', () => {
+	it('sets every colour variable in both schemes, as a six-digit hex value', () => {
+		expect(colourNames.length).toBeGreaterThan(20);
+		const lightColours = Object.keys(light).filter((name) => HEX.test(light[name]));
+		expect(lightColours.sort()).toEqual([...colourNames].sort());
+		expect(Object.keys(light).sort()).toEqual(
+			Object.keys(dark)
+				.filter((name) => name in light)
+				.sort()
+		);
+	});
+
+	it('names only variables that the palette sets', () => {
+		const used = new Set(
+			[...TEXT_PAIRS.flat(), ...SHAPE_PAIRS.flatMap(([a, b]) => [a, b])].filter((name) =>
+				name.startsWith('--mdt-')
+			)
+		);
+		for (const name of used) expect(colourNames, name).toContain(name);
+	});
+
+	it('sets every variable that the stylesheet uses', () => {
+		const used = [...outsidePalette().matchAll(/var\((--mdt-[a-z0-9-]+)\)/g)].map((m) => m[1]);
+		expect(used.length).toBeGreaterThan(20);
+		for (const name of used) expect(Object.keys(dark), name).toContain(name);
+	});
+
+	it('keeps the adopted mockup’s values (#112)', () => {
+		expect(light).toMatchObject({
+			'--mdt-page': '#ffffff',
+			'--mdt-ink': '#0e1f38',
+			'--mdt-muted': '#44516a',
+			'--mdt-signal': '#f5b700',
+			'--mdt-on-signal': '#0e1f38',
+			'--mdt-ok': '#1b5e20',
+			'--mdt-on-ok': '#ffffff'
+		});
+		expect(dark).toMatchObject({
+			'--mdt-page': '#0b1424',
+			'--mdt-ink': '#e6ebf2',
+			'--mdt-muted': '#a9b4c6',
+			'--mdt-tab': '#22375c',
+			'--mdt-stripe': '#101c31',
+			'--mdt-navy': '#050b16',
+			'--mdt-ok': '#1b5e20',
+			'--mdt-on-ok': '#ffffff'
+		});
+	});
+
+	for (const [scheme, palette] of Object.entries(schemes)) {
+		it(`meets AAA, 7:1, for every text pair in the ${scheme} scheme`, () => {
+			for (const [text, background] of TEXT_PAIRS) {
+				const ratio = contrast(palette[text], palette[background]);
+				expect(ratio, `${text} on ${background}: ${ratio.toFixed(2)}:1`).toBeGreaterThanOrEqual(7);
+			}
+		});
+
+		it(`keeps the checks at 7:1 and the focus ring and field borders at 3:1 in the ${scheme} scheme`, () => {
+			for (const [shape, background, minimum] of SHAPE_PAIRS) {
+				const ratio = contrast(palette[shape], palette[background]);
+				expect(ratio, `${shape} on ${background}: ${ratio.toFixed(2)}:1`).toBeGreaterThanOrEqual(
+					minimum
+				);
+			}
+		});
+	}
+
+	it('never draws signal yellow as text', () => {
+		expect(withoutComments).not.toMatch(/(?:^|[;{\s])color:\s*var\(--mdt-signal\)/);
+	});
+
+	it('writes no colour outside the two palette blocks', () => {
+		expect(colourLiterals(outsidePalette())).toEqual([]);
+	});
+});
+
+describe('the colour-literal finder', () => {
+	it('finds hex, colour functions and named colours', () => {
+		expect(
+			colourLiterals(
+				'a { color: gray; background: #fff; border-color: rgb(0 0 0); } ' +
+					'b { color: oklch(50% 0.1 200); fill: lab(50 0 0); stroke: color-mix(in srgb, red, blue); } ' +
+					'c { outline-color: hsl(0 0% 0%); }'
+			)
+		).toEqual(['gray', '#fff', 'rgb(', 'oklch(', 'lab(', 'color-mix(', 'red', 'blue', 'hsl(']);
+	});
+
+	it('passes keywords that are not literal colours, and words outside a value', () => {
+		expect(
+			colourLiterals(
+				'.white-space, td.red { white-space: nowrap; background: transparent; color: currentColor; ' +
+					'fill: CanvasText; stroke: Canvas; border-color: inherit; outline: 3px solid var(--mdt-focus); ' +
+					"font-family: 'Inter', system-ui, sans-serif; }"
+			)
+		).toEqual([]);
+	});
+});
+
+/**
+ * The scoped rules that card #112 moved onto the palette (the architect's ruling of 2026-12-14),
+ * each with the property, the variable it MUST use, and the file it lives in, under src/.
+ */
+const MOVED_RULES: [string, string, string, string][] = [
+	['routes/flights/+page.svelte', '.action:hover', 'background', '--mdt-hover'],
+	['routes/flights/+page.svelte', '.action:focus-visible', 'outline', '--mdt-focus'],
+	['routes/activity/+page.svelte', '.action:hover', 'background', '--mdt-hover'],
+	['routes/activity/+page.svelte', '.action:focus-visible', 'outline', '--mdt-focus'],
+	['routes/flights/import/+page.svelte', '.error', 'color', '--mdt-error'],
+	['lib/components/FlightForm.svelte', '.error', 'color', '--mdt-error'],
+	['lib/components/ActivityForm.svelte', '.error', 'color', '--mdt-error'],
+	['lib/components/AirportInput.svelte', '.error', 'color', '--mdt-error'],
+	['lib/components/DeleteFlightConfirm.svelte', '.error', 'color', '--mdt-error'],
+	['lib/components/DeleteActivityDialog.svelte', '.error', 'color', '--mdt-error'],
+	['lib/components/FlightForm.svelte', "[aria-invalid='true']", 'border-color', '--mdt-error'],
+	['lib/components/ActivityForm.svelte', "[aria-invalid='true']", 'border-color', '--mdt-error'],
+	['lib/components/AirportInput.svelte', "[aria-invalid='true']", 'border-color', '--mdt-error'],
+	['lib/components/AirportInput.svelte', 'li.highlight', 'background', '--mdt-option-highlight'],
+	['lib/components/AirportInput.svelte', 'li.highlight', 'color', '--mdt-on-option-highlight'],
+	['lib/components/FlightChecks.svelte', '.box.filled', 'fill', '--mdt-check-met'],
+	['lib/components/FlightChecks.svelte', '.box.outlined', 'stroke', '--mdt-check-unmet'],
+	['lib/components/FlightChecks.svelte', '.tick.on-fill', 'stroke', '--mdt-check-met-tick'],
+	['lib/components/FlightChecks.svelte', '.tick.on-page', 'stroke', '--mdt-check-unmet']
+];
+
+describe('the scoped rules moved onto the palette', () => {
+	const src = fileURLToPath(new URL('../..', import.meta.url));
+
+	/** The first rule in `file`'s style whose selector is exactly `selector`, outside any media query. */
+	function ruleBody(file: string, selector: string): string | undefined {
+		const style = strip(readFileSync(join(src, file), 'utf8').split('<style>')[1] ?? '');
+		const outer = style.split('@media')[0];
+		const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+		return new RegExp(`(?:^|\\})\\s*${escaped}\\s*\\{([^}]*)\\}`).exec(outer)?.[1];
+	}
+
+	for (const [file, selector, property, variable] of MOVED_RULES) {
+		it(`gives ${selector} in ${file} its ${property} from ${variable}, with no colour literal`, () => {
+			const body = ruleBody(file, selector);
+			expect(body, `No ${selector} rule in ${file}`).toBeDefined();
+			const value = new RegExp(`(?:^|[;{\\s])${property}:\\s*([^;]+);`).exec(body ?? '')?.[1];
+			expect(value).toContain(`var(${variable})`);
+			expect(colourLiterals(`x {${body ?? ''}}`)).toEqual([]);
+		});
+	}
+
+	it('leaves no colour literal anywhere in FlightChecks, whose forced colours are system colours', () => {
+		const style = readFileSync(join(src, 'lib/components/FlightChecks.svelte'), 'utf8').split(
+			'<style>'
+		)[1];
+		expect(colourLiterals(style)).toEqual([]);
+		expect(style).toMatch(/CanvasText/);
+	});
+});
+
+describe('the rules shared with the scheme script (card #113)', () => {
+	it('draws dark with no data-theme attribute, and light only under data-theme="light"', () => {
+		expect(withoutComments).toMatch(/(?:^|\})\s*:root\s*\{[^}]*color-scheme:\s*dark;/);
+		expect(withoutComments).toMatch(/:root\[data-theme='light'\]\s*\{[^}]*color-scheme:\s*light;/);
+		expect(withoutComments).not.toMatch(/data-theme='dark'|data-theme="dark"/);
+	});
+
+	it('hides the body while the html element has the class mdt-loading', () => {
+		expect(withoutComments).toMatch(/html\.mdt-loading body\s*\{\s*visibility:\s*hidden;\s*\}/);
+	});
+});
+
+describe('Inter', () => {
+	const face = /@font-face\s*\{([^}]*)\}/.exec(withoutComments)?.[1] ?? '';
+
+	it('is one variable face, blocked until it loads', () => {
+		expect(withoutComments.match(/@font-face/g)).toHaveLength(1);
+		expect(face).toMatch(/font-family:\s*'Inter';/);
+		expect(face).toMatch(/font-weight:\s*100 900;/);
+		expect(face).toMatch(/font-display:\s*block;/);
+	});
+
+	it('comes from the file beside this stylesheet, never a font service', () => {
+		const src = /src:\s*url\('([^']+)'\)\s*format\('woff2'\);/.exec(face)?.[1];
+		expect(src).toBe('./fonts/inter-latin-wght-normal.woff2');
+		const file = new URL(src ?? '', import.meta.url);
+		expect(existsSync(file)).toBe(true);
+		// A woff2 file starts with the signature wOF2.
+		expect(readFileSync(file).subarray(0, 4).toString('latin1')).toBe('wOF2');
+		expect(withoutComments).not.toMatch(/https?:|\/\/fonts\.|@import/);
+	});
+
+	it('has its licence, the SIL Open Font License 1.1, beside it', () => {
+		const licence = readFileSync(new URL('./fonts/OFL.txt', import.meta.url), 'utf8');
+		expect(licence).toContain('The Inter Project Authors');
+		expect(licence).toContain('SIL OPEN FONT LICENSE Version 1.1');
+	});
+
+	it('is the body’s first font, with tabular figures', () => {
+		expect(dark['--mdt-font']).toMatch(/^'Inter',/);
+		expect(withoutComments).toMatch(/body\s*\{[^}]*font-family:\s*var\(--mdt-font\);/);
+		expect(withoutComments).toMatch(/body\s*\{[^}]*font-variant-numeric:\s*tabular-nums;/);
+	});
+});
+
+describe('the import', () => {
+	const src = fileURLToPath(new URL('../..', import.meta.url));
+
+	function sources(dir: string): string[] {
+		return readdirSync(dir).flatMap((name) => {
+			const path = join(dir, name);
+			if (statSync(path).isDirectory()) return sources(path);
+			return /\.(svelte|ts|js|css)$/.test(name) && !/\.spec\.ts$/.test(name) ? [path] : [];
+		});
+	}
+
+	/** The source files, outside the specs, that import a path ending in `file`. */
+	function importersOf(file: string): string[] {
+		const name = file.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+		// A JavaScript import, with or without bindings, or a CSS @import, with or without url().
+		const pattern = new RegExp(
+			`(?:import\\s*(?:[^;]*from\\s*)?|@import\\s*(?:url\\()?)['"][^'"]*${name}['"]`
+		);
+		return sources(src)
+			.filter((path) => pattern.test(readFileSync(path, 'utf8')))
+			.map((path) => path.slice(src.length));
+	}
+
+	it('is made once, by the root layout', () => {
+		expect(importersOf('global.css')).toEqual(['routes/+layout.svelte']);
+		expect(readFileSync(join(src, 'routes/+layout.svelte'), 'utf8')).toContain(
+			"import '#lib/styles/global.css';"
+		);
+	});
+
+	it('finds an import with bindings, a bare import and a CSS @import, and not a URL', () => {
+		const pattern = /(?:import\s*(?:[^;]*from\s*)?|@import\s*(?:url\()?)['"][^'"]*global\.css['"]/;
+		expect(pattern.test("import styles from './global.css';")).toBe(true);
+		expect(pattern.test("import '../../lib/styles/global.css';")).toBe(true);
+		expect(pattern.test("@import url('./global.css');")).toBe(true);
+		expect(pattern.test("@import './global.css';")).toBe(true);
+		expect(pattern.test("readFileSync(new URL('./global.css', import.meta.url))")).toBe(false);
+	});
+
+	it('keeps palette-support.ts for the specs: no other source file imports it', () => {
+		expect(importersOf('palette-support.ts')).toEqual([]);
+		expect(importersOf('palette-support')).toEqual([]);
+	});
+});

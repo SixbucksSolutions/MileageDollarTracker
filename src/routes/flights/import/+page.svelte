@@ -524,7 +524,7 @@
 	}
 
 	.error {
-		color: #8b0000;
+		color: var(--mdt-error);
 	}
 
 	/* The status line is read out by a screen reader; the headings show the same counts. */
@@ -538,15 +538,6 @@
 		clip-path: inset(50%);
 		white-space: nowrap;
 		border: 0;
-	}
-
-	table {
-		border-collapse: collapse;
-	}
-
-	caption {
-		text-align: start;
-		margin-block-end: 0.5rem;
 	}
 
 	/* A table scrolls sideways inside this box, so that the page never does on a phone. The box

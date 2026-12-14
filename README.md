@@ -1144,6 +1144,73 @@ source, with a message naming the year and the field.
 **To add a tier**, such as Platinum, an agent MUST add it to `TIERS` in
 `src/lib/qualification-years.ts` and give its thresholds for every year in the file.
 
+### Styles and the typeface
+
+RFC 2119 keywords; the capitals are load-bearing.
+
+The app's look (epic v1.02, card #112) comes from one global stylesheet,
+[`src/lib/styles/global.css`](src/lib/styles/global.css), which the root layout imports once and
+which MUST stay the only global stylesheet. It holds:
+
+- **The palette**, as `--mdt-*` custom properties. The dark scheme's values are on `:root` and the
+  light scheme's are under `:root[data-theme='light']`, so a page with no `data-theme` attribute is
+  drawn dark, the default. The variables name a role, not a colour: `--mdt-page`, `--mdt-ink`,
+  `--mdt-muted`, `--mdt-rule`, `--mdt-surface` (a dialog), `--mdt-stripe`, `--mdt-hover`,
+  `--mdt-navy` (the header bar), `--mdt-tab` (a table's header row and a year's label),
+  `--mdt-signal`, `--mdt-ok`, `--mdt-danger`, `--mdt-error`, `--mdt-link`, `--mdt-link-visited`,
+  `--mdt-focus`, `--mdt-primary`, `--mdt-option-highlight` (a suggestion list's highlighted option),
+the field colours and the flight checks' colours. A fill that
+  carries text has an `--mdt-on-*` partner for it, such as `--mdt-on-signal`. Every colour variable
+  MUST be set in both schemes.
+- **The type scale** (`--mdt-text-xs` to `--mdt-text-2xl`), the line heights and the spacing
+  (`--mdt-space-1` to `--mdt-space-6`).
+- **Base styles** for the body, headings, paragraphs, the footer, links (normal, visited and hover),
+  a focus ring on everything the keyboard reaches, buttons (secondary unless they have the class
+  `primary`, and `a.button` for a link drawn as a button), text fields and selects with their
+  placeholders and disabled state, checkboxes, the file picker, tables (a header row on `--mdt-tab`
+  and striped body rows) and `dialog`. Every number uses Inter's tabular figures
+  (`font-variant-numeric: tabular-nums` on the body), so that digits line up in a column.
+- **The loading rule**, `html.mdt-loading body { visibility: hidden }`.
+
+A component's scoped style MUST take its colours from these variables and MUST NOT write a colour of
+its own; the colours that components written before v1.02 still carry are moved to the variables as
+v1.02's second turn restyles each page. `--mdt-focus-on-navy` is the focus ring for anything focusable
+on the header bar or a tab. A CSS framework or preprocessor MUST NOT be added.
+
+[`src/lib/styles/global-css.spec.ts`](src/lib/styles/global-css.spec.ts) reads the palette from the
+stylesheet and computes the WCAG 2.x contrast of every pair of a text colour and a background it is
+drawn on, in both schemes, and fails below 7:1. It also holds the focus ring (`--mdt-focus` on the
+page, a stripe, a surface and the hover colour, and `--mdt-focus-on-navy` on the header bar and a
+tab) and the field borders to 3:1, and the flight checks to 7:1 against the page. It fails if signal
+yellow is drawn as text, or if a colour literal is written in the stylesheet outside the two palette
+blocks. A colour literal is a hex colour, a colour function (`rgb`, `rgba`, `hsl`, `hsla`, `hwb`,
+`lab`, `lch`, `oklab`, `oklch`, `color` or `color-mix`) or a CSS named colour such as `gray`, found
+in a declaration's value; `transparent`, `currentColor`, `inherit` and system colours such as
+`CanvasText` are not. The same check covers the scoped rules that card #112 moved onto the palette,
+listed in its `MOVED_RULES`: the icon buttons' hover and focus ring on `/flights` and `/activity`,
+`.error` in the flight and activity forms, the airport input, the import page and both delete
+dialogs, the `[aria-invalid='true']` border of the forms and the airport input, the airport input's
+highlighted option, and the whole of `FlightChecks`, whose `flight-checks-render.spec.ts` computes the checks' 7:1 against the page in
+both schemes from the palette. Other scoped colours are not checked yet. A new text colour or
+background MUST be added to `TEXT_PAIRS`. The spec first shows that its formula finds a known pair
+below AAA, and that its finder finds each kind of literal. It also fails if any source file under
+`src/` other than a spec and the root layout imports `global.css`, by any path, in a JavaScript
+`import` or a CSS `@import`, and if any source file other than a spec imports
+`src/lib/styles/palette-support.ts`, which holds the specs' contrast formula and palette reader.
+
+**Inter** is self-hosted from one file,
+`src/lib/styles/fonts/inter-latin-wght-normal.woff2`: the variable Latin subset, weights 100 to
+900, from the npm package `@fontsource-variable/inter` 5.3.2, under the SIL Open Font License 1.1,
+whose text is [`src/lib/styles/fonts/OFL.txt`](src/lib/styles/fonts/OFL.txt) beside it. The
+stylesheet's `@font-face` loads it with `font-display: block`, and Vite bundles it as
+`/_app/immutable/assets/inter-latin-wght-normal.<hash>.woff2`, so a changed file gets a new name.
+A font service MUST NOT be used, because it would tell a third party of every visit. The font is
+served before the Worker's token check, as every built asset is, which is allowed because it carries
+no personal data. To update it, run `npm pack @fontsource-variable/inter` in a scratch folder, and
+copy `package/files/inter-latin-wght-normal.woff2` and `package/LICENSE`, as `OFL.txt`, over the two
+files.
+
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE). The Inter typeface in `src/lib/styles/fonts/` is under the SIL Open
+Font License 1.1; see [its licence](src/lib/styles/fonts/OFL.txt).
