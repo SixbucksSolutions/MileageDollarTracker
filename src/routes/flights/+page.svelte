@@ -257,14 +257,21 @@
 	}
 
 	/* The numbers are right-aligned, in the header and in every row: Flight, Price, PQP and Flown
-	   miles. RFC 2119 keywords; the capitals are load-bearing. These columns alone MUST be in tabular
-	   figures, so that their digits line up, and the table MUST NOT be, because Inter's tabular
-	   hyphen would widen each date (card #122). */
+	   miles. */
 	:is(th, td):nth-child(4),
 	:is(th, td):nth-child(7),
 	:is(th, td):nth-child(8),
 	:is(th, td):nth-child(10) {
 		text-align: end;
+	}
+
+	/* RFC 2119 keywords; the capitals are load-bearing. The numbers a reader compares down the
+	   column, Price, PQP and Flown miles, MUST be in tabular figures, so that their digits line up.
+	   A flight number is a label, so its column MUST NOT be, and the table MUST NOT be either,
+	   because Inter's tabular hyphen would widen each date (card #122). */
+	:is(th, td):nth-child(7),
+	:is(th, td):nth-child(8),
+	:is(th, td):nth-child(10) {
 		font-variant-numeric: tabular-nums;
 	}
 </style>
