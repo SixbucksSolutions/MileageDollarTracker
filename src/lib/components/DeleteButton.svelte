@@ -31,7 +31,8 @@
 		font-weight: 700;
 	}
 
-	/* Under the pointer the colours swap, so that the button stays AAA without a darker red. */
+	/* Under the pointer the colours swap, so that the button stays AAA. The light scheme has one red,
+	   --mdt-danger, so a different red fill under the pointer needs a variable global.css lacks. */
 	.delete:hover:not(:disabled) {
 		background: var(--mdt-on-danger);
 		color: var(--mdt-danger);

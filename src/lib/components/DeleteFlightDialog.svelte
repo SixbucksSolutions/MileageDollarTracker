@@ -136,10 +136,11 @@
 		max-width: min(30rem, calc(100vw - 2rem));
 	}
 
-	/* The signal-yellow rule of the header bar, under the dialog's heading. */
+	/* A rule under the dialog's heading, in the rule colour. Signal yellow is for the header rule, the
+	   logo and Behind pace only. */
 	h2 {
 		margin-block-start: 0;
 		padding-block-end: var(--mdt-space-2);
-		border-block-end: 3px solid var(--mdt-signal);
+		border-block-end: 3px solid var(--mdt-rule);
 	}
 </style>

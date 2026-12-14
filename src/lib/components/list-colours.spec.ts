@@ -1,6 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { render } from 'svelte/server';
+import FlightsPage from '../../routes/flights/+page.svelte';
+import ActivityPage from '../../routes/activity/+page.svelte';
+import type { ActivityRow } from '#lib/activity-reads.ts';
+import type { Flight } from '#lib/server/flights.ts';
 import {
+	GLOBAL_CSS,
 	colourLiterals,
 	contrast,
 	readPalette,
@@ -53,6 +59,11 @@ describe('the list and delete dialog styles', () => {
 	it.each(FILES)('%s writes no colour literal', (file) => {
 		expect(colourLiterals(styleOf(file))).toEqual([]);
 	});
+
+	// Signal yellow is for the header rule, the logo and Behind pace only (architect, #118).
+	it.each(FILES)('%s does not use signal yellow', (file) => {
+		expect(styleOf(file)).not.toContain('--mdt-signal');
+	});
 });
 
 describe.each(schemes)('the %s scheme', (scheme, palette) => {
@@ -90,6 +101,8 @@ describe.each(schemes)('the %s scheme', (scheme, palette) => {
 	});
 
 	it('draws the focus ring, which is global.css’s, at least 3:1 on every surface it touches', () => {
+		// The ring is offset at least 1px (the focus rings spec below), so it touches the dialog and not the
+		// button: in the light scheme it is 1.19:1 against the red fill, which only the offset's gap hides.
 		// The Delete button sets no ring of its own, so global.css's `:focus-visible` applies.
 		expect(Object.keys(rule(delet, '.delete:focus-visible'))).toEqual([]);
 		for (const name of ['surface', 'page', 'stripe', 'hover']) {
@@ -158,15 +171,162 @@ describe.each(schemes)('the %s scheme', (scheme, palette) => {
 	});
 });
 
-describe('the lists’ numbers', () => {
+describe('the focus rings', () => {
+	// Every ring the Delete button, the icons and the scrolling region show MUST be at least 3px wide
+	// and offset at least 1px from what it rings, which keeps it visible on a red fill where the ring
+	// colour alone, in the light scheme, is 1.19:1 against it. The Delete button sets no ring of its
+	// own (the spec above), so the ring it shows is global.css's `:focus-visible` rule.
+	const dark = readPalette().dark;
+	const globalCss = withoutComments(readFileSync(GLOBAL_CSS, 'utf8'));
+
+	/** A length in pixels, from a literal or from a variable of the palette. */
+	function pixels(value: string | undefined): number {
+		const name = /^var\((--mdt-[a-z0-9-]+)\)$/.exec(value ?? '')?.[1];
+		const text = name === undefined ? value : dark[name];
+		const match = /^(\d+(?:\.\d+)?)px$/.exec(text ?? '');
+		expect(match, `${value} is not a length in pixels`).not.toBeNull();
+		return Number(match![1]);
+	}
+
+	/** The width and the offset of the ring that `style`'s rule for `selector` draws. */
+	function ring(style: string, selector: string): { width: number; offset: number } {
+		const declarations = rule(style, selector);
+		const outline = /^(\S+) solid var\(--mdt-focus\)$/.exec(declarations.outline ?? '');
+		expect(outline, `${selector} outline: ${declarations.outline}`).not.toBeNull();
+		return { width: pixels(outline![1]), offset: pixels(declarations['outline-offset']) };
+	}
+
 	it.each([
-		['flights', '../../routes/flights/+page.svelte', [4, 7, 8, 10]],
-		['activity', '../../routes/activity/+page.svelte', [3]]
-	])('right-aligns the %s columns that hold numbers', (_name, file, columns) => {
-		const style = styleOf(file);
-		const selectors = columns.map((n) => `:is(th, td):nth-child(${n})`).join(',');
-		expect(rule(style, selectors)['text-align']).toBe('end');
-		expect(rule(style, 'table').width).toBe('100%');
-		expect(rule(style, 'table')['font-variant-numeric']).toBe('tabular-nums');
+		[
+			'global.css’s :focus-visible, which the Delete button and every control use',
+			globalCss,
+			':focus-visible'
+		],
+		[
+			'the flight list’s Edit and Delete icons',
+			styleOf('../../routes/flights/+page.svelte'),
+			'.action:focus-visible'
+		],
+		[
+			'the flight list’s scrolling region',
+			styleOf('../../routes/flights/+page.svelte'),
+			'.scroller:focus-visible'
+		],
+		[
+			'the activity list’s Edit and Delete icons',
+			styleOf('../../routes/activity/+page.svelte'),
+			'.action:focus-visible'
+		],
+		[
+			'the activity list’s scrolling region',
+			styleOf('../../routes/activity/+page.svelte'),
+			'.scroller:focus-visible'
+		]
+	])('draws %s at least 3px wide and offset at least 1px', (_name, style, selector) => {
+		const { width, offset } = ring(style, selector);
+		expect(width).toBeGreaterThanOrEqual(3);
+		expect(offset).toBeGreaterThanOrEqual(1);
 	});
+
+	it('gives the Delete button no ring of its own, and no rule outside global.css removes one', () => {
+		for (const file of FILES) {
+			// The page's heading takes focus from script after a delete, and shows no ring: it is not a control.
+			expect(styleOf(file).replace(/h1:focus\s*\{[^}]*\}/, ''), file).not.toMatch(
+				/outline(?:-style)?\s*:\s*(?:none|0)\b/
+			);
+		}
+		expect(Object.keys(rule(styleOf('./DeleteButton.svelte'), '.delete:focus-visible'))).toEqual(
+			[]
+		);
+	});
+});
+
+describe('the lists’ numbers', () => {
+	// Every value is fictional: a made-up route on a date far in the future.
+	const flight: Flight = {
+		id: '3f2b8c1e-9d4a-4e7b-8a6c-0b1d2e3f4a5b',
+		airline: 'UA',
+		departureDate: '2199-11-30',
+		origin: 'ZZA',
+		destination: 'ZZB',
+		flightNumber: 1234,
+		cabin: 'economy',
+		fareClass: 'Y',
+		priceCents: 10000,
+		currency: 'USD',
+		pqp: 100,
+		pqf: false,
+		flownMiles: 5000
+	};
+	const activity: ActivityRow = {
+		id: '3f2b8c1e-9d4a-4e7b-8a6c-0b1d2e3f4a5b',
+		activityDate: '2099-01-01',
+		description: 'Fictional seat purchase',
+		pqpTenths: 125,
+		pqf: false
+	};
+	const flightsProps = {
+		data: {
+			flights: [flight],
+			schema: { ok: true as const, version: 7 },
+			backup: { status: 'none' as const }
+		},
+		params: {},
+		form: null
+	};
+	const activityProps = {
+		data: {
+			activity: [activity],
+			schema: { ok: true as const, version: 7 },
+			backup: { status: 'none' as const }
+		},
+		params: {},
+		form: null
+	};
+
+	/** The header texts of the table, in order, and the number of cells in its first body row. */
+	function columns(body: string): { headers: string[]; cells: number } {
+		const thead = /<thead\b[^>]*>([\s\S]*?)<\/thead>/.exec(body)?.[1] ?? '';
+		const row = /<tbody\b[^>]*>(?:<!--.*?-->|\s)*<tr\b[^>]*>([\s\S]*?)<\/tr>/.exec(body)?.[1] ?? '';
+		return {
+			headers: [...thead.matchAll(/<th\b[^>]*>([^<]*)<\/th>/g)].map((m) => m[1].trim()),
+			cells: [...row.matchAll(/<t[hd]\b/g)].length
+		};
+	}
+
+	it.each([
+		[
+			'flights',
+			FlightsPage,
+			flightsProps,
+			'../../routes/flights/+page.svelte',
+			['Flight', 'Price', 'PQP', 'Flown miles']
+		],
+		['activity', ActivityPage, activityProps, '../../routes/activity/+page.svelte', ['PQP']]
+	] as const)(
+		'right-aligns exactly the %s columns whose headers are named, found by header text',
+		(_name, Page, props, file, numeric) => {
+			const body = render(Page as never, { props: props as never }).body;
+			const { headers, cells } = columns(body);
+			// The header row and the rows have the same columns, so a position names one column.
+			expect(cells).toBe(headers.length);
+			const wanted = numeric.map((text) => {
+				expect(headers, `no "${text}" column`).toContain(text);
+				return headers.indexOf(text) + 1;
+			});
+			const style = styleOf(file);
+			const aligned = [...style.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+				.filter((m) => /text-align\s*:\s*end\s*;/.test(m[2]) && m[1].includes(':nth-child('))
+				.flatMap((m) => m[1].split(/,(?![^()]*\))/).map((part) => part.replace(/\s+/g, '')));
+			// Each selector covers the header cell and the body cells of one column, by position.
+			const positions = aligned.map((selector) => {
+				const match = /^:is\(th,td\):nth-child\((\d+)\)$/.exec(selector);
+				expect(match, `unexpected selector ${selector}`).not.toBeNull();
+				return Number(match![1]);
+			});
+			expect(positions.toSorted((a, b) => a - b)).toEqual(wanted.toSorted((a, b) => a - b));
+			expect(rule(style, 'table').width).toBe('100%');
+			expect(rule(style, 'table')['font-variant-numeric']).toBe('tabular-nums');
+		}
+	);
 });
