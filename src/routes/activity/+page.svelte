@@ -4,13 +4,13 @@
 	import { describeActivity, formatActivityPqf, formatPqp } from '#lib/activity-display.ts';
 	import { APP_NAME } from '#lib/app-name.ts';
 	import DeleteActivityDialog from '#lib/components/DeleteActivityDialog.svelte';
-	import type { PqpActivity } from '#lib/server/pqp-activity.ts';
+	import type { ActivityRow } from '#lib/activity-reads.ts';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
 
 	// The dialog's `open`, typed here because ESLint cannot see the types a `.svelte` file exports.
-	let dialog: { open(activity: PqpActivity, from: HTMLElement | null): void } | undefined =
+	let dialog: { open(activity: ActivityRow, from: HTMLElement | null): void } | undefined =
 		$state();
 
 	let heading: HTMLHeadingElement | undefined = $state();
@@ -18,7 +18,7 @@
 
 	// A click on a Delete button opens the dialog, which is the only way to delete a row. It does
 	// nothing when the dialog is not ready.
-	function openDialog(event: MouseEvent & { currentTarget: HTMLButtonElement }, row: PqpActivity) {
+	function openDialog(event: MouseEvent & { currentTarget: HTMLButtonElement }, row: ActivityRow) {
 		announcement = '';
 		dialog?.open(row, event.currentTarget);
 	}

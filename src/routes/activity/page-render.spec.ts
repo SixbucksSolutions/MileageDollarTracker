@@ -2,10 +2,10 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { render } from 'svelte/server';
 import Page from './+page.svelte';
-import type { PqpActivity } from '#lib/server/pqp-activity.ts';
+import type { ActivityRow } from '#lib/activity-reads.ts';
 
 // Every value is fictional: made-up rows on dates far in the past or the future.
-const row: PqpActivity = {
+const row: ActivityRow = {
 	id: '3f2b8c1e-9d4a-4e7b-8a6c-0b1d2e3f4a5b',
 	activityDate: '2099-01-01',
 	description: 'Fictional seat purchase',
@@ -13,7 +13,7 @@ const row: PqpActivity = {
 	pqf: false
 };
 
-function html(activity: PqpActivity[]): string {
+function html(activity: ActivityRow[]): string {
 	const props = {
 		data: {
 			activity,
