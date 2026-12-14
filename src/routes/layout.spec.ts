@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { statusPath } from '#lib/api.ts';
-import { FOOTER_UNAVAILABLE } from '#lib/footer-status.ts';
+import { FOOTER_UNAVAILABLE, formatUtcTime, type FooterStatus } from '#lib/footer-status.ts';
 import { load, ssr, prerender } from './+layout.ts';
 
 // The source of every route module that can set a page option, read as text, so that no server
@@ -88,12 +88,46 @@ describe('the root layout', () => {
 		});
 	});
 
-	it("gives the footer the backup's UTC date, from takenAt, for each state that has one", async () => {
+	it("gives the footer the backup's UTC date and time, from takenAt, for each state that has one", async () => {
 		for (const state of ['current', 'stale', 'future'] as const) {
 			expect(await footerOf(status({ state, takenAt: '2099-01-01T23:59:59Z' }))).toEqual({
 				schema: { ok: true, version: 7 },
-				backup: { status: 'found', date: '2099-01-01', state }
+				backup: { status: 'found', date: '2099-01-01', time: '11:59pm', state }
 			});
+		}
+	});
+
+	it('writes the time as h:mm and am or pm, with no leading zero and no space, in UTC', async () => {
+		const timeOf = async (takenAt: string) => {
+			const footer = (await footerOf(status({ state: 'current', takenAt }))) as FooterStatus;
+			return footer.backup.status === 'found' ? footer.backup.time : footer.backup.status;
+		};
+		expect(await timeOf('2099-01-02T00:00:00Z')).toBe('12:00am'); // Midnight.
+		expect(await timeOf('2099-01-02T00:07:30Z')).toBe('12:07am'); // The hour after midnight.
+		expect(await timeOf('2099-01-02T02:05:09Z')).toBe('2:05am'); // A single-digit hour.
+		expect(await timeOf('2099-01-02T11:59:59Z')).toBe('11:59am'); // The last minute before noon.
+		expect(await timeOf('2099-01-02T12:00:00Z')).toBe('12:00pm'); // Noon.
+		expect(await timeOf('2099-01-02T12:30:00Z')).toBe('12:30pm'); // The hour after noon.
+		expect(await timeOf('2099-01-02T15:42:00Z')).toBe('3:42pm'); // An afternoon time.
+		expect(await timeOf('2099-01-02T23:59:59Z')).toBe('11:59pm'); // The last minute of the day.
+	});
+
+	it("takes the time in UTC and never in the runner's own zone", () => {
+		// Node reads TZ again when it is set at run time, so the spec makes the runner's zone differ
+		// from UTC itself, and passes whatever zone it was started in. A time made with local fields
+		// would shift by the zone's offset, half an hour in Kolkata's case.
+		const was = process.env.TZ;
+		try {
+			for (const zone of ['America/Los_Angeles', 'Asia/Kolkata', 'Pacific/Auckland', 'UTC']) {
+				process.env.TZ = zone;
+				expect(formatUtcTime(new Date('2099-01-02T02:05:00Z')), zone).toBe('2:05am');
+				expect(formatUtcTime(new Date('2099-07-01T23:30:00Z')), zone).toBe('11:30pm');
+				expect(formatUtcTime(new Date('2099-07-01T12:00:00Z')), zone).toBe('12:00pm');
+				expect(formatUtcTime(new Date('2099-07-01T00:00:00Z')), zone).toBe('12:00am');
+			}
+		} finally {
+			if (was === undefined) delete process.env.TZ;
+			else process.env.TZ = was;
 		}
 	});
 
@@ -102,7 +136,7 @@ describe('the root layout', () => {
 			await footerOf(status({ state: 'current', takenAt: '2099-01-01T09:17:00Z' }, null))
 		).toEqual({
 			schema: { ok: false, message: 'The server could not read it.' },
-			backup: { status: 'found', date: '2099-01-01', state: 'current' }
+			backup: { status: 'found', date: '2099-01-01', time: '9:17am', state: 'current' }
 		});
 	});
 
@@ -129,6 +163,14 @@ describe('the root layout', () => {
 			'a state with a date and no takenAt': () => json(status({ state: 'current', takenAt: null })),
 			'a takenAt that is not a time': () =>
 				json(status({ state: 'current', takenAt: 'yesterday' })),
+			'a takenAt with an hour that does not exist': () =>
+				json(status({ state: 'current', takenAt: '2099-01-02T25:00:00Z' })),
+			'a takenAt with a minute that does not exist': () =>
+				json(status({ state: 'current', takenAt: '2099-01-02T02:75:00Z' })),
+			'a takenAt at hour 24': () =>
+				json(status({ state: 'current', takenAt: '2099-01-02T24:00:00Z' })),
+			'a takenAt with a day that does not exist': () =>
+				json(status({ state: 'current', takenAt: '2099-02-31T02:05:00Z' })),
 			'a null body': () => json(null)
 		};
 		for (const [name, fake] of Object.entries(failures)) {

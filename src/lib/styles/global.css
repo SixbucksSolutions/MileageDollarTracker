@@ -178,6 +178,28 @@ html.mdt-loading body {
 	visibility: hidden;
 }
 
+/*
+	The fade (card #123): when the class comes off, the body fades in over 200 ms, once, on the html
+	element's background, which never fades. This repeats the first-paint style in src/app.html, and
+	src/lib/scheme.ts states the fade's rules and names its time. Under reduced motion it lasts no
+	time, and the keyframes set only the start, so it ends on the body's own opacity.
+*/
+html[data-theme]:not(.mdt-loading) body {
+	animation: mdt-fade-in 200ms ease-out;
+}
+
+@keyframes mdt-fade-in {
+	from {
+		opacity: 0;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	html[data-theme]:not(.mdt-loading) body {
+		animation-duration: 0s;
+	}
+}
+
 *,
 *::before,
 *::after {
@@ -188,14 +210,15 @@ html {
 	background: var(--mdt-page);
 }
 
-/* Inter's tabular figures on every number, so that the digits in a column line up. */
+/* The body keeps Inter's proportional figures. Tabular figures MUST NOT be set on the body or on a
+   whole table, because with them Inter draws its hyphen at a figure's width, which widens it in a
+   date or a label. A table sets them on its number columns only (card #122). */
 body {
 	/* The header bar runs to the window's edges. */
 	margin: 0;
 	font-family: var(--mdt-font);
 	font-size: var(--mdt-text-base);
 	line-height: var(--mdt-leading);
-	font-variant-numeric: tabular-nums;
 	color: var(--mdt-ink);
 	background: var(--mdt-page);
 }

@@ -137,11 +137,11 @@ describe('the margins', () => {
 
 describe('yearHeading', () => {
 	it('names the activity year and the status year', () => {
-		expect(yearHeading(MET)).toBe('2099 activity, for 2100 status');
+		expect(yearHeading(MET)).toBe('2100 Status (2099 Activity)');
 	});
 
 	it('names only the activity year when the year has no thresholds', () => {
-		expect(yearHeading(NO_THRESHOLDS)).toBe('2100 activity');
+		expect(yearHeading(NO_THRESHOLDS)).toBe('2100 Activity');
 	});
 });
 

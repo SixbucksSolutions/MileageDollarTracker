@@ -105,16 +105,16 @@
 	{#if data.backup.status === 'found'}
 		{#if data.backup.state === 'stale'}
 			<p class="warn">
-				Latest backup: {data.backup.date} (UTC). Backups have stopped: the latest is more than 2 days
-				old.
+				Latest backup: {data.backup.date}
+				{data.backup.time} UTC. Backups have stopped: the latest is more than 2 days old.
 			</p>
 		{:else if data.backup.state === 'future'}
 			<p class="warn">
-				Latest backup: {data.backup.date} (UTC). Its time is in the future, so the restore drill would
-				refuse it.
+				Latest backup: {data.backup.date}
+				{data.backup.time} UTC. Its time is in the future, so the restore drill would refuse it.
 			</p>
 		{:else}
-			<p>Latest backup: {data.backup.date} (UTC)</p>
+			<p>Latest backup: {data.backup.date} {data.backup.time} UTC</p>
 		{/if}
 	{:else if data.backup.status === 'unknown'}
 		<p class="warn">Latest backup: {data.backup.status}</p>
