@@ -83,9 +83,8 @@ in its README. Agentspace's own AGENTS.md and handoffs are not rules for this pr
 
 The project's localswim board is **MileageDollarTracker** (id
 `1b4fa946-1b22-493d-8927-df805bb07f22`). Its epics, v0.01 to v1.0, are cards #1 and #3 to #10, v1.1 is card #83, v1.2 and v1.3 are
-cards #109 and #110, and v1.4 to v1.8 are cards #84 to #88 (grouped on 2026-12-12 at Terry's request,
-with v1.2 and v1.3 made epics of their own and the later ones renumbered on 2026-12-14; every open
-card sits under an epic).
+cards #40 and #108, and v1.4 to v1.8 are cards #84 to #88 (grouped on 2026-12-12 at Terry's request,
+with #40 and #108 made epics of their own and the later ones renumbered on 2026-12-14).
 Card #2, the old v0.02 Sign-in epic, is archived because it was merged into v0.01, so a card's
 numbers no longer match its version: #3 to #9 are v0.02 to v0.08, and #10 is v1.0. Card #5, v0.04
 Flown miles, is archived too, because Terry moved flown miles after v1.0 on 2026-12-10; the
@@ -93,6 +92,9 @@ version number v0.04 is not reused, and v0.05 to v1.0 keep their numbers. Card #
 flights, is archived too, because Terry folded it into v0.06 on 2026-12-10; v0.07 is not reused
 either.
 
+- **Every open card MUST either sit under an existing epic or be an epic itself** (Terry, 2026-12-14:
+  "all cards should either be included in an existing version epic or become a new one"). A card
+  made into an epic becomes the epic card, with an epic's title; no second card is made for it.
 - **On the agentspace host, agents SHOULD use the `localswim` CLI** for the board, after loading its
   credentials with `set -a; . ~/.config/localswim/bot.env; set +a`. That file MUST NOT be committed.
 - **An epic's card MUST move to In Progress when its first story starts, and to Ready For Review

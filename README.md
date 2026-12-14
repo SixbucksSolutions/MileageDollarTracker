@@ -147,7 +147,7 @@ Sign-in is part of v0.01 rather than an epic of its own, so that nothing is ever
 Planned by Terry for after v1.0. At his request on 2026-12-12 ("Get all cards into epic cards"), the
 architect grouped them into the epics v1.1 to v1.6, cards #83 to #88, and Terry kept that order on
 2026-12-12. On 2026-12-14 Terry made the burndown rate and the pace graph epics of their own, v1.2
-and v1.3, cards #109 and #110, and the later epics became v1.4 to v1.8, cards #84 to #88, as the
+and v1.3, cards #40 and #108, and the later epics became v1.4 to v1.8, cards #84 to #88, as the
 milestone table above shows. An epic's stories
 MUST NOT be laid out until Terry says so for that epic.
 
@@ -176,7 +176,7 @@ What each idea adds:
 | Idempotent add | Done in v1.1 (card #103): an optional `Idempotency-Key` header on the API's flight and PQP activity `POST`, generated once per add form, so that retrying an add whose answer was lost cannot create a duplicate. Optional, so it keeps the API's date. The Status section describes it (review of PR #26, 2026-12-09; Terry, 2026-12-13, on #83) |
 | Single-page app | Done in v1.1 (epic #83, into which card #63 was folded): every page is drawn in the browser from the JSON API, so the API is the app's only way to its data. Server-side rendering is off, no page has a server load, the app shell carries no personal data, and every API route still checks the Access token. A check in CI keeps the shell free of data (Terry, 2026-12-10; Development describes it) |
 | Phone layout for every page | The flight and activity lists, the forms and the import page laid out for a phone, such as a stacked block per row instead of a table. Until then they are desktop pages, and only `/pace` and `/years` are built for the phone (Terry, 2026-12-11) |
-| Pace graph | A graph of the year's progress against that ideal line. On a phone it replaces the table for readability; a computer shows the table, the rate and the graph (Terry, 2026-12-09). An epic of its own, v1.3 (epic card #110, with #108), after the burndown rate it plots against; its typefaces and colours wait for v1.7's visual design (Terry, 2026-12-14) |
+| Pace graph | A graph of the year's progress against that ideal line. On a phone it replaces the table for readability; a computer shows the table, the rate and the graph (Terry, 2026-12-09). An epic of its own, v1.3 (card #108), after the burndown rate it plots against; its typefaces and colours wait for v1.7's visual design (Terry, 2026-12-14) |
 
 ## Status
 

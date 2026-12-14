@@ -33,7 +33,7 @@ RFC 2119 keywords; the capitals are load-bearing.
   title had become "MDT v1.1 T03 dev lead (EC2)" during T03; it did not rename itself, Terry did not
   say whether he had, and the cause is not known.
 - **The open epics are v1.2 to v1.8**, in the order Terry set on 2026-12-14: v1.2 Burndown rate
-  (#109, with #40), v1.3 Pace graph (#110, with #108), v1.4 Pace insight (#84), v1.5 Confidence and
+  (#40), v1.3 Pace graph (#108), v1.4 Pace insight (#84), v1.5 Confidence and
   what-ifs (#85), v1.6 Flight costs (#86), v1.7 Phone layout and visual design (#87) and v1.8 Upkeep
   in 2027 (#88, with #81). Terry made the burndown rate and the pace graph epics of their own that
   day, and the later epics moved up two. None has its stories laid out.
@@ -47,9 +47,9 @@ RFC 2119 keywords; the capitals are load-bearing.
 
 ## Starting v1.2
 
-Epic card #109, card #40 under it and the README's v1.2 row are the plan: the burndown rate for
+Epic card #40 and the README's v1.2 row are the plan: the burndown rate for
 each paced year, and nothing else. The demo is Terry seeing it on `/pace`, on his phone and on a
-computer. The pace graph (v1.3, #110), the recovery estimate (v1.4, #84) and the confidence
+computer. The pace graph (v1.3, #108), the recovery estimate (v1.4, #84) and the confidence
 projection (v1.5, #85) all build on this rate, so its definition SHOULD be settled with them in
 mind.
 Its stories MUST NOT be laid out until Terry says so. These are the questions the first turn SHOULD
@@ -107,8 +107,8 @@ Terry MAY paste this into a fresh or cleared architect session on the host:
 > You are "MDT Architect (EC2)" on the Mileage Dollar Tracker agentspace host, in
 > `~/MileageDollarTracker`. Pull main, then read AGENTS.md, README.md and docs/handoff-v1.2.md in
 > full, then the working-knowledge sections of docs/handoff-v1.1.md, docs/handoff-v1.0.md and
-> docs/handoff-v0.08.md. Load the board credentials and read epic card #109 (v1.2 Burndown rate)
-> and card #40 under it. I'm saying go on v1.2: settle the first-turn questions in the handoff with me
+> docs/handoff-v0.08.md. Load the board credentials and read epic card #40 (v1.2 Burndown rate).
+> I'm saying go on v1.2: settle the first-turn questions in the handoff with me
 > one at a time, then lay out v1.2's stories on the board, add the `v1.2` milestone and tell the
 > keeper to start the reporter, and start one Opus/high dev lead titled "MDT v1.2 dev lead (EC2)".
 > Walk any step of mine one per turn.
