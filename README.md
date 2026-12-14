@@ -461,7 +461,21 @@ unexpected answer shows a message; and the submit button and the dialog's button
 flight. The PQP is typed in PQP, such as `250`, `1,250.5` or `-12.5`, with at most one decimal
 place and not 0, and the form turns the PQF checkbox into 0 or 1. The list shows PQP with thousands
 separators, a decimal place only when it has one and a minus sign for a negative value, and the PQF
-as Yes or No. The pages do not load the airport table, which `src/lib/airport-table-loading.spec.ts`
+as Yes or No.
+
+The list's table is drawn as the flight list's is (card #129), by the shared component
+`src/lib/components/ListTable.svelte`, which both lists use. RFC 2119 keywords; the capitals are
+load-bearing. Its first column, Year, shows each calendar year once, in a cell that spans that
+year's rows, centred, on the page colour and off the stripes, with a heavier rule between one
+year's rows and the next, and the Date column keeps the full date. Year, Date and PQF are centred,
+PQP is right-aligned in tabular figures, and Description and Actions are left-aligned, each header
+as its cells. Each column's alignment MUST be set by a class on its header and its cells, never by
+position, because the Year cell spans its rows. Every cell MUST have the same padding at each side,
+`--mdt-space-2`, and every column MUST be as wide as its content except one, which takes the rest of
+the table's width: Description on `/activity` and Actions on `/flights`. So the gaps between
+columns are equal on both lists, and the flight list, with a price in another currency, fits a
+1,280-pixel window. `e2e/list-tables.e2e.ts` measures this in WebKit. ListTable's rules reach the
+page's cells through `:global` under its own table only, so it is not a global stylesheet. The pages do not load the airport table, which `src/lib/airport-table-loading.spec.ts`
 checks. Each page's `load` is universal, a `+page.ts` that runs in the browser (E1.1-T02-S06, card
 #101): `/activity` reads `GET /api/2026-12-14/pqp-activity` and `/activity/<uuid>` reads
 `GET /api/2026-12-14/pqp-activity/<uuid>` through `readJson` in `src/lib/api-client.ts`, and
