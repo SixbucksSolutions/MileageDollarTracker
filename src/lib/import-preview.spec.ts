@@ -9,6 +9,7 @@ import {
 import { MESSAGES } from './flight-rules.ts';
 import {
 	buildImportPreview,
+	FIELD_LABELS,
 	fileSizeMessage,
 	MAX_IMPORT_FILE_BYTES,
 	partnerFlightCount,
@@ -235,6 +236,12 @@ describe('the groups', () => {
 			updates: []
 		});
 		expect(findRepeats(preview.newFlights.map((entry) => entry.flight))).toEqual([]);
+	});
+});
+
+describe('the field names in a reason', () => {
+	it('names the distance Miles flown, the flight list’s wording (card #126)', () => {
+		expect(FIELD_LABELS.flownMiles).toBe('Miles flown');
 	});
 });
 

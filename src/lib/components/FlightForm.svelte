@@ -344,7 +344,7 @@
 	</div>
 
 	<div class="field">
-		<label for="{id}-flownMiles">Flown miles</label>
+		<label for="{id}-flownMiles">Miles flown</label>
 		<input
 			id="{id}-flownMiles"
 			name="flownMiles"

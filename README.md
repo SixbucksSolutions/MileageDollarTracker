@@ -49,7 +49,7 @@ holds the detail, which is checked against United's own page before it is entere
 | Price paid | The base airfare, without taxes or fees: the fare share that earns PQP. A ticket with several flights has its airfare split across them in proportion to the PQP United posted for each, with any leftover cent on the last flight, so that the parts add up to the ticket's airfare (Terry, 2026-12-10). Optional; only the flight ratios after v1.0 use it |
 | PQP earned | As posted to the MileagePlus account |
 | PQF | Whether it counted as a Premier qualifying flight; from 2027 activity on, United no longer counts PQF |
-| Flown miles | Distance flown, for the dollars-per-mile comparison. Optional and typed by hand until after v1.0, when it is worked out from the airport table |
+| Miles flown | Distance flown, for the dollars-per-mile comparison. Optional and typed by hand until after v1.0, when it is worked out from the airport table |
 
 ## Privacy
 

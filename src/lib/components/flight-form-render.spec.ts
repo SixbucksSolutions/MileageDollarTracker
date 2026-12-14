@@ -102,6 +102,12 @@ describe('the flight form', () => {
 		expect(names.slice(at, at + 3)).toEqual(['Price paid', 'Currency', 'PQP earned']);
 	});
 
+	it('labels the distance Miles flown, the flight list’s wording (card #126)', () => {
+		const names = labels(html());
+		expect(names).toContain('Miles flown');
+		expect(names).not.toContain('Flown miles');
+	});
+
 	it('shows the airport codes and the fare class in capitals as they are typed', () => {
 		const body = html();
 		const input = (name: string) =>
