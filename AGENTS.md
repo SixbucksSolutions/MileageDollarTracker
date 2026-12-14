@@ -82,9 +82,9 @@ in its README. Agentspace's own AGENTS.md and handoffs are not rules for this pr
 ## The board
 
 The project's localswim board is **MileageDollarTracker** (id
-`1b4fa946-1b22-493d-8927-df805bb07f22`). Its epics, v0.01 to v1.0, are cards #1 and #3 to #10, v1.1 is card #83, v1.2 and v1.3 are
-cards #40 and #108, and v1.4 to v1.8 are cards #84 to #88 (grouped on 2026-12-12 at Terry's request,
-with #40 and #108 made epics of their own and the later ones renumbered on 2026-12-14).
+`1b4fa946-1b22-493d-8927-df805bb07f22`). Its epics, v0.01 to v1.0, are cards #1 and #3 to #10, v1.1 is card #83, and v1.02 to v1.09 are
+cards #111, #40, #108 and #84 to #88 (grouped on 2026-12-12 at Terry's request, and reordered and
+renumbered on 2026-12-14).
 Card #2, the old v0.02 Sign-in epic, is archived because it was merged into v0.01, so a card's
 numbers no longer match its version: #3 to #9 are v0.02 to v0.08, and #10 is v1.0. Card #5, v0.04
 Flown miles, is archived too, because Terry moved flown miles after v1.0 on 2026-12-10; the
@@ -99,7 +99,11 @@ either.
   `blocks` relationship, because the board orders a lane by its dependency graph (Terry, 2026-12-14:
   "make it so each version is blocked by its preceding version"). An agent that adds, removes or
   renumbers an epic MUST mend the chain in the same piece of work. On 2026-12-14 the chain was #83,
-  #40, #108, #84, #85, #86, #87 and #88, v1.1 to v1.8.
+  #111, #40, #108, #84, #85, #86, #87 and #88, v1.1 to v1.09.
+- **Every version after v1.1 MUST have two digits after the point**, v1.02 to v1.09, then v1.10 and
+  on (Terry, 2026-12-14: "With us at v1.9 the odds of needing v1.10 are high, so make all future
+  versions v1.0x"), as v0.01 to v0.08 had. v1.1 keeps its name, because its cards, commits and
+  story IDs carry it, and it reads as v1.01. A story ID follows its epic, such as `E1.02-T01-S01`.
 - **On the agentspace host, agents SHOULD use the `localswim` CLI** for the board, after loading its
   credentials with `set -a; . ~/.config/localswim/bot.env; set +a`. That file MUST NOT be committed.
 - **An epic's card MUST move to In Progress when its first story starts, and to Ready For Review
@@ -107,9 +111,11 @@ either.
   finishes that story moves the epic's card in the same piece of work.
 - **Function and risk SHOULD be pulled into the earliest epic that can take them, and looks SHOULD be
   pushed to the latest** (Terry, 2026-12-09: "pretty gets pushed late, functionality/risk gets pulled in
-  early"). Visual design, such as typefaces, colours and styling an error page, waits until after v1.0
+  early"). Visual design, such as typefaces, colours and styling an error page, waited until after v1.0
   (Terry, 2026-12-09: "i have feelings on typefaces and such and all that will be tackled post-1.0"),
-  and agents MUST NOT add it before then unless Terry asks. v0.08's phone layout is function, not looks.
+  and Terry pulled it forward to v1.02 on 2026-12-14 ("I'm gonna want real fonts and a site that
+  doesn't look like MySpace from 1995"). Agents MUST NOT add visual design outside v1.02 unless Terry
+  asks. v0.08's phone layout is function, not looks.
 - **v1.0 is the minimum that works with Terry's real data; statistics and extras come after it**
   (Terry, 2026-12-09: "We need MVP basic data in 1.0, cute stats and all is after it Works"). A
   feature that is not needed to enter, keep and check his flights and his pace SHOULD be proposed for

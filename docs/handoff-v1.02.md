@@ -1,7 +1,7 @@
-# Architect handoff: v1.1 done, v1.2 next
+# Architect handoff: v1.1 done, v1.02 next
 
 Written by the architect on 2026-12-14, after Terry approved v1.1, for the architect session that
-works v1.2. [AGENTS.md](../AGENTS.md) holds the rules and [README.md](../README.md) the plan; this
+works v1.02. [AGENTS.md](../AGENTS.md) holds the rules and [README.md](../README.md) the plan; this
 file holds the state and the working knowledge that neither records. The earlier handoffs,
 [handoff-v1.1.md](handoff-v1.1.md), [handoff-v1.0.md](handoff-v1.0.md),
 [handoff-v0.08.md](handoff-v0.08.md), [handoff-v0.06.md](handoff-v0.06.md),
@@ -28,44 +28,56 @@ RFC 2119 keywords; the capitals are load-bearing.
   shell check cannot go blind there.
 - **swimcoach shows no MDT milestone.** `scripts/milestones.json` lists none, and the keeper stopped
   `v1.1` and `v1.1-T04`. The keeper does not keep the reporter running on an empty list, so the
-  architect MUST tell the keeper to start it when v1.2's first milestone is added.
+  architect MUST tell the keeper to start it when v1.02's first milestone is added.
 - **The v1.1 dev lead's session is archived** once its epic report is on #83, as AGENTS.md says. Its
   title had become "MDT v1.1 T03 dev lead (EC2)" during T03; it did not rename itself, Terry did not
   say whether he had, and the cause is not known.
-- **The open epics are v1.2 to v1.8**, in the order Terry set on 2026-12-14: v1.2 Burndown rate
-  (#40), v1.3 Pace graph (#108), v1.4 Pace insight (#84), v1.5 Confidence and
-  what-ifs (#85), v1.6 Flight costs (#86), v1.7 Phone layout and visual design (#87) and v1.8 Upkeep
-  in 2027 (#88, with #81). Terry made the burndown rate and the pace graph epics of their own that
-  day, and the later epics moved up two. None has its stories laid out.
-- **One looks item has no card:** the app serves no `favicon.ico`, so a browser's console shows a
-  404 for it (Terry's demo, 2026-12-14). It is visual design, so it waits for v1.7 (#87), and the
-  architect SHOULD offer Terry a card for it there.
-- **The epic report on #83 lists five follow-ups**, the favicon among them. The one with no epic yet
-  is CI's dev-server steps printing wrangler's "Missing required secrets: ACCESS_EXPORT_CLIENT_ID"
-  warning, which is harmless, because CI rightly has no such secret, but is noise in a public log;
-  the architect SHOULD offer Terry a card for it under v1.8 (#88).
+- **The open epics are v1.02 to v1.09**, in the order Terry set on 2026-12-14, each blocked by the
+  one before it: v1.02 Visual design (#111), v1.03 Burndown rate (#40), v1.04 Pace graph (#108),
+  v1.05 Pace insight (#84), v1.06 Confidence and what-ifs (#85), v1.07 Flight costs (#86), v1.08
+  Phone layout (#87) and v1.09 Upkeep in 2027 (#88, with #81). That day Terry made the burndown rate
+  and the pace graph epics of their own, put the visual design first, and made every version after
+  v1.1 two-digit (AGENTS.md, The board). None has its stories laid out.
+- **The epic report on #83 lists five follow-ups.** The favicon 404 Terry saw in v1.1's demo is now
+  part of v1.02 (#111). CI's dev-server steps print wrangler's "Missing required secrets:
+  ACCESS_EXPORT_CLIENT_ID" warning, which is harmless, because CI rightly has no such secret, but is
+  noise in a public log; the architect SHOULD offer Terry a card for it under v1.09 (#88).
 
-## Starting v1.2
+## Starting v1.02
 
-Epic card #40 and the README's v1.2 row are the plan: the burndown rate for
-each paced year, and nothing else. The demo is Terry seeing it on `/pace`, on his phone and on a
-computer. The pace graph (v1.3, #108), the recovery estimate (v1.4, #84) and the confidence
-projection (v1.5, #85) all build on this rate, so its definition SHOULD be settled with them in
-mind.
-Its stories MUST NOT be laid out until Terry says so. These are the questions the first turn SHOULD
-settle with him, one at a time:
+Epic card #111 and the README's v1.02 row are the plan: real typefaces, a colour palette and a
+considered look for every page, and a favicon. Terry, 2026-12-14: "I'm gonna want real fonts and a
+site that doesn't look like MySpace from 1995". The demo is Terry using every page in the design he
+chose, on a computer and on his phone. Its stories MUST NOT be laid out until Terry says so. These
+are the questions the first turn SHOULD settle with him, one at a time:
 
-- **What the burndown rate measures.** Card #40 has 1.0 as the ideal straight line that reaches the
-  target on December 31. Which target (each tier, or the next one not met), whether booked flights
-  count, and what a year shows once its target is met are his to say.
-- **Where the rate shows**: on `/pace` only, or on `/years` as well, and how it reads on the
-  phone, where `/pace` and `/years` MUST still not scroll sideways.
-- **Whether the API keeps its date.** New fields on the years report, or a new read, are the
-  architect's to weigh against the API's date rules (README, Stack, the API row): a new method or a
-  breaking change gets a new date, and a new optional field keeps it. A new date retires
-  `2026-12-14` and moves every page with it.
-- **Every figure MUST come from the API's `asOf` and saved data**, as the pace does today, and MUST
-  NOT read the browser's clock.
+- **The direction, chosen by Terry from a few shown to him.** He has "feelings on typefaces"
+  (2026-12-09), so the architect SHOULD show two or three directions, each a typeface pairing, a
+  palette and a density, drawn on fictional data, before any story is laid out. A mockup MUST NOT
+  carry his data.
+- **Where the fonts come from.** Self-hosted font files in `static/` under an open licence, such as
+  the SIL Open Font License, or a font service. A service would tell a third party of every visit,
+  so self-hosting is the likely answer. A file in `static/` is served before the Worker's token
+  check, which is allowed only because a font carries no personal data (AGENTS.md, Privacy).
+- **Light, dark or both.** Whether the app follows the system's dark mode.
+- **How the styles are written.** Plain CSS with custom properties in the app's own files, or a CSS
+  framework, which would be a new dependency for a small app.
+- **What must not break:** `/pace` and `/years` MUST still not scroll sideways on Terry's iPhone, and
+  wider type changes that; the shell check and the no-server-load spec MUST still pass; text MUST
+  keep enough contrast to read.
+
+## Later epics
+
+- **v1.03 Burndown rate (#40).** Its first turn SHOULD settle what the rate measures (card #40 has
+  1.0 as the ideal straight line that reaches the target on December 31; which target, whether
+  booked flights count, and what a year shows once its target is met are Terry's to say), where it
+  shows (`/pace` only, or `/years` too), and whether the API keeps its date (README, Stack, the API
+  row: a new method or a breaking change gets a new date, and a new optional field keeps it). Every
+  figure MUST come from the API's `asOf` and saved data, never the browser's clock. v1.04's graph,
+  v1.05's recovery estimate and v1.06's confidence projection build on the rate, so it SHOULD be
+  settled with them in mind.
+- **v1.05 Pace insight (#84)** will need Terry to say what "his own history" means: which years or
+  which window, and what a cabin with no past flights shows.
 
 ## Working knowledge for the next architect
 
@@ -105,10 +117,11 @@ Everything under this heading in the earlier handoffs still holds. These are new
 Terry MAY paste this into a fresh or cleared architect session on the host:
 
 > You are "MDT Architect (EC2)" on the Mileage Dollar Tracker agentspace host, in
-> `~/MileageDollarTracker`. Pull main, then read AGENTS.md, README.md and docs/handoff-v1.2.md in
+> `~/MileageDollarTracker`. Pull main, then read AGENTS.md, README.md and docs/handoff-v1.02.md in
 > full, then the working-knowledge sections of docs/handoff-v1.1.md, docs/handoff-v1.0.md and
-> docs/handoff-v0.08.md. Load the board credentials and read epic card #40 (v1.2 Burndown rate).
-> I'm saying go on v1.2: settle the first-turn questions in the handoff with me
-> one at a time, then lay out v1.2's stories on the board, add the `v1.2` milestone and tell the
-> keeper to start the reporter, and start one Opus/high dev lead titled "MDT v1.2 dev lead (EC2)".
+> docs/handoff-v0.08.md. Load the board credentials and read epic card #111 (v1.02 Visual design).
+> I'm saying go on v1.02: settle the first-turn questions in the handoff with me one at a time,
+> showing me the design directions to choose from, then lay out v1.02's stories on the board, add
+> the `v1.02` milestone and tell the keeper to start the reporter, and start one Opus/high dev lead
+> titled "MDT v1.02 dev lead (EC2)".
 > Walk any step of mine one per turn.
