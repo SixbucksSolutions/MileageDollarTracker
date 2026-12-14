@@ -7,6 +7,7 @@ import {
 	readActivity,
 	readActivityList
 } from './activity-reads.ts';
+import { API_MESSAGES } from './api-client.ts';
 import { activityToFormValues, formatPqp, pqpToInputText } from './activity-display.ts';
 import { pqpActivityItemPath, pqpActivityPath } from './api.ts';
 import { PQP_ACTIVITY_NOT_FOUND } from './server/pqp-activity-id.ts';
@@ -149,6 +150,7 @@ describe('readActivityList', () => {
 		const { fetchFn } = fakeFetch(() => jsonAnswer(200, { rows: [] }));
 		const e = await thrown(() => readActivityList(fetchFn));
 		expect(isHttpError(e) && e.status).toBe(502);
+		expect(isHttpError(e) && e.body.message).toBe(API_MESSAGES.unexpected(200));
 	});
 
 	it('throws the read’s error for a 500, and for a network failure', async () => {

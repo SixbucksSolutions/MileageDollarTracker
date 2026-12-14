@@ -210,6 +210,7 @@ describe('the edit page', () => {
 		expect(isHttpError(e) && e.body.message).toBe('PQP activity not found.');
 	});
 
+	// An empty id is not listed: `/activity/` matches the list route, so the edit load never gets it.
 	it.each(['1', '0', '-1', '1.5', 'abc', '3F2B8C1E-9D4A-4E7B-8A6C-0B1D2E3F4A5B', 'a b'])(
 		'answers 404 for the id %j, which is not a lower-case UUIDv4',
 		async (id) => {

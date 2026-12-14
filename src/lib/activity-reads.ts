@@ -6,14 +6,16 @@
 //   by `api.ts`, and MUST NOT catch what it throws, so that a failure reaches the error page.
 // - The API sends PQP as a JSON number of PQP with at most one decimal place, and the pages hold it
 //   as a whole number of tenths, as `activity-display.ts` formats it. The one conversion is
-//   `Math.round(pqp * 10)` below, and it MUST be checked to be exact: the tenths divided by ten
-//   MUST give the same number back, or the body is refused.
+//   `pqpToTenths` in `pqp-activity-rules.ts`, which rounds `pqp * 10` and refuses a number whose
+//   tenths do not give it back exactly, and this file MUST NOT convert any other way. A body it
+//   refuses is read as unexpected.
 // - The API sends the PQF as the JSON number 0 or 1, and the pages hold it as a boolean.
 // - This file MUST stay usable from both the client and the server, so it MUST NOT import anything
 //   from `src/lib/server/`, and it MUST NOT import `airports.ts` or `flight-rules.ts`.
 import type { SavedActivityFields } from './activity-display.ts';
 import { readJson, type ApiFetch } from './api-client.ts';
 import { pqpActivityItemPath, pqpActivityPath } from './api.ts';
+import { pqpToTenths } from './pqp-activity-rules.ts';
 
 /**
  * The message for a row that is not there. It is the API's own message for a 404, which is
@@ -24,14 +26,6 @@ export const ACTIVITY_NOT_FOUND = 'PQP activity not found.';
 
 /** A saved PQP activity row as the pages hold it: its id and its fields, with PQP in tenths. */
 export type ActivityRow = SavedActivityFields & { id: string };
-
-/** The PQP in tenths for a JSON number of PQP, or null when the conversion is not exact. */
-function tenthsOf(pqp: number): number | null {
-	const tenths = Math.round(pqp * 10);
-	if (!Number.isSafeInteger(tenths) || tenths / 10 !== pqp) return null;
-	// Adding zero turns -0 into 0.
-	return tenths + 0;
-}
 
 /** Reads one row of the API's JSON, and throws an `Error` when it is not a row. */
 export function activityFromJson(body: unknown): ActivityRow {
@@ -44,7 +38,7 @@ export function activityFromJson(body: unknown): ActivityRow {
 	if (typeof description !== 'string') throw new Error('A PQP activity row has no description.');
 	if (typeof pqp !== 'number') throw new Error('A PQP activity row has no PQP.');
 	if (pqf !== 0 && pqf !== 1) throw new Error('A PQP activity row has no PQF of 0 or 1.');
-	const pqpTenths = tenthsOf(pqp);
+	const pqpTenths = pqpToTenths(pqp);
 	if (pqpTenths === null) throw new Error('A PQP activity row has a PQP that is not in tenths.');
 	return { id, activityDate, description, pqpTenths, pqf: pqf === 1 };
 }

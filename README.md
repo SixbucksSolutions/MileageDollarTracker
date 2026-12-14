@@ -430,13 +430,13 @@ checks. Each page's `load` is universal, a `+page.ts` that runs in the browser (
 #101): `/activity` reads `GET /api/2026-12-14/pqp-activity` and `/activity/<uuid>` reads
 `GET /api/2026-12-14/pqp-activity/<uuid>` through `readJson` in `src/lib/api-client.ts`, and
 `/activity/new` reads nothing. The reads are in `src/lib/activity-reads.ts`, which turns the API's
-PQP, a JSON number, into tenths with `Math.round(pqp * 10)` and refuses a body whose PQP is not a
+PQP, a JSON number, into tenths with `pqpToTenths` and refuses a body whose PQP is not a
 whole number of tenths, so the list and the form show what they showed when the pages read the
 database. The list keeps the API's order, newest activity date first and then the most recently
 saved first, and a row that is not there shows `PQP activity not found.` with a 404 on the page. A
 save goes on to `/activity` with `goto(..., { invalidateAll: true })` and a delete calls
-`invalidateAll()`, and both rerun the list's load. The logic is in `src/lib/activity-client.ts`, which sends its writes through the shared
-`src/lib/api-client.ts`, `src/lib/activity-form.ts` and
+`invalidateAll()`, and both rerun the list's load. The logic is in `src/lib/activity-client.ts`,
+which sends its writes through the shared `src/lib/api-client.ts`, `src/lib/activity-form.ts` and
 `src/lib/activity-display.ts`, and the form and the dialog are in `src/lib/components/`.
 
 The JSON API of version `2026-12-14` serves the flights at `/api/2026-12-14/flights` (`GET` and
