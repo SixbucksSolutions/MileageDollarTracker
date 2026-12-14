@@ -737,6 +737,7 @@ that `overflow-x: clip` or an inner scroller hides, because only the page's own 
 the guard's test. The date makes the guard fail only when no year from today on has thresholds, which means
 `/pace` would show nothing, and its message names the activity year to add to
 `src/lib/qualification-years.json`. CI runs the guard before the build, and its `CI` check fails with it.
+`e2e/pace-rows.e2e.ts` runs with the phone guard under `npm run e2e`, in WebKit against `npm run dev`, and fails when the years on `/pace` come out of their rows at 1024 pixels and wider (card #124).
 
 **The contrast check** (card #114) fails when any text on any page is below WCAG 2.x AAA contrast,
 in either scheme (AGENTS.md, Look and feel).

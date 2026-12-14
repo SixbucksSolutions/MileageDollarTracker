@@ -12,6 +12,9 @@
 //   on dates far in the future. Each test requires the difference it rests on, such as a Silver
 //   line that is taller in one year than in the other, so that a test whose data stopped wrapping
 //   fails instead of passing.
+// - The test MUST also serve a year whose tiers come in another order than `TIERS`, beside one in
+//   that order, because a part placed by its position in the year lands in the right row whenever
+//   the tiers come in `TIERS` order.
 // - With more than two years, they MUST wrap two to a row, and below 1024 pixels the years MUST
 //   stay one above the next.
 // - Each test waits for the footer's `Latest backup:` line, as `e2e/phone.e2e.ts` does, so it
@@ -39,7 +42,7 @@ function entry(activityYear: number, goldFlights = 4) {
 }
 
 const check = validateQualificationYears({
-	years: [entry(2097), entry(2098), entry(2099), entry(2100, 5)]
+	years: [entry(2097), entry(2098), entry(2099), entry(2100, 5), entry(2101, 5)]
 });
 if (!check.ok) throw new Error(check.errors.join('\n'));
 const thresholds = (year: number) => check.years.find((each) => each.activityYear === year) ?? null;
@@ -76,9 +79,33 @@ const met = yearReport(
 	'2100-06-15'
 );
 
-/** Serves the reports in place of the years API's answer, newest first as the API lists them. */
-async function serve(page: Page, reports: YearReport[]): Promise<void> {
-	const body = [...reports].sort((a, b) => b.year - a.year).map(yearReportJson);
+// 2101 has met Silver and is short of Gold's PQP, with a row of flights for each tier. It is served
+// with its tiers in the reverse of `TIERS`, Gold first.
+const reversed = yearReport(
+	2101,
+	[
+		flight('2101-01-05', 1750),
+		flight('2101-02-05', 1750),
+		flight('2101-03-05', 1750),
+		flight('2101-04-05', 1750)
+	],
+	[],
+	thresholds(2101),
+	'2101-06-15'
+);
+
+/**
+ * Serves the reports in place of the years API's answer, newest first as the API lists them, with
+ * the pace's tiers of each year in `reverse` in the reverse order.
+ */
+async function serve(page: Page, reports: YearReport[], reverse: number[] = []): Promise<void> {
+	const body = [...reports]
+		.sort((a, b) => b.year - a.year)
+		.map((report) => {
+			const json = yearReportJson(report);
+			if (reverse.includes(report.year) && json.pace !== null) json.pace.tiers.reverse();
+			return json;
+		});
 	await page.route('**/api/*/years', (route) => route.fulfill({ json: body }));
 }
 
@@ -98,8 +125,10 @@ interface Parts {
 	tiers: Record<string, Box | null>;
 	/** The line that names no tier: `No PQP yet this year.` */
 	noTier: Box | null;
-	/** The label of each row of United-operated flights, in order. */
+	/** The label of each row of United-operated flights, in the order of the page. */
 	flights: Box[];
+	/** The same labels by the tier they name, such as `Silver`, or `all` for a row every tier shares. */
+	flightsBy: Record<string, Box>;
 }
 
 async function parts(page: Page, year: number): Promise<Parts> {
@@ -121,21 +150,33 @@ async function parts(page: Page, year: number): Promise<Parts> {
 			tiers[name] = line === undefined ? null : box(line);
 		}
 		const noTier = lines.find((each) => each.querySelector('strong') === null);
+		const labels = [...section.querySelectorAll('.label')];
+		const flightsBy: Record<string, ReturnType<typeof box>> = {};
+		for (const label of labels) {
+			const tier = /, (\w+):$/.exec(label.textContent ?? '')?.[1] ?? 'all';
+			flightsBy[tier] = box(label);
+		}
 		return {
 			section: box(section),
 			heading: box(heading),
 			date: box(date),
 			tiers,
 			noTier: noTier === undefined ? null : box(noTier),
-			flights: [...section.querySelectorAll('.label')].map(box)
+			flights: labels.map(box),
+			flightsBy
 		};
 	}, year);
 }
 
 /** Opens /pace on the reports at the window's width, and waits for every year and the footer. */
-async function open(page: Page, reports: YearReport[], width: number): Promise<void> {
+async function open(
+	page: Page,
+	reports: YearReport[],
+	width: number,
+	reverse: number[] = []
+): Promise<void> {
 	await page.setViewportSize({ width, height: 900 });
-	await serve(page, reports);
+	await serve(page, reports, reverse);
 	await page.goto('/pace');
 	for (const report of reports) {
 		await expect(page.locator(`section[aria-labelledby="year-${report.year}"]`)).toBeVisible();
@@ -171,7 +212,9 @@ function inOrder(year: Parts): void {
 		year.noTier,
 		year.tiers.Silver,
 		year.tiers.Gold,
-		...year.flights
+		year.flightsBy.all ?? null,
+		year.flightsBy.Silver ?? null,
+		year.flightsBy.Gold ?? null
 	].filter((box) => box !== null);
 	for (let index = 1; index < boxes.length; index += 1) {
 		expect(
@@ -248,4 +291,24 @@ test('keeps one year above the next below 1024 pixels', async ({ page }) => {
 	const [a, b] = [await parts(page, 2098), await parts(page, 2100)];
 	expect(b.section.left).toBe(a.section.left);
 	expect(b.section.top).toBeGreaterThanOrEqual(a.section.bottom);
+});
+
+test('places each tier by its tier when the tiers come in another order', async ({ page }) => {
+	await open(page, [met, reversed], 1280, [2101]);
+	const [a, b] = [await parts(page, 2100), await parts(page, 2101)];
+	// What the test rests on: 2101 draws Gold's line and Gold's flights before Silver's.
+	const order = await page.evaluate(() =>
+		[...document.querySelectorAll('section[aria-labelledby="year-2101"] strong')].map(
+			(name) => name.textContent
+		)
+	);
+	expect(order, '2101 does not come with Gold first, so the test shows nothing').toEqual([
+		'Gold:',
+		'Silver:'
+	]);
+	sameTop("Silver's line", a.tiers.Silver, b.tiers.Silver);
+	sameTop("Gold's line", a.tiers.Gold, b.tiers.Gold);
+	sameTop("Silver's flights", a.flightsBy.Silver, b.flightsBy.Silver);
+	sameTop("Gold's flights", a.flightsBy.Gold, b.flightsBy.Gold);
+	sideBySide(a, b);
 });

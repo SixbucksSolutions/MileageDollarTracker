@@ -139,8 +139,9 @@
 		its row empty, and a part never takes a row by its place in the year. There is no script and
 		no fixed height. The markup stays a section for each year, in reading order.
 
-		In the grid, margins add rather than collapse, so each part keeps only the space above it, as
-		much as the page shows between those parts on a phone.
+		In the grid, margins add rather than collapse, so each part keeps the space above it, and the
+		date line also the space below it, so that the parts are as far apart as on a phone. A margin
+		MUST NOT depend on a part's place in the year, which is not its row.
 	*/
 	@media (width >= 64rem) {
 		.years {
@@ -172,11 +173,7 @@
 
 		h2 + p {
 			--pace-row: date;
-			margin-block: var(--mdt-space-1) 0;
-		}
-
-		h2 + p + p {
-			margin-block-start: var(--mdt-space-3);
+			margin-block: var(--mdt-space-1);
 		}
 	}
 
