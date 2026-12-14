@@ -190,7 +190,7 @@ const FILE = [
  * Saves rows whose order turns on every tie the lists have: three flights of key A, two of them on
  * one day in one second, and two of key B on the same day in one second; three copies of the
  * purchase, two in one second, and two copies of the partner flight's row in one second; and ids
- * that sort against the order of saving.
+ * that sort against the order of saving. It also saves a row with negative PQP.
  */
 async function saveTiedRows() {
 	const a1 = await createFlight(db, { ...flight, pqp: 500 });
@@ -221,6 +221,8 @@ async function saveTiedRows() {
 	for (const id of [z1, z2]) await createdAt('pqp_activity', id, '2098-06-01 10:00:00');
 	// A row that differs from the purchase only in its PQP, so it is a key of its own.
 	await createPqpActivity(db, { ...purchase, pqpTenths: 606 });
+	// A row with negative PQP, such as a refund, so that one goes through the API's JSON too.
+	await createPqpActivity(db, { ...purchase, description: 'A fictional refund', pqpTenths: -123 });
 	for (const [index, id] of [p1, p2, p3, z1, z2].entries()) {
 		await setId('pqp_activity', id, idOf(90 - index));
 	}
@@ -243,7 +245,8 @@ describe('the import page’s saved keys, from the server’s lists and from the
 		await saveTiedRows();
 		const fromServer = await keysFromServer();
 		expect(fromServer.saved).toHaveLength(6);
-		expect(fromServer.savedActivity).toHaveLength(6);
+		expect(fromServer.savedActivity).toHaveLength(7);
+		expect(fromServer.savedActivity.map((row) => row.pqpTenths)).toContain(-123);
 		expect(await keysFromApi()).toEqual(fromServer);
 	});
 

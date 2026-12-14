@@ -1,7 +1,8 @@
 // The import page's logic against the API's own bulk import, over a test database: a file is
 // parsed, previewed against the flights and the PQP activity the page's load reads from the API's
-// lists, and saved with one `POST`. It shows that a row the preview calls new is one the API accepts, and that a second
-// import of the same file saves nothing, and that a flight whose PQP or PQF changed is corrected.
+// lists, and saved with one `POST`. It shows that a row the preview calls new is one the API
+// accepts, and that a second import of the same file saves nothing, and that a flight whose PQP or
+// PQF changed is corrected.
 import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { setWorkerEnv } from '#lib/server/test-support/platform.ts';

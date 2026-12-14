@@ -232,8 +232,9 @@ one key; the PQF is not compared. The page's load reads every saved activity row
 description and PQP in tenths for that check, oldest first: the API's list reversed, which the
 contract makes exactly the order the server's 409 numbers a key's rows in. Save is offered when
 anything is new, flights or activity, so importing a file whose flights are already saved saves its
-activity, and importing it again saves nothing. `src/routes/flights/import/fictional-activity.csv` is a fictional file with one new
-flight, one partner flight and one non-flight row, for checking this on the deployed app.
+activity, and importing it again saves nothing. `src/routes/flights/import/fictional-activity.csv`
+is a fictional file with one new flight, one partner flight and one non-flight row, for checking
+this on the deployed app.
 
 The import saves every copy of a repeated activity row (card #64; Terry, 2026-12-10: "Save every
 copy"), because United's file can hold two real purchases that look alike, and United counts both.
