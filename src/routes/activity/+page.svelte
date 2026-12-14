@@ -4,7 +4,7 @@
 	import { describeActivity, formatActivityPqf, formatPqp } from '#lib/activity-display.ts';
 	import { APP_NAME } from '#lib/app-name.ts';
 	import DeleteActivityDialog from '#lib/components/DeleteActivityDialog.svelte';
-	import ListTable, { yearGroups } from '#lib/components/ListTable.svelte';
+	import ListTable from '#lib/components/ListTable.svelte';
 	import type { ActivityRow } from '#lib/activity-reads.ts';
 	import type { PageProps } from './$types';
 
@@ -16,8 +16,25 @@
 
 	let heading: HTMLHeadingElement | undefined = $state();
 
-	// The rows in a body per calendar year, newest first, as the API orders them.
-	let years = $derived(yearGroups(data.activity, (row) => row.activityDate));
+	/**
+	 * The rows in runs of consecutive rows whose dates fall in the same calendar year, in the order the
+	 * API gave, newest first, which the list keeps. A year that came back after another year's rows
+	 * would start a second run, so the order never changes. A local copy of `groupByYear` in
+	 * `flight-display.ts`, so that the activity pages import no flight code.
+	 */
+	function groupByYear(rows: readonly ActivityRow[]): { year: string; rows: ActivityRow[] }[] {
+		const groups: { year: string; rows: ActivityRow[] }[] = [];
+		for (const row of rows) {
+			const year = row.activityDate.slice(0, 4);
+			const last = groups.at(-1);
+			if (last?.year === year) last.rows.push(row);
+			else groups.push({ year, rows: [row] });
+		}
+		return groups;
+	}
+
+	// The rows in a body per calendar year (card #129).
+	let years = $derived(groupByYear(data.activity));
 	let announcement = $state('');
 
 	// A click on a Delete button opens the dialog, which is the only way to delete a row. It does

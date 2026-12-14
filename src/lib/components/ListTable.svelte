@@ -1,24 +1,3 @@
-<script lang="ts" module>
-	/**
-	 * The rows in runs of consecutive rows whose dates, stored as `YYYY-MM-DD`, fall in the same
-	 * calendar year, in the order given, which the list keeps. A year that came back after another
-	 * year's rows would start a second run, so the order never changes.
-	 */
-	export function yearGroups<T>(
-		rows: readonly T[],
-		dateOf: (row: T) => string
-	): { year: string; rows: T[] }[] {
-		const groups: { year: string; rows: T[] }[] = [];
-		for (const row of rows) {
-			const year = dateOf(row).slice(0, 4);
-			const last = groups.at(-1);
-			if (last?.year === year) last.rows.push(row);
-			else groups.push({ year, rows: [row] });
-		}
-		return groups;
-	}
-</script>
-
 <script lang="ts">
 	// The table of the flight and activity lists (card #129), so that the two read as one design. The
 	// page writes the caption, the header row and the bodies, and this component draws them by the
