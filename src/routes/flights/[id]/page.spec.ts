@@ -1,18 +1,21 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { setWorkerEnv } from '#lib/server/test-support/platform.ts';
 import { isHttpError } from '@sveltejs/kit';
+import { flightPath } from '#lib/api.ts';
+import { apiEvent } from '#lib/server/test-support/api-request.ts';
 import { createFlight, type FlightInput } from '#lib/server/flights.ts';
 import { startTestDb, type TestDb } from '#lib/server/test-support/miniflare-d1.ts';
 
-// The route is imported after the platform module, which puts the adapter's platform in place.
-const pageServer = await import('./+page.server.ts');
-const { load } = pageServer;
+// The route modules are imported after the platform module, which puts the adapter's platform in place.
+const api = await import('../../api/2026-12-14/flights/[id]/+server.ts');
+const pageModule = await import('./+page.ts');
+const { load } = pageModule;
 
 // Every value is fictional: made-up routes on dates far in the past or the future.
 const sample: FlightInput = {
 	departureDate: '2199-11-30',
-	origin: 'ZZA',
-	destination: 'ZZB',
+	origin: 'SFO',
+	destination: 'ORD',
 	flightNumber: 4321,
 	cabin: 'premium_economy',
 	fareClass: 'Q',
@@ -40,31 +43,45 @@ afterAll(async () => {
 	await testDb?.dispose();
 });
 
-/** A minimal event: only what the route reads, cast to what the handler's type asks for. */
-function eventFor(id: string) {
-	const url = new URL(`https://app.example.test/flights/${id}`);
-	return { params: { id }, url, locals: {}, request: new Request(url) };
-}
-
-type Event = ReturnType<typeof eventFor>;
+type ApiEvent = Parameters<typeof api.GET>[0];
 type LoadEvent = Parameters<typeof load>[0];
 
-const runLoad = (event: Event) => load(event as unknown as LoadEvent);
+/** The paths the load asked for, so that a test can see that a bad id is never sent. */
+let asked: string[] = [];
 
-/** Runs a handler that is expected to throw, and returns what it threw. */
+/** The `fetch` of the load: it hands each request to the API route, which reads the test database. */
+async function apiFetch(path: string): Promise<Response> {
+	asked.push(path);
+	const id = decodeURIComponent(path.slice(path.lastIndexOf('/') + 1));
+	return api.GET(apiEvent(path, { params: { id } }) as unknown as ApiEvent);
+}
+
+beforeEach(() => {
+	asked = [];
+});
+
+const runLoad = (id: string) =>
+	load({
+		fetch: apiFetch,
+		params: { id },
+		url: new URL(`https://app.example.test/flights/${id}`)
+	} as unknown as LoadEvent);
+
+/** Runs a load that is expected to throw, and returns what it threw. */
 async function thrown(run: () => unknown): Promise<unknown> {
 	try {
 		await run();
 	} catch (e) {
 		return e;
 	}
-	throw new Error('The handler did not throw.');
+	throw new Error('The load did not throw.');
 }
 
 async function expectNotFound(run: () => unknown) {
 	const e = await thrown(run);
 	expect(isHttpError(e)).toBe(true);
 	expect(isHttpError(e) && e.status).toBe(404);
+	expect(isHttpError(e) && e.body.message).toBe('Flight not found.');
 }
 
 // A valid id that no test saves.
@@ -79,6 +96,7 @@ const badIds = [
 	'-1',
 	'1.5',
 	'abc',
+	'..',
 	'',
 	' ',
 	missingId.toUpperCase(),
@@ -90,12 +108,12 @@ const badIds = [
 describe('load', () => {
 	it('returns the saved flight as the form’s text', async () => {
 		const id = await createFlight(db, sample);
-		const data = await runLoad(eventFor(id));
+		const data = await runLoad(id);
 		expect(data).toEqual({
 			values: {
 				departureDate: '2199-11-30',
-				origin: 'ZZA',
-				destination: 'ZZB',
+				origin: 'SFO',
+				destination: 'ORD',
 				flightNumber: '4321',
 				cabin: 'premium_economy',
 				fareClass: 'Q',
@@ -106,19 +124,20 @@ describe('load', () => {
 			},
 			currency: 'USD'
 		});
+		expect(asked).toEqual([flightPath(id)]);
 	});
 
 	it('returns the flight’s own stored currency, and USD for a null one', async () => {
 		const id = await createFlight(db, sample);
 		await db.prepare("UPDATE flights SET currency = 'EUR' WHERE uuid = ?").bind(id).run();
-		expect(await runLoad(eventFor(id))).toMatchObject({ currency: 'EUR' });
+		expect(await runLoad(id)).toMatchObject({ currency: 'EUR' });
 		await db.prepare('UPDATE flights SET currency = NULL WHERE uuid = ?').bind(id).run();
-		expect(await runLoad(eventFor(id))).toMatchObject({ currency: 'USD' });
+		expect(await runLoad(id)).toMatchObject({ currency: 'USD' });
 	});
 
 	it('shows an empty flight number for a flight saved without one, so that the form asks for it', async () => {
 		const id = await createFlight(db, { ...sample, flightNumber: null });
-		const data = (await runLoad(eventFor(id))) as { values: Record<string, string> };
+		const data = (await runLoad(id)) as { values: Record<string, string> };
 		expect(data.values.flightNumber).toBe('');
 	});
 
@@ -129,11 +148,11 @@ describe('load', () => {
 			fareClass: null,
 			priceCents: null
 		});
-		const data = (await runLoad(eventFor(id))) as { values: Record<string, string> };
+		const data = (await runLoad(id)) as { values: Record<string, string> };
 		expect(data.values).toEqual({
 			departureDate: '2199-11-30',
-			origin: 'ZZA',
-			destination: 'ZZB',
+			origin: 'SFO',
+			destination: 'ORD',
 			flightNumber: '4321',
 			cabin: '',
 			fareClass: '',
@@ -144,23 +163,33 @@ describe('load', () => {
 		});
 	});
 
-	it.each(badIds)('answers 404 to the id %j', async (id) => {
+	it.each(badIds)('answers 404, "Flight not found.", to the id %j', async (id) => {
 		await createFlight(db, sample);
-		await expectNotFound(() => runLoad(eventFor(id)));
+		await expectNotFound(() => runLoad(id));
+		expect(asked).toEqual([]);
 	});
 
-	it('answers 404 to an id that is not saved', async () => {
-		await expectNotFound(() => runLoad(eventFor(missingId)));
+	it('answers 404, "Flight not found.", to an id that is not saved, from the API’s own 404', async () => {
+		await expectNotFound(() => runLoad(missingId));
+		expect(asked).toEqual([flightPath(missingId)]);
+	});
+
+	it('answers 404 to an id the API says is malformed, as the page does for itself', async () => {
+		// The API answers 404 to what the page refuses, so that the two never disagree.
+		const response = await api.GET(
+			apiEvent(flightPath('5'), { params: { id: '5' } }) as unknown as ApiEvent
+		);
+		expect(response.status).toBe(404);
 	});
 });
 
 describe('the edit page has no form actions', () => {
 	it('is not prerendered', () => {
-		expect(pageServer.prerender).toBe(false);
+		expect(pageModule.prerender).toBe(false);
 	});
 
 	it('exports no actions, so SvelteKit answers a POST to the page with 405', () => {
-		expect(Object.keys(pageServer).sort()).toEqual(['load', 'prerender']);
-		expect('actions' in pageServer).toBe(false);
+		expect(Object.keys(pageModule).sort()).toEqual(['load', 'prerender']);
+		expect('actions' in pageModule).toBe(false);
 	});
 });
