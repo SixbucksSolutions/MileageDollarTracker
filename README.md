@@ -305,7 +305,7 @@ them, and `flownTiers` the standing on flown flights and activity alone; each ti
 `{ tier, name, met, path, pqp, combined, unitedFlights }`, each margin `{ required, difference,
 met }`, where `difference` is the total less the threshold. PQP is a JSON number of PQP, as the PQP
 activity resource gives it, converted from exact tenths. `src/lib/server/years.ts` reads the rows
-and calls `yearReport` and `yearReports` in `src/lib/year-standing.ts`, and the years page below uses it too.
+and calls `yearReport` and `yearReports` in `src/lib/year-standing.ts`, and the years page below reads the API that serves it.
 
 The pace (card #65) is `yearPace` in `src/lib/pace.ts`, a pure function of one year's report and the
 latest departure date of a flight in that year, flown or booked, which `yearReport` gives as the
@@ -338,9 +338,12 @@ recompute them; the exact shares, where one is wanted, are `pqp` over `threshold
 over `daysInYear`.
 
 The years page (card #57) is `/years`, linked as Years in the main navigation, and lists each year
-newest first under a heading such as `2026 activity, for 2027 status`. Its load calls
-`listYearReports` in `src/lib/server/years.ts` directly, as the other pages read the database, and
-the page is not prerendered, exports no `actions` and so answers a `POST` with 405, which
+newest first under a heading such as `2026 activity, for 2027 status`. It is drawn in the browser
+from `GET /api/2026-12-14/years`: its universal load, `src/routes/years/+page.ts`, reads the list
+through `readJson` and turns each year back into a `YearReport` with `parseYearReports` in
+`src/lib/years-reads.ts`, which converts every PQP from the API's number of PQP back to exact tenths
+with `Math.round(pqp * 10)`, so the page shows what it showed when its load read the database. The
+day it counts as today is each year's `asOf`, never the browser's clock. The page is not prerendered, exports no `actions` and so answers a `POST` with 405, which
 `scripts/check-pages-405.js` checks. Each year shows its PQP from flights, from activity and in all,
 its PQF only where a tier has a combined path, and its United-operated flights. Under them, each of
 Silver and Gold has a verdict, `met by PQP alone`, `met by PQP and PQF` or `not met`, and a line for
@@ -382,9 +385,11 @@ flights: 3 of 4` or, with every check met, `United-operated flights: 4 of 4, met
 4` even for a count over four. A row for each tier follows when their minimums or counts differ,
 labelled `United-operated flights, Silver`. The "1 more United-operated flight needed" in a tier's
 line is still text. The rows are `FlightChecks.svelte` in `src/lib/components/`, from `flightRows`
-in `src/lib/pace-display.ts`. PQP is written as the years page writes it. The page's load is
-`listPacedYears` in `src/lib/server/pace-years.ts`, which calls `listYearReports` and keeps the
-years with a pace. The page is not prerendered, exports no `actions` and so answers a `POST` with
+in `src/lib/pace-display.ts`. PQP is written as the years page writes it. The page is drawn in the
+browser from the same `GET /api/2026-12-14/years`: its universal load, `src/routes/pace/+page.ts`,
+reads the list as the years page does and keeps the years with a pace, earliest first, with
+`pacedYears` in `src/lib/pace-display.ts`, as `listPacedYears` in `src/lib/server/pace-years.ts`
+does. The page is not prerendered, exports no `actions` and so answers a `POST` with
 405, which `scripts/check-pages-405.js` checks. It is plain paragraphs with no table, so that it
 does not scroll sideways on a phone, and it does not load the airport table, which
 `src/lib/airport-table-loading.spec.ts` checks. The wording is in `src/lib/pace-display.ts`.
