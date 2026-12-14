@@ -23,7 +23,8 @@
 		"test": "npm run test:unit -- --run",
 		"types": "cf workers types",
 		"e2e:seed": "node scripts/db-seed-e2e.js",
-		"e2e": "playwright test"
+		"e2e": "playwright test",
+		"contrast": "node scripts/check-contrast.js"
 	},
 	"devDependencies": {
 		"@eslint/js": "^10.0.1",

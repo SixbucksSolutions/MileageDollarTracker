@@ -670,9 +670,10 @@ version. Run `npm ci` once, then `npm run db:migrate:local` once, then:
 | `npm run e2e:seed` | Adds the fictional rows of `e2e/seed.sql` to the local database, for the phone guard below |
 | `npm run e2e` | Runs the phone guard below in WebKit against `npm run dev` |
 | `node scripts/check-shell.js` | Runs the shell check below against `npm run dev`'s pages, with the local database migrated and seeded |
+| `npm run contrast` | Runs the contrast check below in WebKit against `npm run dev`'s pages, with the local database migrated and seeded |
 
-CI runs `npm ci`, check, lint, test, the 405 check, the shell check, the phone guard and build on every
-pull request and every push to `main`, then
+CI runs `npm ci`, check, lint, test, the 405 check, the shell check, the phone guard, the contrast
+check and build on every pull request and every push to `main`, then
 starts `npm run preview` and requires the built Worker to answer 403 to a request without an Access
 token, which proves the token check is live in the build. It then fires the built Worker's
 `scheduled` handler under `npm run preview` and requires a valid backup in local R2
@@ -728,6 +729,47 @@ that `overflow-x: clip` or an inner scroller hides, because only the page's own 
 the guard's test. The date makes the guard fail only when no year from today on has thresholds, which means
 `/pace` would show nothing, and its message names the activity year to add to
 `src/lib/qualification-years.json`. CI runs the guard before the build, and its `CI` check fails with it.
+
+**The contrast check** (card #114) fails when any text on any page is below WCAG 2.x AAA contrast,
+in either scheme (AGENTS.md, Look and feel).
+
+- **`scripts/check-contrast.js`** (`npm run contrast`) starts Vite's dev server on a free port, which
+  needs no Access token, and opens in WebKit every page in `PATHS` of `scripts/page-paths.js`, which
+  the shell check imports too, then a missing flight's 404 page and `/flights` with its delete dialog
+  open. A new page MUST be added to `PATHS`, so that both checks visit it. Each page is checked in
+  both schemes, set by `data-theme` on the html element and by the stored choice `mdt-theme`, at the
+  phone's 402 by 874 and at 1280 by 800, once it is stable: the footer's `Latest backup:` line is
+  visible, no `mdt-loading` class remains, the network is idle and the fonts have loaded. A run fails
+  if it did not judge the footer line, or for the dialog, any text in the dialog, so that a page the
+  check did not see cannot pass.
+- **It judges every visible text** against what it is drawn on: each text node, each control's value
+  or placeholder, a select's chosen option, a file input's button, generated content and a list's
+  numbers. The text's colour is the one WebKit paints with (`-webkit-text-fill-color`, a stroke, or
+  its shadow when its fill is transparent). What it sits on is found at three points along each line,
+  scrolled into view: every ancestor's background that covers the point, every element the browser's
+  hit test finds painted between them or over the text, each with its opacity, down to the page's
+  background and the browser's canvas; a modal dialog sits on its `::backdrop`. A gradient is judged
+  at its worst point. The threshold is 7:1, or 4.5:1 for 24px, or 18.66px and bold, text, and text
+  under a `transform`, `scale` or `zoom` gets no large-text allowance. Transparent text with no stroke
+  or shadow is judged at 1:1, so it fails.
+- **What it cannot judge from styles fails it**, saying why: a background image, an image, video,
+  canvas or SVG painted under or over the text, a `filter`, `backdrop-filter`, `mix-blend-mode` or
+  mask on an ancestor, and `background-clip: text`. A page MUST NOT rely on one of these behind text
+  without a change to the check.
+- **It leaves out**, and counts in its summary, text that no one can see (`display: none`,
+  `visibility: hidden`, `opacity: 0`, clipped away by an ancestor as visually hidden text is, covered
+  by an opaque element, or off the page's top or left edge), text in an SVG, which `FlightChecks`
+  covers in its own spec, and text behind an open modal dialog, which is inert.
+- **A failure names** the page, scheme, width, the text cut to 30 characters, both colours as drawn
+  and the ratio. It ends with a summary of the texts, runs and distinct colour pairs it judged.
+- **It is first shown to fail.** Before the pages, it measures a fixture of one known failure,
+  `#ffffff` on `#2e7d32` at 5.13:1, and stops if that is not found. `scripts/check-contrast.spec.js`
+  runs the same measurement in WebKit on fixtures built to fool it (a translucent background over a
+  dark page, `opacity` on an ancestor, transparent and overridden text colours, gradients, images,
+  positioned elements, striped rows, a modal dialog, placeholders, generated content, scaled text,
+  and text below the fold or scrolled out of a container), so `npm test` needs WebKit, installed once
+  with `npx playwright install --with-deps webkit`. CI installs it before the tests and runs the check
+  after the phone guard.
 
 Every push to `main`, and a manual dispatch of the Deploy workflow from `main`, runs
 [`deploy.yml`](.github/workflows/deploy.yml). It runs CI's checks by calling `ci.yml`, builds with
