@@ -101,7 +101,7 @@ describe('the root layout', () => {
 		expect(
 			await footerOf(status({ state: 'current', takenAt: '2099-01-01T09:17:00Z' }, null))
 		).toEqual({
-			schema: { ok: false, message: 'The schema version could not be read.' },
+			schema: { ok: false, message: 'The server could not read it.' },
 			backup: { status: 'found', date: '2099-01-01', state: 'current' }
 		});
 	});
@@ -136,9 +136,12 @@ describe('the root layout', () => {
 		}
 	});
 
-	it('words an unavailable footer as the footer has always said it', () => {
+	it('words an unavailable footer as the card says', () => {
 		expect(FOOTER_UNAVAILABLE).toEqual({
-			schema: { ok: false, message: 'The page did not load.' },
+			schema: {
+				ok: false,
+				message: "The app's status could not be read. Reload the page to try again."
+			},
 			backup: { status: 'unknown' }
 		});
 	});

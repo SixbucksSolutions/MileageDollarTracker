@@ -1,21 +1,20 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createRawSnippet } from 'svelte';
 import { render } from 'svelte/server';
-import { FOOTER_UNAVAILABLE } from '#lib/footer-status.ts';
+import {
+	FOOTER_UNAVAILABLE,
+	footerFromStatus,
+	type FooterBackup,
+	type FooterSchema
+} from '#lib/footer-status.ts';
 import Layout from './+layout.svelte';
 import { load } from './+layout.ts';
 import type { LayoutProps } from './$types';
 
-type Schema = { ok: true; version: number } | { ok: false; message: string };
-type Backup =
-	| { status: 'found'; date: string; state: 'current' | 'stale' | 'future' }
-	| { status: 'none' }
-	| { status: 'unknown' };
-
 function html(
-	schema: Schema = { ok: true, version: 4 },
+	schema: FooterSchema = { ok: true, version: 4 },
 	path = '/flights',
-	backup: Backup = { status: 'none' },
+	backup: FooterBackup = { status: 'none' },
 	data: unknown = { schema, backup }
 ): string {
 	const children = createRawSnippet(() => ({ render: () => '<p>Page content</p>' }));
@@ -111,7 +110,9 @@ describe('the layout', () => {
 			const body = html(undefined, undefined, undefined, data);
 			expect(body).toMatch(/<main>[\s\S]*<p>Page content<\/p>[\s\S]*<\/main>/);
 			const footer = /<footer[^>]*>([\s\S]*?)<\/footer>/.exec(body)?.[1] ?? '';
-			expect(footer).toContain('Schema version unavailable: The page did not load.');
+			expect(footer).toContain(
+				"Schema version unavailable: The app's status could not be read. Reload the page to try again."
+			);
 			expect(footer).toContain('Latest backup: unknown');
 		} finally {
 			log.mockRestore();
@@ -125,9 +126,17 @@ describe('the layout', () => {
 		);
 	});
 
-	it('shows the failure message when the schema version could not be read', () => {
-		const body = html({ ok: false, message: 'The database is not available.' });
-		expect(body).toContain('Schema version unavailable: The database is not available.');
+	it('shows the failure message when the server could not read the schema version', () => {
+		// The footer's data for a null schema version comes from the real mapping, not from a guess.
+		const data = footerFromStatus({
+			schemaVersion: null,
+			asOf: '2099-01-02T00:00:00.000Z',
+			latestBackup: { state: 'none', takenAt: null }
+		});
+		const body = html(undefined, undefined, undefined, data);
+		expect(body).toContain('Schema version unavailable: The server could not read it.');
+		expect(body).toContain('Latest backup: none');
+		expect(body).not.toContain('The page did not load.');
 	});
 
 	it('links Flights to /flights and marks it as the current page there', () => {

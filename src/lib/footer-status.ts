@@ -29,12 +29,15 @@ export interface FooterStatus {
 
 /** The footer when the status read failed in any way: both values are unavailable. */
 export const FOOTER_UNAVAILABLE: FooterStatus = {
-	schema: { ok: false, message: 'The page did not load.' },
+	schema: {
+		ok: false,
+		message: "The app's status could not be read. Reload the page to try again."
+	},
 	backup: { status: 'unknown' }
 };
 
 /** The footer's words for a schema version that the status read answered with null. */
-export const SCHEMA_VERSION_UNREADABLE = 'The schema version could not be read.';
+export const SCHEMA_VERSION_UNREADABLE = 'The server could not read it.';
 
 // The time of a backup, as the status read states it: ISO 8601 UTC to the second.
 const TAKEN_AT = /^(\d{4}-\d{2}-\d{2})T\d{2}:\d{2}:\d{2}Z$/;

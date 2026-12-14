@@ -7,10 +7,10 @@
 // - A page MUST NOT be prerendered, so every page's address still reaches the Worker, whose Access hook
 //   checks the token before it answers. A prerendered page is served before that check runs.
 // - The footer comes from the API's status read, through `readJson`, in the load below. That load is
-//   the one place that MUST catch what `readJson` throws, which no other `load` may do: the shared
-//   read's rule is that a page's load lets its errors through, so that the root `+error.svelte`
-//   shows them. An error in this load would replace the whole page, error page included, with
-//   the failure, over a footer line. So a status read that fails in any way, whether the
+//   the one place that MUST catch what `readJson` throws, and every other `load` MUST NOT catch it:
+//   the shared read's rule is that a page's load lets its errors through, so that the root
+//   `+error.svelte` shows them. An error in this load would replace the whole page, error page
+//   included, with the failure, over a footer line. So a status read that fails in any way, whether the
 //   connection, the sign-in, the server or the JSON, gives the footer's unavailable values, and
 //   the page still draws.
 import { statusPath } from '#lib/api.ts';

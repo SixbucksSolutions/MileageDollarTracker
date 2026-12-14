@@ -804,12 +804,13 @@ same way. It throws SvelteKit's `error` with a message for every answer but a 20
 with the caller's own message such as "Flight not found.", and the root `+error.svelte` shows it,
 so a failure never leaves a blank page. The one `load` that catches that `error` is the root
 layout's in `src/routes/+layout.ts`, which reads the status read for the footer (card #98): a
-status read that fails in any way gives the footer `Schema version unavailable: The page did not
-load.` and `Latest backup: unknown`, so the page and the error page still draw, because an error
-thrown from the root layout's load would replace them. Because the shell is sent before any data is read, a page
-answers 200 even for a row that does not exist, and the page then shows the 404 and its message.
-`scripts/check-pages-405.js` still gets 405 from every page, and the dev server logs SvelteKit's
-`form_action_error_without_ssr` warning for each of its POSTs, which does not change the result.
+status read that fails in any way gives the footer `Schema version unavailable: The app's status
+could not be read. Reload the page to try again.` and `Latest backup: unknown`, so the page and the
+error page still draw, because an error thrown from the root layout's load would replace them.
+Because the shell is sent before any data is read, a page answers 200 even for a row that does
+not exist, and the page then shows the 404 and its message. `scripts/check-pages-405.js` still
+gets 405 from every page, and the dev server logs SvelteKit's `form_action_error_without_ssr`
+warning for each of its POSTs, which does not change the result.
 
 **After a deploy** (card #70), a tab opened before it learns of the new version and moves to it on
 the next link. Each build has a new version name, SvelteKit's default of a timestamp taken when the
@@ -879,9 +880,11 @@ scratch database, which Time Travel cannot do because it restores only in place.
   backup: 2099-01-01 (UTC). Its time is in the future, so the restore drill would refuse it.`
   Exactly 5 minutes ahead is no warning. The footer reads the status read above, so these states
   are its `current`, `stale` and `future`, and the date is the UTC date of `takenAt`. If the
-  status read cannot be read at all, the footer says `Schema version unavailable: The page did not
-  load.` and `Latest backup: unknown`. The time comes from the newest object's name; no page reads
-  a backup's contents.
+  status read cannot be read at all, the footer says `Schema version unavailable: The app's status
+  could not be read. Reload the page to try again.` and `Latest backup: unknown`. If the server
+  could not read the schema version, which the status read says with a null, the footer says
+  `Schema version unavailable: The server could not read it.` and shows the backup as usual. The
+  time comes from the newest object's name; no page reads a backup's contents.
 
 The rules, which `AGENTS.md`'s Privacy section also states:
 
