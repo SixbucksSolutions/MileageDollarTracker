@@ -8,8 +8,8 @@
 // - Only the page's own scroll counts: `overflow-x: clip` on html or body, or an inner
 //   `overflow-x: auto` scroller, hides an overflow without the page scrolling sideways, and is not
 //   counted, because the card's test is whether the page itself scrolls sideways.
-// - The pages read the API, which reads the local database, which `npm run e2e:seed` fills with the fictional rows of
-//   `e2e/seed.sql`. Neither page shows a flight's number, airport or carrier, or an activity's
+// - The pages read the API, which reads the local database, which `npm run e2e:seed` fills with the
+//   fictional rows of `e2e/seed.sql`. Neither page shows a flight's number, airport or carrier, or an activity's
 //   description, so what the rows exercise is a paced year with PQP totals over 10,000. Each test
 //   requires the seed year's section and a figure that only the seed produces and that does not
 //   move with the date, so that a database the seed missed fails instead of passing. The seed year
@@ -114,7 +114,7 @@ for (const path of ['/pace', '/years']) {
 		}
 
 		// The footer comes from the status read, by its own read after the shell loads, and its longest
-		// line is a line that could scroll the page sideways, so it MUST be drawn before the page is measured.
+		// line could scroll the page sideways, so it MUST be drawn before the page is measured.
 		await expect(
 			page.getByText(/^Latest backup:/),
 			`${path} never showed the footer's "Latest backup:" line`

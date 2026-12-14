@@ -54,12 +54,32 @@ describe('the shell check', () => {
 		expect(judgeShell(page(`${SHELL}<i>Flight 9990 to</i>`)).ok).toBe(false);
 	});
 
-	it('lists only values that the seed has, so that a change to the seed shows here', () => {
+	it('does not take a flight number for part of a path, such as a worktree named agent-a9990b', () => {
+		const path =
+			'<script src="/@fs/home/user/repo/.claude/worktrees/agent-a9990b/node_modules/x.js">';
+		expect(judgeShell(page(`${SHELL}${path}`)).ok).toBe(true);
+	});
+
+	it('lists only values that the seed has, except the totals that its rows add up to', () => {
+		const computed = new Set(['10,700.6', '10700.6', '10,700 PQP']);
 		for (const value of SEED_ONLY) {
-			// The PQP total is computed from the seed's rows and written with a comma, so it is not in the file.
-			if (value === '10,700.6') continue;
-			expect(seed, value).toContain(value);
+			if (!computed.has(value)) expect(seed, value).toContain(value);
 		}
-		expect(seed).toContain('100006');
+	});
+
+	it('adds up to the PQP total that the computed values name', () => {
+		// The flights' PQP is in whole PQP, and the activity rows' PQP is in tenths.
+		const flights = [
+			...seed.matchAll(
+				/'[^']*', '\{\{YEAR\}\}-[^']*', '[A-Z]{3}', '[A-Z]{3}', '[A-Z]{2}', '[A-Z]{2}', \d+,\s*'[a-z_]+', '[A-Z]', \d+, (\d+), \d+\)/g
+			)
+		];
+		const activity = [...seed.matchAll(/'\{\{YEAR\}\}-[^']*', '(?:[^']*)', (\d+), \d+\)/g)];
+		expect(flights.length).toBe(10);
+		expect(activity.length).toBe(2);
+		const tenths =
+			flights.reduce((sum, match) => sum + Number(match[1]) * 10, 0) +
+			activity.reduce((sum, match) => sum + Number(match[1]), 0);
+		expect(tenths).toBe(107006);
 	});
 });

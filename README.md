@@ -168,7 +168,7 @@ What each idea adds:
 | Recovery estimate | What it would take to get back on target from today: the PQP rate needed for the rest of the year, set against Terry's own history, such as "You need 84% of your highest PQP-a-year rate, from today, to reach Silver", so that he knows whether to book much more travel or a premium cabin (Terry, 2026-12-09) |
 | Recovery by cabin | The recovery estimate broken out by how Terry flies: his typical PQP per trip in economy, Premium Plus (United's premium economy), First and Polaris (United's lie-flat business cabin, on international flights and some long domestic ones such as Hawaii), from his own history. The cabin entered for each flight sets its tier, not whether the route is domestic. It turns the gap into trips, such as "9 more economy trips, or 4 in First, or 1 international business round trip", so that it says when only premium cabins can close it (Terry, 2026-12-09) |
 | Idempotent add | Done in v1.1 (card #103): an optional `Idempotency-Key` header on the API's flight and PQP activity `POST`, generated once per add form, so that retrying an add whose answer was lost cannot create a duplicate. Optional, so it keeps the API's date. The Status section describes it (review of PR #26, 2026-12-09; Terry, 2026-12-13, on #83) |
-| Single-page app | Every page drawn in the browser from the JSON API, rather than on the Worker. Today SvelteKit draws each page's first load on the Worker, reading D1 directly, and moves between pages in the browser after that. The move would turn server-side rendering off and have each page load its data through the API, as the forms already save through it, so the API becomes the app's only way to its data. The app shell then carries no personal data, and every API route still checks the Access token (Terry, 2026-12-10; epic #83, into which card #63 was folded) |
+| Single-page app | Done in v1.1 (epic #83, into which card #63 was folded): every page is drawn in the browser from the JSON API, so the API is the app's only way to its data. Server-side rendering is off, no page has a server load, the app shell carries no personal data, and every API route still checks the Access token. A check in CI keeps the shell free of data (Terry, 2026-12-10; Development describes it) |
 | Phone layout for every page | The flight and activity lists, the forms and the import page laid out for a phone, such as a stacked block per row instead of a table. Until then they are desktop pages, and only `/pace` and `/years` are built for the phone (Terry, 2026-12-11) |
 | Pace graph | A graph of the year's progress against that ideal line. On a phone it replaces the table for readability; a computer shows the table, the rate and the graph (Terry, 2026-12-09) |
 
@@ -347,7 +347,7 @@ newest first under a heading such as `2026 activity, for 2027 status`. It is dra
 from `GET /api/2026-12-14/years`: its universal load, `src/routes/years/+page.ts`, reads the list
 through `readJson` and turns each year back into a `YearReport` with `parseYearReports` in
 `src/lib/years-reads.ts`, which converts every PQP from the API's number of PQP back to exact tenths
-with `Math.round(pqp * 10)`, so the page shows what it showed when its load read the database. The
+with `Math.round(pqp * 10)`, so the page shows what it showed when it was drawn on the Worker. The
 day it counts as today is each year's `asOf`, never the browser's clock. The page is not prerendered, exports no `actions` and so answers a `POST` with 405, which
 `scripts/check-pages-405.js` checks. Each year shows its PQP from flights, from activity and in all,
 its PQF only where a tier has a combined path, and its United-operated flights. Under them, each of
@@ -696,8 +696,9 @@ no data and that no page reads D1 except through the API.
 **The phone guard** (card #74) fails when `/pace` or `/years` scrolls sideways on Terry's phone, the
 only pages that need to work there (Terry, 2026-12-11). `e2e/phone.e2e.ts` opens each in WebKit
 at the iPhone 16 Pro's 402 by 874 CSS pixels at 3 device pixels per CSS pixel (`playwright.config.ts`),
-waits for the footer's `Latest backup:` line, which arrives by its own read of the status, and fails when `document.documentElement.scrollWidth` is greater than the viewport's width, naming
-the page and the widest element. It runs against `npm run dev`, which needs no Access token, and
+waits for the footer's `Latest backup:` line, which arrives by its own read of the status, and
+fails when `document.documentElement.scrollWidth` is greater than the viewport's width, naming the
+page and the widest element. It runs against `npm run dev`, which needs no Access token, and
 reads no secret. To run it, install WebKit once with `npx playwright install --with-deps webkit`,
 then run `npm run db:migrate:local`, `npm run e2e:seed` and `npm run e2e`. `e2e/seed.sql` is
 fictional, with flight numbers 9990 to 9999 and only the airports `NRT`, `CDG`, `SYD`, `GRU` and
@@ -894,16 +895,18 @@ the next link. Each build has a new version name, SvelteKit's default of a times
 build runs, and `/_app/version.json` holds only that name and no personal data. SvelteKit 3.5.2
 sends the `x-sveltekit-version` header only on a data (`__data.json`), form action or remote
 function response (`with_version_header` in `runtime/server/utils.js`), and the browser reads it
-only on those responses. A `__data.json` request is made only for a server load
-(`load_data` in `runtime/client/client.js`, called only when a server node is invalid, or at
-start-up when the app has a server load, `__SVELTEKIT_HAS_SERVER_LOAD__`), and an `/api/...` call is
-a plain `fetch` that carries no such header. With no server load and no form action, no response
-the app makes carries the header, so a tab learns of a new version only by fetching `version.json`:
-when the tab regains focus or becomes visible (`updated.check()` in the `focus` and
-`visibilitychange` listeners of `runtime/client/client.js`), and every five minutes
-(`version.pollInterval` in `vite.config.ts`, from `VERSION_POLL_INTERVAL_MS` in
-`src/lib/new-version.ts`, which `runtime/app/state/client.svelte.js` polls; this project has no
-`svelte.config.js`). While the Access sign-in has expired the check fails quietly, with a CORS error
+only on those responses. A `__data.json` request is made only for a server load (`load_data` in
+`runtime/client/client.js`, called when a server node is invalid, or by `load_root_error_page`
+when the app has a server load, `__SVELTEKIT_HAS_SERVER_LOAD__`), and an `/api/...` call is a plain
+`fetch` that carries no such header. With no server load and no form action, no response the app
+makes carries the header, so a tab learns of a new version only by `updated.check()`, which fetches
+`version.json`. It runs when the tab regains focus or becomes visible (the `focus` and
+`visibilitychange` listeners of `runtime/client/client.js`), every five minutes (`version.pollInterval`
+in `vite.config.ts`, from `VERSION_POLL_INTERVAL_MS` in `src/lib/new-version.ts`, which
+`runtime/app/state/client.svelte.js` polls; this project has no `svelte.config.js`), when a
+navigation ends on a page with status 400 or above, and when a load throws an error that is not an
+HTTP error (both in `runtime/client/client.js`). In this app, following a link to a missing flight
+ends on a 404 page, so it fetches `version.json` too. While the Access sign-in has expired the check fails quietly, with a CORS error
 in the console at each poll and each focus or visibility check, `updated` stays false and nothing is
 lost.
 

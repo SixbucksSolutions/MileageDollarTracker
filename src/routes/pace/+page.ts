@@ -12,9 +12,9 @@ import type { PageLoad } from './$types';
 export const prerender = false;
 
 // Every year that has a pace, earliest first, from the years API, which lists every year newest
-// first. `pacedYears` keeps the years with a pace and sorts them, as `listPacedYears` in
-// `src/lib/server/pace-years.ts` does. The read throws SvelteKit's `error` for a failure, which
-// this load MUST NOT catch, and this load MUST NOT read the browser's clock.
+// first. `pacedYears` keeps the years with a pace and sorts them, earliest first. The read throws
+// SvelteKit's `error` for a failure, which this load MUST NOT catch, and this load MUST NOT read the
+// browser's clock.
 export const load: PageLoad = async ({ fetch }) => {
 	const years = await readJson(fetch, yearsPath(), { parse: parseYearReports });
 	return { years: pacedYears(years) };
