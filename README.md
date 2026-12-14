@@ -436,8 +436,17 @@ flight. The PQP is typed in PQP, such as `250`, `1,250.5` or `-12.5`, with at mo
 place and not 0, and the form turns the PQF checkbox into 0 or 1. The list shows PQP with thousands
 separators, a decimal place only when it has one and a minus sign for a negative value, and the PQF
 as Yes or No. The pages do not load the airport table, which `src/lib/airport-table-loading.spec.ts`
-checks. The logic is in `src/lib/activity-client.ts`, which sends its writes through the shared
-`src/lib/api-client.ts`, `src/lib/activity-form.ts` and
+checks. Each page's `load` is universal, a `+page.ts` that runs in the browser (E1.1-T02-S06, card
+#101): `/activity` reads `GET /api/2026-12-14/pqp-activity` and `/activity/<uuid>` reads
+`GET /api/2026-12-14/pqp-activity/<uuid>` through `readJson` in `src/lib/api-client.ts`, and
+`/activity/new` reads nothing. The reads are in `src/lib/activity-reads.ts`, which turns the API's
+PQP, a JSON number, into tenths with `pqpToTenths` and refuses a body whose PQP is not a
+whole number of tenths, so the list and the form show what they showed when the pages read the
+database. The list keeps the API's order, newest activity date first and then the most recently
+saved first, and a row that is not there shows `PQP activity not found.` with a 404 on the page. A
+save goes on to `/activity` with `goto(..., { invalidateAll: true })` and a delete calls
+`invalidateAll()`, and both rerun the list's load. The logic is in `src/lib/activity-client.ts`,
+which sends its writes through the shared `src/lib/api-client.ts`, `src/lib/activity-form.ts` and
 `src/lib/activity-display.ts`, and the form and the dialog are in `src/lib/components/`.
 
 The JSON API of version `2026-12-14` serves the flights at `/api/2026-12-14/flights` (`GET` and

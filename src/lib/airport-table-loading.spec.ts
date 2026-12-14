@@ -90,6 +90,26 @@ describe('the PQP activity pages', () => {
 			expect(reached.has(resolve(ROOT, 'src/lib/flight-rules.ts'))).toBe(false);
 		}
 	});
+
+	it('do not reach it from the pages’ loads or the activity reads either', () => {
+		const loads = [
+			'src/routes/activity/+page.ts',
+			'src/routes/activity/[id]/+page.ts',
+			'src/routes/activity/new/+page.ts',
+			'src/lib/activity-reads.ts'
+		];
+		const server = resolve(ROOT, 'src/lib/server') + '/';
+		for (const file of loads) {
+			const reached = reach(resolve(ROOT, file));
+			// The two loads that read, and the reads they use, go through the shared read.
+			if (!file.endsWith('new/+page.ts')) {
+				expect(reached.has(resolve(ROOT, 'src/lib/api-client.ts'))).toBe(true);
+			}
+			expect(reached.has(resolve(ROOT, 'src/lib/airports.ts'))).toBe(false);
+			expect(reached.has(resolve(ROOT, 'src/lib/airports-data.ts'))).toBe(false);
+			expect([...reached].filter((path) => path.startsWith(server))).toEqual([]);
+		}
+	});
 });
 
 describe('the PQP activity rules', () => {
