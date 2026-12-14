@@ -44,6 +44,13 @@
 			ever does, this style MUST be allowed by hash, not by unsafe-inline, as the scripts are. Its
 			two backgrounds MUST match the global stylesheet's dark and light page colours. With no
 			data-theme it draws dark, and with JavaScript off no class hides the body.
+			The fade (card #123): when the class comes off, the body fades in over 200 ms, once, on the
+			html element's background, which never fades. The global stylesheet repeats the fade, and
+			src/lib/scheme.ts states its rules and names its time. The rule MUST stay keyed on
+			data-theme being present, which only the scheme script sets, so that nothing fades with
+			JavaScript off or in a refused browser, and MUST NOT name the scheme's value, so that the
+			toggle cannot start it again. The keyframes MUST set only the start, with no fill, so that
+			the fade ends, or fails, on the body's own opacity.
 		-->
 		<style id="mdt-first-paint">
 			html {
@@ -56,6 +63,19 @@
 			}
 			html.mdt-loading body {
 				visibility: hidden;
+			}
+			html[data-theme]:not(.mdt-loading) body {
+				animation: mdt-fade-in 200ms ease-out;
+			}
+			@keyframes mdt-fade-in {
+				from {
+					opacity: 0;
+				}
+			}
+			@media (prefers-reduced-motion: reduce) {
+				html[data-theme]:not(.mdt-loading) body {
+					animation-duration: 0s;
+				}
 			}
 		</style>
 		<!--

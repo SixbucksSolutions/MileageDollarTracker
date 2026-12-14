@@ -25,7 +25,9 @@
 //   seeded one never does. `/years` says `10,700.6` for the PQP in all. The thresholds alone give
 //   the sections of the other years, and the seed year's section too, so a heading proves nothing.
 //   Each test also waits for the footer's `Latest backup:` line before it measures, because the
-//   footer arrives by its own read, the status read, and not with the page's data.
+//   footer arrives by its own read, the status read, and not with the page's data, and then for
+//   the page to be settled, shown and done fading in (`pageIsSettled` in src/lib/scheme.ts, card
+//   #123), so that nothing is measured mid-fade.
 // - Each page is checked in both colour schemes (v1.02, card #117), dark and light, chosen as the
 //   toggle chooses them, by the scheme's key in `localStorage` before the page loads, and the
 //   test requires the html element to carry that scheme before it measures.
@@ -38,7 +40,7 @@
 //   then failed with "element(s) not found" (card #117). The tests themselves keep the 5 seconds.
 import { expect, test, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
-import { SCHEME_KEY, type Scheme } from '../src/lib/scheme.ts';
+import { pageIsSettled, SCHEME_KEY, SETTLED_NAMES, type Scheme } from '../src/lib/scheme.ts';
 
 interface Overflow {
 	scrollWidth: number;
@@ -206,6 +208,7 @@ for (const scheme of SCHEMES) {
 				page.getByText(FOOTER_LINE),
 				`${path} never showed the footer's "Latest backup:" line`
 			).toBeVisible();
+			await page.waitForFunction(pageIsSettled, SETTLED_NAMES);
 
 			const { scrollWidth, viewportWidth, widest } = await measure(page);
 			expect(viewportWidth, 'The viewport is not the iPhone 16 Pro width').toBe(402);
