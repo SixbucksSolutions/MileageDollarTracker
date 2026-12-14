@@ -35,9 +35,17 @@ beforeEach(async () => {
 	await testBucket?.empty();
 });
 
-/** Fictional rows: flights from SFO to ORD and NRT in 2099, and two PQP activity rows. */
+/**
+ * Fictional rows: flights from SFO to ORD and NRT in 2099, two PQP activity rows, and the
+ * idempotency key of the first activity row's add.
+ */
 async function addFictionalRows(): Promise<void> {
 	await db.batch([
+		db.prepare(
+			`INSERT INTO idempotency_keys (idempotency_key, resource, created_id, body_sha256, created_at)
+			VALUES ('00000000-0000-4000-b000-0000000000c1', 'pqp-activity',
+				'00000000-0000-4000-9000-000000000001', '${'0f'.repeat(32)}', '2099-03-04 01:02:03')`
+		),
 		db.prepare(
 			`INSERT INTO flights (uuid, departure_date, origin, destination, flight_number, cabin,
 				fare_class, price_cents, pqp, pqf, created_at, updated_at)
@@ -84,9 +92,10 @@ describe('reading the database', () => {
 	it('reads every table the migrations make, with every column, and the schema version', async () => {
 		await addFictionalRows();
 		const content = await readBackupContent(db);
-		expect(content.schemaVersion).toBe(6);
+		expect(content.schemaVersion).toBe(7);
 		expect(content.tables.map((t) => t.name)).toEqual([
 			'flights',
+			'idempotency_keys',
 			'pqp_activity',
 			'schema_version'
 		]);
@@ -154,7 +163,26 @@ describe('reading the database', () => {
 		const activity = table(content, 'pqp_activity');
 		expect(activity.rows.map((row) => row[3])).toEqual([125, -125]);
 		expect(activity.rows[0][2]).toBe('Fictional seat purchase, "quoted" and it\'s fine');
-		expect(table(content, 'schema_version').rows.map((row) => row[0])).toEqual([1, 2, 3, 4, 5, 6]);
+		const keys = table(content, 'idempotency_keys');
+		expect(keys.columns).toEqual([
+			'idempotency_key',
+			'resource',
+			'created_id',
+			'body_sha256',
+			'created_at'
+		]);
+		expect(keys.rows).toEqual([
+			[
+				'00000000-0000-4000-b000-0000000000c1',
+				'pqp-activity',
+				'00000000-0000-4000-9000-000000000001',
+				'0f'.repeat(32),
+				'2099-03-04 01:02:03'
+			]
+		]);
+		expect(table(content, 'schema_version').rows.map((row) => row[0])).toEqual([
+			1, 2, 3, 4, 5, 6, 7
+		]);
 	});
 
 	it('reads a table a later migration adds, keeping every storage class exactly', async () => {
@@ -222,9 +250,9 @@ describe('a backup run', () => {
 		const summary = await runBackup({ db, bucket, time });
 		expect(summary).toMatchObject({
 			key: 'backups/2099-01-01T09-17-00Z.json',
-			tables: 3,
-			rows: 4 + 6,
-			schemaVersion: 6,
+			tables: 4,
+			rows: 5 + 7,
+			schemaVersion: 7,
 			deleted: 0
 		});
 
@@ -236,7 +264,7 @@ describe('a backup run', () => {
 		const file = await parseBackup(text);
 		expect(file.takenAt).toBe('2099-01-01T09:17:00Z');
 		expect(file.sha256).toBe(summary.sha256);
-		expect(object.customMetadata).toEqual({ contentSha256: file.sha256, schemaVersion: '6' });
+		expect(object.customMetadata).toEqual({ contentSha256: file.sha256, schemaVersion: '7' });
 		expect(file.content).toEqual(await readBackupContent(db));
 	});
 

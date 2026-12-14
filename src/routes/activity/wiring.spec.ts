@@ -19,8 +19,10 @@ const form = source('../../lib/components/ActivityForm.svelte');
 const dialog = source('../../lib/components/DeleteActivityDialog.svelte');
 
 describe('the add page', () => {
-	it('saves with createActivity, through the page’s fetch', () => {
-		expect(addPage).toContain('createActivity(fetch, value)');
+	it('saves with activityAdder, through the page’s fetch, with one key made when the form opens', () => {
+		// At the top level of the script, so it runs once for each time the page opens.
+		expect(addPage).toMatch(/^\tconst save = activityAdder\(fetch\);$/m);
+		expect(addPage).toMatch(/<ActivityForm[^>]*\s\{save\}/);
 		expect(addPage).not.toContain('updateActivity');
 	});
 

@@ -28,14 +28,14 @@ describe('the layout server load', () => {
 
 	it('returns the schema version of the migrated database', async () => {
 		setWorkerEnv({ DB: testDb?.db, BACKUPS: testBucket?.bucket });
-		expect(await callLoad()).toMatchObject({ schema: { ok: true, version: 6 } });
+		expect(await callLoad()).toMatchObject({ schema: { ok: true, version: 7 } });
 	});
 
 	it('returns no backup date when the bucket holds no backup', async () => {
 		await testBucket?.empty();
 		setWorkerEnv({ DB: testDb?.db, BACKUPS: testBucket?.bucket });
 		expect(await callLoad()).toEqual({
-			schema: { ok: true, version: 6 },
+			schema: { ok: true, version: 7 },
 			backup: { status: 'none' }
 		});
 	});
@@ -47,7 +47,7 @@ describe('the layout server load', () => {
 		await testBucket?.bucket.put('backups/2098-12-31T09-17-00Z.json', '{}');
 		setWorkerEnv({ DB: testDb?.db, BACKUPS: testBucket?.bucket });
 		expect(await callLoad()).toEqual({
-			schema: { ok: true, version: 6 },
+			schema: { ok: true, version: 7 },
 			backup: { status: 'found', date: '2099-01-01', stale: false }
 		});
 	});
@@ -74,7 +74,7 @@ describe('the layout server load', () => {
 		const log = vi.spyOn(console, 'error').mockImplementation(() => {});
 		try {
 			expect(await callLoad()).toEqual({
-				schema: { ok: true, version: 6 },
+				schema: { ok: true, version: 7 },
 				backup: { status: 'unknown' }
 			});
 		} finally {
