@@ -15,6 +15,7 @@ import {
 	BACKUP_PREFIX,
 	BACKUPS_KEPT,
 	MAX_AGE_MS,
+	MAX_FUTURE_MS,
 	backupDate,
 	backupKey,
 	backupTimeMs,
@@ -26,6 +27,7 @@ import {
 	quoteIdentifier,
 	serializeBackup,
 	sha256Hex,
+	takenAtFor,
 	type BackupContent,
 	type BackupTable
 } from './backup-format.ts';
@@ -33,7 +35,10 @@ import {
 /** R2 deletes at most this many objects in one call. */
 const DELETE_BATCH = 1000;
 
-/** The footer lists at most this many pages of names, far more than 90 backups need. */
+/**
+ * The footer and the status read list at most this many pages of names, far more than 90 backups
+ * need.
+ */
 const MAX_LIST_PAGES = 10;
 
 interface ColumnInfo {
@@ -196,6 +201,36 @@ async function listBackupKeys(bucket: R2Bucket, maxPages: number): Promise<strin
 	throw new Error('There are more backups than expected to list.');
 }
 
+/** The newest backup's UTC date and time, read from its name, or none, or unknown. */
+type NewestBackup =
+	{ status: 'found'; date: string; timeMs: number } | { status: 'none' } | { status: 'unknown' };
+
+/**
+ * Finds the newest backup by its name, reading only the bucket's list of names, never a backup. It
+ * never throws: a missing binding, a failed list or a name that is not a real time is `unknown`,
+ * and the error is logged on the server.
+ */
+async function findNewestBackup(bucket: R2Bucket | undefined): Promise<NewestBackup> {
+	if (!bucket) {
+		console.error('The R2 binding BACKUPS is missing.');
+		return { status: 'unknown' };
+	}
+	try {
+		const latest = latestBackupKey(await listBackupKeys(bucket, MAX_LIST_PAGES));
+		if (latest === null) return { status: 'none' };
+		const date = backupDate(latest);
+		const timeMs = backupTimeMs(latest);
+		if (date === null || timeMs === null) {
+			console.error('The newest backup has a name that is not a time.');
+			return { status: 'unknown' };
+		}
+		return { status: 'found', date, timeMs };
+	} catch (error) {
+		console.error('Listing the backups failed:', error);
+		return { status: 'unknown' };
+	}
+}
+
 /**
  * The footer's view of the backups: the newest one's UTC date, and whether it is stale, that is,
  * strictly more than MAX_AGE_MS older than the request's time; or none; or unknown.
@@ -212,22 +247,52 @@ export async function readLatestBackup(
 	bucket: R2Bucket | undefined,
 	now: Date = new Date()
 ): Promise<LatestBackup> {
-	if (!bucket) {
-		console.error('The R2 binding BACKUPS is missing.');
-		return { status: 'unknown' };
-	}
-	try {
-		const latest = latestBackupKey(await listBackupKeys(bucket, MAX_LIST_PAGES));
-		if (latest === null) return { status: 'none' };
-		const date = backupDate(latest);
-		const time = backupTimeMs(latest);
-		if (date === null || time === null) {
-			console.error('The newest backup has a name that is not a time.');
-			return { status: 'unknown' };
-		}
-		return { status: 'found', date, stale: now.getTime() - time > MAX_AGE_MS };
-	} catch (error) {
-		console.error('Listing the backups failed:', error);
-		return { status: 'unknown' };
-	}
+	const newest = await findNewestBackup(bucket);
+	if (newest.status !== 'found') return newest;
+	return {
+		status: 'found',
+		date: newest.date,
+		stale: now.getTime() - newest.timeMs > MAX_AGE_MS
+	};
+}
+
+/**
+ * The state of the newest backup, as the API's status read gives it: `none` when there is none,
+ * `unknown` when the list or the newest name cannot be read, `future` when its name is strictly
+ * more than MAX_FUTURE_MS after the time it is checked at, `stale` when it is strictly more than
+ * MAX_AGE_MS before it, and `current` otherwise.
+ */
+export type BackupState = 'none' | 'unknown' | 'current' | 'stale' | 'future';
+
+/**
+ * The newest backup as the API's status read gives it: its state, and the time in its name in ISO
+ * 8601 UTC to the second, such as `2099-01-01T09:17:00Z`, or null when the state is `none` or
+ * `unknown`.
+ */
+export interface BackupStatus {
+	state: BackupState;
+	takenAt: string | null;
+}
+
+/** Whether a backup taken at `takenMs` is current, stale or in the future at `nowMs`. */
+export function backupStateAt(takenMs: number, nowMs: number): 'current' | 'stale' | 'future' {
+	if (takenMs - nowMs > MAX_FUTURE_MS) return 'future';
+	if (nowMs - takenMs > MAX_AGE_MS) return 'stale';
+	return 'current';
+}
+
+/**
+ * Reads the newest backup's time from its name, for the API's status read, and compares it with
+ * `now`. It reads only the bucket's list of names, never a backup, and never throws.
+ */
+export async function readBackupStatus(
+	bucket: R2Bucket | undefined,
+	now: Date
+): Promise<BackupStatus> {
+	const newest = await findNewestBackup(bucket);
+	if (newest.status !== 'found') return { state: newest.status, takenAt: null };
+	return {
+		state: backupStateAt(newest.timeMs, now.getTime()),
+		takenAt: takenAtFor(new Date(newest.timeMs))
+	};
 }

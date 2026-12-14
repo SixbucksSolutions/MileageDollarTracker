@@ -8,6 +8,7 @@ import {
 	getPqpActivity,
 	importPqpActivity,
 	listPqpActivity,
+	listPqpActivityOldestFirst,
 	preparePqpActivityImport,
 	readPqpActivityByIds,
 	updatePqpActivity,
@@ -121,6 +122,29 @@ describe('listPqpActivity', () => {
 
 	it('answers an empty list for an empty table', async () => {
 		expect(await listPqpActivity(db)).toEqual([]);
+	});
+
+	it('is exactly the reverse of the oldest-first order the import page reads', async () => {
+		// Dates, times saved and rowids that tie in every way the orders can: two dates, two rows
+		// saved in one second on one of them, and an import saved in one second on the other.
+		const a = await createPqpActivity(db, sample);
+		const b = await createPqpActivity(db, { ...sample, description: 'Fictional upgrade' });
+		const c = await createPqpActivity(db, { ...sample, activityDate: '2098-12-31' });
+		for (const id of [a, b, c]) {
+			await db
+				.prepare("UPDATE pqp_activity SET created_at = '2000-01-01 00:00:00' WHERE uuid = ?")
+				.bind(id)
+				.run();
+		}
+		await importPqpActivity(
+			db,
+			Array.from({ length: 3 }, (_, index) => ({ ...partner, pqpTenths: index + 1 }))
+		);
+		const newestFirst = (await listPqpActivity(db)).map((row) => row.id);
+		const oldestFirst = (await listPqpActivityOldestFirst(db)).map((row) => row.id);
+		expect(newestFirst).toHaveLength(6);
+		expect(newestFirst).toEqual([...oldestFirst].reverse());
+		expect(newestFirst.slice(3)).toEqual([b, a, c]);
 	});
 });
 

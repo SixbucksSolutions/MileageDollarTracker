@@ -15,7 +15,7 @@
 // - Any other outgoing fetch MUST fail the run, and the database is a stub that holds no rows.
 // - It prints each request's label and status, and the reason when one is wrong.
 import { SignJWT, exportJWK, generateKeyPair } from 'jose';
-import { API_VERSION, EXPORT_PATHS } from '../src/lib/api.ts';
+import { API_VERSION, EXPORT_PATHS, statusPath } from '../src/lib/api.ts';
 
 const TEAM = 'example-team.cloudflareaccess.com';
 const AUD = '0123456789abcdef'.repeat(4);
@@ -26,6 +26,7 @@ const EMAIL = 'traveller@example.test';
 const ORIGIN = 'https://app.example.test';
 const BASE = `/api/${API_VERSION}`;
 const [EXPORT_JSON, FLIGHTS_CSV, ACTIVITY_CSV] = EXPORT_PATHS;
+const STATUS = statusPath();
 
 const { publicKey, privateKey } = await generateKeyPair('RS256');
 const jwk = { ...(await exportJWK(publicKey)), kid: 'run-key', alg: 'RS256', use: 'sig' };
@@ -42,7 +43,8 @@ globalThis.fetch = (input) => {
 	return Promise.resolve(new Response('Outgoing fetch blocked', { status: 599 }));
 };
 
-// A D1 stub with no rows and schema version 6, enough for the export and the flight list.
+// A D1 stub with no rows and schema version 6, enough for the export, the flight list and the
+// status read.
 const statement = {
 	bind() {
 		return statement;
@@ -52,14 +54,27 @@ const statement = {
 	run: () => Promise.resolve({ results: [] }),
 	raw: () => Promise.resolve([])
 };
+const schemaStatement = {
+	...statement,
+	bind() {
+		return schemaStatement;
+	},
+	first: () => Promise.resolve({ version: 6 })
+};
 const DB = {
-	prepare: () => statement,
+	/** @param {string} sql */
+	prepare: (sql) => (sql.includes('FROM schema_version') ? schemaStatement : statement),
 	/** @param {unknown[]} statements */
 	batch: (statements) =>
 		Promise.resolve(statements.map((_, i) => ({ results: i === 0 ? [{ version: 6 }] : [] })))
 };
+// An R2 stub that holds no backup, enough for the status read, which only lists.
+const BACKUPS = {
+	list: () => Promise.resolve({ objects: [], truncated: false, delimitedPrefixes: [] })
+};
 const env = {
 	DB,
+	BACKUPS,
 	ACCESS_TEAM_DOMAIN: TEAM,
 	ACCESS_AUD: AUD,
 	ACCESS_EXPORT_AUD: EXPORT_AUD,
@@ -173,8 +188,21 @@ const CASES = [
 		who: 'mainPerson',
 		expect: 'admitted'
 	},
+	{
+		label: "Terry's main token on the status read",
+		url: STATUS,
+		who: 'mainPerson',
+		expect: 'admitted'
+	},
 
 	{ label: 'The flights', url: `${BASE}/flights`, who: 'service', expect: 'refused' },
+	{ label: 'The status read', url: STATUS, who: 'service', expect: 'refused' },
+	{
+		label: "Terry's export token on the status read",
+		url: STATUS,
+		who: 'exportPerson',
+		expect: 'refused'
+	},
 	{ label: 'A page', url: '/pace', who: 'service', expect: 'refused' },
 	{ label: 'The export page', url: '/export', who: 'service', expect: 'refused' },
 	{ label: 'The export page data', url: '/export/__data.json', who: 'service', expect: 'refused' },
@@ -224,6 +252,15 @@ const CASES = [
 		who: 'service',
 		expect: 'refused'
 	},
+	...['/api/2026-12-12/export', '/api/2026-12-12/export/flights.csv'].map(
+		(url) =>
+			/** @type {Case} */ ({
+				label: `The export of 2026-12-12, retired by ${API_VERSION}`,
+				url,
+				who: 'service',
+				expect: 'refused'
+			})
+	),
 	{ label: 'A query string', url: `${EXPORT_JSON}?x=1`, who: 'service', expect: 'refused' },
 	{ label: 'An empty query string', url: `${EXPORT_JSON}?`, who: 'service', expect: 'refused' },
 	{ label: 'An escaped letter', url: `${BASE}/%65xport`, who: 'service', expect: 'refused' },

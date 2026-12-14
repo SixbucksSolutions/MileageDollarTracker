@@ -22,6 +22,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import config from '../cloudflare.config.ts';
 import {
+	MAX_FUTURE_MS as FORMAT_MAX_FUTURE_MS,
 	backupKey,
 	restoreStatements,
 	serializeBackup,
@@ -36,6 +37,7 @@ import {
 	loadBatches,
 	MAX_BATCH_BYTES,
 	MAX_BATCH_STATEMENTS,
+	MAX_FUTURE_MS,
 	SCRATCH_NAME,
 	checkScratchTarget,
 	chunkStatements,
@@ -1047,6 +1049,11 @@ describe("the drill's guards on the scratch database", () => {
 });
 
 describe("the drill's helpers", () => {
+	it('takes its 5 minutes into the future from backup-format.ts, which the status read shares', () => {
+		expect(MAX_FUTURE_MS).toBe(FORMAT_MAX_FUTURE_MS);
+		expect(MAX_FUTURE_MS).toBe(5 * 60 * 1000);
+	});
+
 	it('chunks statements by count and by size, in order', () => {
 		const small = Array.from({ length: 250 }, (_, i) => `SELECT ${i}`);
 		const byCount = chunkStatements(small);

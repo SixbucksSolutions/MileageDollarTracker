@@ -7,7 +7,7 @@ import {
 	type CryptoKey,
 	type JWTVerifyGetKey
 } from 'jose';
-import { API_VERSION, EXPORT_PATHS, flightsPath } from '#lib/api.ts';
+import { API_VERSION, EXPORT_PATHS, flightsPath, statusPath } from '#lib/api.ts';
 import {
 	ACCESS_TOKEN_HEADER,
 	CLOCK_TOLERANCE_SECONDS,
@@ -563,6 +563,7 @@ describe('createAccessHandle and the export', () => {
 	/** Requests that MUST NOT reach the export with an export token, and the route each reached. */
 	const NOT_THE_EXPORT: [string, Target][] = [
 		['another API route', { url: flightsPath(), routeId: `/api/${API_VERSION}/flights` }],
+		['the status read', { url: statusPath(), routeId: statusPath() }],
 		['a page', { url: '/pace', routeId: '/pace' }],
 		['the root page', { url: '/', routeId: '/' }],
 		...['POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'].map((method): [string, Target] => [
@@ -589,6 +590,10 @@ describe('createAccessHandle and the export', () => {
 		['a path in capitals', { url: EXPORT_JSON.toUpperCase(), routeId: null }],
 		['a segment in another case', { url: `/api/${API_VERSION}/Export`, routeId: '/api/[...rest]' }],
 		["a retired date's export", { url: retired, routeId: '/api/[...rest]' }],
+		[
+			'the export of the date before the served one',
+			{ url: '/api/2026-12-12/export', routeId: '/api/[...rest]' }
+		],
 		['a query string', { url: `${EXPORT_JSON}?x=1`, routeId: EXPORT_JSON }],
 		// `event.url.search` is empty for a bare `?`, so only the request's own URL shows it.
 		['an empty query string', { url: `${EXPORT_JSON}?`, routeId: EXPORT_JSON }],

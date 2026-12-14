@@ -83,6 +83,23 @@ describe(`GET ${pqpActivityPath()}`, () => {
 		expect(rows.map((row) => row.id)).toEqual((await listPqpActivity(db)).map((row) => row.id));
 	});
 
+	it('lists the rows of one date most recently saved first, which is part of the contract', async () => {
+		const savedFirst = await createPqpActivity(db, stored);
+		const savedSecond = await createPqpActivity(db, stored);
+		const savedThird = await createPqpActivity(db, stored);
+		// The first two saved in one second, and the third a second later.
+		await db
+			.prepare('UPDATE pqp_activity SET created_at = ? WHERE uuid IN (?, ?)')
+			.bind('2099-01-01 00:00:01', savedFirst, savedSecond)
+			.run();
+		await db
+			.prepare('UPDATE pqp_activity SET created_at = ? WHERE uuid = ?')
+			.bind('2099-01-01 00:00:02', savedThird)
+			.run();
+		const rows = await (await get()).json<{ id: string }[]>();
+		expect(rows.map((row) => row.id)).toEqual([savedThird, savedSecond, savedFirst]);
+	});
+
 	it('sends each row with exactly the contract fields, PQP from tenths and PQF as 0 or 1', async () => {
 		const id = await createPqpActivity(db, stored);
 		const partner = await createPqpActivity(db, {
