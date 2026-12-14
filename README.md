@@ -525,8 +525,23 @@ and `false`, and numbers as the JSON gives them. A field is not changed to guard
 against a formula, because that would change the data on a round trip. Each answers
 `Content-Disposition: attachment` with a file name dated in UTC, such as
 `mileage-dollar-tracker-flights-2099-01-01.csv`, and `Cache-Control: no-store`. The three paths are
-`EXPORT_PATHS` in `src/lib/api.ts`. The page `/export`, last in the main navigation, links to each;
-it is not prerendered, has no form action, so a `POST` to it is a 405, and does not load the airport
+`EXPORT_PATHS` in `src/lib/api.ts`. The page `/export`, last in the main navigation, offers the
+three in a select labelled `Export type`, whose first option is blank, beside a `Create Export`
+button that is disabled while the blank option is chosen (card #131, from Terry's demo). The button
+clicks a temporary link to the chosen path that carries `download`, so the browser fetches the file
+itself, the page never reads it and never leaves, and the choice then goes back to blank. A link's
+download cannot be watched from the page, so before the click the page makes the footer's status
+read, with `redirect: 'manual'` and `cache: 'no-store'`, reads only its status and type, and goes on
+only on a 200 (architect's ruling on #131). The page detects four failures, and for each it says so
+in an alert and keeps the choice: the status read's redirect, which is an expired Access session;
+any other status of the status read; a network failure, offline included; and a click on the link
+that throws. A repeated failure puts a new alert in place of the old one, so that it is said again.
+The page does not detect an export that fails after the status read passed: the browser saves that
+answer as the file. While the status read runs the select is disabled, so that the choice shown is
+the one that downloads, and a click on the button is ignored, so that a double click gives one
+download; and after a download the focus goes to the select. `e2e/export.e2e.ts` checks this in
+WebKit on the seed, reading only each download's path and file name and deleting the file. The page
+is not prerendered, has no form action, so a `POST` to it is a 405, and does not load the airport
 table. An export holds personal data, so it MUST NOT be committed, as the Privacy section says.
 
 An unattended script fetches the export with the export's Access service token (card #79), which
