@@ -224,11 +224,10 @@
 		outline-offset: 2px;
 	}
 
-	/* The table fills the content width, in tabular figures. */
+	/* The table fills the content width. */
 	table {
 		width: 100%;
 		font-size: var(--mdt-text-sm);
-		font-variant-numeric: tabular-nums;
 	}
 
 	/* The caption is small, in capitals. */
@@ -257,11 +256,15 @@
 		font-weight: 400;
 	}
 
-	/* The numbers are right-aligned, in the header and in every row: Flight, Price, PQP and Flown miles. */
+	/* The numbers are right-aligned, in the header and in every row: Flight, Price, PQP and Flown
+	   miles. RFC 2119 keywords; the capitals are load-bearing. These columns alone MUST be in tabular
+	   figures, so that their digits line up, and the table MUST NOT be, because Inter's tabular
+	   hyphen would widen each date (card #122). */
 	:is(th, td):nth-child(4),
 	:is(th, td):nth-child(7),
 	:is(th, td):nth-child(8),
 	:is(th, td):nth-child(10) {
 		text-align: end;
+		font-variant-numeric: tabular-nums;
 	}
 </style>

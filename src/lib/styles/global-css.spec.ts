@@ -298,10 +298,109 @@ describe('Inter', () => {
 		expect(licence).toContain('SIL OPEN FONT LICENSE Version 1.1');
 	});
 
-	it('is the body’s first font, with tabular figures', () => {
+	it('is the body’s first font, in its proportional figures', () => {
 		expect(dark['--mdt-font']).toMatch(/^'Inter',/);
 		expect(withoutComments).toMatch(/body\s*\{[^}]*font-family:\s*var\(--mdt-font\);/);
-		expect(withoutComments).toMatch(/body\s*\{[^}]*font-variant-numeric:\s*tabular-nums;/);
+		// Card #122: Inter's tabular figures widen its hyphen, so the body MUST NOT have them.
+		expect(withoutComments).toMatch(/(?:^|\})\s*body\s*\{/);
+		expect(withoutComments).not.toMatch(/(?:^|\})\s*body\s*\{[^}]*(?:font-variant|tnum)/);
+	});
+});
+
+/*
+	Card #122. RFC 2119 keywords; the capitals are load-bearing. With tabular figures, Inter draws its
+	hyphen at a figure's width, and its period, comma and colon wider too, so a date or a label set in
+	them reads with gaps. Tabular figures MUST be set only on the cells of a number column, by class
+	or by position, or on a definition list's values, and MUST NOT be set on the body, a whole table,
+	every cell, or any other element that holds text. e2e/figures.e2e.ts measures the widths in WebKit.
+*/
+describe('tabular figures (card #122)', () => {
+	const src = fileURLToPath(new URL('../..', import.meta.url));
+
+	/** Every stylesheet in src, by path from src: global.css, and each Svelte file's style block. */
+	function stylesheets(dir: string): [string, string][] {
+		return readdirSync(dir).flatMap((name): [string, string][] => {
+			const path = join(dir, name);
+			if (statSync(path).isDirectory()) return stylesheets(path);
+			const text = /\.(css|svelte)$/.test(name) ? readFileSync(path, 'utf8') : '';
+			const style = name.endsWith('.svelte')
+				? [...text.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/g)].map((m) => m[1]).join('\n')
+				: text;
+			return style === '' ? [] : [[path.slice(src.length), strip(style)]];
+		});
+	}
+
+	/** The selectors of each rule in `style` that sets tabular figures, by any property. */
+	function tabularSelectors(style: string): string[] {
+		return [...style.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+			.filter((m) => /tabular-nums|['"]tnum['"]/.test(m[2]))
+			.flatMap((m) => m[1].split(/,(?![^()]*\))/))
+			.map((selector) => selector.trim().replace(/\s+/g, ' '));
+	}
+
+	/**
+	 * Whether `selector` picks out only the cells of a number column, or a definition list's values:
+	 * its last compound is a `dd`, or a `th` or `td` narrowed by a class, an attribute or a position.
+	 */
+	function picksNumberCells(selector: string): boolean {
+		const last = selector.split(/\s*[>+~]\s*|\s+(?![^()]*\))/).at(-1) ?? '';
+		if (/^dd(?![\w-])/.test(last)) return true;
+		const cell = /^(?:th|td|:is\(\s*th\s*,\s*td\s*\)|:is\(\s*td\s*,\s*th\s*\))/.exec(last);
+		if (cell === null) return false;
+		return /^(?:\.[\w-]+|\[[^\]]+\]|:nth-child\([^)]+\))+$/.test(last.slice(cell[0].length));
+	}
+
+	it.each([
+		'body',
+		'html',
+		':root',
+		'*',
+		'main',
+		'footer',
+		':global(body)',
+		'table',
+		'table.bad',
+		'.scroller table',
+		'tbody tr',
+		'th',
+		'td',
+		'table td',
+		':is(th, td)',
+		'.label'
+	])('refuses tabular figures on %s', (selector) => {
+		expect(picksNumberCells(selector)).toBe(false);
+		expect(tabularSelectors(`${selector} {\n\tfont-variant-numeric: tabular-nums;\n}`)).toEqual([
+			selector
+		]);
+	});
+
+	it.each([':is(th, td):nth-child(4)', ':is(th, td).num', 'td.num', 'tbody th.mark.num', 'dd'])(
+		'allows tabular figures on %s',
+		(selector) => {
+			expect(picksNumberCells(selector)).toBe(true);
+		}
+	);
+
+	it('finds a rule that sets them by font-variant or font-feature-settings too', () => {
+		expect(
+			tabularSelectors(
+				"table { font-variant: tabular-nums; }\nbody { font-feature-settings: 'tnum'; }"
+			)
+		).toEqual(['table', 'body']);
+	});
+
+	it('sets them only on number cells, in every stylesheet', () => {
+		const sheets = stylesheets(src);
+		expect(sheets.map(([path]) => path)).toContain('lib/styles/global.css');
+		const found = sheets.flatMap(([path, style]) =>
+			tabularSelectors(style).map((selector) => `${path}: ${selector}`)
+		);
+		// The number columns of the flight and activity lists and of the import preview, and the
+		// values on /years, so that a scan that finds nothing fails.
+		expect(found.length).toBeGreaterThan(0);
+		expect(
+			found.filter((entry) => !picksNumberCells(entry.slice(entry.indexOf(': ') + 2)))
+		).toEqual([]);
 	});
 });
 
