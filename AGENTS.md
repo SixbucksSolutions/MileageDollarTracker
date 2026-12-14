@@ -174,6 +174,10 @@ RFC 2119 keywords; the capitals are load-bearing.
   tier's line and the flights rows on `/pace` (Terry, 2026-12-14: "Silver should start at same y for
   all years"). A year's heading MUST read `2028 Status (2027 Activity)`, the status year first
   (Terry: "it reads a bit cleaner").
+- **A column of numbers that a reader compares down the column, such as a price, PQP or miles, MUST
+  be right-aligned**, so that their order of magnitude shows (Terry, 2026-12-14: "numbers that will
+  be compared, like price or miles, are right aligned to see order of magnitude"). A number that is
+  a label, such as a flight number or a year, is not compared and follows its own column's rule.
 - **Tabular figures MUST apply only to a table cell that holds a number**, never to `body`, prose, a
   label or a date, because Inter draws its hyphen at a figure's width with them (architect,
   2026-12-14, at Terry's request; card #122).
