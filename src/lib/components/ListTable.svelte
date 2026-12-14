@@ -68,8 +68,8 @@
 	}
 
 	/* RFC 2119 keywords; the capitals are load-bearing. A number a reader compares down its column is
-	   right-aligned and MUST be in tabular figures, so that its digits line up. No other rule MAY set
-	   them, the table's included, because Inter's tabular hyphen would widen each date (card #122). */
+	   right-aligned and MUST be in tabular figures, so that its digits line up. Other rules MUST NOT
+	   set them, the table's included, because Inter's tabular hyphen would widen each date (card #122). */
 	table :global(:is(th, td).num) {
 		text-align: end;
 		font-variant-numeric: tabular-nums;

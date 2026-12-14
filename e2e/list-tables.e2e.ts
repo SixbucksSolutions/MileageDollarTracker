@@ -12,12 +12,14 @@
 //   cell whose left edge is the header's, or the year's cell that spans the row. `ACTIVITY_COLUMNS`
 //   names every header with its alignment, so that a column added later fails the test instead of
 //   passing unchecked.
-// - The gap between two neighbouring columns is from the right of one column's content box, its
-//   cell less its padding, to the left of the next one's. Every gap MUST be the same within a pixel,
-//   and every column but the one that takes the rest of the width MUST be as wide as its widest
-//   content within a pixel, so that the spare width is not shared out among the columns. A content's
-//   width is measured from a span that holds the cell's children for the measurement, because WebKit
-//   snaps a range's rectangle inside a text node to whole pixels.
+// - What a cell draws is measured, never the cell's box: each visible text through a Range's
+//   rectangles, each icon through its svg, and each inline-block box the layout reserves, such as a
+//   price's mark boxes and a route's code boxes, through its own rectangle. A column's drawn extent
+//   runs from the leftmost of its cells' drawn content, its header's included, to the rightmost.
+// - The gap between two neighbouring columns is from the right of one column's drawn extent to the
+//   left of the next one's. Every gap MUST be the same within a pixel, except after the column that
+//   takes the rest of the width when it has some to spare. Every column but that one MUST be as wide
+//   as its drawn extent within a pixel, so that the spare width is not shared out among the columns.
 // - A page's first visit can wait a minute for `npm run dev` to build its modules, as
 //   `e2e/phone.e2e.ts` and `e2e/flights-alignment.e2e.ts` allow.
 import { expect, test, type Page } from '@playwright/test';
@@ -25,7 +27,7 @@ import { expect, test, type Page } from '@playwright/test';
 /** How long a page's first visit may take while `npm run dev` builds it, in milliseconds. */
 const FIRST_VISIT_MS = 60_000;
 
-/** How far apart two gaps, or a column and its widest content, may be, in CSS pixels. */
+/** How far apart two gaps, or a column and what it draws, may be, in CSS pixels. */
 const GAP_PX = 1;
 
 /** How far a cell's content may be from where its alignment puts it, in CSS pixels. */
@@ -146,41 +148,73 @@ async function open(
 	}
 }
 
-/** One column as drawn: its header, its content box and its widest content, in CSS pixels. */
+/** One column as drawn: its header, its content box and its drawn extent, in CSS pixels. */
 interface Column {
 	name: string;
 	/** The column's content box: its header cell less the cell's padding and border. */
 	left: number;
 	right: number;
-	/** The widest content of the header or any cell under it. */
-	widest: number;
+	/** The column's drawn extent: from the leftmost drawn content of its cells to the rightmost. */
+	drawnLeft: number;
+	drawnRight: number;
 	/** Each cell's padding at its start and end, the header's included. */
 	paddings: number[];
 	/** Rows that have no cell under the header. */
 	missing: number;
 	/** Each cell's text, and where its content is drawn against its content box. */
-	cells: { text: string; start: number; centre: number; end: number; variant: string }[];
+	cells: {
+		text: string;
+		/** Whether the cell draws anything: an Actions cell draws icons and no text. */
+		drawn: boolean;
+		start: number;
+		centre: number;
+		end: number;
+		variant: string;
+	}[];
 }
 
 /** Measures every column of the page's table, found by its header's text. */
 function measure(page: Page): Promise<Column[]> {
 	return page.evaluate(() => {
-		/** Where `cell`'s content is drawn, from a span that holds its children for the measurement. */
+		/**
+		 * What `cell` draws: each visible text's Range rectangles, each icon's svg and each inline-block
+		 * box, the boxes a price's marks and a route's codes sit in. A text hidden from the eye, in a
+		 * box 1px wide, is left out.
+		 */
+		const drawnRects = (cell: HTMLElement) => {
+			const rects: DOMRect[] = [];
+			const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+			for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+				if ((node.textContent ?? '').trim() === '') continue;
+				if (node.parentElement!.getBoundingClientRect().width <= 1) continue;
+				const range = document.createRange();
+				range.selectNodeContents(node);
+				rects.push(...range.getClientRects());
+			}
+			for (const element of cell.querySelectorAll('*')) {
+				const shown = element.tagName.toLowerCase() === 'svg';
+				if (shown || getComputedStyle(element).display === 'inline-block') {
+					rects.push(element.getBoundingClientRect());
+				}
+			}
+			return rects.filter((rect) => rect.width > 0);
+		};
+		/** Where `cell`'s drawn content sits against its content box. */
 		const placed = (cell: HTMLElement) => {
 			const box = cell.getBoundingClientRect();
 			const style = getComputedStyle(cell);
 			const left = box.left + parseFloat(style.paddingLeft) + parseFloat(style.borderLeftWidth);
 			const right = box.right - parseFloat(style.paddingRight) - parseFloat(style.borderRightWidth);
-			const span = document.createElement('span');
-			const children = [...cell.childNodes];
-			cell.appendChild(span);
-			for (const child of children) span.appendChild(child);
-			const drawn = span.getBoundingClientRect();
-			for (const child of children) cell.appendChild(child);
-			span.remove();
+			const rects = drawnRects(cell);
+			const drawn = {
+				left: Math.min(...rects.map((rect) => rect.left)),
+				right: Math.max(...rects.map((rect) => rect.right))
+			};
 			return {
 				text: (cell.textContent ?? '').trim(),
-				width: drawn.width,
+				drawn: rects.length > 0,
+				drawnLeft: drawn.left,
+				drawnRight: drawn.right,
 				start: drawn.left - left,
 				centre: (drawn.left + drawn.right) / 2 - (left + right) / 2,
 				end: right - drawn.right,
@@ -209,11 +243,13 @@ function measure(page: Page): Promise<Column[]> {
 				name: (header.textContent ?? '').trim(),
 				left: cells[0].left,
 				right: cells[0].right,
-				widest: Math.max(...cells.map((cell) => cell.width)),
+				drawnLeft: Math.min(...cells.map((cell) => cell.drawnLeft)),
+				drawnRight: Math.max(...cells.map((cell) => cell.drawnRight)),
 				paddings: cells.flatMap((cell) => cell.paddings),
 				missing: under.filter((cell) => cell === undefined).length,
-				cells: cells.map(({ text, start, centre, end, variant }) => ({
+				cells: cells.map(({ text, drawn, start, centre, end, variant }) => ({
 					text,
+					drawn,
 					start,
 					centre,
 					end,
@@ -224,37 +260,78 @@ function measure(page: Page): Promise<Column[]> {
 	});
 }
 
+/** How much wider a column's content box is than what it draws, in CSS pixels. */
+const spareOf = (column: Column) =>
+	column.right - column.left - (column.drawnRight - column.drawnLeft);
+
 /**
- * Requires the page's columns to have equal gaps between them, the same padding in every cell, and
- * every column but `fill` as wide as its widest content, and prints the gaps.
+ * Requires the gaps between the page's columns' drawn content to be equal, the same padding in every
+ * cell, and every column but `fill` as wide as what it draws, and prints the gaps. The gap after
+ * `fill` is left out when it has width to spare, which it takes from the table.
  */
 async function expectEqualGaps(page: Page, what: string, fill: string): Promise<void> {
 	const columns = await measure(page);
 	expect(columns.map((c) => c.name)).toContain(fill);
-	const gaps = columns.slice(1).map((column, index) => column.left - columns[index].right);
+	const gaps = columns.slice(1).map((column, index) => ({
+		before: columns[index],
+		after: column,
+		gap: column.drawnLeft - columns[index].drawnRight
+	}));
 	console.log(
-		`${what}: gaps ${gaps.map((gap) => gap.toFixed(2)).join(', ')}; spare ` +
-			columns.map((c) => `${c.name} ${(c.right - c.left - c.widest).toFixed(2)}`).join(', ')
+		`${what}: Gaps ${gaps.map(({ gap }) => gap.toFixed(2)).join(', ')}; spare ` +
+			columns.map((c) => `${c.name} ${spareOf(c).toFixed(2)}`).join(', ')
 	);
-	for (const [index, gap] of gaps.entries()) {
+	const compared = gaps.filter(({ before }) => before.name !== fill || spareOf(before) <= GAP_PX);
+	expect(compared.length, `${what}: Too few gaps to compare`).toBeGreaterThan(2);
+	const first = compared[0].gap;
+	for (const { before, after, gap } of compared) {
 		expect(
-			Math.abs(gap - gaps[0]),
-			`${what}: the gap between ${columns[index].name} and ${columns[index + 1].name} is ` +
-				`${gap.toFixed(2)}px, against ${gaps[0].toFixed(2)}px`
+			Math.abs(gap - first),
+			`${what}: The gap between ${before.name} and ${after.name} is ${gap.toFixed(2)}px, ` +
+				`against ${first.toFixed(2)}px`
 		).toBeLessThanOrEqual(GAP_PX);
 	}
 	const paddings = columns.flatMap((column) => column.paddings);
-	expect(new Set(paddings).size, `${what}: the cells' side paddings differ`).toBe(1);
-	expect(gaps[0], `${what}: no gap between columns`).toBeGreaterThan(GAP_PX);
+	expect(new Set(paddings).size, `${what}: The cells' side paddings differ`).toBe(1);
+	expect(first, `${what}: No gap between columns`).toBeGreaterThan(GAP_PX);
 	for (const column of columns) {
-		const spare = column.right - column.left - column.widest;
-		expect(spare, `${what}: ${column.name} is narrower than its content`).toBeGreaterThan(-GAP_PX);
+		const spare = spareOf(column);
+		expect(spare, `${what}: ${column.name} draws outside its box`).toBeGreaterThan(-GAP_PX);
 		if (column.name !== fill) {
-			expect(spare, `${what}: ${column.name} is wider than its content`).toBeLessThanOrEqual(
+			expect(spare, `${what}: ${column.name} is wider than what it draws`).toBeLessThanOrEqual(
 				GAP_PX
 			);
 		}
 	}
+}
+
+/**
+ * Requires the first Edit icon of every row to start where the Actions header's text starts, within
+ * a pixel, and gives the largest offset, in CSS pixels.
+ */
+async function expectIconsUnderHeader(page: Page, what: string): Promise<number> {
+	const offsets = await page.evaluate(() => {
+		const header = [...document.querySelectorAll('thead th')].find(
+			(th) => th.textContent?.trim() === 'Actions'
+		)!;
+		const range = document.createRange();
+		range.selectNodeContents(header.firstChild!);
+		const text = range.getBoundingClientRect().left;
+		return [...document.querySelectorAll('tbody tr')].map((row) => {
+			const icon = row.querySelector('.action svg');
+			return icon === null ? null : icon.getBoundingClientRect().left - text;
+		});
+	});
+	console.log(`${what}: Icon less header text, ${offsets.map((o) => o?.toFixed(2)).join(', ')}`);
+	expect(offsets.length, `${what}: No rows`).toBeGreaterThan(0);
+	for (const offset of offsets) {
+		expect(offset, `${what}: A row has no icon`).not.toBeNull();
+		expect(
+			Math.abs(offset!),
+			`${what}: An icon starts ${offset!.toFixed(2)}px from the Actions header's text`
+		).toBeLessThanOrEqual(GAP_PX);
+	}
+	return Math.max(...offsets.map((offset) => Math.abs(offset!)));
 }
 
 /** The table's width, its box's, the page's and the window's, in CSS pixels. */
@@ -332,18 +409,21 @@ test('every activity column is aligned as its header says, found by header text'
 	await open(page, '/activity');
 	// The table is wider than the phone's window and scrolls in its own box, and the page does not.
 	const size = await widths(page);
-	expect(size.page, 'the page scrolls sideways').toBeLessThanOrEqual(size.window);
-	expect(size.table, 'the table does not scroll in its box').toBeGreaterThan(size.box);
+	expect(size.page, 'The page scrolls sideways').toBeLessThanOrEqual(size.window);
+	expect(size.table, 'The table does not scroll in its box').toBeGreaterThan(size.box);
 	const columns = await measure(page);
 	expect(columns.map((c) => c.name).toSorted()).toEqual(Object.keys(ACTIVITY_COLUMNS).toSorted());
 	for (const column of columns) {
 		const align = ACTIVITY_COLUMNS[column.name];
 		expect(column.missing, `${column.name} has rows with no cell under it`).toBe(0);
-		for (const cell of column.cells.filter((c) => c.text !== '')) {
+		// Every cell draws something, an Actions cell its icons.
+		expect(column.cells.filter((c) => !c.drawn).length, `${column.name} has a blank cell`).toBe(0);
+		for (const cell of column.cells) {
 			const off = align === 'center' ? cell.centre : align === 'end' ? cell.end : cell.start;
+			const name = cell.text === '' ? 'An icon' : `"${cell.text}"`;
 			expect(
 				Math.abs(off),
-				`"${cell.text}" in ${column.name} is not aligned ${align}: ${off.toFixed(2)}px off`
+				`${name} in ${column.name} is not aligned ${align}: ${off.toFixed(2)}px off`
 			).toBeLessThan(PLACED_PX);
 		}
 		// PQP alone is in tabular figures (card #122): PQF is Yes or No.
@@ -363,6 +443,7 @@ test('the gaps between columns are equal on /activity and /flights, on a phone',
 	for (const path of ['/activity', '/flights'] as const) {
 		await open(page, path);
 		await expectEqualGaps(page, `${path} at 402 pixels`, FILL[path]);
+		await expectIconsUnderHeader(page, `${path} at 402 pixels`);
 	}
 	await open(page, '/activity', { seed: true });
 	await expectEqualGaps(page, '/activity seeded at 402 pixels', FILL['/activity']);
@@ -375,19 +456,20 @@ test('at 1280 pixels the gaps are equal, and the spare width goes to one column'
 	for (const path of ['/activity', '/flights'] as const) {
 		await open(page, path);
 		await expectEqualGaps(page, `${path} at 1280 pixels`, FILL[path]);
+		await expectIconsUnderHeader(page, `${path} at 1280 pixels`);
 		// The short fictional rows leave spare width, which the table fills, so the test sees it go to
 		// the one column.
 		const size = await widths(page);
-		expect(size.table, `${path}: the table does not fill its box`).toBe(size.box);
+		expect(size.table, `${path}: The table does not fill its box`).toBe(size.box);
 		const fill = (await measure(page)).find((c) => c.name === FILL[path])!;
-		expect(fill.right - fill.left - fill.widest, `${path}: no spare width`).toBeGreaterThan(GAP_PX);
+		expect(spareOf(fill), `${path}: No spare width`).toBeGreaterThan(GAP_PX);
 	}
 	// The seed's long description is wider than the window: the table scrolls in its own box.
 	await open(page, '/activity', { seed: true });
 	await expectEqualGaps(page, '/activity seeded at 1280 pixels', FILL['/activity']);
 	const size = await widths(page);
-	expect(size.page, 'the page scrolls sideways').toBeLessThanOrEqual(size.window);
-	expect(size.table, 'the seeded table does not scroll in its box').toBeGreaterThan(size.box);
+	expect(size.page, 'The page scrolls sideways').toBeLessThanOrEqual(size.window);
+	expect(size.table, 'The seeded table does not scroll in its box').toBeGreaterThan(size.box);
 });
 
 test('at 1280 pixels the seeded flights with a price in euros fit, with Actions visible', async ({
@@ -398,6 +480,7 @@ test('at 1280 pixels the seeded flights with a price in euros fit, with Actions 
 	// The price is drawn and read in euros, so the mark after the figures is in the list.
 	await expect(page.getByRole('cell', { name: / EUR$/ })).toHaveCount(1);
 	await expectEqualGaps(page, '/flights seeded with euros at 1280 pixels', FILL['/flights']);
+	await expectIconsUnderHeader(page, '/flights seeded with euros at 1280 pixels');
 	const fit = await page.evaluate(() => {
 		const scroller = document.querySelector('.scroller')!;
 		const box = scroller.getBoundingClientRect();
@@ -429,9 +512,9 @@ test('at 1280 pixels the seeded flights with a price in euros fit, with Actions 
 		};
 	});
 	console.log(`At 1280 pixels with euros: table ${fit.table}px in a ${fit.box}px box`);
-	expect(fit.rows, 'the seed has no flights').toBeGreaterThan(0);
-	expect(fit.icons, 'each row has an Edit and a Delete icon').toBe(2 * fit.rows);
-	expect(fit.page, 'the page scrolls sideways').toBeLessThanOrEqual(fit.window);
-	expect(fit.table, 'the table scrolls in its box').toBeLessThanOrEqual(fit.box);
+	expect(fit.rows, 'The seed has no flights').toBeGreaterThan(0);
+	expect(fit.icons, 'Each row has an Edit and a Delete icon').toBe(2 * fit.rows);
+	expect(fit.page, 'The page scrolls sideways').toBeLessThanOrEqual(fit.window);
+	expect(fit.table, 'The table scrolls in its box').toBeLessThanOrEqual(fit.box);
 	expect(fit.outside, 'Actions cells or icons outside the box').toBe(0);
 });

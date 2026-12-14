@@ -475,7 +475,13 @@ position, because the Year cell spans its rows. Every cell MUST have the same pa
 the table's width: Description on `/activity` and Actions on `/flights`. So the gaps between
 columns are equal on both lists, and the flight list, with a price in another currency, fits a
 1,280-pixel window. `e2e/list-tables.e2e.ts` measures this in WebKit. ListTable's rules reach the
-page's cells through `:global` under its own table only, so it is not a global stylesheet. The pages do not load the airport table, which `src/lib/airport-table-loading.spec.ts`
+page's cells through `:global` under its own table only, so it is not a global stylesheet. Both
+lists group their rows by year with `groupByYear` in `src/lib/components/list-table.ts`. The first
+Edit icon of each row starts where the Actions header's text starts, and the last Delete icon ends at
+the cell's content edge, so the gaps on either side of Actions match the others; each icon keeps its
+32-pixel target.
+
+The pages do not load the airport table, which `src/lib/airport-table-loading.spec.ts`
 checks. Each page's `load` is universal, a `+page.ts` that runs in the browser (E1.1-T02-S06, card
 #101): `/activity` reads `GET /api/2026-12-14/pqp-activity` and `/activity/<uuid>` reads
 `GET /api/2026-12-14/pqp-activity/<uuid>` through `readJson` in `src/lib/api-client.ts`, and

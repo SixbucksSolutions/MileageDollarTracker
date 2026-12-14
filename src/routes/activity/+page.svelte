@@ -5,6 +5,7 @@
 	import { APP_NAME } from '#lib/app-name.ts';
 	import DeleteActivityDialog from '#lib/components/DeleteActivityDialog.svelte';
 	import ListTable from '#lib/components/ListTable.svelte';
+	import { groupByYear } from '#lib/components/list-table.ts';
 	import type { ActivityRow } from '#lib/activity-reads.ts';
 	import type { PageProps } from './$types';
 
@@ -16,25 +17,8 @@
 
 	let heading: HTMLHeadingElement | undefined = $state();
 
-	/**
-	 * The rows in runs of consecutive rows whose dates fall in the same calendar year, in the order the
-	 * API gave, newest first, which the list keeps. A year that came back after another year's rows
-	 * would start a second run, so the order never changes. A local copy of `groupByYear` in
-	 * `flight-display.ts`, so that the activity pages import no flight code.
-	 */
-	function groupByYear(rows: readonly ActivityRow[]): { year: string; rows: ActivityRow[] }[] {
-		const groups: { year: string; rows: ActivityRow[] }[] = [];
-		for (const row of rows) {
-			const year = row.activityDate.slice(0, 4);
-			const last = groups.at(-1);
-			if (last?.year === year) last.rows.push(row);
-			else groups.push({ year, rows: [row] });
-		}
-		return groups;
-	}
-
 	// The rows in a body per calendar year (card #129).
-	let years = $derived(groupByYear(data.activity));
+	let years = $derived(groupByYear(data.activity, (row) => row.activityDate));
 	let announcement = $state('');
 
 	// A click on a Delete button opens the dialog, which is the only way to delete a row. It does
@@ -200,6 +184,19 @@
 
 	.action + .action {
 		margin-inline-start: var(--mdt-space-1);
+	}
+
+	/* Each 20px glyph is centred in its 32px target, so the first glyph would start, and the last
+	   end, 6px inside the cell's content. These margins move the targets out by that much, so that
+	   the glyphs start at the Actions header's text and end at the cell's content edge, and the gaps
+	   on either side of the column match the others (card #129). The targets keep their 32px, inside
+	   the cell's padding. */
+	.action:first-child {
+		margin-inline-start: calc((20px - 32px) / 2);
+	}
+
+	.action:last-child {
+		margin-inline-end: calc((20px - 32px) / 2);
 	}
 
 	/* A button starts with a border, a background, padding and its own font. Reset them, so that it

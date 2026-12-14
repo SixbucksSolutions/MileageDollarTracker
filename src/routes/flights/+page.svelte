@@ -4,6 +4,7 @@
 	import { APP_NAME } from '#lib/app-name.ts';
 	import DeleteFlightDialog from '#lib/components/DeleteFlightDialog.svelte';
 	import ListTable from '#lib/components/ListTable.svelte';
+	import { groupByYear } from '#lib/components/list-table.ts';
 	import {
 		cabinLabel,
 		describeFlight,
@@ -12,7 +13,6 @@
 		formatFlightNumber,
 		formatFlownMiles,
 		formatPrice,
-		groupByYear,
 		splitPrice
 	} from '#lib/flight-display.ts';
 	import type { ReadFlight } from '#lib/flight-reads.ts';
@@ -29,7 +29,7 @@
 	let heading: HTMLHeadingElement | undefined = $state();
 
 	// The flights in a body per calendar year, newest first, as the API orders them.
-	let years = $derived(groupByYear(data.flights));
+	let years = $derived(groupByYear(data.flights, (flight) => flight.departureDate));
 
 	// Each price is drawn in three parts, so that it lines up on its sign and its decimal point: the
 	// mark before the figures, the figures, and the mark after them. A mark's box is drawn only when
@@ -102,12 +102,12 @@
 			</thead>
 			{#each years as group, index (index)}
 				<tbody>
-					{#each group.flights as flight, row (flight.id)}
+					{#each group.rows as flight, row (flight.id)}
 						{@const priceText = formatPrice(flight.priceCents, flight.currency)}
 						{@const price = splitPrice(priceText)}
 						<tr>
 							{#if row === 0}
-								<th scope="rowgroup" rowspan={group.flights.length} class="mid year">
+								<th scope="rowgroup" rowspan={group.rows.length} class="mid year">
 									{group.year}
 								</th>
 							{/if}
@@ -226,6 +226,19 @@
 
 	.action + .action {
 		margin-inline-start: var(--mdt-space-1);
+	}
+
+	/* Each 20px glyph is centred in its 32px target, so the first glyph would start, and the last
+	   end, 6px inside the cell's content. These margins move the targets out by that much, so that
+	   the glyphs start at the Actions header's text and end at the cell's content edge, and the gaps
+	   on either side of the column match the others (card #129). The targets keep their 32px, inside
+	   the cell's padding. */
+	.action:first-child {
+		margin-inline-start: calc((20px - 32px) / 2);
+	}
+
+	.action:last-child {
+		margin-inline-end: calc((20px - 32px) / 2);
 	}
 
 	/* A button starts with a border, a background, padding and its own font. Reset them, so that it
