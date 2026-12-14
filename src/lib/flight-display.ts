@@ -78,6 +78,41 @@ export function formatPrice(priceCents: number | null, currency: string): string
 	return currency === CURRENCY ? `$${amount}` : `${amount} ${currency}`;
 }
 
+/**
+ * The text `formatPrice` writes, in three parts: the mark before the figures, such as `$`, the
+ * figures, such as `1,234.50`, and the mark after them, such as ` EUR`. The parts join to the text
+ * unchanged, so that a cell drawn from them reads and copies as `formatPrice` wrote it. A text with
+ * no figures, such as a blank price, is all `figures`.
+ */
+export function splitPrice(text: string): { before: string; figures: string; after: string } {
+	const match = /^(\D*)(\d[\d,]*(?:\.\d+)?)(\D*)$/.exec(text);
+	if (match === null) return { before: '', figures: text, after: '' };
+	return { before: match[1], figures: match[2], after: match[3] };
+}
+
+/** The calendar year of a departure date stored as `YYYY-MM-DD`, such as `2199`. */
+export function departureYear(departureDate: string): string {
+	return departureDate.slice(0, 4);
+}
+
+/**
+ * The flights in runs of consecutive flights that depart in the same calendar year, in the order
+ * given, which the list keeps. A year that came back after another year's flights would start a
+ * second run, so the order never changes.
+ */
+export function groupByYear<T extends { departureDate: string }>(
+	flights: readonly T[]
+): { year: string; flights: T[] }[] {
+	const groups: { year: string; flights: T[] }[] = [];
+	for (const flight of flights) {
+		const year = departureYear(flight.departureDate);
+		const last = groups.at(-1);
+		if (last?.year === year) last.flights.push(flight);
+		else groups.push({ year, flights: [flight] });
+	}
+	return groups;
+}
+
 /** Flown miles with thousands commas, or a dash when they are not known. */
 export function formatFlownMiles(flownMiles: number | null): string {
 	return flownMiles === null ? '—' : formatCount(flownMiles);

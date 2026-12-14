@@ -49,7 +49,7 @@ holds the detail, which is checked against United's own page before it is entere
 | Price paid | The base airfare, without taxes or fees: the fare share that earns PQP. A ticket with several flights has its airfare split across them in proportion to the PQP United posted for each, with any leftover cent on the last flight, so that the parts add up to the ticket's airfare (Terry, 2026-12-10). Optional; only the flight ratios after v1.0 use it |
 | PQP earned | As posted to the MileagePlus account |
 | PQF | Whether it counted as a Premier qualifying flight; from 2027 activity on, United no longer counts PQF |
-| Flown miles | Distance flown, for the dollars-per-mile comparison. Optional and typed by hand until after v1.0, when it is worked out from the airport table |
+| Miles flown | Distance flown, for the dollars-per-mile comparison. Optional and typed by hand until after v1.0, when it is worked out from the airport table |
 
 ## Privacy
 
@@ -216,7 +216,7 @@ line and reason, such as another airline, an airport not in the table or anythin
 refuse; and non-flight activity that earns PQP, which is shown and not saved. A flight of a United
 Express operating carrier in `src/lib/united-express.ts` (`OO`, `YV`, `YX`, `C5`, `G7` and `ZW`,
 extended by PR) is read as `UA` with its flight number as written, and the preview says so. One Save
-sends every new flight to the bulk import, with cabin, fare class, price and flown miles left blank,
+sends every new flight to the bulk import, with cabin, fare class, price and miles flown left blank,
 then opens `/flights`. A 400 or 409 saves nothing and names the rows by line. Importing the same
 file again saves nothing, because every flight shows as a duplicate. The logic is in
 `src/lib/import-preview.ts` and `src/lib/import-client.ts`, which send the write through the shared
@@ -281,7 +281,7 @@ between the new and the duplicate flights. The rule, which `src/lib/import-previ
 - Save is offered when anything is new or changed. It sends each changed flight as an update of its
   saved flight, with the saved values the preview saw, beside the new flights and activity, and the
   server saves all of them in the one all-or-nothing D1 batch. An update changes only the flight's
-  PQP, its PQF and its `updated_at`, so a cabin, fare class, price or flown miles entered by hand
+  PQP, its PQF and its `updated_at`, so a cabin, fare class, price or miles flown entered by hand
   stay.
 - Importing the same file again saves nothing, because the corrected flights now match. A flight
   whose PQP or PQF was changed, or that was deleted, after the preview makes Save fail with a 409

@@ -350,12 +350,10 @@ describe('tabular figures (card #122)', () => {
 	 * added here by name.
 	 */
 	const NUMBER_CELLS: Record<string, string[]> = {
-		// Price, PQP and Flown miles; list-colours.spec.ts finds them by their header text.
-		'routes/flights/+page.svelte': [
-			':is(th, td):nth-child(7)',
-			':is(th, td):nth-child(8)',
-			':is(th, td):nth-child(10)'
-		],
+		// Price, PQP and Miles Flown, the cells with the class num. The Year column spans its rows, so a
+		// position does not name a column there (card #126); list-colours.spec.ts requires the class on
+		// exactly those columns' headers and cells, found by header text.
+		'routes/flights/+page.svelte': [':is(th, td).num'],
 		// PQP; list-colours.spec.ts finds it by its header text.
 		'routes/activity/+page.svelte': [':is(th, td):nth-child(3)'],
 		// The cells with the class num, which the test below names.

@@ -220,7 +220,7 @@
 		{#if preview.newFlights.length === 0}
 			<p>The file has no new flights.</p>
 		{:else}
-			<p>Save sends these flights. Cabin, fare class, price and flown miles are left blank.</p>
+			<p>Save sends these flights. Cabin, fare class, price and miles flown are left blank.</p>
 			{@render flights(preview.newFlights, 'new-caption', 'The flights Save sends', false)}
 		{/if}
 		{#if expressCount > 0}
