@@ -6,17 +6,36 @@
 //   Every PQP in a report is in whole tenths, and this file MUST show it with `formatPqp`, which
 //   uses integer arithmetic only, never a float, so that a sum stays exact.
 // - The wording is fixed here, and not in the page, so that a test can check it without a DOM:
-//   - A threshold's margin reads `N over`, `exactly met` or `short by N`, where N is the distance
-//     from the threshold, never negative.
+//   - A threshold's line under a tier reads `PQP alone: 9,100 earned / 9,000 needed (delta: +100,
+//     +1.1%)` (Terry, 2026-12-14, card #128): what the year has on that path, the threshold, then
+//     the difference and the difference as a share of the threshold. The combined path's line
+//     gives its PQP and its PQF in the same form, `PQP with PQF: 9,100 earned / 8,000 PQP needed
+//     (delta: ...); 20 earned / 18 PQF needed (delta: ...)`. A positive difference or share
+//     carries `+`, a negative one the minus sign U+2212, and zero reads `0` and `0.0%` with no
+//     sign. The share has one decimal place, rounded half away from zero, so a share of 6.25%
+//     reads `+6.3%` over the threshold and `−6.3%` under it; a share that rounds to `0.0%` is zero
+//     as shown, and carries no sign. A threshold of zero has no share, and its line gives the difference alone.
+//   - The `Without booked flights` lines say how far a threshold is in words: `N over`, `exactly
+//     met` or `short by N`, where N is the distance from the threshold, never negative.
 //   - A tier reads `met by PQP alone`, `met by PQP and PQF` or `not met`. When both paths are met
 //     it is `PQP alone`, as `year-standing.ts` decides.
 //   - The headline standing counts booked flights, as Terry counts them. A year that has a booked
 //     flight says how much of its PQP and PQF and how many of its United-operated flights are
 //     booked, and gives the standing on flown flights alone as one more line.
+//   - The page shows one year at a time, chosen by a select (Terry, 2026-12-14: "Have year be a
+//     dropdown, never need to show more than one a time"). `yearOptions` lists the years newest
+//     first under their headings, and `shownYear` picks the year from the address's `?year=`, or,
+//     when it names no year the page has, the year of today's date, or else the newest year.
 // - This file MUST stay usable from both the client and the server, so it MUST NOT import anything
 //   from `src/lib/server/`, and it MUST NOT import `airports.ts`.
 import { formatPqp } from './activity-display.ts';
-import type { CountMargin, PqpMargin, TierStanding, YearReport } from './year-standing.ts';
+import {
+	yearOf,
+	type CountMargin,
+	type PqpMargin,
+	type TierStanding,
+	type YearReport
+} from './year-standing.ts';
 
 /** A count with thousands separators: `1,200`. */
 export function formatCount(count: number): string {
@@ -48,26 +67,86 @@ export function tierHeadline(tier: TierStanding): string {
 	return `${tier.name}: not met`;
 }
 
+/** The minus sign, U+2212, that a negative difference or share carries in place of a hyphen. */
+export const MINUS_SIGN = '\u2212';
+
+/** A value written without its sign, given the sign: `+100`, `−100`, or `0` with none. */
+function signed(sign: number, magnitude: string): string {
+	if (sign > 0) return `+${magnitude}`;
+	if (sign < 0) return `${MINUS_SIGN}${magnitude}`;
+	return magnitude;
+}
+
+/** `numerator / denominator` rounded down, for a numerator of 0 or more and a positive denominator. */
+function floorDiv(numerator: number, denominator: number): number {
+	return (numerator - (numerator % denominator)) / denominator;
+}
+
 /**
- * The lines under a tier's verdict, one for each path and one for the United-operated flights, each
- * with its threshold and how far the year is from it. The line for the combined path is left out
- * when the year has none.
+ * The difference as a share of the threshold, to one decimal place, with its sign: `+6.3%`,
+ * `−6.3%` or `0.0%`. Both are in the same unit, tenths of a PQP or whole counts. The share is
+ * worked out in integers, in tenths of a percent, and rounded half away from zero, so `6.25%`
+ * reads `6.3%` whichever its sign. A share that rounds to zero reads `0.0%`, with no sign. It is
+ * null when the threshold is zero, which no share can be taken of.
+ */
+export function sharePercentText(difference: number, required: number): string | null {
+	if (!Number.isSafeInteger(difference) || !Number.isSafeInteger(required) || required < 0) {
+		throw new RangeError('The difference and the threshold are not whole numbers of 0 or more.');
+	}
+	if (required === 0) return null;
+	// Tenths of a percent are |difference| x 1000 / required, and adding half the divisor before
+	// the division rounds a half up, away from zero.
+	const tenths = floorDiv(Math.abs(difference) * 2000 + required, required * 2);
+	const whole = floorDiv(tenths, 10);
+	return signed(tenths === 0 ? 0 : Math.sign(difference), `${formatCount(whole)}.${tenths % 10}%`);
+}
+
+/** The PQP difference and its share: `+100, +1.1%`, `−800, −13.3%` or `0, 0.0%`. */
+export function pqpDeltaText(margin: PqpMargin): string {
+	const difference = signed(
+		Math.sign(margin.differenceTenths),
+		formatPqp(Math.abs(margin.differenceTenths))
+	);
+	const share = sharePercentText(margin.differenceTenths, margin.requiredTenths);
+	return share === null ? difference : `${difference}, ${share}`;
+}
+
+/** A count's difference and its share: `+2, +11.1%`, `−1, −25.0%` or `0, 0.0%`. */
+export function countDeltaText(margin: CountMargin): string {
+	const difference = signed(Math.sign(margin.difference), formatCount(Math.abs(margin.difference)));
+	const share = sharePercentText(margin.difference, margin.required);
+	return share === null ? difference : `${difference}, ${share}`;
+}
+
+/** `9,100 earned / 9,000 needed (delta: +100, +1.1%)`, for a PQP threshold, with a unit when given. */
+function pqpPart(margin: PqpMargin, unit = ''): string {
+	return (
+		`${formatPqp(margin.requiredTenths + margin.differenceTenths)} earned / ` +
+		`${formatPqp(margin.requiredTenths)} ${unit}needed (delta: ${pqpDeltaText(margin)})`
+	);
+}
+
+/** `20 earned / 18 PQF needed (delta: +2, +11.1%)`, for a count threshold. */
+function countPart(margin: CountMargin, unit: string): string {
+	return (
+		`${formatCount(margin.required + margin.difference)} earned / ` +
+		`${formatCount(margin.required)} ${unit}needed (delta: ${countDeltaText(margin)})`
+	);
+}
+
+/**
+ * The lines under a tier's verdict, one for each path, each with what the year has on it, its
+ * threshold, and the difference with its share. The line for the combined path is left out when
+ * the year has none. The United-operated flights are not a line but a row of checks, as on the
+ * pace page; see `reportFlightRows` in `pace-display.ts`.
  */
 export function tierLines(tier: TierStanding): string[] {
-	const lines = [
-		`PQP alone: ${formatPqp(tier.pqp.requiredTenths)} needed, ${pqpMarginText(tier.pqp)}`
-	];
+	const lines = [`PQP alone: ${pqpPart(tier.pqp)}`];
 	if (tier.combined) {
 		lines.push(
-			`PQP with PQF: ${formatPqp(tier.combined.pqp.requiredTenths)} PQP, ` +
-				`${pqpMarginText(tier.combined.pqp)}; ${formatCount(tier.combined.pqf.required)} PQF, ` +
-				countMarginText(tier.combined.pqf)
+			`PQP with PQF: ${pqpPart(tier.combined.pqp, 'PQP ')}; ${countPart(tier.combined.pqf, 'PQF ')}`
 		);
 	}
-	lines.push(
-		`United-operated flights: ${formatCount(tier.unitedFlights.required)} needed, ` +
-			countMarginText(tier.unitedFlights)
-	);
 	return lines;
 }
 
@@ -183,5 +262,47 @@ export function asOfText(asOf: string): string {
 		`Booked: flights dated after ${asOf}, which is today in UTC. ` +
 		'Booked flights count in every total and standing below, except under the heading ' +
 		'that says without them.'
+	);
+}
+
+/** One choice of the page's Year select: the activity year, and its heading as the option's text. */
+export interface YearOption {
+	year: number;
+	label: string;
+}
+
+/** The choices of the Year select, newest first, each under its year's heading. */
+export function yearOptions(reports: readonly YearReport[]): YearOption[] {
+	return [...reports]
+		.sort((a, b) => b.year - a.year)
+		.map((report) => ({ year: report.year, label: yearHeading(report) }));
+}
+
+/**
+ * The year that the address asks for, from the text of its `?year=`: four digits and nothing else,
+ * or null for any other text and for none.
+ */
+export function requestedYear(text: string | null): number | null {
+	return text !== null && /^\d{4}$/.test(text) ? Number(text) : null;
+}
+
+/**
+ * The year the page shows: the one `?year=` names, when the page has it; otherwise the year of
+ * today's date, each report's `asOf`, when the page has that; otherwise the newest year. It is null
+ * only when there is no year at all. A `?year=` that names no year of the page falls back without
+ * an error.
+ */
+export function shownYear(
+	reports: readonly YearReport[],
+	requested: string | null
+): YearReport | null {
+	const asked = requestedYear(requested);
+	const named = reports.find((report) => report.year === asked);
+	if (named) return named;
+	const today = reports.find((report) => report.year === yearOf(report.asOf));
+	if (today) return today;
+	return reports.reduce<YearReport | null>(
+		(newest, report) => (newest === null || report.year > newest.year ? report : newest),
+		null
 	);
 }

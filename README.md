@@ -350,25 +350,44 @@ by December 31, and `shortfall` is null when it is. A page SHOULD show these as 
 recompute them; the exact shares, where one is wanted, are `pqp` over `threshold` and `dayOfYear`
 over `daysInYear`.
 
-The years page (card #57) is `/years`, linked as Years in the main navigation, and lists each year
-newest first under a heading such as `2027 Status (2026 Activity)`. It is drawn in the browser
+The years page (card #57) is `/years`, linked as Years in the main navigation, and shows one year
+at a time under a heading such as `2027 Status (2026 Activity)`, chosen by a select labelled `Year`
+(card #128). It is drawn in the browser
 from `GET /api/2026-12-14/years`: its universal load, `src/routes/years/+page.ts`, reads the list
 through `readJson` and turns each year back into a `YearReport` with `parseYearReports` in
 `src/lib/years-reads.ts`, which converts every PQP from the API's number of PQP back to exact tenths
 with `Math.round(pqp * 10)`, so the page shows what it showed when it was drawn on the Worker. The
 day it counts as today is each year's `asOf`, never the browser's clock. The page is not prerendered, exports no `actions` and so answers a `POST` with 405, which
-`scripts/check-pages-405.js` checks. Each year shows its PQP from flights, from activity and in all,
-its PQF only where a tier has a combined path, and its United-operated flights. Under them, each of
-Silver and Gold has a verdict, `met by PQP alone`, `met by PQP and PQF` or `not met`, and a line for
-each threshold with its margin: `PQP alone: 6,000 needed, 1,234.5 over`, `short by 800` or
-`exactly met`; the combined path's PQP and PQF; and the United-operated flights. A year with no
+`scripts/check-pages-405.js` checks. The select's options are the years' headings, newest first,
+and it shows even when there is one year. The year shown first is the year of today's date, the
+reports' `asOf`, when the page has it, and otherwise the newest. A choice shows that year at once
+from the years already loaded and keeps it in the address as `?year=2026`, so that a reload, a link
+and a return by the back button keep it; a `?year=` the page lacks shows the year it would show
+first, with no error. The address is written with SvelteKit's shallow `replaceState`, which runs no
+load, so the API is not read again, runs no navigation hook, so the new-version notice cannot turn
+a choice into a full page load, keeps the focus on the select, and adds no history entry, so the
+back button leaves the page. A polite live region then says the new year's heading for a screen
+reader. `e2e/years-select.e2e.ts` checks all of this in WebKit with the phone guard, counting the
+API reads. Each year shows its PQP from flights, from activity and in all, its PQF only where a tier
+has a combined path, and its United-operated flights. Under them, each of Silver and Gold has a
+verdict, `met by PQP alone`, `met by PQP and PQF` or `not met`, and a line for each path with what
+the year has on it, the threshold, and the difference with its share of the threshold:
+`PQP alone: 9,100 earned / 9,000 needed (delta: +100, +1.1%)`, and for the combined path both
+parts, `PQP with PQF: 9,100 earned / 8,000 PQP needed (delta: +1,100, +13.8%); 16 earned / 18 PQF
+needed (delta: −2, −11.1%)` (Terry, 2026-12-14). A negative value carries the minus sign U+2212,
+and zero reads `0` and `0.0%` with no sign. The share has one decimal place, rounded half away from
+zero, and a share that rounds to `0.0%` carries no sign. After the tiers, the United-operated
+flights are the pace page's row of checks, below, from `reportFlightRows` in
+`src/lib/pace-display.ts`, the same rows that `/pace` draws for a year with a pace: one check for
+each flight the minimum asks for, every check met once the minimum is, and nothing said of any
+flights past it. A year with no
 entry in the thresholds file shows its totals and says that it has no thresholds and no standing.
 PQP has thousands separators and a decimal place only when it has one. The headline counts booked
 flights, as Terry counts them; a year with a booked flight says how much of its PQP and PQF and how
 many of its United-operated flights are booked, and gives the standing without them as one
 more heading, `Without booked flights: 812.5 PQP`, with a line for each tier, such as
 `Silver: not met (PQP alone short by 187.5)`. The page
-says which day it counted as today, in UTC, once at the top. It is plain definition lists with no
+says which day it counted as today, in UTC, once at the top, above the select. It is plain definition lists with no
 table, so that it does not scroll sideways on a phone, and it does not load the airport table, which
 `src/lib/airport-table-loading.spec.ts` checks. The wording is in `src/lib/years-display.ts`.
 
@@ -729,7 +748,8 @@ has them, and the seed script and the test both use it. The latest seeded flight
 date. The seed script writes the year it used to `.cloudflare/e2e-seed-year.txt`, and the test reads
 that file instead of working the year out again, so a run that crosses midnight UTC on December 31
 tests the year it seeded. The test requires that year's section on each page. On `/years` it also
-requires `10,700.6`, a figure only the seed produces. On `/pace` it requires the date line `As of
+requires `10,700.6`, a figure only the seed produces, which the seed's year shows first while it is
+the year of today. On `/pace` it requires the date line `As of
 your latest flight, December 31:` (or `As of today, December 31:` on that day, which an unseeded
 year says too) and that the section does not say `No PQP yet this year.`, which an unseeded paced
 year always says and the seeded one never does, so a database the seed did not reach fails. It does not count an overflow
