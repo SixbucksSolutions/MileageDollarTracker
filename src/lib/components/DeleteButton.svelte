@@ -9,8 +9,8 @@
 	// ratio of at least 7:1 against the background in every state and in both schemes (WCAG 2.x level
 	// AAA). The button is marked as destructive by more than its colour: its label says Delete, and a
 	// 2px border in the error colour sets it apart from Cancel in both schemes. The focus ring is
-	// global.css's, which keeps at least 3:1 against the dialog and holds in the hovered state too. Its Deleting…
-	// state is the dashed muted outline that global.css gives every disabled button.
+	// global.css's, which keeps at least 3:1 against the dialog and holds in the hovered state too.
+	// Its Deleting… state is the dashed muted outline that global.css gives every disabled button.
 	// `delete-button.spec.ts` computes the ratios from this file's CSS and global.css.
 	import type { Snippet } from 'svelte';
 
