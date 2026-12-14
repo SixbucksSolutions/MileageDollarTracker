@@ -227,11 +227,14 @@ United Express, in a note beside the group that lists it, new or duplicate PQP a
 an empty group, and it is never saved as a flight. A partner flight that earns neither PQP nor PQF
 is other activity, and one that earns a PQF and no PQP is a bad row, because an activity row's PQP
 is never 0. Activity rows with the same date, trimmed description and PQP in tenths are copies of
-one key; the PQF is not compared. The page's load gives every saved activity row's id, date,
-description and PQP for that check. Save is offered when anything is new, flights or activity, so
-importing a file whose flights are already saved saves its activity, and importing it again saves
-nothing. `src/routes/flights/import/fictional-activity.csv` is a fictional file with one new
-flight, one partner flight and one non-flight row, for checking this on the deployed app.
+one key; the PQF is not compared. The page's load reads every saved activity row from the API's
+`GET .../pqp-activity` in the browser (card #102), and gives the preview each row's id, date,
+description and PQP in tenths for that check, oldest first: the API's list reversed, which the
+contract makes exactly the order the server's 409 numbers a key's rows in. Save is offered when
+anything is new, flights or activity, so importing a file whose flights are already saved saves its
+activity, and importing it again saves nothing. `src/routes/flights/import/fictional-activity.csv`
+is a fictional file with one new flight, one partner flight and one non-flight row, for checking
+this on the deployed app.
 
 The import saves every copy of a repeated activity row (card #64; Terry, 2026-12-10: "Save every
 copy"), because United's file can hold two real purchases that look alike, and United counts both.
@@ -260,11 +263,13 @@ between the new and the duplicate flights. The rule, which `src/lib/import-previ
 - A flight of the file that matches a saved flight on departure date, flight number, origin and
   destination MUST be a duplicate when a saved flight with that key has the same PQP and PQF, and
   otherwise MUST be a changed flight, shown with the saved and the posted PQP and PQF side by side.
-  A changed flight corrects the first saved flight of its key, in the order the load gives.
+  A changed flight corrects the first saved flight of its key, in the order the load gives, which
+  is the order of the API's `GET .../flights`.
 - A flight that repeats an earlier flight of the file MUST be a duplicate and MUST NOT be a changed
   flight. It names the saved flight when the first flight of its key is a duplicate of one, as
   before, and otherwise that flight's line.
-- The page's load gives each saved flight's PQP and PQF beside its key.
+- The page's load reads every saved flight from the API's `GET .../flights` in the browser (card
+  #102), and gives the preview each one's PQP and PQF beside its key, in the API's order.
 - Save is offered when anything is new or changed. It sends each changed flight as an update of its
   saved flight, with the saved values the preview saw, beside the new flights and activity, and the
   server saves all of them in the one all-or-nothing D1 batch. An update changes only the flight's
@@ -305,7 +310,7 @@ them, and `flownTiers` the standing on flown flights and activity alone; each ti
 `{ tier, name, met, path, pqp, combined, unitedFlights }`, each margin `{ required, difference,
 met }`, where `difference` is the total less the threshold. PQP is a JSON number of PQP, as the PQP
 activity resource gives it, converted from exact tenths. `src/lib/server/years.ts` reads the rows
-and calls `yearReport` and `yearReports` in `src/lib/year-standing.ts`, and the years page below uses it too.
+and calls `yearReport` and `yearReports` in `src/lib/year-standing.ts`, and the years page below reads the API that serves it.
 
 The pace (card #65) is `yearPace` in `src/lib/pace.ts`, a pure function of one year's report and the
 latest departure date of a flight in that year, flown or booked, which `yearReport` gives as the
@@ -338,9 +343,12 @@ recompute them; the exact shares, where one is wanted, are `pqp` over `threshold
 over `daysInYear`.
 
 The years page (card #57) is `/years`, linked as Years in the main navigation, and lists each year
-newest first under a heading such as `2026 activity, for 2027 status`. Its load calls
-`listYearReports` in `src/lib/server/years.ts` directly, as the other pages read the database, and
-the page is not prerendered, exports no `actions` and so answers a `POST` with 405, which
+newest first under a heading such as `2026 activity, for 2027 status`. It is drawn in the browser
+from `GET /api/2026-12-14/years`: its universal load, `src/routes/years/+page.ts`, reads the list
+through `readJson` and turns each year back into a `YearReport` with `parseYearReports` in
+`src/lib/years-reads.ts`, which converts every PQP from the API's number of PQP back to exact tenths
+with `Math.round(pqp * 10)`, so the page shows what it showed when its load read the database. The
+day it counts as today is each year's `asOf`, never the browser's clock. The page is not prerendered, exports no `actions` and so answers a `POST` with 405, which
 `scripts/check-pages-405.js` checks. Each year shows its PQP from flights, from activity and in all,
 its PQF only where a tier has a combined path, and its United-operated flights. Under them, each of
 Silver and Gold has a verdict, `met by PQP alone`, `met by PQP and PQF` or `not met`, and a line for
@@ -382,9 +390,11 @@ flights: 3 of 4` or, with every check met, `United-operated flights: 4 of 4, met
 4` even for a count over four. A row for each tier follows when their minimums or counts differ,
 labelled `United-operated flights, Silver`. The "1 more United-operated flight needed" in a tier's
 line is still text. The rows are `FlightChecks.svelte` in `src/lib/components/`, from `flightRows`
-in `src/lib/pace-display.ts`. PQP is written as the years page writes it. The page's load is
-`listPacedYears` in `src/lib/server/pace-years.ts`, which calls `listYearReports` and keeps the
-years with a pace. The page is not prerendered, exports no `actions` and so answers a `POST` with
+in `src/lib/pace-display.ts`. PQP is written as the years page writes it. The page is drawn in the
+browser from the same `GET /api/2026-12-14/years`: its universal load, `src/routes/pace/+page.ts`,
+reads the list as the years page does and keeps the years with a pace, earliest first, with
+`pacedYears` in `src/lib/pace-display.ts`, as `listPacedYears` in `src/lib/server/pace-years.ts`
+does. The page is not prerendered, exports no `actions` and so answers a `POST` with
 405, which `scripts/check-pages-405.js` checks. It is plain paragraphs with no table, so that it
 does not scroll sideways on a phone, and it does not load the airport table, which
 `src/lib/airport-table-loading.spec.ts` checks. The wording is in `src/lib/pace-display.ts`.
@@ -840,18 +850,21 @@ rendering off for every page and prerenders none, and every other route module M
 and MUST NOT set `prerender` to anything but `false`, which `src/routes/layout.spec.ts` checks. Every page's address
 therefore still reaches the Worker and its Access check, and the Worker answers it with the app shell
 alone, which carries no personal data; the browser then loads the page's data and draws the page.
-Until v1.1's later stories replace them, the `+page.server.ts` and `+layout.server.ts` loads still
+Until v1.1's later stories replace them, the remaining `+page.server.ts` loads still
 run on the Worker, and the browser fetches their data as `__data.json`. A universal `load` that
 reads the API MUST do it through `readJson` in `src/lib/api-client.ts`, with the `fetch` SvelteKit
 gives the `load` and a path from `src/lib/api.ts`, so that a read and a write read an answer the
 same way. It throws SvelteKit's `error` with a message for every answer but a 200 of JSON, a 404
 with the caller's own message such as "Flight not found.", and the root `+error.svelte` shows it,
-so a failure never leaves a blank page. When the browser gets no server data at all, as when the
-connection drops before `__data.json` arrives, `+layout.ts` gives the footer unknown values, so the
-layout still draws around the error page. Because the shell is sent before any data is read, a page
-answers 200 even for a row that does not exist, and the page then shows the 404 and its message.
-`scripts/check-pages-405.js` still gets 405 from every page, and the dev server logs SvelteKit's
-`form_action_error_without_ssr` warning for each of its POSTs, which does not change the result.
+so a failure never leaves a blank page. The one `load` that catches that `error` is the root
+layout's in `src/routes/+layout.ts`, which reads the status read for the footer (card #98): a
+status read that fails in any way gives the footer `Schema version unavailable: The app's status
+could not be read. Reload the page to try again.` and `Latest backup: unknown`, so the page and the
+error page still draw, because an error thrown from the root layout's load would replace them.
+Because the shell is sent before any data is read, a page answers 200 even for a row that does
+not exist, and the page then shows the 404 and its message. `scripts/check-pages-405.js` still
+gets 405 from every page, and the dev server logs SvelteKit's `form_action_error_without_ssr`
+warning for each of its POSTs, which does not change the result.
 
 **After a deploy** (card #70), a tab opened before it learns of the new version and moves to it on
 the next link. Each build has a new version name, SvelteKit's default of a timestamp taken when the
@@ -915,7 +928,16 @@ scratch database, which Time Travel cannot do because it restores only in place.
   days older than the request, the footer says so in plain text after the date: `Latest backup:
   2099-01-01 (UTC). Backups have stopped: the latest is more than 2 days old.` Exactly 2 days is
   no warning. The limit is `MAX_AGE_MS` in `src/lib/server/backup-format.ts`, which the restore
-  drill uses too, and the age comes from the full time in the object's name, not its date. The
+  drill uses too, and the age comes from the full time in the object's name, not its date. A
+  newest backup whose time is more than 5 minutes after the request's is dated in the future,
+  as the restore drill counts it, and the footer says so in plain text after the date: `Latest
+  backup: 2099-01-01 (UTC). Its time is in the future, so the restore drill would refuse it.`
+  Exactly 5 minutes ahead is no warning. The footer reads the status read above, so these states
+  are its `current`, `stale` and `future`, and the date is the UTC date of `takenAt`. If the
+  status read cannot be read at all, the footer says `Schema version unavailable: The app's status
+  could not be read. Reload the page to try again.` and `Latest backup: unknown`. If the server
+  could not read the schema version, which the status read says with a null, the footer says
+  `Schema version unavailable: The server could not read it.` and shows the backup as usual. The
   time comes from the newest object's name; no page reads a backup's contents.
 
 The rules, which `AGENTS.md`'s Privacy section also states:

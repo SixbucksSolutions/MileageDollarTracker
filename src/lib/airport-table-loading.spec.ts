@@ -156,13 +156,31 @@ describe('the pace page', () => {
 		expect(reached.has(resolve(ROOT, 'src/lib/flight-rules.ts'))).toBe(false);
 	});
 
-	it('does not reach it from the server load or the pace years module either', () => {
-		for (const file of ['src/routes/pace/+page.server.ts', 'src/lib/server/pace-years.ts']) {
+	it('reaches the shared read and the read module from the page’s load, so this check can find them', () => {
+		const reached = reach(resolve(ROOT, 'src/routes/pace/+page.ts'));
+		expect(reached.has(resolve(ROOT, 'src/lib/api-client.ts'))).toBe(true);
+		expect(reached.has(resolve(ROOT, 'src/lib/years-reads.ts'))).toBe(true);
+	});
+
+	it('does not reach it from the page’s load or its read module either', () => {
+		for (const file of ['src/routes/pace/+page.ts', 'src/lib/years-reads.ts']) {
 			const reached = reach(resolve(ROOT, file));
-			expect(reached.has(resolve(ROOT, 'src/lib/server/years.ts'))).toBe(true);
 			expect(reached.has(resolve(ROOT, 'src/lib/airports.ts'))).toBe(false);
 			expect(reached.has(resolve(ROOT, 'src/lib/airports-data.ts'))).toBe(false);
 		}
+	});
+
+	it('does not reach it from the server module that reads the years either', () => {
+		const reached = reach(resolve(ROOT, 'src/lib/server/pace-years.ts'));
+		expect(reached.has(resolve(ROOT, 'src/lib/server/years.ts'))).toBe(true);
+		expect(reached.has(resolve(ROOT, 'src/lib/airports.ts'))).toBe(false);
+		expect(reached.has(resolve(ROOT, 'src/lib/airports-data.ts'))).toBe(false);
+	});
+
+	it('imports nothing under src/lib/server/ into the page’s load', () => {
+		const reached = reach(resolve(ROOT, 'src/routes/pace/+page.ts'));
+		const server = resolve(ROOT, 'src/lib/server') + '/';
+		expect([...reached].filter((file) => file.startsWith(server))).toEqual([]);
 	});
 
 	it('imports nothing under src/lib/server/ into the page', () => {
@@ -188,13 +206,30 @@ describe('the years page', () => {
 		expect(reached.has(resolve(ROOT, 'src/lib/flight-rules.ts'))).toBe(false);
 	});
 
-	it('does not reach it from the server load or the years module either', () => {
-		for (const file of ['src/routes/years/+page.server.ts', 'src/lib/server/years.ts']) {
+	it('reaches the shared read and the read module from the page’s load, so this check can find them', () => {
+		const reached = reach(resolve(ROOT, 'src/routes/years/+page.ts'));
+		expect(reached.has(resolve(ROOT, 'src/lib/api-client.ts'))).toBe(true);
+		expect(reached.has(resolve(ROOT, 'src/lib/years-reads.ts'))).toBe(true);
+	});
+
+	it('does not reach it from the page’s load or its read module either', () => {
+		for (const file of ['src/routes/years/+page.ts', 'src/lib/years-reads.ts']) {
 			const reached = reach(resolve(ROOT, file));
-			expect(reached.has(resolve(ROOT, 'src/lib/server/years.ts'))).toBe(true);
 			expect(reached.has(resolve(ROOT, 'src/lib/airports.ts'))).toBe(false);
 			expect(reached.has(resolve(ROOT, 'src/lib/airports-data.ts'))).toBe(false);
 		}
+	});
+
+	it('does not reach it from the server module that reads the years either', () => {
+		const reached = reach(resolve(ROOT, 'src/lib/server/years.ts'));
+		expect(reached.has(resolve(ROOT, 'src/lib/airports.ts'))).toBe(false);
+		expect(reached.has(resolve(ROOT, 'src/lib/airports-data.ts'))).toBe(false);
+	});
+
+	it('imports nothing under src/lib/server/ into the page’s load', () => {
+		const reached = reach(resolve(ROOT, 'src/routes/years/+page.ts'));
+		const server = resolve(ROOT, 'src/lib/server') + '/';
+		expect([...reached].filter((file) => file.startsWith(server))).toEqual([]);
 	});
 
 	it('imports nothing under src/lib/server/ into the page', () => {
