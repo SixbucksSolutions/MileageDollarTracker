@@ -91,10 +91,11 @@ are the questions the first turn SHOULD settle with him, one at a time:
 
 Everything under this heading in the earlier handoffs still holds. These are new from v1.1:
 
-- **A new page MUST be added to `PATHS` in `scripts/check-shell.js` and to
+- **A new page MUST be added to `PATHS` in `scripts/page-paths.js` and to
   `scripts/check-pages-405.js`**, and a page that shows a value derived from the seed SHOULD add
   that value to `SEED_ONLY` in `scripts/shell-verdict.js`, so that the shell check can see a leak on
-  it. A check that finds nothing MUST first be shown to find something: #105's first review found
+  it. The shell check and the contrast check both import `PATHS` from `scripts/page-paths.js`, and
+  the new page's `h1` MUST be added to `HEADINGS` in `scripts/check-contrast.js`. A check that finds nothing MUST first be shown to find something: #105's first review found
   the check blind on `/pace`, because no seed value appeared there.
 - **A page's load is a universal `+page.ts` that reads through `readJson`** in `src/lib/api-client.ts`
   with the `fetch` SvelteKit gives it, and MUST NOT catch what it throws. Each page's reads live in
