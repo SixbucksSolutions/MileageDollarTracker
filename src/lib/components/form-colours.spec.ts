@@ -1,9 +1,16 @@
 // Checks, from the source alone and with no browser, the parts of the forms, the import and the
-// export that the CI contrast check cannot reach (card #119): their styles hold no colour literal,
-// a field error and a bad row are marked by more than colour, an invalid field's border stays 3px
-// wide in the error colour, and the cabin select's arrow takes its colour from a variable. Each
-// check is also run on a copy of the source with one defect put in, and MUST fail on it, so that a
-// check which stopped looking would be seen.
+// export that the CI contrast check cannot reach (card #119).
+//
+// RFC 2119 keywords; the capitals are load-bearing.
+//
+// - The styles of the five files MUST hold no colour literal.
+// - A field error and a bad row MUST be marked by more than colour: a bar of at least 3px in the
+//   error colour, and a sign or cross before the text with an empty alternative text.
+// - An invalid field's border MUST stay 3px or wider, in the error colour.
+// - The cabin select's arrow MUST take its colour from a variable, and MUST NOT catch the pointer.
+// - The highlighted airport suggestion's bar MUST be in the text colour.
+// - Each check MUST also fail on a copy of the source with one defect put in, so that a check
+//   which stopped looking would be seen.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { colourLiterals, withoutComments } from '#lib/styles/palette-support.ts';
@@ -55,22 +62,43 @@ function literalProblems(svelte: string): string[] {
 
 const ALT = /\/\s*(''|"")\s*$/;
 
-/** The last `content` of the rules whose selector matches, which is the one a browser uses. */
-function lastContent(svelte: string, selector: RegExp): string | undefined {
+/** The last `property` of the rules whose selector matches, which is the one a browser uses. */
+function lastDeclaration(svelte: string, selector: RegExp, property: string): string | undefined {
 	const values = rulesOf(svelte)
 		.filter((rule) => selector.test(rule.selector))
-		.flatMap((rule) => rule.declarations.filter(([property]) => property === 'content'))
+		.flatMap((rule) => rule.declarations.filter(([name]) => name === property))
 		.map(([, value]) => value);
 	return values.at(-1);
 }
 
+/** The last `content` of the rules whose selector matches. */
+function lastContent(svelte: string, selector: RegExp): string | undefined {
+	return lastDeclaration(svelte, selector, 'content');
+}
+
+/** A bar: a `border-inline-start` of 3px or more in `--mdt-error`. */
+function barProblems(svelte: string, selector: RegExp, what: string): string[] {
+	const bar = lastDeclaration(svelte, selector, 'border-inline-start');
+	if (bar === undefined) return [`${what} has no bar`];
+	const width = /(?:^|\s)(\d*\.?\d+)px(?:\s|$)/.exec(bar)?.[1];
+	const problems = [];
+	if (width === undefined || Number.parseFloat(width) < 3)
+		problems.push(`${what}'s bar is not 3px or wider: ${bar}`);
+	if (!/\bvar\(--mdt-error\)/.test(bar))
+		problems.push(`${what}'s bar is not in --mdt-error: ${bar}`);
+	return problems;
+}
+
 /** (b) The field error's `::before` sign, with an empty alternative text. */
 function errorMarkerProblems(svelte: string): string[] {
+	const problems = barProblems(svelte, /^\.error$/, 'A field error');
 	const content = lastContent(svelte, /\.error::before$/);
-	if (content === undefined) return ['The .error::before sign has no content'];
+	if (content === undefined) return ['The .error::before sign has no content', ...problems];
+	if (!/\\26A0|⚠/.test(content))
+		problems.push(`The .error::before content is not the warning sign: ${content}`);
 	if (!ALT.test(content))
-		return [`The .error::before content has no empty alternative: ${content}`];
-	return [];
+		problems.push(`The .error::before content has no empty alternative: ${content}`);
+	return problems;
 }
 
 /**
@@ -111,26 +139,45 @@ function invalidBorderProblems(svelte: string): string[] {
 
 /** (d) The bad row's cross before its line number, with an empty alternative text. */
 function badRowMarkerProblems(svelte: string): string[] {
+	const problems = barProblems(svelte, /^table\.bad th\.mark$/, 'A bad row');
 	const content = lastContent(svelte, /\.bad .*::before$/);
-	if (content === undefined) return ['A bad row has no ::before cross'];
-	const problems = [];
+	if (content === undefined) return ['A bad row has no ::before cross', ...problems];
 	if (!/\\2715|✕/.test(content)) problems.push(`The bad row's marker is not a cross: ${content}`);
 	if (!ALT.test(content))
 		problems.push(`The bad row's marker has no empty alternative: ${content}`);
 	return problems;
 }
 
-/** (e) The cabin select's arrow draws its stroke from a `--mdt-*` variable. */
+/**
+ * (e) The cabin select's arrow draws its stroke from a `--mdt-*` variable, with no `stroke` or
+ * `style` attribute in the markup to override it, and it lets the pointer through to the select.
+ */
 function chevronProblems(svelte: string): string[] {
-	const strokes = rulesOf(svelte)
-		.filter((rule) => rule.selector === '.chevron')
-		.flatMap((rule) => rule.declarations.filter(([property]) => property === 'stroke'))
-		.map(([, value]) => value);
-	const stroke = strokes.at(-1);
-	if (stroke === undefined) return ['The chevron has no stroke'];
-	return /^var\(--mdt-[a-z0-9-]+\)$/.test(stroke)
+	const problems: string[] = [];
+	const markup = /<svg\b[^>]*class="chevron"[\s\S]*?<\/svg>/.exec(
+		svelte.replace(/<style>[\s\S]*$/, '')
+	)?.[0];
+	if (markup === undefined) problems.push('The chevron SVG is not in the markup');
+	else if (/\s(?:stroke|fill|style|color)(?:-[a-z]+)?\s*=/.test(markup)) {
+		problems.push('The chevron’s markup sets a stroke, fill, colour or style attribute');
+	}
+	if (lastDeclaration(svelte, /^\.chevron$/, 'pointer-events') !== 'none') {
+		problems.push('The chevron does not have pointer-events: none');
+	}
+	const stroke = lastDeclaration(svelte, /^\.chevron$/, 'stroke');
+	if (stroke === undefined) problems.push('The chevron has no stroke');
+	else if (!/^var\(--mdt-[a-z0-9-]+\)$/.test(stroke)) {
+		problems.push(`The chevron's stroke is ${stroke}, not a --mdt-* variable`);
+	}
+	return problems;
+}
+
+/** (f) The highlighted suggestion's bar is in the text colour, which is 3:1 against the list. */
+function highlightBarProblems(svelte: string): string[] {
+	const colour = lastDeclaration(svelte, /^li\.highlight$/, 'border-inline-start-color');
+	return colour === 'var(--mdt-ink)'
 		? []
-		: [`The chevron's stroke is ${stroke}, not a --mdt-* variable`];
+		: [`The highlighted suggestion's bar is ${colour ?? 'unset'}, not var(--mdt-ink)`];
 }
 
 const WITH_ERROR_SIGN = ['flightForm', 'activityForm', 'airportInput', 'importPage'] as const;
@@ -165,6 +212,10 @@ describe('the style of the forms, the import and the export', () => {
 
 	it('(e) draws the cabin select’s arrow from a variable', () => {
 		expect(chevronProblems(source.flightForm)).toEqual([]);
+	});
+
+	it('(f) draws the highlighted suggestion’s bar in the text colour', () => {
+		expect(highlightBarProblems(source.airportInput)).toEqual([]);
 	});
 
 	it('keeps the room for the cabin select’s arrow when it is invalid', () => {
@@ -270,5 +321,79 @@ describe('each check fails on the defect it is for', () => {
 		expect(chevronProblems(mutate(source.flightForm, /\tstroke: var\(--mdt-ink\);\n/))).not.toEqual(
 			[]
 		);
+	});
+
+	it('(b) fails on an error sign that is empty, and on an error bar that is gone or thin', () => {
+		for (const name of WITH_ERROR_SIGN) {
+			const empty = mutate(
+				source[name],
+				/content: '\\26A0\\FE0E\\00A0' \/ '';/,
+				"content: '' / '';"
+			);
+			expect(errorMarkerProblems(empty), name).not.toEqual([]);
+			const noBar = mutate(
+				source[name],
+				/\t\tborder-inline-start: 4px solid var\(--mdt-error\);\n(?=\t\tcolor: var\(--mdt-error\))/,
+				''
+			);
+			expect(errorMarkerProblems(noBar), name).not.toEqual([]);
+			const thin = mutate(
+				source[name],
+				/border-inline-start: 4px solid var\(--mdt-error\);\n(\s*color: var\(--mdt-error\))/,
+				'border-inline-start: 1px solid var(--mdt-error);\n$1'
+			);
+			expect(errorMarkerProblems(thin), name).not.toEqual([]);
+		}
+	});
+
+	it('(d) fails on a bad-row bar that is gone or thin, and on a marker that is not a cross', () => {
+		const gone = mutate(
+			source.importPage,
+			/\tborder-inline-start: 4px solid var\(--mdt-error\);\n(?=\t\}\n\n\ttable\.bad th\.mark::before)/,
+			''
+		);
+		expect(badRowMarkerProblems(gone)).not.toEqual([]);
+		const thin = mutate(
+			source.importPage,
+			/(table\.bad th\.mark \{\s*border-inline-start: )4px/,
+			'$11px'
+		);
+		expect(badRowMarkerProblems(thin)).not.toEqual([]);
+		const other = mutate(
+			source.importPage,
+			/content: '\\2715\\FE0E\\00A0' \/ '';/,
+			"content: 'x' / '';"
+		);
+		expect(badRowMarkerProblems(other)).not.toEqual([]);
+	});
+
+	it('(e) fails when the arrow catches the pointer, or its path sets a stroke', () => {
+		expect(chevronProblems(mutate(source.flightForm, /\tpointer-events: none;\n/))).not.toEqual([]);
+		expect(
+			chevronProblems(mutate(source.flightForm, 'pointer-events: none;', 'pointer-events: auto;'))
+		).not.toEqual([]);
+		expect(
+			chevronProblems(mutate(source.flightForm, '<path d=', '<path stroke="#767676" d='))
+		).not.toEqual([]);
+		expect(
+			chevronProblems(mutate(source.flightForm, '<path d=', '<path style="stroke: red" d='))
+		).not.toEqual([]);
+	});
+
+	it('(f) fails when the highlight bar is set back to the on-highlight colour, or removed', () => {
+		expect(
+			highlightBarProblems(
+				mutate(
+					source.airportInput,
+					'border-inline-start-color: var(--mdt-ink);',
+					'border-inline-start-color: var(--mdt-on-option-highlight);'
+				)
+			)
+		).not.toEqual([]);
+		expect(
+			highlightBarProblems(
+				mutate(source.airportInput, /\tborder-inline-start-color: var\(--mdt-ink\);\n/)
+			)
+		).not.toEqual([]);
 	});
 });
