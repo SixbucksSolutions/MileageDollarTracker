@@ -15,12 +15,19 @@
 // - A submit MUST be ignored while an earlier one is in flight, and the flag MUST stay set until the
 //   page has gone on to the activity list, because a click between the answer and the navigation
 //   would send the write a second time. The guard is the flight pages' own, `createGuard`.
+// - The add form MUST make one `Idempotency-Key` when it opens, with `activityAdder`, and send it
+//   on every attempt from that form, as the flight's add form does.
 // - This file MUST stay usable from both the client and the server, so it MUST NOT import anything
 //   from `src/lib/server/`, and it MUST NOT reach `airports.ts`.
 import type { ActivityFormErrors, ActivityFormResult, ActivityFormValue } from './activity-form.ts';
 import { pqpActivityItemPath, pqpActivityPath } from './api.ts';
 import { API_MESSAGES, JSON_HEADERS, REDIRECT, write, type ApiFetch } from './api-client.ts';
-import { createGuard } from './flight-client.ts';
+import { createGuard, keyFailure } from './flight-client.ts';
+import {
+	IDEMPOTENCY_KEY_HEADER,
+	idempotencyKeyHeaderValue,
+	newIdempotencyKey
+} from './idempotency-key.ts';
 import { PQP_ACTIVITY_EDITABLE_FIELDS } from './pqp-activity-json.ts';
 
 /** The part of `fetch` this file uses, so that a test can pass a fake one. */
@@ -29,9 +36,16 @@ export type ActivityFetch = ApiFetch;
 /** The messages for an answer that has no field to blame. */
 export const ACTIVITY_CLIENT_MESSAGES = {
 	...API_MESSAGES,
-	// The message tells the person to check the activity list before adding the row again.
+	// The add form sends one `Idempotency-Key` on every attempt, so adding again from the same form
+	// is safe. A reload makes a new key, so the message asks for the list to be checked first.
 	networkOnAdd:
-		'Could not reach the server, so the PQP activity may already have been saved. Check the activity list before adding it again. If the connection is fine, reload the page to sign in again.',
+		'Could not reach the server, so the PQP activity may not have been saved. You can safely add it again from this form, which cannot save it twice. If the connection is fine and it still fails, check the activity list before you reload the page to sign in again.',
+	// A 422 to an add with a key: an earlier attempt from this form saved the row with other values.
+	keyReused:
+		'An earlier attempt from this form saved the PQP activity with other values, so this one was not saved. Check the activity list, and reload this page to add other PQP activity.',
+	// A 409 to an add with a key: an earlier attempt saved the row, which was then deleted.
+	addedThenDeleted:
+		'An earlier attempt from this form saved the PQP activity, and it has since been deleted, so it was not saved again. Reload this page to add it again.',
 	gone: 'This PQP activity no longer exists. Go back to the activity list.',
 	goneOnDelete:
 		'This PQP activity no longer exists. Close this dialog and reload the page to see the current list.',
@@ -87,18 +101,47 @@ function send(
 	});
 }
 
-/** Adds a PQP activity row: `POST` to the collection, which answers 201. */
-export function createActivity(
+/**
+ * Adds a PQP activity row: `POST` to the collection, which answers 201. With `idempotencyKey`, it
+ * sends the key in the `Idempotency-Key` header, and words the API's 422 and 409 for a key.
+ */
+export async function createActivity(
 	fetchFn: ActivityFetch,
-	value: ActivityFormValue
+	value: ActivityFormValue,
+	idempotencyKey?: string
 ): Promise<ActivityWriteResult> {
+	const headers: Record<string, string> = { ...JSON_HEADERS };
+	if (idempotencyKey !== undefined) {
+		headers[IDEMPOTENCY_KEY_HEADER] = idempotencyKeyHeaderValue(idempotencyKey);
+	}
 	const init = {
 		method: 'POST',
-		headers: JSON_HEADERS,
+		headers,
 		redirect: REDIRECT,
 		body: JSON.stringify(toActivityRequestBody(value))
 	} satisfies RequestInit;
-	return send(fetchFn, pqpActivityPath(), init, 201, null, ACTIVITY_CLIENT_MESSAGES.networkOnAdd);
+	let answered: Response | undefined;
+	const result = await send(
+		async (path, request) => (answered = await fetchFn(path, request)),
+		pqpActivityPath(),
+		init,
+		201,
+		null,
+		ACTIVITY_CLIENT_MESSAGES.networkOnAdd
+	);
+	if (result.status !== 'failed' || idempotencyKey === undefined) return result;
+	return keyFailure(answered, ACTIVITY_CLIENT_MESSAGES) ?? result;
+}
+
+/**
+ * The add form's save: it makes one `Idempotency-Key`, unless one is given, and sends it with every
+ * row it adds. The page calls it once, when the form opens.
+ */
+export function activityAdder(
+	fetchFn: ActivityFetch,
+	idempotencyKey: string = newIdempotencyKey()
+): (value: ActivityFormValue) => Promise<ActivityWriteResult> {
+	return (value) => createActivity(fetchFn, value, idempotencyKey);
 }
 
 /** Replaces a row's fields: `PUT` to the row, which answers 200. */

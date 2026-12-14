@@ -19,8 +19,10 @@ const dialog = source('../../lib/components/DeleteFlightDialog.svelte');
 const confirm = source('../../lib/components/DeleteFlightConfirm.svelte');
 
 describe('the add page', () => {
-	it('saves with createFlight, through the page’s fetch', () => {
-		expect(addPage).toContain('createFlight(fetch, value)');
+	it('saves with flightAdder, through the page’s fetch, with one key made when the form opens', () => {
+		// At the top level of the script, so it runs once for each time the page opens.
+		expect(addPage).toMatch(/^\tconst save = flightAdder\(fetch\);$/m);
+		expect(addPage).toMatch(/<FlightForm[^>]*\s\{save\}/);
 		expect(addPage).not.toContain('updateFlight');
 	});
 

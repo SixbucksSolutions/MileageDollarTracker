@@ -271,8 +271,11 @@ describe('createFlight', () => {
 		expect(CLIENT_MESSAGES.refused).toContain('Reload the page to sign in again');
 	});
 
-	it('tells an add that may have been saved to check the flight list before adding again', () => {
-		expect(CLIENT_MESSAGES.networkOnAdd).toContain('Check the flight list before adding it again');
+	it('tells an add that may have been saved that adding again from this form is safe', () => {
+		expect(CLIENT_MESSAGES.networkOnAdd).toContain(
+			'You can safely add it again from this form, which cannot save it twice.'
+		);
+		expect(CLIENT_MESSAGES.networkOnAdd).toContain('check the flight list before you reload');
 		expect(CLIENT_MESSAGES.network).not.toContain('flight list');
 	});
 
