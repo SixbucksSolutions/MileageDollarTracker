@@ -455,6 +455,8 @@ save goes on to `/activity` with `goto(..., { invalidateAll: true })` and a dele
 `invalidateAll()`, and both rerun the list's load. The logic is in `src/lib/activity-client.ts`,
 which sends its writes through the shared `src/lib/api-client.ts`, `src/lib/activity-form.ts` and
 `src/lib/activity-display.ts`, and the form and the dialog are in `src/lib/components/`.
+The activity form has the same Cancel link, to `/activity`, on its add and edit pages, and treats a
+save that lands after it was left the same way, reading the activity API path again.
 
 The JSON API of version `2026-12-14` serves the flights at `/api/2026-12-14/flights` (`GET` and
 `POST`) and `/api/2026-12-14/flights/<id>` (`GET`, `PUT` and `DELETE`), a bulk import at
@@ -642,6 +644,12 @@ dialog's Delete a `DELETE`, and no write reloads the whole page. An add or a sav
 each field's message beside the field and keeps what was typed. A network failure, a 404, a 413, a
 415, a 5xx, a redirect to a login or any other unexpected answer shows a message on the page. The
 submit button, and the dialog's Delete and Cancel, are disabled while a request is in flight. The
+flight form, on both the add and the edit page, also has a Cancel link after its submit button,
+drawn as the secondary button, to `/flights`. It saves nothing and stays usable while a save is in
+flight. Leaving does not cancel a request already sent, so that save can still be written, but the
+form, once left, shows no error from it and does not take the person on to the list. It only reads
+the list's API path again, with `invalidate`, so that a page the person has gone on to keeps what
+they typed. The
 pages' form actions are gone, so a `POST` to `/flights`, `/flights/new`, `/flights/import` or
 `/flights/<id>` is answered with 405, which CI checks on a running server with
 `scripts/check-pages-405.js`. The flight pages' `load` functions are universal and read the API through
