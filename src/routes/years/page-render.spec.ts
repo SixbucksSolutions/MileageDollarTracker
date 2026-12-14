@@ -1,11 +1,33 @@
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'svelte/server';
 import Page from './+page.svelte';
 import { validateQualificationYears } from '#lib/qualification-years.ts';
 import { yearReport, type YearReport } from '#lib/year-standing.ts';
 
 // Every row and threshold is fictional: made-up flights on dates far in the future.
+
+// The address the page reads its `?year=` from, which each test sets. SvelteKit gives `page` only
+// inside its own app, so the render reads this one.
+const address = vi.hoisted(() => ({ url: new URL('http://localhost/years') }));
+vi.mock('$app/state', () => ({
+	page: {
+		get url() {
+			return address.url;
+		},
+		shallow: null,
+		state: {}
+	}
+}));
+
+beforeEach(() => {
+	address.url = new URL('http://localhost/years');
+});
+
+/** Sets the address's `?year=`. */
+function at(year: string): void {
+	address.url = new URL(`http://localhost/years?year=${year}`);
+}
 
 const check = validateQualificationYears({
 	years: [
@@ -123,17 +145,65 @@ function section(body: string, year: number): string {
 	);
 }
 
+/** The headings of the sections shown. */
+function headings(body: string): string[][] {
+	return [...body.matchAll(/<h2 id="year-(\d+)">([^<]*)<\/h2>/g)].map((m) => m.slice(1));
+}
+
+/** The Year select's options, as value, text and whether it is selected. */
+function options(body: string): [string, string, boolean][] {
+	const select = /<select id="year-choice"[^>]*>([\s\S]*?)<\/select>/.exec(body)?.[1] ?? '';
+	return [...select.matchAll(/<option value="(\d+)"( selected)?[^>]*>([\s\S]*?)<\/option>/g)].map(
+		(m) => [m[1], text(m[3]), m[2] !== undefined]
+	);
+}
+
 describe('the years page', () => {
-	it('lists the years in the order the load gave them, each under its heading', () => {
-		const body = html([booked, met, noThresholds, short]);
-		expect([...body.matchAll(/<h2 id="year-(\d+)">([^<]*)<\/h2>/g)].map((m) => m.slice(1))).toEqual(
-			[
-				['2103', '2104 Status (2103 Activity)'],
-				['2101', '2102 Status (2101 Activity)'],
-				['2100', '2100 Activity'],
-				['2099', '2100 Status (2099 Activity)']
-			]
-		);
+	it('shows one year at a time, the year of today by default though a newer one exists', () => {
+		// The page's today is 2101-06-15, every report's asOf but the booked one's.
+		const body = html([met, noThresholds, short]);
+		expect(headings(body)).toEqual([['2101', '2102 Status (2101 Activity)']]);
+		expect(body.match(/<section /g)).toHaveLength(1);
+	});
+
+	it('shows the newest year by default when it does not have the year of today', () => {
+		expect(headings(html([noThresholds, short]))).toEqual([['2100', '2100 Activity']]);
+	});
+
+	it('shows the year that ?year= names', () => {
+		at('2099');
+		expect(headings(html([met, noThresholds, short]))).toEqual([
+			['2099', '2100 Status (2099 Activity)']
+		]);
+	});
+
+	it('falls back to the default for a year it does not have, or any other text', () => {
+		for (const value of ['2102', 'abc', '']) {
+			at(value);
+			expect(headings(html([met, noThresholds, short])), value).toEqual([
+				['2101', '2102 Status (2101 Activity)']
+			]);
+		}
+	});
+
+	it('has a select labelled Year, with every year under its heading, newest first', () => {
+		at('2099');
+		const body = html([short, met, booked, noThresholds]);
+		expect(body).toContain('<label for="year-choice">Year</label>');
+		expect(options(body)).toEqual([
+			['2103', '2104 Status (2103 Activity)', false],
+			['2101', '2102 Status (2101 Activity)', false],
+			['2100', '2100 Activity', false],
+			['2099', '2100 Status (2099 Activity)', true]
+		]);
+	});
+
+	it('still shows the select with one year, as its one option', () => {
+		expect(options(html([short]))).toEqual([['2099', '2100 Status (2099 Activity)', true]]);
+	});
+
+	it('has an empty polite live region, which says nothing until a year is chosen', () => {
+		expect(html([met, short])).toMatch(/<p class="visually-hidden" role="status"><\/p>/);
 	});
 
 	it('says which day counted as today, once', () => {
@@ -142,17 +212,40 @@ describe('the years page', () => {
 		expect(body.match(/which is today in UTC/g)).toHaveLength(1);
 	});
 
-	it('shows a met year with its totals, its verdict and its margins', () => {
+	it('shows a met year with its totals, its verdict and its earned / needed lines', () => {
 		const year = text(section(html([met]), 2101));
 		expect(year).toContain('PQP from flights 7,000');
 		expect(year).toContain('PQP from activity 1,234.5');
 		expect(year).toContain('PQP in all 8,234.5');
 		expect(year).toContain('United-operated flights 4');
 		expect(year).toContain('Silver: met by PQP alone');
-		expect(year).toContain('PQP alone: 6,000 needed, 2,234.5 over');
-		expect(year).toContain('United-operated flights: 4 needed, exactly met');
+		expect(year).toContain('PQP alone: 8,234.5 earned / 6,000 needed (delta: +2,234.5, +37.2%)');
 		expect(year).toContain('Gold: not met');
-		expect(year).toContain('PQP alone: 12,000 needed, short by 3,765.5');
+		expect(year).toContain(
+			'PQP alone: 8,234.5 earned / 12,000 needed (delta: \u22123,765.5, \u221231.4%)'
+		);
+		expect(year).not.toContain('needed,');
+	});
+
+	it('shows the United-operated flights once for the year, as checks, and no line for them', () => {
+		const year = section(html([met]), 2101);
+		const rows = [...year.matchAll(/<div class="row" role="img" aria-label="([^"]*)">/g)];
+		expect(rows.map((m) => m[1])).toEqual(['United-operated flights: 4 of 4, met']);
+		expect(year.match(/<svg class="check"/g)).toHaveLength(4);
+		expect(year.match(/<rect class="box filled"/g)).toHaveLength(4);
+		expect(text(year)).not.toContain('United-operated flights: 4 needed');
+	});
+
+	it('draws a check for each flight needed, the first ones met, and none past the need', () => {
+		const year = section(html([short]), 2099);
+		// 2099 has 2 United-operated flights; Silver needs 2 and Gold 3, so each has its own row.
+		const rows = [...year.matchAll(/<div class="row" role="img" aria-label="([^"]*)">/g)];
+		expect(rows.map((m) => m[1])).toEqual([
+			'United-operated flights, Silver: 2 of 2, met',
+			'United-operated flights, Gold: 2 of 3'
+		]);
+		expect(year.match(/<svg class="check"/g)).toHaveLength(5);
+		expect(year.match(/<rect class="box outlined"/g)).toHaveLength(1);
 	});
 
 	it('leaves PQF out of a year with no combined path', () => {
@@ -165,17 +258,22 @@ describe('the years page', () => {
 		]);
 	});
 
-	it('shows a short year as not met, with the shortfall, and PQF as it has a combined path', () => {
+	it('shows a short year as not met, with both parts of the combined line, and PQF', () => {
 		const year = text(section(html([short]), 2099));
 		expect(year).toContain('PQP in all 500.5');
 		expect(year).toContain('PQF 1');
 		expect(year).toContain('Silver: not met');
-		expect(year).toContain('PQP alone: 1,000 needed, short by 499.5');
-		expect(year).toContain('PQP with PQF: 800 PQP, short by 299.5; 10 PQF, short by 9');
+		expect(year).toContain(
+			'PQP alone: 500.5 earned / 1,000 needed (delta: \u2212499.5, \u221250.0%)'
+		);
+		expect(year).toContain(
+			'PQP with PQF: 500.5 earned / 800 PQP needed (delta: \u2212299.5, \u221237.4%); ' +
+				'1 earned / 10 PQF needed (delta: \u22129, \u221290.0%)'
+		);
 		expect(year).toContain('Gold: not met');
 	});
 
-	it('says a year with no thresholds has none, shows its totals, and shows no tier', () => {
+	it('says a year with no thresholds has none, shows its totals, and shows no tier or checks', () => {
 		const year = section(html([noThresholds]), 2100);
 		expect(text(year)).toContain(
 			'This year has no thresholds in the thresholds file, so it has no standing.'
@@ -184,6 +282,7 @@ describe('the years page', () => {
 		expect(year).not.toContain('<h3>');
 		expect(year).not.toContain('Silver');
 		expect(year).not.toContain('Gold');
+		expect(year).not.toContain('role="img"');
 	});
 
 	it('gives a year with booked flights its booked amounts and a heading without them', () => {
@@ -207,10 +306,11 @@ describe('the years page', () => {
 		expect(year).not.toContain('Without booked flights');
 	});
 
-	it('shows a message and no section when there is nothing to show', () => {
+	it('shows a message, and no section and no select, when there is nothing to show', () => {
 		const body = html([]);
 		expect(text(body)).toContain('No flights, PQP activity or thresholds yet.');
 		expect(body).not.toContain('<section');
+		expect(body).not.toContain('<select');
 	});
 
 	it('has no form, no button and no table, because it only reads', () => {
@@ -223,7 +323,20 @@ describe('the years page', () => {
 
 describe('the years page on a narrow window', () => {
 	const source = readFileSync(new URL('./+page.svelte', import.meta.url), 'utf8');
-	const style = /<style>([\s\S]*?)<\/style>/.exec(source)?.[1] ?? '';
+	const whole = /<style>([\s\S]*?)<\/style>/.exec(source)?.[1] ?? '';
+	// The live region's `.visually-hidden` rule is left out only while it takes its line out of the
+	// flow and clips it away, so that its width and nowrap cannot widen the page.
+	const hidden = /\.visually-hidden \{([^}]*)\}/.exec(whole);
+	const clipped =
+		hidden !== null &&
+		/(^|;)\s*position:\s*absolute;/.test(hidden[1]) &&
+		/(^|;)\s*clip-path:\s*inset\(50%\);/.test(hidden[1]);
+	const style = clipped && hidden ? whole.replace(hidden[0], '') : whole;
+
+	it('leaves out the live region’s rule only because it is out of the flow and clipped', () => {
+		expect(hidden, 'The .visually-hidden rule is missing').not.toBeNull();
+		expect(clipped, 'The .visually-hidden rule is not absolute and clipped').toBe(true);
+	});
 
 	it('uses no table and no fixed width, so that the page never scrolls sideways', () => {
 		expect(source).not.toContain('<table');

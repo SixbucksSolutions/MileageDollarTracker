@@ -15,6 +15,7 @@ import {
 	paceTierLine,
 	paceTierParts,
 	pacedYears,
+	reportFlightRows,
 	VERDICT_TEXT
 } from './pace-display.ts';
 import type { PaceProjection, PaceTier, YearPace } from './pace.ts';
@@ -574,5 +575,103 @@ describe('the rows of a year where years sit side by side', () => {
 			tier({ ...GOLD, unitedFlights: flights(2) })
 		]);
 		expect(flightRows(shared).map(paceFlightsRow)).toEqual(['flights']);
+	});
+});
+
+describe('reportFlightRows, which the years page shows (card #128)', () => {
+	const flights = (year: number, count: number, booked = 0) => [
+		...Array.from({ length: count - booked }, (_, index) => flight(`${year}-01-${10 + index}`, 10)),
+		...Array.from({ length: booked }, (_, index) => flight(`${year}-11-${10 + index}`, 10))
+	];
+
+	it('gives exactly the rows of the pace, for every year that has one', () => {
+		const paced = [
+			dated,
+			booked,
+			yearReport(2099, flights(2099, 4), [], entry(2099), '2099-06-01'),
+			yearReport(2099, flights(2099, 9, 3), [], entry(2099), '2099-06-01'),
+			yearReport(
+				2098,
+				[],
+				[{ date: '2098-01-02', pqpTenths: 10, pqf: 0 }],
+				entry(2098),
+				'2098-02-01'
+			)
+		];
+		for (const report of paced) {
+			expect(report.pace).not.toBeNull();
+			if (report.pace) expect(reportFlightRows(report)).toEqual(flightRows(report.pace));
+		}
+	});
+
+	it('gives the rows of a finished year, which has no pace, from its tiers', () => {
+		const finished = yearReport(2100, flights(2100, 3), [], entry(2100), '2101-02-01');
+		expect(finished.pace).toBeNull();
+		expect(reportFlightRows(finished)).toEqual([
+			{
+				label: 'United-operated flights',
+				met: 3,
+				required: 4,
+				text: 'United-operated flights: 3 of 4',
+				tier: null
+			}
+		]);
+	});
+
+	it('counts booked flights, as the headline does', () => {
+		const report = yearReport(2099, flights(2099, 4, 2), [], entry(2099), '2099-06-01');
+		expect(report.totals.booked.unitedFlights).toBe(2);
+		expect(reportFlightRows(report).map((row) => row.text)).toEqual([
+			'United-operated flights: 4 of 4, met'
+		]);
+	});
+
+	it('fills every check of a year past the need, and says nothing of the surplus', () => {
+		const rows = reportFlightRows(
+			yearReport(2100, flights(2100, 9), [], entry(2100), '2101-02-01')
+		);
+		expect(rows).toHaveLength(1);
+		expect([rows[0].met, rows[0].required]).toEqual([4, 4]);
+		expect(rows[0].text).toBe('United-operated flights: 4 of 4, met');
+		expect(rows[0].text).not.toContain('9');
+	});
+
+	it('gives a row for each tier when their minimums differ, never more checks than each needs', () => {
+		const differ = validateQualificationYears({
+			years: [
+				{
+					activityYear: 2102,
+					statusYear: 2103,
+					source: 'https://example.com/fictional-thresholds',
+					checked: '2097-01-01',
+					tiers: {
+						silver: { pqp: 6000, unitedFlights: 2 },
+						gold: { pqp: 12000, unitedFlights: 5 }
+					}
+				}
+			]
+		});
+		if (!differ.ok) throw new Error(differ.errors.join('\n'));
+		const report = yearReport(2102, flights(2102, 3), [], differ.years[0], '2103-02-01');
+		expect(reportFlightRows(report)).toEqual([
+			{
+				label: 'United-operated flights, Silver',
+				met: 2,
+				required: 2,
+				text: 'United-operated flights, Silver: 2 of 2, met',
+				tier: 'silver'
+			},
+			{
+				label: 'United-operated flights, Gold',
+				met: 3,
+				required: 5,
+				text: 'United-operated flights, Gold: 3 of 5',
+				tier: 'gold'
+			}
+		]);
+	});
+
+	it('gives no row to a year with no thresholds, which has no tiers', () => {
+		expect(reportFlightRows(none)).toEqual([]);
 	});
 });
