@@ -1069,21 +1069,22 @@ scratch database, which Time Travel cannot do because it restores only in place.
   each table's SQL, columns and rows ordered by primary key, with each value's SQLite storage
   class kept, in a canonical JSON form whose SHA-256 is the backup's checksum. The same database
   gives the same bytes and checksum, apart from the time taken.
-- **Seeing that it runs:** the foot of every page shows the latest backup's date, such as
-  `Latest backup: 2099-01-01 (UTC)`, `Latest backup: none` before the first, or
+- **Seeing that it runs:** the foot of every page shows the latest backup's date and time, such as
+  `Latest backup: 2099-01-02 2:05am UTC`, `Latest backup: none` before the first, or
   `Latest backup: unknown` when R2 cannot be read or the newest object's name is not a real time.
   A date that stops moving means the cron has stopped, and when the newest backup is more than 2
   days older than the request, the footer says so in plain text after the date: `Latest backup:
-  2099-01-01 (UTC). Backups have stopped: the latest is more than 2 days old.` Exactly 2 days is
-  no warning. The limit is `MAX_AGE_MS` in `src/lib/server/backup-format.ts`, which the restore
+  2099-01-02 2:05am UTC. Backups have stopped: the latest is more than 2 days old.` Exactly 2
+  days is no warning. The limit is `MAX_AGE_MS` in `src/lib/server/backup-format.ts`, which the restore
   drill uses too, and the age comes from the full time in the object's name, not its date. A
   newest backup whose time is more than 5 minutes after the request's is dated in the future,
   as the restore drill counts it, and the footer says so in plain text after the date: `Latest
-  backup: 2099-01-01 (UTC). Its time is in the future, so the restore drill would refuse it.`
+  backup: 2099-01-02 2:05am UTC. Its time is in the future, so the restore drill would refuse it.`
   Exactly 5 minutes ahead is no warning. The footer reads the status read above, so these states
-  are its `current`, `stale` and `future`, and the date is the UTC date of `takenAt`. If the
-  status read cannot be read at all, the footer says `Schema version unavailable: The app's status
-  could not be read. Reload the page to try again.` and `Latest backup: unknown`. If the server
+  are its `current`, `stale` and `future`, and the date and the time of day are the UTC ones of
+  `takenAt`, the time as `h:mm` and `am` or `pm` with no leading zero, so midnight is `12:00am`
+  and noon is `12:00pm`. If the status read cannot be read at all, the footer says `Schema version
+  unavailable: The app's status could not be read. Reload the page to try again.` and `Latest backup: unknown`. If the server
   could not read the schema version, which the status read says with a null, the footer says
   `Schema version unavailable: The server could not read it.` and shows the backup as usual. The
   time comes from the newest object's name; no page reads a backup's contents.
