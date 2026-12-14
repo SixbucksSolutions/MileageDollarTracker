@@ -189,7 +189,7 @@ describe('the pages it visits', () => {
 
 describe('the judgement that a run saw the page it asked for', () => {
 	const footer = {
-		text: 'Latest backup: 2000-01-01 (UTC)',
+		text: 'Latest backup: 2099-01-02 2:05am UTC',
 		ratio: 21,
 		need: 7,
 		fg: '#000000',

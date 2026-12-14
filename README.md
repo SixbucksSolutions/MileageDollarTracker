@@ -185,7 +185,7 @@ What each idea adds:
 RFC 2119 keywords; the capitals are load-bearing.
 
 The SvelteKit app runs on a Worker whose root address redirects to `/pace` (307), with the D1 database's schema version
-and the latest backup's date at the foot of every page, and the Worker checks the Cloudflare Access token on every request that reaches
+and the latest backup's date and time at the foot of every page, and the Worker checks the Cloudflare Access token on every request that reaches
 SvelteKit. Static files and prerendered pages are served before that check, as the Development
 section says. The configuration carries the remote D1 database's id and the Access application's
 AUD tag, and every push to `main` migrates the remote database and deploys the Worker, behind
@@ -474,6 +474,8 @@ save goes on to `/activity` with `goto(..., { invalidateAll: true })` and a dele
 `invalidateAll()`, and both rerun the list's load. The logic is in `src/lib/activity-client.ts`,
 which sends its writes through the shared `src/lib/api-client.ts`, `src/lib/activity-form.ts` and
 `src/lib/activity-display.ts`, and the form and the dialog are in `src/lib/components/`.
+The activity form has the same Cancel link, to `/activity`, on its add and edit pages, and treats a
+save that lands after it was left the same way, reading the activity API path again.
 
 The JSON API of version `2026-12-14` serves the flights at `/api/2026-12-14/flights` (`GET` and
 `POST`) and `/api/2026-12-14/flights/<id>` (`GET`, `PUT` and `DELETE`), a bulk import at
@@ -542,8 +544,23 @@ and `false`, and numbers as the JSON gives them. A field is not changed to guard
 against a formula, because that would change the data on a round trip. Each answers
 `Content-Disposition: attachment` with a file name dated in UTC, such as
 `mileage-dollar-tracker-flights-2099-01-01.csv`, and `Cache-Control: no-store`. The three paths are
-`EXPORT_PATHS` in `src/lib/api.ts`. The page `/export`, last in the main navigation, links to each;
-it is not prerendered, has no form action, so a `POST` to it is a 405, and does not load the airport
+`EXPORT_PATHS` in `src/lib/api.ts`. The page `/export`, last in the main navigation, offers the
+three in a select labelled `Export type`, whose first option is blank, beside a `Create Export`
+button that is disabled while the blank option is chosen (card #131, from Terry's demo). The button
+clicks a temporary link to the chosen path that carries `download`, so the browser fetches the file
+itself, the page never reads it and never leaves, and the choice then goes back to blank. A link's
+download cannot be watched from the page, so before the click the page makes the footer's status
+read, with `redirect: 'manual'` and `cache: 'no-store'`, reads only its status and type, and goes on
+only on a 200 (architect's ruling on #131). The page detects four failures, and for each it says so
+in an alert and keeps the choice: the status read's redirect, which is an expired Access session;
+any other status of the status read; a network failure, offline included; and a click on the link
+that throws. A repeated failure puts a new alert in place of the old one, so that it is said again.
+The page does not detect an export that fails after the status read passed: the browser saves that
+answer as the file. While the status read runs the select is disabled, so that the choice shown is
+the one that downloads, and a click on the button is ignored, so that a double click gives one
+download; and after a download the focus goes to the select. `e2e/export.e2e.ts` checks this in
+WebKit on the seed, reading only each download's path and file name and deleting the file. The page
+is not prerendered, has no form action, so a `POST` to it is a 405, and does not load the airport
 table. An export holds personal data, so it MUST NOT be committed, as the Privacy section says.
 
 An unattended script fetches the export with the export's Access service token (card #79), which
@@ -661,6 +678,12 @@ dialog's Delete a `DELETE`, and no write reloads the whole page. An add or a sav
 each field's message beside the field and keeps what was typed. A network failure, a 404, a 413, a
 415, a 5xx, a redirect to a login or any other unexpected answer shows a message on the page. The
 submit button, and the dialog's Delete and Cancel, are disabled while a request is in flight. The
+flight form, on both the add and the edit page, also has a Cancel link after its submit button,
+drawn as the secondary button, to `/flights`. It saves nothing and stays usable while a save is in
+flight. Leaving does not cancel a request already sent, so that save can still be written, but the
+form, once left, shows no error from it and does not take the person on to the list. It only reads
+the list's API path again, with `invalidate`, so that a page the person has gone on to keeps what
+they typed. The
 pages' form actions are gone, so a `POST` to `/flights`, `/flights/new`, `/flights/import` or
 `/flights/<id>` is answered with 405, which CI checks on a running server with
 `scripts/check-pages-405.js`. The flight pages' `load` functions are universal and read the API through
@@ -1100,24 +1123,25 @@ scratch database, which Time Travel cannot do because it restores only in place.
   each table's SQL, columns and rows ordered by primary key, with each value's SQLite storage
   class kept, in a canonical JSON form whose SHA-256 is the backup's checksum. The same database
   gives the same bytes and checksum, apart from the time taken.
-- **Seeing that it runs:** the foot of every page shows the latest backup's date, such as
-  `Latest backup: 2099-01-01 (UTC)`, `Latest backup: none` before the first, or
-  `Latest backup: unknown` when R2 cannot be read or the newest object's name is not a real time.
-  A date that stops moving means the cron has stopped, and when the newest backup is more than 2
-  days older than the request, the footer says so in plain text after the date: `Latest backup:
-  2099-01-01 (UTC). Backups have stopped: the latest is more than 2 days old.` Exactly 2 days is
-  no warning. The limit is `MAX_AGE_MS` in `src/lib/server/backup-format.ts`, which the restore
-  drill uses too, and the age comes from the full time in the object's name, not its date. A
-  newest backup whose time is more than 5 minutes after the request's is dated in the future,
-  as the restore drill counts it, and the footer says so in plain text after the date: `Latest
-  backup: 2099-01-01 (UTC). Its time is in the future, so the restore drill would refuse it.`
-  Exactly 5 minutes ahead is no warning. The footer reads the status read above, so these states
-  are its `current`, `stale` and `future`, and the date is the UTC date of `takenAt`. If the
-  status read cannot be read at all, the footer says `Schema version unavailable: The app's status
-  could not be read. Reload the page to try again.` and `Latest backup: unknown`. If the server
-  could not read the schema version, which the status read says with a null, the footer says
-  `Schema version unavailable: The server could not read it.` and shows the backup as usual. The
-  time comes from the newest object's name; no page reads a backup's contents.
+- **Seeing that it runs:** the foot of every page shows the latest backup's date and time, such as
+  `Latest backup: 2099-01-02 2:05am UTC`, `Latest backup: none` before the first, or `Latest backup:
+  unknown` when R2 cannot be read or the newest object's name is not a real time. A date and time
+  that stop moving mean the cron has stopped, and when the newest backup is more than 2 days older
+  than the request, the footer says so in plain text after the time: `Latest backup: 2099-01-02
+  2:05am UTC. Backups have stopped: the latest is more than 2 days old.` Exactly 2 days is no
+  warning. The limit is `MAX_AGE_MS` in `src/lib/server/backup-format.ts`, which the restore drill
+  uses too, and the age comes from the full time in the object's name, not its date. A newest backup
+  whose time is more than 5 minutes after the request's is dated in the future, as the restore drill
+  counts it, and the footer says so in plain text after the time: `Latest backup: 2099-01-02 2:05am
+  UTC. Its time is in the future, so the restore drill would refuse it.` Exactly 5 minutes ahead is
+  no warning. The footer reads the status read above, so these states are its `current`, `stale` and
+  `future`, and the date and the time of day are the UTC ones of `takenAt`, the time as `h:mm` and
+  `am` or `pm` with no leading zero, so midnight is `12:00am` and noon is `12:00pm`. If the status
+  read cannot be read at all, the footer says `Schema version unavailable: The app's status could
+  not be read. Reload the page to try again.` and `Latest backup: unknown`. If the server could not
+  read the schema version, which the status read says with a null, the footer says `Schema version
+  unavailable: The server could not read it.` and shows the backup as usual. The time comes from the
+  newest object's name; no page reads a backup's contents.
 
 The rules, which `AGENTS.md`'s Privacy section also states:
 
@@ -1145,8 +1169,8 @@ footer says `none` until a backup is taken. `npm run preview` serves the Local E
 **The restore drill** (card #78) proves that the newest backup restores. Dispatch the Restore drill
 workflow ([`restore-drill.yml`](.github/workflows/restore-drill.yml)) from `main`, in the Actions
 tab or with `gh workflow run restore-drill.yml --ref main`. It MUST NOT be dispatched until the
-first cron run has written a backup, which the footer shows as a date; before then it fails at its
-first step, writing nothing. It runs only on a dispatch, never two at once, and only from `main`,
+first cron run has written a backup, which the footer shows as a date and time; before then it
+fails at its first step, writing nothing. It runs only on a dispatch, never two at once, and only from `main`,
 because it names the `production` environment. Its steps, each a command of
 `scripts/restore-drill.js`:
 
