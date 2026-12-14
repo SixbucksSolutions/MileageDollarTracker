@@ -44,8 +44,7 @@ describe('the pace page load', () => {
 		expect(years).toEqual([noPqp, booked, dated, met]);
 	});
 
-	it('keeps the filter and order of the server’s `listPacedYears`, whatever order the list is in', async () => {
-		// `listPacedYears` is `pacedYears` of the reports `listYearReports` gives, newest first.
+	it('keeps `pacedYears`’s filter and order, whatever order the list is in', async () => {
 		expect(await loadYears(newestFirst)).toEqual(pacedYears(newestFirst));
 		expect(await loadYears([...allReports])).toEqual(pacedYears(allReports));
 	});

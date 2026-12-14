@@ -8,7 +8,7 @@
 // - Only the page's own scroll counts: `overflow-x: clip` on html or body, or an inner
 //   `overflow-x: auto` scroller, hides an overflow without the page scrolling sideways, and is not
 //   counted, because the card's test is whether the page itself scrolls sideways.
-// - The pages read the local database, which `npm run e2e:seed` fills with the fictional rows of
+// - The pages read the API, which reads the local database, which `npm run e2e:seed` fills with the fictional rows of
 //   `e2e/seed.sql`. Neither page shows a flight's number, airport or carrier, or an activity's
 //   description, so what the rows exercise is a paced year with PQP totals over 10,000. Each test
 //   requires the seed year's section and a figure that only the seed produces and that does not
@@ -24,6 +24,8 @@
 //   the section does not say `No PQP yet this year.`, which an unseeded year always says and the
 //   seeded one never does. `/years` says `10,700.6` for the PQP in all. The thresholds alone give
 //   the sections of the other years, and the seed year's section too, so a heading proves nothing.
+//   Each test also waits for the footer's `Latest backup:` line before it measures, because the
+//   footer arrives by its own read, the status read, and not with the page's data.
 import { expect, test, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 
@@ -110,6 +112,13 @@ for (const path of ['/pace', '/years']) {
 		} else {
 			await expectSeeded(page, year, '10,700.6');
 		}
+
+		// The footer comes from the status read, by its own read after the shell loads, and its longest
+		// line is a line that could scroll the page sideways, so it MUST be drawn before the page is measured.
+		await expect(
+			page.getByText(/^Latest backup:/),
+			`${path} never showed the footer's "Latest backup:" line`
+		).toBeVisible();
 
 		const { scrollWidth, viewportWidth, widest } = await measure(page);
 		expect(viewportWidth, 'The viewport is not the iPhone 16 Pro width').toBe(402);

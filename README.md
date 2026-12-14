@@ -393,8 +393,7 @@ line is still text. The rows are `FlightChecks.svelte` in `src/lib/components/`,
 in `src/lib/pace-display.ts`. PQP is written as the years page writes it. The page is drawn in the
 browser from the same `GET /api/2026-12-14/years`: its universal load, `src/routes/pace/+page.ts`,
 reads the list as the years page does and keeps the years with a pace, earliest first, with
-`pacedYears` in `src/lib/pace-display.ts`, as `listPacedYears` in `src/lib/server/pace-years.ts`
-does. The page is not prerendered, exports no `actions` and so answers a `POST` with
+`pacedYears` in `src/lib/pace-display.ts`. The page is not prerendered, exports no `actions` and so answers a `POST` with
 405, which `scripts/check-pages-405.js` checks. It is plain paragraphs with no table, so that it
 does not scroll sideways on a phone, and it does not load the airport table, which
 `src/lib/airport-table-loading.spec.ts` checks. The wording is in `src/lib/pace-display.ts`.
@@ -639,8 +638,8 @@ pages' form actions are gone, so a `POST` to `/flights`, `/flights/new`, `/fligh
 `/flights/<id>` is answered with 405, which CI checks on a running server with
 `scripts/check-pages-405.js`. The flight pages' `load` functions are universal and read the API through
 `readJson`: `/flights` reads the flight list, `/flights/<id>` reads that flight, with "Flight not found."
-for a 404 and for an id that is not a lower-case UUIDv4, and `/flights/new` reads nothing. The other
-pages' `load` functions still read the database directly.
+for a 404 and for an id that is not a lower-case UUIDv4, and `/flights/new` reads nothing. No page has a
+server load: every page's data comes through the API, which a spec checks (see Development).
 
 ## Development
 
@@ -662,18 +661,42 @@ version. Run `npm ci` once, then `npm run db:migrate:local` once, then:
 | `npm run preview` | Serves the built Worker in workerd, as Cloudflare runs it |
 | `npm run e2e:seed` | Adds the fictional rows of `e2e/seed.sql` to the local database, for the phone guard below |
 | `npm run e2e` | Runs the phone guard below in WebKit against `npm run dev` |
+| `node scripts/check-shell.js` | Runs the shell check below against `npm run dev`'s pages, with the local database migrated and seeded |
 
-CI runs `npm ci`, check, lint, test and build on every pull request and every push to `main`, then
+CI runs `npm ci`, check, lint, test, the 405 check, the shell check, the phone guard and build on every
+pull request and every push to `main`, then
 starts `npm run preview` and requires the built Worker to answer 403 to a request without an Access
 token, which proves the token check is live in the build. It then fires the built Worker's
 `scheduled` handler under `npm run preview` and requires a valid backup in local R2
 (`scripts/check-preview-backup.js`). It also checks that the dev bypass below
 is in neither that build nor one made with `NODE_ENV=development`.
 
+**The shell check and the server-load spec** (card #105) guard the rule that the app shell carries
+no data and that no page reads D1 except through the API.
+
+- **`scripts/check-shell.js`** starts Vite's dev server, which needs no Access token, and fetches the
+  raw HTML of every page with no JavaScript: `/pace`, `/years`, `/flights`, `/flights/new`, the
+  seeded flight's edit page, `/flights/import`, `/activity`, `/activity/new`, the seeded activity
+  row's edit page and `/export`. The edit pages' ids are the seed's own fixed `uuid`s. With
+  server-side rendering off, that HTML is the shell alone. Each page MUST answer 200, MUST carry
+  both `PAGE_MARKS` of `scripts/deploy-access-verdict.js`, which the deploy's checks use to
+  recognise the app's page, and MUST carry none of the values only `e2e/seed.sql` produces, listed
+  in `SEED_ONLY` in `scripts/shell-verdict.js`, such as `10,700.6`, its flight numbers and its long
+  activity description. It also fails when the API does not find the seeded flight and activity
+  row, so that an unseeded database cannot pass it. CI runs it after `npm run e2e:seed`.
+  `scripts/shell-verdict.spec.js` proves that it fails on a page that carries each value, and that
+  every value is in the seed.
+- **`src/routes/no-server-load.spec.ts`** fails if any `+page.server.ts`, `+page.server.js`,
+  `+layout.server.ts` or `+layout.server.js` exists under `src/routes`, so no page reads D1 except
+  through the API. The export page has none, so it is still not prerendered (the root layout's
+  `prerender = false`, which `src/routes/layout.spec.ts` checks), still answers a `POST` with 405
+  (`scripts/check-pages-405.js`) and still does not load the airport table
+  (`src/lib/airport-table-loading.spec.ts`).
+
 **The phone guard** (card #74) fails when `/pace` or `/years` scrolls sideways on Terry's phone, the
 only pages that need to work there (Terry, 2026-12-11). `e2e/phone.e2e.ts` opens each in WebKit
 at the iPhone 16 Pro's 402 by 874 CSS pixels at 3 device pixels per CSS pixel (`playwright.config.ts`),
-and fails when `document.documentElement.scrollWidth` is greater than the viewport's width, naming
+waits for the footer's `Latest backup:` line, which arrives by its own read of the status, and fails when `document.documentElement.scrollWidth` is greater than the viewport's width, naming
 the page and the widest element. It runs against `npm run dev`, which needs no Access token, and
 reads no secret. To run it, install WebKit once with `npx playwright install --with-deps webkit`,
 then run `npm run db:migrate:local`, `npm run e2e:seed` and `npm run e2e`. `e2e/seed.sql` is
@@ -850,8 +873,8 @@ rendering off for every page and prerenders none, and every other route module M
 and MUST NOT set `prerender` to anything but `false`, which `src/routes/layout.spec.ts` checks. Every page's address
 therefore still reaches the Worker and its Access check, and the Worker answers it with the app shell
 alone, which carries no personal data; the browser then loads the page's data and draws the page.
-Until v1.1's later stories replace them, the remaining `+page.server.ts` loads still
-run on the Worker, and the browser fetches their data as `__data.json`. A universal `load` that
+No page has a server load (a `+page.server.ts` or a `+layout.server.ts`), so no page reads D1
+except through the API, and `src/routes/no-server-load.spec.ts` fails if one is added. A universal `load` that
 reads the API MUST do it through `readJson` in `src/lib/api-client.ts`, with the `fetch` SvelteKit
 gives the `load` and a path from `src/lib/api.ts`, so that a read and a write read an answer the
 same way. It throws SvelteKit's `error` with a message for every answer but a 200 of JSON, a 404
@@ -868,11 +891,18 @@ warning for each of its POSTs, which does not change the result.
 
 **After a deploy** (card #70), a tab opened before it learns of the new version and moves to it on
 the next link. Each build has a new version name, SvelteKit's default of a timestamp taken when the
-build runs, and `/_app/version.json` holds only that name and no personal data. SvelteKit sets
-`updated` when a data, form or remote response (not an `/api/...` call) carries a different
-`x-sveltekit-version` header, which needs no fetch of `version.json`, and when it fetches that file:
-when the tab regains focus or becomes visible, and every five minutes (`version.pollInterval` in
-`vite.config.ts`, from `VERSION_POLL_INTERVAL_MS` in `src/lib/new-version.ts`; this project has no
+build runs, and `/_app/version.json` holds only that name and no personal data. SvelteKit 3.5.2
+sends the `x-sveltekit-version` header only on a data (`__data.json`), form action or remote
+function response (`with_version_header` in `runtime/server/utils.js`), and the browser reads it
+only on those responses. A `__data.json` request is made only for a server load
+(`load_data` in `runtime/client/client.js`, called only when a server node is invalid, or at
+start-up when the app has a server load, `__SVELTEKIT_HAS_SERVER_LOAD__`), and an `/api/...` call is
+a plain `fetch` that carries no such header. With no server load and no form action, no response
+the app makes carries the header, so a tab learns of a new version only by fetching `version.json`:
+when the tab regains focus or becomes visible (`updated.check()` in the `focus` and
+`visibilitychange` listeners of `runtime/client/client.js`), and every five minutes
+(`version.pollInterval` in `vite.config.ts`, from `VERSION_POLL_INTERVAL_MS` in
+`src/lib/new-version.ts`, which `runtime/app/state/client.svelte.js` polls; this project has no
 `svelte.config.js`). While the Access sign-in has expired the check fails quietly, with a CORS error
 in the console at each poll and each focus or visibility check, `updated` stays false and nothing is
 lost.

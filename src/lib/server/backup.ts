@@ -36,8 +36,7 @@ import {
 const DELETE_BATCH = 1000;
 
 /**
- * The footer and the status read list at most this many pages of names, far more than 90 backups
- * need.
+ * The status read lists at most this many pages of names, far more than 90 backups need.
  */
 const MAX_LIST_PAGES = 10;
 
@@ -229,31 +228,6 @@ async function findNewestBackup(bucket: R2Bucket | undefined): Promise<NewestBac
 		console.error('Listing the backups failed:', error);
 		return { status: 'unknown' };
 	}
-}
-
-/**
- * The footer's view of the backups: the newest one's UTC date, and whether it is stale, that is,
- * strictly more than MAX_AGE_MS older than the request's time; or none; or unknown.
- */
-export type LatestBackup =
-	{ status: 'found'; date: string; stale: boolean } | { status: 'none' } | { status: 'unknown' };
-
-/**
- * Reads the newest backup's time from its name, for the footer, and compares it with `now`. It
- * never throws: a missing binding, a failed list or a name that is not a real time is `unknown`,
- * and the error is logged on the server.
- */
-export async function readLatestBackup(
-	bucket: R2Bucket | undefined,
-	now: Date = new Date()
-): Promise<LatestBackup> {
-	const newest = await findNewestBackup(bucket);
-	if (newest.status !== 'found') return newest;
-	return {
-		status: 'found',
-		date: newest.date,
-		stale: now.getTime() - newest.timeMs > MAX_AGE_MS
-	};
 }
 
 /**

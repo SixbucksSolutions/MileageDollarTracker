@@ -9,10 +9,9 @@
 // what SvelteKit does with the module.
 //
 // It needs no Access token, because the dev server skips the token check, and SvelteKit decides a
-// 405 before it runs a page's `load`. The root layout's `load` does run on each 405 page, though,
-// and it reads the schema version from the local D1 database. It expects a migrated one, from
-// `npm run db:migrate:local`, and logs a "no such table" error for each POST without it, which
-// does not change the result. The paths below use made-up flight and PQP activity ids.
+// 405 before it runs a page's `load`. No page has a server load, and the root layout's universal
+// `load` reads the status read in the browser, so the server reads no database for a POST and the
+// local database need not be migrated. The paths below use made-up flight and PQP activity ids.
 import { createServer } from 'vite';
 
 const FLIGHT_ID = '3f2b8c1e-9d4a-4e7b-8a6c-0b1d2e3f4a5b';
