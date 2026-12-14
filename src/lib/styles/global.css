@@ -189,7 +189,7 @@ html {
 }
 
 /* The body keeps Inter's proportional figures. Tabular figures MUST NOT be set on the body or on a
-   whole table, because with them Inter draws a hyphen, a period, a comma and a colon wider, as in a
+   whole table, because with them Inter draws its hyphen at a figure's width, which widens it in a
    date or a label. A table sets them on its number columns only (card #122). */
 body {
 	/* The header bar runs to the window's edges. */

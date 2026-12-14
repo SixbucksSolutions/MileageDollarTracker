@@ -3,10 +3,11 @@
 //
 // RFC 2119 keywords; the capitals are load-bearing.
 //
-// - With `font-variant-numeric: tabular-nums`, Inter draws its hyphen, period, comma and colon at
-//   other widths: its hyphen at a figure's width. So a hyphen in a label, in the footer's backup
-//   date or in a table's date cell MUST be drawn at Inter's normal hyphen width, and the digits of
-//   a number column MUST each have the same advance, so that numbers of the same length line up.
+// - With `font-variant-numeric: tabular-nums`, Inter draws its hyphen at a figure's width, wider
+//   than its own, and its period, comma and colon narrower. So a hyphen in a label, in the
+//   footer's backup date or in a table's date cell MUST be drawn at Inter's normal hyphen width,
+//   and the digits of a number column MUST each have the same advance, so that numbers of the
+//   same length line up. A flight number is a label, so its column MUST NOT be in tabular figures.
 // - It runs under the phone guard's configuration, `playwright.config.ts`, against `npm run dev`,
 //   with the local database migrated and seeded, and reads no secret.
 // - Each width is an inline span's, because WebKit snaps a range's rectangle inside a text node to
@@ -290,6 +291,23 @@ test('a number column’s digits still line up', async ({ page }) => {
 	const flights = page.locator('tbody tr');
 	await expectAlignedDigits(flights, 'The /flights Price column', 'Price', true);
 	await expectAlignedDigits(flights, 'The /flights PQP column', 'PQP', true);
+	// A flight number is a label, which a reader does not compare down the column. Its cells are
+	// found under the Flight header in every row, the rows after a year's first included.
+	const flightNumbers = await flights.evaluateAll((rows) => {
+		const header = [...document.querySelectorAll('thead th')].find(
+			(th) => th.textContent?.trim() === 'Flight'
+		)!;
+		const left = header.getBoundingClientRect().left;
+		return rows.map((row) => {
+			const cell = [...row.children].find(
+				(child) => Math.abs(child.getBoundingClientRect().left - left) < 0.5
+			);
+			return cell === undefined ? 'missing' : getComputedStyle(cell).fontVariantNumeric;
+		});
+	});
+	expect(new Set(flightNumbers), 'The /flights Flight column is in tabular figures').toEqual(
+		new Set(['normal'])
+	);
 	await open(page, '/activity');
 	await expectAlignedDigits(page.locator('tbody tr'), 'The /activity PQP column', 3, false);
 });
