@@ -77,10 +77,10 @@ describe('the conversion of PQP to tenths', () => {
 	});
 
 	it('shows the list text for the same tenths as the stored row did', () => {
-		const shown = [1250.5, 250, -12.5, -1200000, 0.1].map((pqp) =>
+		const shown = [1250.5, 250, -12.5, -1000000, 0.1].map((pqp) =>
 			formatPqp(activityFromJson({ ...row, pqp }).pqpTenths)
 		);
-		expect(shown).toEqual(['1,250.5', '250', '-12.5', '-1,200,000', '0.1']);
+		expect(shown).toEqual(['1,250.5', '250', '-12.5', '-1,000,000', '0.1']);
 	});
 
 	it.each([12.25, 0.05, 1e-7, Number.NaN, Number.POSITIVE_INFINITY, 1e300])(
