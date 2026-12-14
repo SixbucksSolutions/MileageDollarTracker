@@ -82,7 +82,7 @@ describe.each(schemes)('the %s scheme', (scheme, palette) => {
 		const surface = colour('var(--mdt-surface)', palette, 'surface');
 		const pairs = {
 			rest: [rest.color, rest.background],
-			hover: [hover.color, hover.background],
+			hover: [hover.color ?? rest.color, hover.background],
 			disabled: [disabled.color, 'var(--mdt-surface)']
 		};
 		for (const [state, [text, back]] of Object.entries(pairs)) {
@@ -92,6 +92,18 @@ describe.each(schemes)('the %s scheme', (scheme, palette) => {
 			);
 			expect(ratio, `${scheme} ${state}: ${ratio.toFixed(2)}`).toBeGreaterThanOrEqual(AAA);
 		}
+		// Under the pointer the fill stays red, from the palette's own variable, and differs from the rest
+		// fill, so the button is not swapped to a white or an outlined one.
+		expect(hover.background).toBe('var(--mdt-danger-hover)');
+		const restFill = colour(rest.background, palette, 'rest fill');
+		const hoverFill = colour(hover.background, palette, 'hover fill');
+		expect(hoverFill, `${scheme} hover fill`).not.toBe(restFill);
+		const [red, green, blue] = [16, 8, 0].map(
+			(shift) => (parseInt(hoverFill.slice(1), 16) >> shift) & 255
+		);
+		expect(red, `${scheme} hover fill is red`).toBeGreaterThan(2 * Math.max(green, blue));
+		// Hovering changes the fill only, so the focus ring of a hovered, focused button is unchanged.
+		expect(Object.keys(hover)).toEqual(['background']);
 		// Its border sets it apart from the dialog: at least 3:1 against the dialog's surface.
 		expect(
 			contrast(colour(rest['border-color'], palette, 'border'), surface),

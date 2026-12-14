@@ -62,16 +62,16 @@ describe('the Delete button colours', () => {
 	});
 
 	it('is red with white text at 7:1 or better in both schemes, at rest and under the pointer', () => {
+		// The hover rule sets only the fill, a red that is not the rest fill, so the text stays white.
+		expect(hover.color).toBeUndefined();
+		expect(hover.background).toBe('var(--mdt-danger-hover)');
 		for (const [scheme, palette] of Object.entries(readPalette())) {
 			const text = resolve(base.color, palette)!;
 			const fill = resolve(base.background, palette)!;
+			const over = resolve(hover.background, palette)!;
 			expect(contrast(text, fill), `${scheme} rest`).toBeGreaterThanOrEqual(7);
-			// Under the pointer the two colours swap.
-			expect(resolve(hover.background, palette)).toBe(text);
-			expect(resolve(hover.color, palette)).toBe(fill);
-			expect(contrast(resolve(hover.color, palette)!, resolve(hover.background, palette)!)).toBe(
-				contrast(text, fill)
-			);
+			expect(contrast(text, over), `${scheme} hover`).toBeGreaterThanOrEqual(7);
+			expect(over, `${scheme}: the hover fill differs from the rest fill`).not.toBe(fill);
 		}
 	});
 
