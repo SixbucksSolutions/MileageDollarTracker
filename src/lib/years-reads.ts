@@ -79,9 +79,22 @@ function oneOf<T extends string>(value: unknown, allowed: readonly T[], where: s
 }
 
 const TIER_IDS: readonly TierId[] = TIERS.map((tier) => tier.id);
-const PATHS: readonly TierPath[] = ['pqp', 'combined'];
-const BASES: readonly PaceBasis[] = ['today', 'latestFlight'];
-const STATES: readonly PaceState[] = ['met', 'pqpReached', 'noPqp', 'projected'];
+const PATHS = ['pqp', 'combined'] as const satisfies readonly TierPath[];
+const BASES = ['today', 'latestFlight'] as const satisfies readonly PaceBasis[];
+const STATES = ['met', 'pqpReached', 'noPqp', 'projected'] as const satisfies readonly PaceState[];
+
+// Each list MUST name every member of its union, so that a member added to `pace.ts` or
+// `year-standing.ts` fails `npm run check` here and not a page at run time. `satisfies` stops a
+// list from naming a value that is not a member, and these constants stop one from missing a member:
+// each is `true` only when no member of the union is left out of the list.
+const PATHS_COVER_ALL: [Exclude<TierPath, (typeof PATHS)[number]>] extends [never] ? true : never =
+	true;
+const BASES_COVER_ALL: [Exclude<PaceBasis, (typeof BASES)[number]>] extends [never] ? true : never =
+	true;
+const STATES_COVER_ALL: [Exclude<PaceState, (typeof STATES)[number]>] extends [never]
+	? true
+	: never = true;
+void [PATHS_COVER_ALL, BASES_COVER_ALL, STATES_COVER_ALL];
 
 function pqpMargin(value: unknown, where: string): PqpMargin {
 	const margin = record(value, where);

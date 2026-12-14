@@ -3,7 +3,7 @@
 // RFC 2119 keywords; the capitals are load-bearing.
 //
 // - Every flight, activity row and threshold is fictional, on a date far in the future. This file
-//   MUST NOT hold anything from Terry's own data, and no page MUST import it: it is for specs only.
+//   MUST NOT hold anything from Terry's own data, and a page MUST NOT import it: it is for specs only.
 import { validateQualificationYears } from './qualification-years.ts';
 import { yearReport, type YearReport } from './year-standing.ts';
 

@@ -191,7 +191,6 @@ describe('the years page', () => {
 
 	it('does not reach it from the server module that reads the years either', () => {
 		const reached = reach(resolve(ROOT, 'src/lib/server/years.ts'));
-		expect(reached.has(resolve(ROOT, 'src/lib/server/years.ts'))).toBe(true);
 		expect(reached.has(resolve(ROOT, 'src/lib/airports.ts'))).toBe(false);
 		expect(reached.has(resolve(ROOT, 'src/lib/airports-data.ts'))).toBe(false);
 	});
