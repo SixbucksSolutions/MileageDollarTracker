@@ -954,10 +954,12 @@ The app has a dark and a light scheme, dark by default (card #113, epic v1.02).
   inline style before it, `mdt-first-paint`, draws the html element's background in the scheme's
   page colour, dark with no attribute, and hides the body while the class is on, so the first
   frame is never the browser's white canvas, even before the app's stylesheet arrives. That style
-  carries no personal data and MUST be allowed by hash if a Content Security Policy is ever set. It keeps the ES2025 check's rules: plain ES5, no
+  carries no personal data and MUST be allowed by hash if a Content Security Policy is ever set,
+  and its two backgrounds MUST match `--mdt-page` in `src/lib/styles/global.css`, which
+  `src/app-scheme.spec.ts` checks. The script keeps the ES2025 check's rules: plain ES5, no
   personal data, and allowed by hash if a Content Security Policy is ever set. In a browser the
-  check refuses it does nothing, so the refusal shows, and with JavaScript off it never runs, so
-  nothing is hidden. The no-JavaScript notice is in `src/app.html` itself, because with server-side
+  check refuses, the script does nothing, so the refusal shows, and with JavaScript off it never
+  runs, so nothing is hidden. The no-JavaScript notice is in `src/app.html` itself, because with server-side
   rendering off no component is drawn without JavaScript.
 - **The page is stable**, and the class comes off, once the root layout and its first page, or the
   error page, have drawn with their data, and Inter has loaded (`revealWhenStable` in
@@ -976,8 +978,9 @@ in the document, and every frame before the reveal to draw the html element on t
 colour, `#ffffff`, or on the dark one, `#0b1424`, with no choice stored. With the status read held
 back so that an early reveal would have frames to show in, it requires the class to stay on in every
 frame until the footer's `Latest backup:` line has drawn, and the one call that takes it off to come
-after that line; with the years read held back, it requires a later navigation not to hide the page
-again. It also checks the error page, the 3-second fallback with every script blocked, measured in
+after that line; with the Inter file held back past the status read, it requires the class to stay
+on until Inter has loaded; and with the years read held back, it requires a later navigation not to
+hide the page again. It also checks the error page, the 3-second fallback with every script blocked, measured in
 the page, the toggle, a refused browser and a browser with JavaScript off, and requires every
 page's raw HTML, fetched with no JavaScript, to carry the no-JavaScript notice inside `<noscript>`.
 The colours inside the page are the global stylesheet's, and the contrast check covers them.

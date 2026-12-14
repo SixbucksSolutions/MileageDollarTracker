@@ -20,12 +20,17 @@
 //   That test holds back the inline script's 3-second fallback too, so that a slow dev server
 //   cannot pass the fallback off as the app's reveal, or blame the app for it. Another test checks
 //   the fallback on its own. The years read is held back the same way before a later navigation,
-//   so that a page hidden again until that load ends would have frames to show in.
+//   so that a page hidden again until that load ends would have frames to show in. Another test
+//   holds back the Inter file past the status read, so that a reveal that skips the font wait
+//   would have frames to show in.
 import { expect, test, type Page } from '@playwright/test';
 import { REVEAL_FALLBACK_MS } from '../src/lib/scheme.ts';
 
 /** How long the status read is held back, in milliseconds. */
 const STATUS_DELAY_MS = 800;
+
+/** How long the Inter file is held back, in milliseconds: well past the status read. */
+const FONT_DELAY_MS = STATUS_DELAY_MS + 1200;
 
 const FOOTER_LINE = /^Latest backup:/;
 
@@ -60,6 +65,8 @@ interface Moment {
 	background: string | null;
 	/** `performance.now()` at this moment. */
 	at: number;
+	/** True once an Inter font face has loaded. */
+	font: boolean;
 	body: boolean;
 	sheets: number;
 	footer: boolean;
@@ -108,6 +115,9 @@ function recorder({
 			loading: root === null ? false : root.classList.contains('mdt-loading'),
 			background: root === null ? null : getComputedStyle(root).backgroundColor,
 			at: performance.now(),
+			font: [...document.fonts].some(
+				(face) => face.family.replace(/["']/g, '') === 'Inter' && face.status === 'loaded'
+			),
 			body: document.body !== null,
 			sheets: document.styleSheets.length,
 			footer: footer !== null && (footer.textContent ?? '').includes('Latest backup:')
@@ -205,10 +215,10 @@ async function htmlState(page: Page) {
 	}));
 }
 
-/** Holds back every request that `pattern` matches by `STATUS_DELAY_MS`. */
-async function delay(page: Page, pattern: string): Promise<void> {
+/** Holds back every request that `pattern` matches by `ms`, `STATUS_DELAY_MS` unless given. */
+async function delay(page: Page, pattern: string, ms = STATUS_DELAY_MS): Promise<void> {
 	await page.route(pattern, async (route) => {
-		await new Promise((resolve) => setTimeout(resolve, STATUS_DELAY_MS));
+		await new Promise((resolve) => setTimeout(resolve, ms));
 		await route.continue();
 	});
 }
@@ -314,6 +324,36 @@ test('a stored light scheme draws light on the first frame, and the page shows o
 	expect(after.length).toBeGreaterThan(0);
 	expect(after.filter((frame) => frame.loading).length, 'A navigation hid the page again').toBe(0);
 	expect((await readRecord(page)).hides, 'The class was put on more than once').toHaveLength(1);
+});
+
+test('the page stays hidden until Inter has loaded, and shows once it has', async ({ page }) => {
+	await page.addInitScript(recorder, {
+		stored: null,
+		holdFallback: true,
+		fallbackMs: REVEAL_FALLBACK_MS
+	});
+	await delayStatus(page);
+	await delay(page, '**/*.woff2', FONT_DELAY_MS);
+	await page.goto('/pace');
+	await expect(page.getByText(FOOTER_LINE)).toBeVisible({ timeout: 10_000 });
+	const record = await readRecord(page);
+
+	// The footer drew well before the font arrived, so a reveal that skipped the font wait would
+	// have shown in these frames.
+	const fontOnly = record.frames.filter((frame) => frame.footer && !frame.font);
+	expect(
+		fontOnly.length,
+		'No frame waited on the font alone, so the test proved nothing'
+	).toBeGreaterThan(2);
+	expect(
+		record.frames
+			.slice(record.frames.findIndex((frame) => frame.loading))
+			.filter((frame) => !frame.font && !frame.loading).length,
+		'Frames showed the page before Inter had loaded'
+	).toBe(0);
+	expect(record.reveals).toHaveLength(1);
+	expect(record.reveals[0].font, 'The class came off before Inter had loaded').toBe(true);
+	expect(record.reveals[0].footer).toBe(true);
 });
 
 test('with no stored choice the page draws dark, and the error page shows once drawn', async ({

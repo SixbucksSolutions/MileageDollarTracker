@@ -3,6 +3,7 @@ import { createContext, runInContext } from 'node:vm';
 import { parse } from 'acorn';
 import { describe, expect, it } from 'vitest';
 import { LOADING_CLASS, REVEAL_FALLBACK_MS, SCHEME_ATTRIBUTE, SCHEME_KEY } from '#lib/scheme.ts';
+import { readPalette } from '#lib/styles/palette-support.ts';
 
 // The scheme script is the second inline script in src/app.html, after the ES2025 check. These
 // tests read both from there and run them, in order, in a fresh V8 context with a stand-in for the
@@ -202,6 +203,22 @@ describe('the first-paint style in src/app.html', () => {
 
 	it('carries no personal data and loads nothing', () => {
 		expect(style).not.toMatch(/@|https?:|url\(/);
+	});
+
+	it("draws each scheme on global.css's --mdt-page, so the first frame matches the app's", () => {
+		const hex = (value: string | undefined) => {
+			const digits = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(value?.trim() ?? '')?.[1];
+			if (digits === undefined) return `not a hex colour: ${String(value)}`;
+			const full = digits.length === 3 ? [...digits].map((d) => d + d).join('') : digits;
+			return `#${full.toLowerCase()}`;
+		};
+		const background = (selector: string) =>
+			new RegExp(`${selector}\\s*\\{[^}]*background:\\s*([^;]+);`).exec(style)?.[1];
+		const palette = readPalette();
+		expect(hex(palette.dark['--mdt-page'])).toMatch(/^#[0-9a-f]{6}$/);
+		expect(hex(palette.light['--mdt-page'])).toMatch(/^#[0-9a-f]{6}$/);
+		expect(hex(background('html'))).toBe(hex(palette.dark['--mdt-page']));
+		expect(hex(background("html\\[data-theme='light'\\]"))).toBe(hex(palette.light['--mdt-page']));
 	});
 });
 
