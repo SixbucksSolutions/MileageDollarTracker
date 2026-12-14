@@ -28,11 +28,14 @@ function html(
 }
 
 describe('the layout', () => {
-	it('tells a visitor without JavaScript that the app needs it', () => {
-		const body = html();
-		const notice = /<noscript>([\s\S]*?)<\/noscript>/.exec(body)?.[1] ?? '';
-		expect(notice).toContain('This app needs JavaScript. Turn it on and reload the page.');
-		expect(notice).toContain('role="alert"');
+	it('leaves the no-JavaScript notice to the shell, because it is drawn only with JavaScript', () => {
+		// With server-side rendering off the layout never reaches a browser without JavaScript, so the
+		// notice is in src/app.html, which src/app-scheme.spec.ts checks.
+		expect(html()).not.toContain('<noscript>');
+	});
+
+	it('offers the scheme toggle', () => {
+		expect(html()).toMatch(/<button[^>]*class="theme-toggle[^"]*"[^>]*>Switch to light<\/button>/);
 	});
 
 	it('shows no newer-version notice while SvelteKit has seen no newer version', () => {

@@ -36,9 +36,67 @@
 				);
 			}
 		</script>
+		<!--
+			Draws the chosen colour scheme before anything paints, and hides the page until it is stable
+			(card #113; src/lib/scheme.ts states the scheme, the stored choice and the loading rule). RFC
+			2119 keywords; the capitals are load-bearing. This script MUST stay after the ES2025 check and
+			before SvelteKit's head placeholder, so that it runs before any stylesheet or app script. It
+			MUST be plain ES5 syntax and MUST NOT carry personal data; it reads only the stored scheme. The
+			app sets no Content Security Policy; if it ever does, this script MUST be allowed by hash, not
+			by unsafe-inline. It MUST do nothing in a browser that the ES2025 check refused, so that the
+			refusal stays visible: the check's open plaintext element turns this script into text, and the
+			script also asks the check again. With JavaScript off it never runs, so nothing is hidden and
+			the no-JavaScript notice in the body shows. It arms the fallback that shows the page after 3
+			seconds whatever happens, so that a failed font, a hung read or an app script that never
+			loads cannot leave the page hidden. src/app-scheme.spec.ts reads this script from this file.
+		-->
+		<script>
+			(function () {
+				if (
+					typeof globalThis === 'undefined' ||
+					typeof mdtSupportsEcmaScript2025 !== 'function' ||
+					!mdtSupportsEcmaScript2025(globalThis)
+				) {
+					return;
+				}
+				var root = document.documentElement;
+				var scheme = 'dark';
+				try {
+					if (localStorage.getItem('mdt-theme') === 'light') {
+						scheme = 'light';
+					}
+				} catch (error) {
+					scheme = 'dark';
+				}
+				root.setAttribute('data-theme', scheme);
+				root.classList.add('mdt-loading');
+				setTimeout(function () {
+					root.classList.remove('mdt-loading');
+				}, 3000);
+			})();
+		</script>
 		%sveltekit.head%
 	</head>
 	<body data-sveltekit-preload-data="hover">
+		<!--
+			The no-JavaScript notice MUST be here in the shell, not in a component: with server-side
+			rendering off, no component is drawn without JavaScript. It uses the ES2025 refusal's styling.
+		-->
+		<noscript>
+			<p
+				role="alert"
+				style="
+					margin: 0;
+					padding: 0.75rem 1rem;
+					border: 2px solid #8b0000;
+					background: #fff0f0;
+					color: #5c0000;
+					font-weight: bold;
+				"
+			>
+				This app needs JavaScript. Turn it on and reload the page.
+			</p>
+		</noscript>
 		<div style="display: contents">%sveltekit.body%</div>
 	</body>
 </html>

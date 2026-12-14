@@ -937,6 +937,45 @@ it MUST NOT change, and every later API date MUST keep sending it. A tab opened 
 that added it still says "no longer exists" when a later deploy retires the date, which is accepted,
 and is why that deploy came first.
 
+### Schemes and the loading rule
+
+The app has a dark and a light scheme, dark by default (card #113, epic v1.02).
+
+- **The scheme** is the html element's `data-theme` attribute, `dark` or `light`. With no attribute
+  the page MUST draw dark.
+- **The choice** is kept in the browser's `localStorage` under `mdt-theme`, as `light` or `dark`.
+  Anything else, no value, or a `localStorage` that throws, as in some private windows, means dark.
+  It holds no personal data.
+- **The toggle**, `src/lib/components/ThemeToggle.svelte`, is one button labelled with the scheme it
+  switches to, `Switch to light` or `Switch to dark`. A click sets `data-theme` and `mdt-theme` at
+  once, with no reload. Its label carries its state, so it has no `aria-pressed`.
+- **Before anything paints**, the second inline script in `src/app.html`, after the ES2025 check,
+  reads `mdt-theme`, sets `data-theme` and adds the class `mdt-loading` to the html element, which
+  the global stylesheet uses to hide the body. It keeps the ES2025 check's rules: plain ES5, no
+  personal data, and allowed by hash if a Content Security Policy is ever set. In a browser the
+  check refuses it does nothing, so the refusal shows, and with JavaScript off it never runs, so
+  nothing is hidden. The no-JavaScript notice is in `src/app.html` itself, because with server-side
+  rendering off no component is drawn without JavaScript.
+- **The page is stable**, and the class comes off, once the root layout and its first page, or the
+  error page, have drawn with their data, and Inter has loaded (`revealWhenStable` in
+  `src/lib/scheme.ts`, called from the root layout's `onMount`). The inline script also removes the
+  class after 3 seconds whatever happens, so that a failed font, a hung read or an app script that
+  never loads cannot leave the page hidden. Nothing MAY add the class again, so a later navigation
+  never hides the page; SvelteKit keeps the old page until the new one's loads end.
+
+`src/app-scheme.spec.ts` runs the inline script for each stored value, a throwing `localStorage`
+and a refused browser, and `src/lib/scheme.spec.ts` and
+`src/lib/components/theme-toggle.spec.ts` test the reveal and the toggle. `e2e/schemes.e2e.ts`
+runs with the phone guard under `npm run e2e`, in WebKit against `npm run dev`. With a stored
+`light`, it requires `data-theme` and `mdt-loading` to be set before the body or any stylesheet is
+in the document and every frame to be light, and, with the status read held back so that an early
+reveal would have frames to show in, it requires the class to stay on in every frame until the
+footer's `Latest backup:` line has drawn, and the one call that takes it off to come after that
+line. It also checks the error page, the 3-second fallback with every script blocked, the toggle,
+a refused browser and a browser with JavaScript off. It checks the attribute and the class, which
+this part controls; the colours that each scheme draws are the global stylesheet's, and the
+contrast check covers them.
+
 ### Backups
 
 The Worker backs up the database once a day (card #75), so that a bad import or a mistaken delete
