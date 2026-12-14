@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { tick } from 'svelte';
 	import { resolve } from '$app/paths';
 	import { APP_NAME } from '#lib/app-name.ts';
 	import {
@@ -24,9 +25,11 @@
 		  #131). It reads only the answer's status and type and MUST NOT keep its body. An opaque
 		  redirect, which is an expired Access session, any other status and a network failure,
 		  offline included, MUST each say so on the page and MUST leave the choice as it was.
-		- After the download starts, the choice MUST go back to blank, which disables the button. The
-		  button is also disabled while the status read runs, so that a double click gives one
-		  download.
+		- After the download starts, the choice MUST go back to blank, which disables the button, and
+		  the focus goes to the select. A click while the status read runs is ignored, so that a
+		  double click gives one download; the button is not disabled for it, which would drop the
+		  focus.
+		- A repeated failure MUST be said again: its alert is a new element each time.
 	*/
 	const EXPORTS = [
 		{ path: resolve(exportPath()), label: 'Flights and PQP activity as JSON' },
@@ -48,6 +51,7 @@
 	let chosen = $state('');
 	let checking = $state(false);
 	let failure = $state('');
+	let select = $state<HTMLSelectElement>();
 
 	/**
 	 * Asks the API's status read whether a request would reach the Worker now, and returns the
@@ -71,15 +75,25 @@
 		return status === 200 ? null : MESSAGES.status(status);
 	}
 
+	/**
+	 * Shows a failure. The message is taken off and put back after a tick, so that the alert is a
+	 * new element and a screen reader says a repeated failure again.
+	 */
+	async function fail(message: string) {
+		failure = '';
+		await tick();
+		failure = message;
+	}
+
 	async function createExport() {
 		const path = chosen;
+		// A click while the status read runs is ignored, so that a double click gives one download.
 		if (checking || !EXPORTS.some((option) => option.path === path)) return;
-		failure = '';
 		checking = true;
 		try {
 			const message = await cannotStart();
 			if (message !== null) {
-				failure = message;
+				await fail(message);
 				return;
 			}
 			const link = document.createElement('a');
@@ -93,12 +107,16 @@
 				link.remove();
 			}
 		} catch {
-			failure = MESSAGES.click;
+			await fail(MESSAGES.click);
 			return;
 		} finally {
 			checking = false;
 		}
+		failure = '';
 		chosen = '';
+		// The reset disables the button, which would drop the focus to the page, so it goes to the
+		// select, where the next choice is made.
+		select?.focus();
 	}
 </script>
 
@@ -117,7 +135,7 @@
 	<div class="field">
 		<label for="export-type">Export type</label>
 		<div class="select">
-			<select id="export-type" bind:value={chosen}>
+			<select id="export-type" bind:value={chosen} bind:this={select}>
 				<option value=""></option>
 				{#each EXPORTS as option (option.path)}
 					<option value={option.path}>{option.label}</option>
@@ -132,14 +150,14 @@
 	<button
 		type="button"
 		class="primary"
-		disabled={chosen === '' || checking}
+		disabled={chosen === ''}
 		aria-describedby="export-hint"
 		onclick={createExport}
 	>
 		Create Export
 	</button>
 </div>
-<p id="export-hint" class="hint">Choose an export type first.</p>
+<p id="export-hint" class="hint">Create Export works once an export type is chosen.</p>
 
 {#if failure}
 	<p class="error" role="alert">{failure}</p>

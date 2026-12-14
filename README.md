@@ -530,13 +530,16 @@ clicks a temporary link to the chosen path that carries `download`, so the brows
 itself, the page never reads it and never leaves, and the choice then goes back to blank. A link's
 download cannot be watched from the page, so before the click the page makes the footer's status
 read, with `redirect: 'manual'` and `cache: 'no-store'`, reads only its status and type, and goes on
-only on a 200 (architect's ruling on #131). An opaque redirect, which is an expired Access session,
-any other status and a network failure, offline included, are each said on the page and keep the
-choice; the button stays disabled while the read runs, so a double click gives one download.
-`e2e/export.e2e.ts` checks this in WebKit on the seed, reading only each download's path and file
-name and deleting the file. The page is not prerendered, has no form action, so a
-`POST` to it is a 405, and does not load the airport table. An export holds personal data, so it
-MUST NOT be committed, as the Privacy section says.
+only on a 200 (architect's ruling on #131). The page detects four failures, and for each it says so
+in an alert and keeps the choice: the status read's redirect, which is an expired Access session;
+any other status of the status read; a network failure, offline included; and a click on the link
+that throws. A repeated failure puts a new alert in place of the old one, so that it is said again.
+The page does not detect an export that fails after the status read passed: the browser saves that
+answer as the file. A click while the status read runs is ignored, so that a double click gives one
+download, and after a download the focus goes to the select. `e2e/export.e2e.ts` checks this in
+WebKit on the seed, reading only each download's path and file name and deleting the file. The page
+is not prerendered, has no form action, so a `POST` to it is a 405, and does not load the airport
+table. An export holds personal data, so it MUST NOT be committed, as the Privacy section says.
 
 An unattended script fetches the export with the export's Access service token (card #79), which
 Terry creates and keeps: it sends the token's Client ID and Client Secret in the

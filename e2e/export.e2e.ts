@@ -15,7 +15,9 @@
 //   back to blank. Before the download the page makes the status read: a download that cannot
 //   start, because that read is redirected to another origin (an expired sign-in), answers 500, is
 //   aborted or finds the browser offline, MUST say so, MUST leave the choice as it was and MUST
-//   start no download. A double click MUST start one download.
+//   start no download, and a second such failure MUST put a new alert in place of the first, so
+//   that a screen reader says it again. A double click MUST start one download. After a download,
+//   the focus MUST be on the select, not lost to the page.
 // - The controls MUST each be at least 44 CSS pixels high, side by side on a wide window and the
 //   button under the select on the phone, and the page MUST NOT scroll sideways at 320, 402 or
 //   1280 pixels.
@@ -25,6 +27,9 @@ import type { AddressInfo } from 'node:net';
 import { EXPORT_PATHS, statusPath } from '../src/lib/api.ts';
 
 const FOOTER_LINE = /^Latest backup:/;
+
+/** The hint that describes the button, which is true whether or not a type is chosen. */
+const HINT = 'Create Export works once an export type is chosen.';
 
 /** The API's status read, which the page makes before each download. */
 const STATUS = `**${statusPath()}`;
@@ -101,11 +106,12 @@ test('the button is disabled until a type is chosen, and each type downloads its
 	const button = page.getByRole('button', { name: 'Create Export' });
 	await expect(select).toHaveValue('');
 	await expect(button).toBeDisabled();
-	await expect(button).toHaveAccessibleDescription('Choose an export type first.');
+	await expect(button).toHaveAccessibleDescription(HINT);
 
 	for (const choice of EXPORTS) {
 		await select.selectOption({ label: choice.label });
 		await expect(button, choice.label).toBeEnabled();
+		await expect(button, choice.label).toHaveAccessibleDescription(HINT);
 		const [download] = await Promise.all([page.waitForEvent('download'), button.click()]);
 		const seen = await discard(download);
 		expect(seen.path, choice.label).toBe(choice.path);
@@ -114,6 +120,8 @@ test('the button is disabled until a type is chosen, and each type downloads its
 		expect(new URL(page.url()).pathname).toBe('/export');
 		await expect(select, choice.label).toHaveValue('');
 		await expect(button, choice.label).toBeDisabled();
+		// The button that had the focus is disabled, so the focus is on the select, not the page.
+		await expect(select, choice.label).toBeFocused();
 		await expect(page.getByRole('alert')).toHaveCount(0);
 	}
 	const clicked = await page.evaluate(
@@ -198,7 +206,13 @@ for (const failure of FAILURES) {
 		await failure.arrange(page, context);
 		try {
 			await button.click();
-			await expect(page.getByRole('alert')).toHaveText(failure.message);
+			const alert = page.getByRole('alert');
+			await expect(alert).toHaveText(failure.message);
+			// A second failure puts a new alert in place of the first, so that it is said again.
+			const first = await alert.elementHandle();
+			await button.click();
+			await expect.poll(() => first?.evaluate((element) => element.isConnected)).toBe(false);
+			await expect(alert).toHaveText(failure.message);
 		} finally {
 			await context.setOffline(false);
 			await page.unroute(STATUS);

@@ -64,7 +64,9 @@ describe('the export page', () => {
 		expect(found?.attributes).toMatch(/\sdisabled(?:=""|\s|$)/);
 		const hint = /\baria-describedby="([^"]+)"/.exec(found?.attributes ?? '')?.[1];
 		expect(hint).toBeTruthy();
-		expect(body).toMatch(new RegExp(`<p id="${hint}"[^>]*>Choose an export type first\\.</p>`));
+		expect(body).toMatch(
+			new RegExp(`<p id="${hint}"[^>]*>Create Export works once an export type is chosen\\.</p>`)
+		);
 	});
 
 	it('says how the page works in its first paragraph', () => {
