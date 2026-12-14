@@ -15,15 +15,18 @@
 //   that does not move with the date, so that a database the seed missed fails instead of passing.
 //   The seed year is the activity year that contains today in UTC if it has thresholds, and
 //   otherwise the earliest later one (`scripts/seed-year.js`). The seed script writes the year it used to
-//   `.cloudflare/e2e-seed-year.txt` and this file reads it, rather than work it out again, so a
+//   `.cloudflare/e2e-seed-year.txt` and this file reads it, by `seededYear` of
+//   scripts/page-paths.js, rather than work it out again, so a
 //   job that crosses midnight UTC on December 31 does not seed one year and test the next. The
 //   date makes the guard fail only when no year from today on has thresholds. The seed's latest
 //   flight is December 31, which pins the pace's date there on every day of the year. `/pace`
 //   says `As of your latest flight, December 31:`, or `As of today, December 31:` on that day
 //   itself, and an unseeded paced year says the latter that day too, so `/pace` also requires that
 //   the section does not say `No PQP yet this year.`, which an unseeded year always says and the
-//   seeded one never does. `/years` says `10,700.6` for the PQP in all. The thresholds alone give
-//   the sections of the other years, and the seed year's section too, so a heading proves nothing.
+//   seeded one never does. `/years` shows one year at a time, the year of today first (card
+//   #128), so the test opens it at the seed year, `/years?year=<seed year>`, by `seededAddress` of
+//   scripts/page-paths.js, and does not depend on today's date. There it says `10,700.6` for the
+//   PQP in all. The thresholds alone give the seed year's section, so a heading proves nothing.
 //   Each test also waits for the footer's `Latest backup:` line before it measures, because the
 //   footer arrives by its own read, the status read, and not with the page's data, and then for
 //   the page to be settled, shown and done fading in (`pageIsSettled` in src/lib/scheme.ts, card
@@ -39,7 +42,7 @@
 //   On a slow runner that first build outlasted the 5-second wait of a test's first check, which
 //   then failed with "element(s) not found" (card #117). The tests themselves keep the 5 seconds.
 import { expect, test, type Page } from '@playwright/test';
-import { readFileSync } from 'node:fs';
+import { seededAddress, seededYear } from '../scripts/page-paths.js';
 import { pageIsSettled, SCHEME_KEY, SETTLED_NAMES, type Scheme } from '../src/lib/scheme.ts';
 
 interface Overflow {
@@ -86,26 +89,6 @@ async function expectSeeded(page: Page, year: number, figure: string | RegExp): 
 		`The ${year} section lacks ${String(figure)}, so the seed is not in the database that the app ` +
 			'reads, or e2e/seed.sql and this figure disagree'
 	).toContainText(figure);
-}
-
-/** The year the seed script seeded, from the file it wrote, so that this run does not work it out again. */
-function seededYear(): number {
-	const file = new URL('../.cloudflare/e2e-seed-year.txt', import.meta.url);
-	let text: string;
-	try {
-		text = readFileSync(file, 'utf8').trim();
-	} catch {
-		throw new Error(
-			'The seed year file .cloudflare/e2e-seed-year.txt is missing: run npm run db:migrate:local and npm run e2e:seed first.'
-		);
-	}
-	const value = Number(text);
-	if (!Number.isInteger(value)) {
-		throw new Error(
-			`The seed year file holds ${JSON.stringify(text)}, not a year: run npm run e2e:seed.`
-		);
-	}
-	return value;
 }
 
 const year = seededYear();
@@ -175,7 +158,8 @@ for (const scheme of SCHEMES) {
 				},
 				[SCHEME_KEY, scheme] as const
 			);
-			const response = await page.goto(path);
+			// `/years` opens at the seeded year, which it need not show first (card #128).
+			const response = await page.goto(seededAddress(path, () => year));
 			expect(response?.status(), `${path} did not answer 200`).toBe(200);
 			await expect(
 				page.locator('html'),

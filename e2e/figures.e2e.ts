@@ -139,21 +139,44 @@ interface Column {
 }
 
 /**
- * Measures column `column` (from 1) of `rows`, a table's body rows. A cell's text is
- * measured in place, by moving its text node into a span for the measurement and back again. The
- * digits are measured as `hyphenIn` measures a hyphen, in spans appended to the first cell.
+ * Measures a column of `rows`, a table's body rows: `column` is its header's text, or its position
+ * (from 1) in a table whose cells span no rows. A column named by its header is found by where it is
+ * drawn: in each row, the cell whose left edge is the header's, so that a cell that spans rows, such
+ * as /flights's Year, does not shift it (card #126). A cell's text is measured in place, by moving
+ * its first text node that holds a digit into a span for the measurement and back again. The digits
+ * are measured as `hyphenIn` measures a hyphen, in spans appended to the first cell.
  */
-async function measureColumn(rows: Locator, column: number): Promise<Column> {
+async function measureColumn(rows: Locator, column: number | string): Promise<Column> {
 	return rows.evaluateAll((rows, column) => {
-		const cells = rows.map((row) => row.children[column - 1] as HTMLElement);
+		const header =
+			typeof column === 'string'
+				? [...(rows[0].closest('table')?.querySelectorAll('thead th') ?? [])].find(
+						(th) => th.textContent?.trim() === column
+					)
+				: undefined;
+		if (typeof column === 'string' && header === undefined) throw new Error(`No ${column} column`);
+		const left = header?.getBoundingClientRect().left;
+		const cells = rows.map((row) => {
+			const cell =
+				left === undefined
+					? row.children[(column as number) - 1]
+					: [...row.children].find(
+							(child) => Math.abs(child.getBoundingClientRect().left - left) < 0.5
+						);
+			if (cell === undefined) throw new Error(`A row has no cell under ${column}`);
+			return cell as HTMLElement;
+		});
 		const widths = cells.map((cell) => {
-			const text = [...cell.childNodes].find((node) => node.nodeType === Node.TEXT_NODE);
-			if (text === undefined) return 0;
+			const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+			let text = walker.nextNode();
+			while (text !== null && !/\d/.test(text.textContent ?? '')) text = walker.nextNode();
+			if (text === null) return 0;
+			const host = text.parentNode as Node;
 			const span = document.createElement('span');
-			cell.replaceChild(span, text);
+			host.replaceChild(span, text);
 			span.appendChild(text);
 			const width = span.getBoundingClientRect().width;
-			cell.replaceChild(text, span);
+			host.replaceChild(text, span);
 			return width;
 		});
 		const probe = (digit: string, variant: string) => {
@@ -176,7 +199,7 @@ async function measureColumn(rows: Locator, column: number): Promise<Column> {
 }
 
 /**
- * Requires column `column` of `rows`, a table's body rows, to line up its digits, and prints them: every
+ * Requires column `column` of `rows`, a table's body rows, found as `measureColumn` finds it, to line up its digits, and prints them: every
  * digit the same width, so that numbers of the same length, which share their format, are drawn at
  * the same width and so line up character by character. With `pairs`, the column MUST hold two
  * numbers of the same length, so that the comparison is not empty.
@@ -184,7 +207,7 @@ async function measureColumn(rows: Locator, column: number): Promise<Column> {
 async function expectAlignedDigits(
 	rows: Locator,
 	what: string,
-	column: number,
+	column: number | string,
 	pairs: boolean
 ): Promise<void> {
 	await expect(rows.first(), `${what} has no rows`).toBeVisible({ timeout: FIRST_VISIT_MS });
@@ -266,12 +289,22 @@ test('a table’s date cell draws Inter’s normal hyphen', async ({ page }) => 
 test('a number column’s digits still line up', async ({ page }) => {
 	await open(page, '/flights');
 	const flights = page.locator('tbody tr');
-	await expectAlignedDigits(flights, 'The /flights Price column', 7, true);
-	await expectAlignedDigits(flights, 'The /flights PQP column', 8, true);
-	// A flight number is a label, which a reader does not compare down the column.
-	const flightNumbers = await flights.evaluateAll((rows) =>
-		rows.map((row) => getComputedStyle(row.children[3]).fontVariantNumeric)
-	);
+	await expectAlignedDigits(flights, 'The /flights Price column', 'Price', true);
+	await expectAlignedDigits(flights, 'The /flights PQP column', 'PQP', true);
+	// A flight number is a label, which a reader does not compare down the column. Its cells are
+	// found under the Flight header in every row, the rows after a year's first included.
+	const flightNumbers = await flights.evaluateAll((rows) => {
+		const header = [...document.querySelectorAll('thead th')].find(
+			(th) => th.textContent?.trim() === 'Flight'
+		)!;
+		const left = header.getBoundingClientRect().left;
+		return rows.map((row) => {
+			const cell = [...row.children].find(
+				(child) => Math.abs(child.getBoundingClientRect().left - left) < 0.5
+			);
+			return cell === undefined ? 'missing' : getComputedStyle(cell).fontVariantNumeric;
+		});
+	});
 	expect(new Set(flightNumbers), 'The /flights Flight column is in tabular figures').toEqual(
 		new Set(['normal'])
 	);

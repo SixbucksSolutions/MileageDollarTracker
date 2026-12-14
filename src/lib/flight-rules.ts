@@ -78,9 +78,9 @@ export const MESSAGES = {
 	pqpEmpty: 'Enter the PQP earned, as a whole number. Use 0 if none.',
 	pqp: 'Enter PQP as a whole number of zero or more, such as 1250.',
 	pqpTooLarge: 'The PQP is too large.',
-	flownMiles: 'Enter flown miles as a whole number above zero, or leave it empty.',
-	flownMilesZero: 'Enter flown miles above zero, or leave it empty.',
-	flownMilesTooLarge: 'The flown miles are too large.'
+	flownMiles: 'Enter miles flown as a whole number above zero, or leave it empty.',
+	flownMilesZero: 'Enter miles flown above zero, or leave it empty.',
+	flownMilesTooLarge: 'The miles flown are too large.'
 } as const;
 
 /** The outcome of one rule: the accepted value, or the message for a refusal. */

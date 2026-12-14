@@ -49,7 +49,7 @@ holds the detail, which is checked against United's own page before it is entere
 | Price paid | The base airfare, without taxes or fees: the fare share that earns PQP. A ticket with several flights has its airfare split across them in proportion to the PQP United posted for each, with any leftover cent on the last flight, so that the parts add up to the ticket's airfare (Terry, 2026-12-10). Optional; only the flight ratios after v1.0 use it |
 | PQP earned | As posted to the MileagePlus account |
 | PQF | Whether it counted as a Premier qualifying flight; from 2027 activity on, United no longer counts PQF |
-| Flown miles | Distance flown, for the dollars-per-mile comparison. Optional and typed by hand until after v1.0, when it is worked out from the airport table |
+| Miles flown | Distance flown, for the dollars-per-mile comparison. Optional and typed by hand until after v1.0, when it is worked out from the airport table |
 
 ## Privacy
 
@@ -216,7 +216,7 @@ line and reason, such as another airline, an airport not in the table or anythin
 refuse; and non-flight activity that earns PQP, which is shown and not saved. A flight of a United
 Express operating carrier in `src/lib/united-express.ts` (`OO`, `YV`, `YX`, `C5`, `G7` and `ZW`,
 extended by PR) is read as `UA` with its flight number as written, and the preview says so. One Save
-sends every new flight to the bulk import, with cabin, fare class, price and flown miles left blank,
+sends every new flight to the bulk import, with cabin, fare class, price and miles flown left blank,
 then opens `/flights`. A 400 or 409 saves nothing and names the rows by line. Importing the same
 file again saves nothing, because every flight shows as a duplicate. The logic is in
 `src/lib/import-preview.ts` and `src/lib/import-client.ts`, which send the write through the shared
@@ -281,7 +281,7 @@ between the new and the duplicate flights. The rule, which `src/lib/import-previ
 - Save is offered when anything is new or changed. It sends each changed flight as an update of its
   saved flight, with the saved values the preview saw, beside the new flights and activity, and the
   server saves all of them in the one all-or-nothing D1 batch. An update changes only the flight's
-  PQP, its PQF and its `updated_at`, so a cabin, fare class, price or flown miles entered by hand
+  PQP, its PQF and its `updated_at`, so a cabin, fare class, price or miles flown entered by hand
   stay.
 - Importing the same file again saves nothing, because the corrected flights now match. A flight
   whose PQP or PQF was changed, or that was deleted, after the preview makes Save fail with a 409
@@ -350,25 +350,44 @@ by December 31, and `shortfall` is null when it is. A page SHOULD show these as 
 recompute them; the exact shares, where one is wanted, are `pqp` over `threshold` and `dayOfYear`
 over `daysInYear`.
 
-The years page (card #57) is `/years`, linked as Years in the main navigation, and lists each year
-newest first under a heading such as `2027 Status (2026 Activity)`. It is drawn in the browser
-from `GET /api/2026-12-14/years`: its universal load, `src/routes/years/+page.ts`, reads the list
+The years page (card #57) is `/years`, linked as Years in the main navigation, and shows one year
+at a time under a heading such as `2027 Status (2026 Activity)`, chosen by a select labelled `Year`
+(card #128). It is drawn in the browser from `GET /api/2026-12-14/years`: its universal load,
+`src/routes/years/+page.ts`, reads the list
 through `readJson` and turns each year back into a `YearReport` with `parseYearReports` in
 `src/lib/years-reads.ts`, which converts every PQP from the API's number of PQP back to exact tenths
 with `Math.round(pqp * 10)`, so the page shows what it showed when it was drawn on the Worker. The
 day it counts as today is each year's `asOf`, never the browser's clock. The page is not prerendered, exports no `actions` and so answers a `POST` with 405, which
-`scripts/check-pages-405.js` checks. Each year shows its PQP from flights, from activity and in all,
-its PQF only where a tier has a combined path, and its United-operated flights. Under them, each of
-Silver and Gold has a verdict, `met by PQP alone`, `met by PQP and PQF` or `not met`, and a line for
-each threshold with its margin: `PQP alone: 6,000 needed, 1,234.5 over`, `short by 800` or
-`exactly met`; the combined path's PQP and PQF; and the United-operated flights. A year with no
-entry in the thresholds file shows its totals and says that it has no thresholds and no standing.
+`scripts/check-pages-405.js` checks. The select's options are the years' headings, newest first,
+and it shows even when there is one year. The year shown first is the year of today's date, the
+reports' `asOf`, when the page has it, and otherwise the newest. A choice shows that year at once
+from the years already loaded and keeps it in the address as `?year=2026`, so that a reload, a link
+and a return by the back button keep it; a `?year=` the page lacks shows the year it would show
+first, with no error. The address is written with SvelteKit's shallow `replaceState`, which runs no
+load, so the API is not read again, runs no navigation hook, so the new-version notice cannot turn
+a choice into a full page load, keeps the focus on the select, and adds no history entry, so the
+back button leaves the page. A polite live region then says the new year's heading for a screen
+reader. `e2e/years-select.e2e.ts` checks all of this in WebKit with the phone guard, counting the
+API reads. Each year shows its PQP from flights, from activity and in all, its PQF only where a tier
+has a combined path, and its United-operated flights. Under them, each of Silver and Gold has a
+verdict, `met by PQP alone`, `met by PQP and PQF` or `not met`, and a line for each path with what
+the year has on it, the threshold, and the difference with its share of the threshold:
+`PQP alone: 9,100 earned / 9,000 needed (delta: +100, +1.1%)`, and for the combined path both
+parts, `PQP with PQF: 9,100 earned / 8,000 PQP needed (delta: +1,100, +13.8%); 16 earned / 18 PQF
+needed (delta: −2, −11.1%)` (Terry, 2026-12-14). A negative value carries the minus sign U+2212,
+and zero reads `0` and `0.0%` with no sign. The share has one decimal place, rounded half away from
+zero, and its sign is the difference's, so a share that rounds to zero reads `+0.0%` or `−0.0%`.
+After the tiers, the United-operated flights are the pace page's row of checks, below, from
+`reportFlightRows` in `src/lib/pace-display.ts`, the same rows that `/pace` draws for a year with a
+pace: one check for each flight the minimum asks for, every check met once the minimum is, and
+nothing said of any flights past it. A year with no entry in the thresholds file shows its totals
+and says that it has no thresholds and no standing.
 PQP has thousands separators and a decimal place only when it has one. The headline counts booked
 flights, as Terry counts them; a year with a booked flight says how much of its PQP and PQF and how
 many of its United-operated flights are booked, and gives the standing without them as one
 more heading, `Without booked flights: 812.5 PQP`, with a line for each tier, such as
 `Silver: not met (PQP alone short by 187.5)`. The page
-says which day it counted as today, in UTC, once at the top. It is plain definition lists with no
+says which day it counted as today, in UTC, once at the top, above the select. It is plain definition lists with no
 table, so that it does not scroll sideways on a phone, and it does not load the airport table, which
 `src/lib/airport-table-loading.spec.ts` checks. The wording is in `src/lib/years-display.ts`.
 
@@ -525,8 +544,23 @@ and `false`, and numbers as the JSON gives them. A field is not changed to guard
 against a formula, because that would change the data on a round trip. Each answers
 `Content-Disposition: attachment` with a file name dated in UTC, such as
 `mileage-dollar-tracker-flights-2099-01-01.csv`, and `Cache-Control: no-store`. The three paths are
-`EXPORT_PATHS` in `src/lib/api.ts`. The page `/export`, last in the main navigation, links to each;
-it is not prerendered, has no form action, so a `POST` to it is a 405, and does not load the airport
+`EXPORT_PATHS` in `src/lib/api.ts`. The page `/export`, last in the main navigation, offers the
+three in a select labelled `Export type`, whose first option is blank, beside a `Create Export`
+button that is disabled while the blank option is chosen (card #131, from Terry's demo). The button
+clicks a temporary link to the chosen path that carries `download`, so the browser fetches the file
+itself, the page never reads it and never leaves, and the choice then goes back to blank. A link's
+download cannot be watched from the page, so before the click the page makes the footer's status
+read, with `redirect: 'manual'` and `cache: 'no-store'`, reads only its status and type, and goes on
+only on a 200 (architect's ruling on #131). The page detects four failures, and for each it says so
+in an alert and keeps the choice: the status read's redirect, which is an expired Access session;
+any other status of the status read; a network failure, offline included; and a click on the link
+that throws. A repeated failure puts a new alert in place of the old one, so that it is said again.
+The page does not detect an export that fails after the status read passed: the browser saves that
+answer as the file. While the status read runs the select is disabled, so that the choice shown is
+the one that downloads, and a click on the button is ignored, so that a double click gives one
+download; and after a download the focus goes to the select. `e2e/export.e2e.ts` checks this in
+WebKit on the seed, reading only each download's path and file name and deleting the file. The page
+is not prerendered, has no form action, so a `POST` to it is a 405, and does not load the airport
 table. An export holds personal data, so it MUST NOT be committed, as the Privacy section says.
 
 An unattended script fetches the export with the export's Access service token (card #79), which
@@ -737,7 +771,8 @@ has them, and the seed script and the test both use it. The latest seeded flight
 date. The seed script writes the year it used to `.cloudflare/e2e-seed-year.txt`, and the test reads
 that file instead of working the year out again, so a run that crosses midnight UTC on December 31
 tests the year it seeded. The test requires that year's section on each page. On `/years` it also
-requires `10,700.6`, a figure only the seed produces. On `/pace` it requires the date line `As of
+requires `10,700.6`, a figure only the seed produces, and it opens `/years` at the seed's year,
+`/years?year=<seed year>`, because the page shows today's year first. On `/pace` it requires the date line `As of
 your latest flight, December 31:` (or `As of today, December 31:` on that day, which an unseeded
 year says too) and that the section does not say `No PQP yet this year.`, which an unseeded paced
 year always says and the seeded one never does, so a database the seed did not reach fails. It does not count an overflow

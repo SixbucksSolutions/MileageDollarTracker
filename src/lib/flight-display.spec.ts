@@ -1,13 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import {
 	cabinLabel,
+	departureYear,
 	describeFlight,
 	flightToFormValues,
 	formatCount,
 	formatFareClass,
 	formatFlightNumber,
 	formatFlownMiles,
-	formatPrice
+	formatPrice,
+	groupByYear,
+	splitPrice
 } from './flight-display.ts';
 import { parseFlightForm, type FlightFormValue } from './flight-form.ts';
 
@@ -31,6 +34,59 @@ describe('formatPrice', () => {
 
 	it('does not lose precision on a large amount', () => {
 		expect(formatPrice(Number.MAX_SAFE_INTEGER, 'USD')).toBe('$90,071,992,547,409.91');
+	});
+});
+
+describe('splitPrice', () => {
+	it('splits a price into the mark before, the figures and the mark after, which join unchanged', () => {
+		const cases: [number | null, string, [string, string, string]][] = [
+			[12345, 'USD', ['$', '123.45', '']],
+			[123456705, 'USD', ['$', '1,234,567.05', '']],
+			[0, 'USD', ['$', '0.00', '']],
+			[123450, 'EUR', ['', '1,234.50', ' EUR']],
+			[null, 'USD', ['', '', '']]
+		];
+		for (const [cents, currency, parts] of cases) {
+			const text = formatPrice(cents, currency);
+			const split = splitPrice(text);
+			expect([split.before, split.figures, split.after]).toEqual(parts);
+			expect(split.before + split.figures + split.after).toBe(text);
+		}
+	});
+
+	it('keeps a text with no figures whole, as the figures', () => {
+		expect(splitPrice('—')).toEqual({ before: '', figures: '—', after: '' });
+	});
+});
+
+describe('departureYear and groupByYear', () => {
+	// Fictional dates far in the future.
+	const at = (departureDate: string, id: string) => ({ departureDate, id });
+
+	it('takes the calendar year of the date', () => {
+		expect(departureYear('2199-12-31')).toBe('2199');
+		expect(departureYear('2198-01-01')).toBe('2198');
+	});
+
+	it('groups consecutive flights of one year, keeping their order', () => {
+		const flights = [
+			at('2199-12-31', 'a'),
+			at('2199-01-01', 'b'),
+			at('2198-12-31', 'c'),
+			at('2197-06-01', 'd')
+		];
+		expect(groupByYear(flights)).toEqual([
+			{ year: '2199', flights: [flights[0], flights[1]] },
+			{ year: '2198', flights: [flights[2]] },
+			{ year: '2197', flights: [flights[3]] }
+		]);
+		expect(groupByYear([])).toEqual([]);
+	});
+
+	it('never reorders: a year that comes back starts a second group', () => {
+		const flights = [at('2199-01-01', 'a'), at('2198-01-01', 'b'), at('2199-02-01', 'c')];
+		expect(groupByYear(flights).map((group) => group.year)).toEqual(['2199', '2198', '2199']);
+		expect(groupByYear(flights).flatMap((group) => group.flights)).toEqual(flights);
 	});
 });
 
