@@ -95,6 +95,11 @@ either.
 - **Every open card MUST either sit under an existing epic or be an epic itself** (Terry, 2026-12-14:
   "all cards should either be included in an existing version epic or become a new one"). A card
   made into an epic becomes the epic card, with an epic's title; no second card is made for it.
+- **Each version's epic card MUST be blocked by the epic card of the version before it**, with a
+  `blocks` relationship, because the board orders a lane by its dependency graph (Terry, 2026-12-14:
+  "make it so each version is blocked by its preceding version"). An agent that adds, removes or
+  renumbers an epic MUST mend the chain in the same piece of work. On 2026-12-14 the chain was #83,
+  #40, #108, #84, #85, #86, #87 and #88, v1.1 to v1.8.
 - **On the agentspace host, agents SHOULD use the `localswim` CLI** for the board, after loading its
   credentials with `set -a; . ~/.config/localswim/bot.env; set +a`. That file MUST NOT be committed.
 - **An epic's card MUST move to In Progress when its first story starts, and to Ready For Review
