@@ -128,17 +128,13 @@
 		The layout's look (E1.02-T02-S05). RFC 2119 keywords; the capitals are load-bearing.
 
 		- A colour MUST come from a --mdt-* variable.
-		- The navigation, its links and the main element MUST be styled through :global inside a class
-		  of this layout, never by a scoped selector of their own, because a scoped selector gives the
-		  element a generated class, and src/routes/layout-render.spec.ts pins their markup exactly.
+		- The navigation and its links MUST be styled through :global inside the header's class, and
+		  the main element through :global, never by a scoped selector of their own, because a scoped
+		  selector gives the element a generated class, and src/routes/layout-render.spec.ts pins
+		  their markup exactly.
 		- Everything on the navy header MUST use --mdt-on-navy, and its focus ring MUST use
 		  --mdt-focus-on-navy, because the default ring is too faint on navy in the light scheme.
 	*/
-
-	/* The header bar runs to the window's edges. */
-	:global(body) {
-		margin: 0;
-	}
 
 	.site {
 		padding: var(--mdt-space-3) 1.25rem 0;
@@ -189,23 +185,35 @@
 	.site :global(nav) {
 		display: flex;
 		flex-wrap: wrap;
-		gap: 0 var(--mdt-space-5);
-		margin-top: var(--mdt-space-2);
+		gap: 0 var(--mdt-space-4);
+		margin: var(--mdt-space-2) calc(-1 * var(--mdt-space-1)) 0;
 	}
 
 	/*
 		A link's bottom border is 4px and its margin pulls it down over the header's own border, so
-		the current page's underline sits on the yellow rule. The current page is marked by that
+		the current page's underline covers the yellow rule. The current page is marked by that
 		underline and by the bold weight, not by colour.
 	*/
 	.site :global(nav a),
 	.site :global(nav a:visited) {
 		margin-bottom: -4px;
-		padding: var(--mdt-space-3) 0;
+		padding: var(--mdt-space-3) var(--mdt-space-1);
 		border-bottom: 4px solid transparent;
 		color: var(--mdt-on-navy);
 		font-weight: 600;
 		text-decoration: none;
+	}
+
+	/*
+		A focused link keeps its box above the yellow rule, with the same height, so that the ring
+		falls on navy on all four sides and stays 3:1 against it, where the yellow rule would be
+		1.6:1 against a white ring. The ring is drawn inside the box, and the link's padding keeps it
+		off the text.
+	*/
+	.site :global(nav a:focus-visible) {
+		margin-bottom: 0;
+		padding-bottom: calc(var(--mdt-space-3) - 4px);
+		outline-offset: -3px;
 	}
 
 	.site :global(nav a:hover) {
