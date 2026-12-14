@@ -33,7 +33,7 @@ RFC 2119 keywords; the capitals are load-bearing.
   title had become "MDT v1.1 T03 dev lead (EC2)" during T03; it did not rename itself, Terry did not
   say whether he had, and the cause is not known.
 - **The open epics are v1.2 to v1.6, cards #84 to #88**: v1.2 Pace insight (#84, with #40), v1.3
-  Confidence and what-ifs (#85), v1.4 Flight costs (#86), v1.5 Phone layout and visual design (#87)
+  Confidence and what-ifs (#85), v1.4 Flight costs (#86), v1.5 Phone layout and visual design (#87, with #108, the pace graph)
   and v1.6 Upkeep in 2027 (#88, with #81). None has its stories laid out.
 - **One looks item has no card:** the app serves no `favicon.ico`, so a browser's console shows a
   404 for it (Terry's demo, 2026-12-14). It is visual design, so it waits for v1.5 (#87), and the
@@ -45,19 +45,17 @@ RFC 2119 keywords; the capitals are load-bearing.
 
 ## Starting v1.2
 
-Card #84, card #40 and the README's v1.2 row are the plan: the burndown rate and the pace graph,
-the recovery estimate and the recovery by cabin. The demo is Terry seeing his burndown rate and the
-graph on his phone, and on a computer what it would take to get back on target, in trips by cabin.
+Card #84, card #40 and the README's v1.2 row are the plan: the burndown rate, the recovery estimate
+and the recovery by cabin. The demo is Terry seeing his burndown rate on his phone, and on a
+computer what it would take to get back on target, in trips by cabin. The pace graph is not in
+v1.2: Terry split it from #40 into v1.5 (#87) as #108 on 2026-12-14, because on a phone it replaces
+the table, which is v1.5's phone layout.
 Its stories MUST NOT be laid out until Terry says so. These are the questions the first turn SHOULD
 settle with him, one at a time:
 
 - **What the burndown rate measures.** Card #40 has 1.0 as the ideal straight line that reaches the
   target on December 31. Which target (each tier, or the next one not met), whether booked flights
   count, and what a year shows once its target is met are his to say.
-- **How the graph is drawn.** Hand-drawn SVG in Svelte or a chart library, which would be a new
-  dependency. The graph is function, not looks (AGENTS.md, The board), but its typefaces and
-  colours wait for v1.5. On a phone it replaces the table; a computer shows the table, the rate and
-  the graph.
 - **What "his own history" means** for the recovery estimate and the recovery by cabin: which
   years or which window, and what a cabin with no past flights shows. The cabins are economy,
   Premium Plus, First and Polaris (card #84); the saved flights' cabin field MAY be empty.
