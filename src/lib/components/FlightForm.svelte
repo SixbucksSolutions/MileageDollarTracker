@@ -432,6 +432,11 @@
 		padding: calc(var(--mdt-space-2) - 1px) calc(var(--mdt-space-3) - 1px);
 	}
 
+	/* The select keeps the room for its arrow when it is invalid: this outranks the padding above. */
+	select[aria-invalid='true'] {
+		padding-inline-end: calc(2.5rem - 1px);
+	}
+
 	/*
 		In desktop Safari an empty date field shows a placeholder date in an engine colour of about
 		2:1. Each part of the field is drawn from the variables instead, through

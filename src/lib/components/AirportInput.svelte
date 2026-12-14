@@ -326,8 +326,11 @@
 
 	/*
 		Each suggestion is at least 44 pixels tall, a size a fingertip hits. The bar at its start is
-		clear, so that the highlighted suggestion has one in the text colour: the highlight is then
-		shown by more than its fill.
+		clear, and the highlighted suggestion's is in the text colour, so that the highlight is shown
+		by more than its fill. That colour is at least 3:1 against the list in both schemes, and
+		against the highlight's fill in the dark one. In the light scheme no colour is 3:1 against
+		both, because the list is white and the fill is dark blue, so there the fill itself is the
+		cue, at 8.4:1 against the list.
 	*/
 	li {
 		min-height: 2.75rem;
@@ -343,7 +346,7 @@
 
 	li.highlight {
 		background: var(--mdt-option-highlight);
-		border-inline-start-color: var(--mdt-on-option-highlight);
+		border-inline-start-color: var(--mdt-ink);
 		color: var(--mdt-on-option-highlight);
 		font-weight: 600;
 	}
