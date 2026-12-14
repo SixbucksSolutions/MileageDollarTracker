@@ -12,27 +12,12 @@
 // empty database finds nothing, and so proves nothing. It fails when it cannot find a seeded flight
 // and activity row through the API, which proves that the seed is in the database the app reads.
 //
-// The edit pages' ids are the seed's own: it fixes the flight's and the activity row's `uuid`. It
+// The pages and the edit pages' ids, which are the seed's own, come from scripts/page-paths.js. It
 // prints each page's path, status and verdict, and a reason names no value from a page.
 import { createServer } from 'vite';
 import { API_VERSION } from '../src/lib/api.ts';
 import { judgeShell } from './shell-verdict.js';
-
-const FLIGHT_ID = '00000000-0000-4000-8000-000000009990';
-const ACTIVITY_ID = '00000000-0000-4000-8000-000000009890';
-
-const PATHS = [
-	'/pace',
-	'/years',
-	'/flights',
-	'/flights/new',
-	`/flights/${FLIGHT_ID}`,
-	'/flights/import',
-	'/activity',
-	'/activity/new',
-	`/activity/${ACTIVITY_ID}`,
-	'/export'
-];
+import { ACTIVITY_ID, FLIGHT_ID, PATHS } from './page-paths.js';
 
 const API = `/api/${API_VERSION}`;
 
