@@ -344,10 +344,16 @@ describe('the flight list', () => {
 describe('the flight list on a narrow window', () => {
 	const source = readFileSync(new URL('./+page.svelte', import.meta.url), 'utf8');
 	const style = /<style>([\s\S]*?)<\/style>/.exec(source)?.[1] ?? '';
+	// The table's cells are drawn by the shared ListTable (card #129).
+	const tableSource = readFileSync(
+		new URL('../../lib/components/ListTable.svelte', import.meta.url),
+		'utf8'
+	);
+	const tableStyle = /<style>([\s\S]*?)<\/style>/.exec(tableSource)?.[1] ?? '';
 
 	/** The declarations of the first rule whose selector list is exactly `selectors`. */
-	function rule(selectors: string): string {
-		const rules = [...style.matchAll(/([^{}]+)\{([^{}]*)\}/g)];
+	function rule(selectors: string, from = style): string {
+		const rules = [...from.matchAll(/([^{}]+)\{([^{}]*)\}/g)];
 		const found = rules.find(
 			(match) =>
 				match[1]
@@ -360,12 +366,15 @@ describe('the flight list on a narrow window', () => {
 	}
 
 	it('keeps every heading and cell on one line', () => {
-		expect(rule('th,td')).toMatch(/white-space:\s*nowrap\s*;/);
+		expect(rule('table :global(:is(th,td))', tableStyle)).toMatch(/white-space:\s*nowrap\s*;/);
 	});
 
 	it('does not override the no-wrap rule for any other th or td selector', () => {
-		expect(style.replace(rule('th,td'), '')).not.toMatch(/white-space:(?!\s*nowrap)/);
-		expect(style).not.toMatch(/text-wrap-mode:\s*wrap|text-wrap:\s*wrap/);
+		expect(style).not.toMatch(/white-space:(?!\s*nowrap)/);
+		expect(tableStyle).not.toMatch(/white-space:(?!\s*nowrap)/);
+		for (const sheet of [style, tableStyle]) {
+			expect(sheet).not.toMatch(/text-wrap-mode:\s*wrap|text-wrap:\s*wrap/);
+		}
 	});
 
 	it('puts the table in a sideways-scrolling container', () => {
@@ -373,7 +382,8 @@ describe('the flight list on a narrow window', () => {
 		expect(body).toMatch(
 			/<div class="scroller" role="region" aria-labelledby="flights-caption" tabindex="0"><table\b[^>]*>/
 		);
-		expect(body).toMatch(/<\/table><\/div>/);
+		// The table is ListTable's, whose end Svelte marks with an empty comment.
+		expect(body).toMatch(/<\/table>(?:<!---->)?<\/div>/);
 		expect(body).toContain('<caption id="flights-caption">');
 		expect(rule('.scroller')).toMatch(/overflow-x:\s*auto\s*;/);
 		expect(rule('.scroller')).toMatch(/max-width:\s*100%\s*;/);

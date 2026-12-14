@@ -4,6 +4,7 @@
 	import { describeActivity, formatActivityPqf, formatPqp } from '#lib/activity-display.ts';
 	import { APP_NAME } from '#lib/app-name.ts';
 	import DeleteActivityDialog from '#lib/components/DeleteActivityDialog.svelte';
+	import ListTable, { yearGroups } from '#lib/components/ListTable.svelte';
 	import type { ActivityRow } from '#lib/activity-reads.ts';
 	import type { PageProps } from './$types';
 
@@ -14,6 +15,9 @@
 		$state();
 
 	let heading: HTMLHeadingElement | undefined = $state();
+
+	// The rows in a body per calendar year, newest first, as the API orders them.
+	let years = $derived(yearGroups(data.activity, (row) => row.activityDate));
 	let announcement = $state('');
 
 	// A click on a Delete button opens the dialog, which is the only way to delete a row. It does
@@ -53,78 +57,88 @@
 	<!-- A scrolling region takes focus, so that a keyboard can scroll it. -->
 	<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 	<div class="scroller" role="region" aria-labelledby="activity-caption" tabindex="0">
-		<table>
+		<ListTable>
 			<caption id="activity-caption">Every PQP activity row, newest date first</caption>
 			<thead>
 				<tr>
-					<th scope="col">Date</th>
-					<th scope="col">Description</th>
-					<th scope="col">PQP</th>
-					<th scope="col">PQF</th>
+					<th scope="col" class="mid">Year</th>
+					<th scope="col" class="mid">Date</th>
+					<!-- Description is prose of any length: it is left-aligned, and takes the rest of the
+					     table's width, so that every other column is as wide as its content (card #129). -->
+					<th scope="col" class="fill">Description</th>
+					<th scope="col" class="num">PQP</th>
+					<th scope="col" class="mid">PQF</th>
 					<th scope="col">Actions</th>
 				</tr>
 			</thead>
-			<tbody>
-				{#each data.activity as row (row.id)}
-					<tr>
-						<th scope="row">{row.activityDate}</th>
-						<td>{row.description}</td>
-						<td>{formatPqp(row.pqpTenths)}</td>
-						<td>{formatActivityPqf(row.pqf)}</td>
-						<td>
-							<a
-								class="action"
-								href={resolve('/activity/[id]', { id: row.id })}
-								title="Edit"
-								aria-label={`Edit ${describeActivity(row)}`}
-							>
-								<svg
-									viewBox="0 0 24 24"
-									width="20"
-									height="20"
-									fill="none"
-									stroke="currentColor"
-									stroke-width="2"
-									stroke-linecap="round"
-									stroke-linejoin="round"
-									aria-hidden="true"
-									focusable="false"
+			{#each years as group, index (index)}
+				<tbody>
+					{#each group.rows as row, place (row.id)}
+						<tr>
+							{#if place === 0}
+								<th scope="rowgroup" rowspan={group.rows.length} class="mid year">
+									{group.year}
+								</th>
+							{/if}
+							<th scope="row" class="mid">{row.activityDate}</th>
+							<td>{row.description}</td>
+							<td class="num">{formatPqp(row.pqpTenths)}</td>
+							<td class="mid">{formatActivityPqf(row.pqf)}</td>
+							<td>
+								<a
+									class="action"
+									href={resolve('/activity/[id]', { id: row.id })}
+									title="Edit"
+									aria-label={`Edit ${describeActivity(row)}`}
 								>
-									<path d="M12 20h9" />
-									<path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4Z" />
-								</svg>
-							</a>
-							<button
-								type="button"
-								class="action"
-								title="Delete"
-								aria-label={`Delete ${describeActivity(row)}`}
-								onclick={(event) => openDialog(event, row)}
-							>
-								<svg
-									viewBox="0 0 24 24"
-									width="20"
-									height="20"
-									fill="none"
-									stroke="currentColor"
-									stroke-width="2"
-									stroke-linecap="round"
-									stroke-linejoin="round"
-									aria-hidden="true"
-									focusable="false"
+									<svg
+										viewBox="0 0 24 24"
+										width="20"
+										height="20"
+										fill="none"
+										stroke="currentColor"
+										stroke-width="2"
+										stroke-linecap="round"
+										stroke-linejoin="round"
+										aria-hidden="true"
+										focusable="false"
+									>
+										<path d="M12 20h9" />
+										<path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4Z" />
+									</svg>
+								</a>
+								<button
+									type="button"
+									class="action"
+									title="Delete"
+									aria-label={`Delete ${describeActivity(row)}`}
+									onclick={(event) => openDialog(event, row)}
 								>
-									<path d="M3 6h18" />
-									<path d="M8 6V4h8v2" />
-									<path d="M19 6l-1 14H6L5 6" />
-									<path d="M10 11v6" />
-									<path d="M14 11v6" />
-								</svg>
-							</button>
-						</td>
-					</tr>
-				{/each}
-			</tbody>
-		</table>
+									<svg
+										viewBox="0 0 24 24"
+										width="20"
+										height="20"
+										fill="none"
+										stroke="currentColor"
+										stroke-width="2"
+										stroke-linecap="round"
+										stroke-linejoin="round"
+										aria-hidden="true"
+										focusable="false"
+									>
+										<path d="M3 6h18" />
+										<path d="M8 6V4h8v2" />
+										<path d="M19 6l-1 14H6L5 6" />
+										<path d="M10 11v6" />
+										<path d="M14 11v6" />
+									</svg>
+								</button>
+							</td>
+						</tr>
+					{/each}
+				</tbody>
+			{/each}
+		</ListTable>
 	</div>
 
 	<DeleteActivityDialog bind:this={dialog} ondeleted={deleted} />
@@ -203,44 +217,7 @@
 		outline-offset: 2px;
 	}
 
-	/* The table fills the content width. */
-	table {
-		width: 100%;
-		font-size: var(--mdt-text-sm);
-	}
-
-	/* The caption is small, in capitals. */
-	caption {
-		font-size: var(--mdt-text-xs);
-		letter-spacing: 0.06em;
-		text-transform: uppercase;
-	}
-
-	/* No heading or cell wraps. */
-	th,
-	td {
-		white-space: nowrap;
-		padding: var(--mdt-space-1) var(--mdt-space-3);
-		text-align: start;
-	}
-
-	thead th {
-		font-size: var(--mdt-text-xs);
-		letter-spacing: 0.04em;
-		text-transform: uppercase;
-	}
-
-	/* A row's date is its header cell, drawn as plain text. */
-	tbody th {
-		font-weight: 400;
-	}
-
-	/* The numbers are right-aligned, in the header and in every row: PQP. RFC 2119 keywords; the
-	   capitals are load-bearing. This column alone MUST be in tabular figures, so that its digits
-	   line up, and the table MUST NOT be, because Inter's tabular hyphen would widen each date
-	   (card #122). */
-	:is(th, td):nth-child(3) {
-		text-align: end;
-		font-variant-numeric: tabular-nums;
-	}
+	/* The table's cells, their alignment by the classes mid and num, the year's cell and the spacing
+	   between columns are ListTable's (card #129). PQP alone is a number a reader compares, so it
+	   alone has the class num. PQF is Yes or No, so it is centred, as on the flight list. */
 </style>
