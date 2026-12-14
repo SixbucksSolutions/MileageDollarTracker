@@ -7,16 +7,31 @@ import {
 	addShellPreloads,
 	checkPaths,
 	errorNodeModule,
+	errorNodeStylesheets,
 	insertPreloads,
 	preloadLink,
 	shellBeforeMarker,
+	shellPreloads,
 	SHELL_PRELOADS_MARKER,
 	withShellPreloads
 } from './shell-preloads.ts';
 import { WORKER_DIR } from './scheduled-adapter.ts';
 
 const ERROR_NODE = '_app/immutable/nodes/1.AbCd1234.js';
-const errorPage = { index: 1, imports: [ERROR_NODE, '_app/immutable/chunks/Shared.js'] };
+const ERROR_STYLES = '_app/immutable/assets/1.EfGh5678.css';
+const errorPage = {
+	index: 1,
+	imports: [ERROR_NODE, '_app/immutable/chunks/Shared.js'],
+	stylesheets: [ERROR_STYLES]
+};
+const MODULE = { file: ERROR_NODE, as: 'script' as const };
+const STYLE = { file: ERROR_STYLES, as: 'style' as const };
+
+/** SvelteKit's record of the built error node, as `server/nodes/1.js`. */
+const recordFile = (record: Record<string, unknown> = errorPage) =>
+	Object.entries(record)
+		.map(([name, value]) => `export const ${name} = ${JSON.stringify(value)};\n`)
+		.join('');
 
 /**
  * Built server code holding a shell as SvelteKit's does: double-quoted string literals joined with
@@ -94,6 +109,38 @@ describe('the module the shell preloads', () => {
 	});
 });
 
+describe('the stylesheets the shell preloads', () => {
+	it("are the stylesheets in the error node's record, which may be none", () => {
+		expect(errorNodeStylesheets(errorPage, '_app')).toEqual([ERROR_STYLES]);
+		expect(errorNodeStylesheets({ ...errorPage, stylesheets: [] }, '_app')).toEqual([]);
+	});
+
+	it('are refused when the record has no list of them', () => {
+		expect(() => errorNodeStylesheets({ index: 1, imports: [ERROR_NODE] }, '_app')).toThrow(
+			/no list of stylesheets/
+		);
+	});
+
+	it('are refused when one is not a built stylesheet under the app directory', () => {
+		for (const stylesheet of [
+			'https://example.test/x.css',
+			'_app/immutable/assets/x.js',
+			'_app/immutable/chunks/x.css',
+			'other/immutable/assets/x.css',
+			3
+		]) {
+			expect(() =>
+				errorNodeStylesheets({ ...errorPage, stylesheets: [stylesheet] }, '_app')
+			).toThrow(/not a built stylesheet/);
+		}
+	});
+
+	it("come after the error node's module", () => {
+		expect(shellPreloads(errorPage, '_app')).toEqual([MODULE, STYLE]);
+		expect(shellPreloads({ ...errorPage, stylesheets: [] }, '_app')).toEqual([MODULE]);
+	});
+});
+
 describe("the site's paths", () => {
 	it('MUST be empty, because the link is an href from the site root', () => {
 		expect(() => checkPaths({ base: '', assets: '' })).not.toThrow();
@@ -105,23 +152,29 @@ describe("the site's paths", () => {
 });
 
 describe('the link', () => {
-	it('is a modulepreload from the site root', () => {
-		expect(preloadLink(ERROR_NODE)).toBe(`<link rel="modulepreload" href="/${ERROR_NODE}" />`);
+	it('is a modulepreload from the site root for the module', () => {
+		expect(preloadLink(MODULE)).toBe(`<link rel="modulepreload" href="/${ERROR_NODE}" />`);
+	});
+
+	it('is a preload as a style from the site root for a stylesheet, never a stylesheet link', () => {
+		expect(preloadLink(STYLE)).toBe(`<link rel="preload" as="style" href="/${ERROR_STYLES}" />`);
 	});
 
 	it("takes the marker's place in the built shell, escaped as its string literal", () => {
-		const code = insertPreloads(builtCode, preloadLink(ERROR_NODE));
+		const code = insertPreloads(builtCode, preloadLink(MODULE));
 		expect(code).not.toContain(SHELL_PRELOADS_MARKER);
 		const shell = JSON.parse(/=> (".*?[^\\]") \+ head/.exec(code)?.[1] ?? '""') as string;
-		expect(shell).toBe(
-			`<head>\n\t\t<script>var a = 1;</script>\n\t\t${preloadLink(ERROR_NODE)}\n\t\t`
-		);
+		expect(shell).toBe(`<head>\n\t\t<script>var a = 1;</script>\n\t\t${preloadLink(MODULE)}\n\t\t`);
 	});
 
 	it.each([
 		['an HTML comment', '<head>\n<!-- A note left open\n'],
 		['a <script> element', '<head><script>var a = "'],
-		['a <style> element', '<head><style>\n']
+		['a <style> element', '<head><style>\n'],
+		['a <template> element', '<head><template>\n'],
+		['a <noscript> element', '<head><noscript>\n'],
+		['a <title> element', '<head><title>\n'],
+		['a <textarea> element', '<head><textarea>\n']
 	])('is refused when the marker sits inside %s left open before it', (_, before) => {
 		const code = codeFor(before);
 		expect(() => insertPreloads(code, 'x')).toThrow(/sits inside .* left open before it/);
@@ -183,18 +236,37 @@ describe('the link', () => {
 
 describe('addShellPreloads', () => {
 	const built: Record<string, string> = {
-		'bundle/server/nodes/1.js': `export const index = 1;\nexport const imports = ${JSON.stringify(errorPage.imports)};\n`,
+		'bundle/server/nodes/1.js': recordFile(),
 		'bundle/server/chunks/internal.js': builtCode,
 		'bundle/server/index.js': 'export const server = 1;\n',
-		[`assets/${ERROR_NODE}`]: ''
+		[`assets/${ERROR_NODE}`]: '',
+		[`assets/${ERROR_STYLES}`]: ''
 	};
 
-	it('writes the link into the one built file that holds the marker', async () => {
+	it('writes the links into the one built file that holds the marker', async () => {
 		const dir = workerDir(built);
-		await expect(addShellPreloads(dir)).resolves.toBe(ERROR_NODE);
+		await expect(addShellPreloads(dir)).resolves.toEqual([MODULE, STYLE]);
 		const code = readFileSync(join(dir, 'bundle/server/chunks/internal.js'), 'utf8');
-		expect(code).toContain(`<link rel=\\"modulepreload\\" href=\\"/${ERROR_NODE}\\" />`);
+		expect(code).toContain(
+			`<link rel=\\"modulepreload\\" href=\\"/${ERROR_NODE}\\" />\\n\\t\\t<link rel=\\"preload\\" as=\\"style\\" href=\\"/${ERROR_STYLES}\\" />`
+		);
 		expect(code).not.toContain(SHELL_PRELOADS_MARKER);
+	});
+
+	it('writes the module alone when the error node has no stylesheet', async () => {
+		const dir = workerDir({
+			...built,
+			'bundle/server/nodes/1.js': recordFile({ ...errorPage, stylesheets: [] })
+		});
+		await expect(addShellPreloads(dir)).resolves.toEqual([MODULE]);
+	});
+
+	it('fails when the stylesheet was not built', async () => {
+		const missing = { ...built };
+		delete missing[`assets/${ERROR_STYLES}`];
+		await expect(addShellPreloads(workerDir(missing))).rejects.toThrow(
+			`${ERROR_STYLES} is not among the built client files.`
+		);
 	});
 
 	it('fails when the site has a base path, before it writes anything', async () => {
@@ -208,7 +280,7 @@ describe('addShellPreloads', () => {
 		const reordered = [...errorPage.imports].reverse();
 		const dir = workerDir({
 			...built,
-			'bundle/server/nodes/1.js': `export const index = 1;\nexport const imports = ${JSON.stringify(reordered)};\n`
+			'bundle/server/nodes/1.js': recordFile({ ...errorPage, imports: reordered })
 		});
 		await expect(addShellPreloads(dir)).rejects.toThrow(/node 1's own module/);
 	});
@@ -233,9 +305,10 @@ describe('withShellPreloads', () => {
 		const root = workerDir({});
 		const files = {
 			'bundle/index.js': 'export default {};\n',
-			'bundle/server/nodes/1.js': `export const index = 1;\nexport const imports = ${JSON.stringify(errorPage.imports)};\n`,
+			'bundle/server/nodes/1.js': recordFile(),
 			'bundle/server/chunks/internal.js': builtCode,
-			[`assets/${ERROR_NODE}`]: ''
+			[`assets/${ERROR_NODE}`]: '',
+			[`assets/${ERROR_STYLES}`]: ''
 		};
 		const inner: Adapter = {
 			name: 'stand-in',
@@ -261,7 +334,9 @@ describe('withShellPreloads', () => {
 		expect(
 			readFileSync(join(root, WORKER_DIR, 'bundle/server/chunks/internal.js'), 'utf8')
 		).toContain(`href=\\"/${ERROR_NODE}\\"`);
-		expect(logged).toEqual([`Preloaded the error node's module, ${ERROR_NODE}, from the shell.`]);
+		expect(logged).toEqual([
+			`Preloaded the error node's ${ERROR_NODE} and ${ERROR_STYLES} from the shell.`
+		]);
 	});
 
 	it("fails the build and removes the Worker's entry when it cannot", async () => {

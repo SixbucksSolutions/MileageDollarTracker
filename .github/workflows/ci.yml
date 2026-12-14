@@ -11,10 +11,10 @@
 # a desktop's width, must meet WCAG AAA in WebKit), then build, then a check that the dev bypass is not in
 # the build, then a check of the Access rule through the built server with fictional tokens
 # (scripts/check-built-access.js, card #79), then a check that every page's shell from the built
-# Worker, under "npm run preview" with a fictional token, preloads the root error page's module once
-# from an href that answers (scripts/check-built-shell-preload.js, card #120), then a check that the
-# built client has no down-levelled syntax (vite.config.ts builds for ES2025), then a smoke test of the built Worker
-# under "npm run preview", then a
+# Worker, under "npm run preview" with a fictional token, preloads the root error page's module and
+# stylesheet once each from hrefs that answer (scripts/check-built-shell-preload.js, card #120),
+# then a check that the built client has no down-levelled syntax (vite.config.ts builds for
+# ES2025), then a smoke test of the built Worker under "npm run preview", then a
 # NODE_ENV=development build and the same bypass check on it. Between the smoke test and that build,
 # it fires the built Worker's scheduled handler under "npm run preview" and requires a backup in
 # local R2. "npm run dev" runs server code in Node, but "npm run preview" runs the build in workerd,
@@ -125,12 +125,13 @@ jobs:
         run: node scripts/check-no-dev-bypass.js
       - name: Check the Access rule through the built server
         run: node scripts/check-built-access.js
-      # The build writes the root error page's modulepreload into the Worker's shell
-      # (scripts/shell-preloads.ts). This asks the built Worker, in workerd on a free port, for every
-      # page in scripts/page-paths.js, an unknown route and a missing flight, and requires the link
-      # once in each and a 200 JavaScript answer from its href. It signs a fictional token for the
-      # run, reads no secret and prints only paths, statuses and counts.
-      - name: Check every built page's shell preloads the error page's module
+      # The build writes preloads of the root error page's module and stylesheet into the Worker's
+      # shell (scripts/shell-preloads.ts). This asks the built Worker, in workerd on a free port, for
+      # every page in scripts/page-paths.js, an unknown route and a missing flight, and requires each
+      # link once in each, a 200 answer of the right type from each href, and the client entry to
+      # name the stylesheet, so that the page uses it. It signs a fictional token for the run, reads
+      # no secret and prints only paths, statuses and counts.
+      - name: Check every built page's shell preloads the error page's files
         run: node scripts/check-built-shell-preload.js
       - name: Check the built client has no down-levelled syntax
         run: node scripts/check-es2025-build.js

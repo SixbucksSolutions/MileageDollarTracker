@@ -1,18 +1,22 @@
-// Checks that the built Worker's shell preloads the root error page's module on every page
+// Checks that the built Worker's shell preloads the root error page's files on every page
 // (card #120).
 //
 // RFC 2119 keywords; the capitals are load-bearing.
 //
 // Usage: node scripts/check-built-shell-preload.js, after `npm run build`.
 //
-// scripts/shell-preloads.ts writes the preload link into the built Worker's copy of the shell, and
-// fails the build when it cannot. This check runs the built Worker as `npm run preview` does, in
-// workerd with its Access check on, and asks it for every page in scripts/page-paths.js, an unknown
-// route, which MUST answer 404, and a flight that does not exist. Each shell MUST carry the link
-// exactly once, outside any comment, script or style, and its href MUST answer 200 with a
-// JavaScript type (scripts/shell-preload-verdict.js).
-// The expected module is read from SvelteKit's record of the built error node.
+// scripts/shell-preloads.ts writes the preload links into the built Worker's copy of the shell,
+// and fails the build when it cannot. This check runs the built Worker as `npm run preview` does,
+// in workerd with its Access check on, and asks it for every page in scripts/page-paths.js, an
+// unknown route, which MUST answer 404, and a flight that does not exist. The files it expects are
+// the ones scripts/shell-preloads.ts chooses from SvelteKit's record of the built error node. With
+// scripts/shell-preload-verdict.js:
 //
+// - Each shell MUST carry each file's link exactly once, outside any comment, script, style or
+//   other element whose content the browser does not read as markup, and each href MUST answer
+//   200 with the type of what it preloads.
+// - Each preloaded stylesheet MUST be named, beside the error node's module, by the client entry
+//   that each shell loads, so that the page uses it on every visit.
 // - It sends a fictional Access token from scripts/fictional-access-preview.js, reads no secret,
 //   and takes a free port. Any outgoing fetch from the Worker other than the fictional team's
 //   certs MUST fail it.
@@ -20,8 +24,19 @@
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PATHS } from './page-paths.js';
-import { judgeModule, judgeShell, times } from './shell-preload-verdict.js';
-import { DEFAULT_CONFIG, errorNodeModule, errorNodeRecord } from './shell-preloads.ts';
+import {
+	clientEntries,
+	judgeAsset,
+	judgeShell,
+	judgeStylesheetUse,
+	times
+} from './shell-preload-verdict.js';
+import {
+	DEFAULT_CONFIG,
+	errorNodeModule,
+	errorNodeRecord,
+	shellPreloads
+} from './shell-preloads.ts';
 import { WORKER_DIR } from './scheduled-adapter.ts';
 // It MUST come before anything that imports Vite, so that its hook sees the plugin's import.
 import { hasBuild, startPreview, strayFetches, token } from './fictional-access-preview.js';
@@ -41,34 +56,62 @@ if (!hasBuild()) {
 }
 
 const workerDir = join(fileURLToPath(new URL('../', import.meta.url)), WORKER_DIR);
-const expected = `/${errorNodeModule(await errorNodeRecord(workerDir), DEFAULT_CONFIG.appDir)}`;
+const record = await errorNodeRecord(workerDir);
+const module = `/${errorNodeModule(record, DEFAULT_CONFIG.appDir)}`;
+const expected = shellPreloads(record, DEFAULT_CONFIG.appDir).map(({ file, as }) => ({
+	href: `/${file}`,
+	as
+}));
+const stylesheets = expected.filter(({ as }) => as === 'style').map(({ href }) => href);
 
 /** @type {string[]} */
 const reasons = [];
 const app = await startPreview();
 try {
 	const headers = { 'cf-access-jwt-assertion': token };
-	/** @type {Set<string>} */
-	const rootHrefs = new Set([expected]);
+	const get = (/** @type {string} */ href) =>
+		fetch(`http://127.0.0.1:${app.port}${href}`, { headers });
+	/** @type {Map<string, 'script' | 'style'>} */
+	const rootLinks = new Map(expected.map(({ href, as }) => [href, as]));
+	/** @type {Map<string, string>} */
+	const entries = new Map();
 	for (const target of TARGETS) {
-		const answer = await fetch(`http://127.0.0.1:${app.port}${target.path}`, { headers });
+		const answer = await get(target.path);
+		const html = await answer.text();
 		const verdict = judgeShell({
 			path: target.path,
 			status: answer.status,
 			expectedStatus: target.status,
-			html: await answer.text(),
+			html,
 			expected
 		});
-		console.log(`${target.path}: ${answer.status}, error node preloaded ${times(verdict.count)}.`);
+		const counts = expected.map(({ href }, i) => `${href} ${times(verdict.counts[i])}`);
+		console.log(`${target.path}: ${answer.status}, preloads ${counts.join(', ')}.`);
 		reasons.push(...verdict.reasons);
-		for (const href of verdict.rootHrefs) rootHrefs.add(href);
+		for (const { href, as } of verdict.rootLinks) rootLinks.set(href, as);
+		if (stylesheets.length === 0) continue;
+		const found = clientEntries(target.path, html);
+		if (found.length !== 1) {
+			reasons.push(`${target.path} loads ${found.length} client entries, not one.`);
+			continue;
+		}
+		const entry = found[0];
+		if (!entries.has(entry)) {
+			const loaded = await get(entry);
+			entries.set(entry, loaded.status === 200 ? await loaded.text() : '');
+		}
+		for (const stylesheet of stylesheets) {
+			const code = entries.get(entry) ?? '';
+			const reason = judgeStylesheetUse({ entry, code, module, stylesheet });
+			if (reason !== null) reasons.push(`${target.path}: ${reason}`);
+		}
 	}
-	for (const href of rootHrefs) {
-		const answer = await fetch(`http://127.0.0.1:${app.port}${href}`, { headers });
+	for (const [href, as] of rootLinks) {
+		const answer = await get(href);
 		await answer.arrayBuffer();
 		const type = answer.headers.get('content-type');
 		console.log(`${href}: ${answer.status}, ${type ?? 'no type'}.`);
-		const reason = judgeModule({ href, status: answer.status, type });
+		const reason = judgeAsset({ href, as, status: answer.status, type });
 		if (reason !== null) reasons.push(reason);
 	}
 } finally {
@@ -83,4 +126,6 @@ if (reasons.length > 0) {
 	console.error(`The built shell's preload check failed: ${reasons.length} problems.`);
 	process.exit(1);
 }
-console.log(`Every one of ${TARGETS.length} shells preloads ${expected} once, and it answers.`);
+console.log(
+	`Every one of ${TARGETS.length} shells preloads ${expected.map(({ href }) => href).join(' and ')} once, and each answers.`
+);

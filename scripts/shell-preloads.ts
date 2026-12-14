@@ -1,38 +1,44 @@
-// Wraps the adapter so that the built app shell starts the root error page's module with the rest
-// of the app's code, instead of one round trip later (card #120).
+// Wraps the adapter so that the built app shell starts the root error page's module and its
+// stylesheet with the rest of the app's code, instead of later (card #120).
 //
 // RFC 2119 keywords; the capitals are load-bearing.
 //
 // With server-side rendering off, SvelteKit's shell already preloads the entry, the root layout, the
-// page and their stylesheets. It leaves out the root error page's module, `nodes[1]`, which
-// SvelteKit's client imports beside the root layout before it runs any load, so every first visit's
-// API reads waited one round trip more for it. scripts/measure-page-load.js measured the gain, and
-// that a preload of the Inter file made the page slower (README, "Page-load speed").
+// page and their stylesheets. It leaves out the root error page, `nodes[1]`, which SvelteKit's
+// client loads beside the root layout before it runs any load: its module, and since the error page
+// has scoped styles, its stylesheet, which the client waits for too. So every first visit's API
+// reads waited for both, discovered only once the client was running. scripts/measure-page-load.js
+// measured that preloading the module alone or the stylesheet alone saves nothing, and both
+// together do, and that a preload of the Inter file made the page slower (README, "Page-load
+// speed").
 //
-// The module's name carries the build's hash, so src/app.html cannot spell it out. It holds only the
+// The files' names carry the build's hash, so src/app.html cannot spell them out. It holds only the
 // marker `SHELL_PRELOADS_MARKER`, which MUST appear in it once, after the scheme script and before
 // SvelteKit's head placeholder (`shell-preloads.spec.ts` checks both). After the adapter has written
 // the Worker, this wrapper replaces the marker in the built Worker's copy of the shell with a
-// `modulepreload` link:
+// `modulepreload` link for the module and a `preload` link as a style for each stylesheet. A
+// stylesheet MUST NOT be linked with `rel="stylesheet"`, which would change the cascade.
 //
-//   1. It reads the module's name from SvelteKit's own record of the built error node,
-//      `server/nodes/1.js` in the Worker's bundle. The record MUST be node 1's, and the first of its
-//      `imports` MUST be node 1's own module under the configured `appDir`, or the build fails. The
-//      file MUST exist among the built client files.
-//   2. The link's href is absolute, from the site root, because the template is the same for every
-//      page while SvelteKit's own links are relative to each page. So SvelteKit's `paths.base` and
-//      `paths.assets` MUST stay empty, or the build fails.
+//   1. It reads the files from SvelteKit's own record of the built error node, `server/nodes/1.js`
+//      in the Worker's bundle. The record MUST be node 1's, the first of its `imports` MUST be node
+//      1's own module under the configured `appDir`, and each of its `stylesheets` MUST be a built
+//      stylesheet under it, or the build fails. A record that lists no stylesheet preloads the
+//      module alone. Each file MUST exist among the built client files.
+//   2. The links' hrefs are absolute, from the site root, because the template is the same for
+//      every page while SvelteKit's own links are relative to each page. So SvelteKit's
+//      `paths.base` and `paths.assets` MUST stay empty, or the build fails.
 //   3. The marker MUST appear exactly once in the bundle's server code, or the build fails.
-//   4. The marker MUST NOT sit inside an HTML comment, or a `<script>` or `<style>` element, that is
-//      still open before it in the built shell, or the build fails, because the browser would not
-//      load the link. Comments do not nest, so an unclosed comment above the marker closes at the
-//      marker under `npm run dev` and works there, while in the build it hides the link and the
-//      whole of SvelteKit's head.
+//   4. The marker MUST NOT sit inside an HTML comment, or a `<script>`, `<style>`, `<template>`,
+//      `<noscript>`, `<title>` or `<textarea>` element, that is still open before it in the built
+//      shell, or the build fails, because the browser would not load the links. Comments do not
+//      nest, so an unclosed comment above the marker closes at the marker under `npm run dev` and
+//      works there, while in the build it hides the links and the whole of SvelteKit's head.
 //
-// Under `npm run dev` the marker stays an HTML comment and nothing is preloaded. The link names a
+// Under `npm run dev` the marker stays an HTML comment and nothing is preloaded. Each link names a
 // built file and carries no personal data. A failure fails the build and removes the Worker's
-// entry, so that a shell without its preload, or with a wrong one, cannot be deployed.
-// scripts/check-built-shell-preload.js checks the served shell of every page in CI.
+// entry, so that a shell without its preloads, or with a wrong one, cannot be deployed.
+// scripts/check-built-shell-preload.js checks the served shell of every page in CI, and that the
+// client uses each preloaded stylesheet on every visit.
 
 import { existsSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -41,10 +47,10 @@ import type { Adapter } from '@sveltejs/kit';
 import { WORKER_DIR } from './scheduled-adapter.ts';
 import { scanHidden } from './shell-preload-verdict.js';
 
-/** The comment in src/app.html that the built shell's preload link replaces. */
+/** The comment in src/app.html that the built shell's preload links replace. */
 export const SHELL_PRELOADS_MARKER = '<!-- mdt-shell-preloads -->';
 
-/** The SvelteKit settings the link depends on. */
+/** The SvelteKit settings the links depend on. */
 export interface ShellPreloadConfig {
 	appDir: string;
 	paths: { base: string; assets: string };
@@ -60,7 +66,7 @@ export const DEFAULT_CONFIG: ShellPreloadConfig = {
 export function checkPaths(paths: { base: string; assets: string }): void {
 	if (paths.base !== '' || paths.assets !== '') {
 		throw new Error(
-			"The shell's preload link is an href from the site root, so SvelteKit's paths.base and paths.assets MUST stay empty."
+			"The shell's preload links are hrefs from the site root, so SvelteKit's paths.base and paths.assets MUST stay empty."
 		);
 	}
 }
@@ -69,10 +75,7 @@ export function checkPaths(paths: { base: string; assets: string }): void {
  * Returns the error node's own module from SvelteKit's record of the built node 1, and throws
  * unless the record is node 1's and the first of its imports is node 1's own module.
  */
-export function errorNodeModule(
-	record: { index?: unknown; imports?: unknown },
-	appDir: string
-): string {
+export function errorNodeModule(record: NodeRecord, appDir: string): string {
 	if (record.index !== 1) {
 		throw new Error("SvelteKit's record of the error node is not node 1's.");
 	}
@@ -88,9 +91,52 @@ export function errorNodeModule(
 	return module;
 }
 
-/** The link that takes the marker's place. */
-export function preloadLink(module: string): string {
-	return `<link rel="modulepreload" href="/${module}" />`;
+/** SvelteKit's record of a built node, as `server/nodes/<n>.js` exports it. */
+export interface NodeRecord {
+	index?: unknown;
+	imports?: unknown;
+	stylesheets?: unknown;
+}
+
+/**
+ * Returns the stylesheets in SvelteKit's record of the built error node, which may be none, and
+ * throws unless the record lists them and each is a built stylesheet under `appDir`.
+ */
+export function errorNodeStylesheets(record: NodeRecord, appDir: string): string[] {
+	if (!Array.isArray(record.stylesheets)) {
+		throw new Error("SvelteKit's record of the error node has no list of stylesheets.");
+	}
+	const escaped = appDir.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+	const builtStylesheet = new RegExp(`^${escaped}/immutable/assets/[A-Za-z0-9._-]+\\.css$`);
+	return (record.stylesheets as unknown[]).map((stylesheet) => {
+		if (typeof stylesheet !== 'string' || !builtStylesheet.test(stylesheet)) {
+			throw new Error(
+				"A stylesheet in SvelteKit's record of the error node is not a built stylesheet."
+			);
+		}
+		return stylesheet;
+	});
+}
+
+/** A file the shell preloads: a module, or a stylesheet. */
+export interface ShellPreload {
+	file: string;
+	as: 'script' | 'style';
+}
+
+/** The files the shell preloads, from SvelteKit's record of the built error node. */
+export function shellPreloads(record: NodeRecord, appDir: string): ShellPreload[] {
+	return [
+		{ file: errorNodeModule(record, appDir), as: 'script' },
+		...errorNodeStylesheets(record, appDir).map((file) => ({ file, as: 'style' as const }))
+	];
+}
+
+/** The link that preloads one file: a `modulepreload`, or a `preload` as a style. */
+export function preloadLink({ file, as }: ShellPreload): string {
+	return as === 'script'
+		? `<link rel="modulepreload" href="/${file}" />`
+		: `<link rel="preload" as="style" href="/${file}" />`;
 }
 
 /**
@@ -108,7 +154,7 @@ export function insertPreloads(code: string, links: string): string {
 	if (open !== null) {
 		const where = open === 'comment' ? 'an HTML comment' : `a <${open}> element`;
 		throw new Error(
-			`The shell's preload marker sits inside ${where} left open before it, so the browser would not load the link.`
+			`The shell's preload marker sits inside ${where} left open before it, so the browser would not load the links.`
 		);
 	}
 	// The links are escaped as the inside of a double-quoted string literal, which is how the
@@ -178,23 +224,26 @@ function scripts(dir: string): string[] {
 }
 
 /** Reads SvelteKit's record of the built error node in the Worker in `workerDir`. */
-export async function errorNodeRecord(
-	workerDir: string
-): Promise<{ index?: unknown; imports?: unknown }> {
+export async function errorNodeRecord(workerDir: string): Promise<NodeRecord> {
 	const path = join(workerDir, 'bundle', 'server', 'nodes', '1.js');
-	return (await import(pathToFileURL(path).href)) as { index?: unknown; imports?: unknown };
+	return (await import(pathToFileURL(path).href)) as NodeRecord;
 }
 
-/** Adds the preload link to the built shell in the Worker in `workerDir`, and returns its module. */
+/**
+ * Adds the preload links to the built shell in the Worker in `workerDir`, and returns the files
+ * they preload.
+ */
 export async function addShellPreloads(
 	workerDir: string,
 	config: ShellPreloadConfig = DEFAULT_CONFIG
-): Promise<string> {
+): Promise<ShellPreload[]> {
 	checkPaths(config.paths);
 	const serverDir = join(workerDir, 'bundle', 'server');
-	const module = errorNodeModule(await errorNodeRecord(workerDir), config.appDir);
-	if (!existsSync(join(workerDir, 'assets', module))) {
-		throw new Error(`${module} is not among the built client files.`);
+	const preloads = shellPreloads(await errorNodeRecord(workerDir), config.appDir);
+	for (const { file } of preloads) {
+		if (!existsSync(join(workerDir, 'assets', file))) {
+			throw new Error(`${file} is not among the built client files.`);
+		}
 	}
 	const holders = scripts(serverDir).filter((path) =>
 		readFileSync(path, 'utf8').includes(SHELL_PRELOADS_MARKER)
@@ -204,11 +253,12 @@ export async function addShellPreloads(
 			`${holders.length} built server files hold the shell's preload marker, not one.`
 		);
 	}
-	writeFileSync(holders[0], insertPreloads(readFileSync(holders[0], 'utf8'), preloadLink(module)));
-	return module;
+	const links = preloads.map(preloadLink).join('\n\t\t');
+	writeFileSync(holders[0], insertPreloads(readFileSync(holders[0], 'utf8'), links));
+	return preloads;
 }
 
-/** Wraps the adapter so that the built shell preloads the error node's module. */
+/** Wraps the adapter so that the built shell preloads the error node's module and stylesheets. */
 export function withShellPreloads(adapter: Adapter, options: { root: string }): Adapter {
 	return {
 		...adapter,
@@ -217,8 +267,9 @@ export function withShellPreloads(adapter: Adapter, options: { root: string }): 
 			await adapter.adapt(builder);
 			try {
 				const { appDir, paths } = builder.config;
-				const module = await addShellPreloads(workerDir, { appDir, paths });
-				builder.log.minor(`Preloaded the error node's module, ${module}, from the shell.`);
+				const preloads = await addShellPreloads(workerDir, { appDir, paths });
+				const files = preloads.map(({ file }) => file).join(' and ');
+				builder.log.minor(`Preloaded the error node's ${files} from the shell.`);
 			} catch (error) {
 				// Leave no entry behind, so that a failed build's output cannot be deployed by hand.
 				rmSync(join(workerDir, 'bundle', 'index.js'), { force: true });

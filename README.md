@@ -671,7 +671,7 @@ version. Run `npm ci` once, then `npm run db:migrate:local` once, then:
 | `npm run e2e` | Runs the phone guard below in WebKit against `npm run dev` |
 | `node scripts/check-shell.js` | Runs the shell check below against `npm run dev`'s pages, with the local database migrated and seeded |
 | `npm run contrast` | Runs the contrast check below in WebKit against `npm run dev`'s pages, with the local database migrated and seeded |
-| `node scripts/check-built-shell-preload.js` | Checks every page's shell from the built Worker preloads the root error page's module once; see "Page-load speed" below |
+| `node scripts/check-built-shell-preload.js` | Checks every page's shell from the built Worker preloads the root error page's module and stylesheet once each; see "Page-load speed" below |
 | `node scripts/measure-page-load.js` | Times `/pace` and `/flights` in WebKit on a phone's connection against the built Worker; see "Page-load speed" below |
 
 CI runs `npm ci`, check, lint, test, the 405 check, the shell check, the phone guard, the contrast
@@ -1343,49 +1343,58 @@ browser used anything but HTTP/2. It prints, for each case, the median, the quar
 extremes, the requests that reached the edge and their bytes, and when the font and the two API
 reads started. CI does not run it, because its times depend on the machine.
 
-**What it found** (2026-12-14, on the agentspace host, on `main` at 0382f8a, after S02 and before the
-other v1.02 stories). Each variant was built, and the variants
-were measured in turns, 3 visits a case a turn, for 15 visits a case, so that the host's load fell
-on all of them alike. A difference counts only when it is larger than the spread between the
-quartiles.
+**What it found** (2026-12-14, on the agentspace host, on `main` at bdfef8b with this change;
+5c752f8, which followed, changed only the form, import and export pages). Since S05 the root error
+page has scoped styles, so SvelteKit's record of it lists a stylesheet as well as its module. The
+build was made once, and its shell was edited into four variants: no preloads, the error page's
+module alone, its stylesheet alone, and both. The variants were measured in turns, 3 visits a case
+a turn, for 15 visits a case, so that the host's load fell on all of them alike. A difference
+counts only when it is larger than the spread between the quartiles.
 
-| Case | Before | Font preloaded | Error node preloaded | Both |
+| Case | No preloads | Module alone | Stylesheet alone | Both |
 |---|---|---|---|---|
-| `/pace` cold | 1,385 ms (1,367–1,403) | +83 ms | −135 ms | −88 ms |
-| `/flights` cold | 1,394 ms (1,381–1,400) | +72 ms | −56 ms | −82 ms |
-| `/pace` warm | 393 ms (388–415) | No change | No change | No change |
-| `/flights` warm | 391 ms (383–413) | No change | No change | No change |
+| `/pace` cold | 1,374 ms (1,372–1,403) | 0 ms | +4 ms | −157 ms |
+| `/flights` cold | 1,373 ms (1,373–1,379) | +1 ms | +2 ms | −46 ms |
+| `/pace` warm | 386 ms (385–387) | 0 ms | +1 ms | −2 ms |
+| `/flights` warm | 386 ms (385–388) | +1 ms | 0 ms | −2 ms |
 
 The first column is the median, with the quartiles; the others are the median of each turn's
-difference from the build before. A cold visit made 28 requests to `/pace` and 31 to `/flights`, about
-109 KB on the wire, of which Inter is 48 KB. A warm visit made 3: the shell, which the browser
-revalidates, and the two API reads.
+difference from it. With both preloaded, `/pace` cold took 1,221 ms (1,215–1,343) and `/flights`
+cold 1,328 ms (1,325–1,334), and each of the 5 turns saved between 94 and 160 ms on `/pace` and
+between 42 and 53 ms on `/flights`. A cold visit made 29 requests to `/pace` and 32 to `/flights`,
+about 111 KB on the wire, of which Inter is 48 KB. A warm visit made 3: the shell, which the
+browser revalidates, and the two API reads.
 
-- **Kept: a `modulepreload` of the root error page's module** (`scripts/shell-preloads.ts`).
-  SvelteKit's shell already preloads the entry, the root layout, the page and their stylesheets, but
-  its client imports the root error page's module, `nodes[1]`, beside the root layout before it runs
-  any load, and only then asks for it, so both API reads waited one round trip more on every cold
-  visit. The module's name carries the build's hash, so `src/app.html` holds a marker after the
-  scheme script, and the build replaces it in the built Worker's shell with the link. The build
+- **Kept: a `modulepreload` of the root error page's module and a `preload` as a style of its
+  stylesheet** (`scripts/shell-preloads.ts`). SvelteKit's shell already preloads the entry, the
+  root layout, the page and their stylesheets, but its client loads the root error page, `nodes[1]`,
+  beside the root layout before it runs any load, and waits for both the module and its stylesheet,
+  which it only discovers once it is running. So both API reads waited for them on every cold visit.
+  With one of the two preloaded the reads still waited for the other, which is why each alone saved
+  nothing. The files' names carry the build's hash, so `src/app.html` holds a marker after the
+  scheme script, and the build replaces it in the built Worker's shell with the links. The
+  stylesheet is preloaded, not linked as a stylesheet, which would change the cascade. The build
   fails when it cannot: when the marker is missing or appears more than once, when it sits inside
-  an HTML comment or a `<script>` or `<style>` element left open before it, when SvelteKit's record
-  of the error node does not start with node 1's own module, when that file was not built, or when
-  SvelteKit's `paths.base` or `paths.assets` is set, because the link's href is from the site root.
-  CI's `node scripts/check-built-shell-preload.js` then asks the built Worker for every page's
-  shell, an unknown route's and a missing flight's, and requires the link once in each, outside any
-  comment, script or style, and a JavaScript answer from its href. Measured again in turns against
-  the build before, 15 visits a case, it saved a median of 162 ms a turn on `/pace` cold and 51 ms
-  on `/flights` cold, and nothing measurable warm. `/flights` gains less because the font, which
-  the page waits for, then ends last. The final times, on the same base of 0382f8a and a quiet
-  host, 15 visits a case: `/pace` cold 1,205 ms (1,204–1,210), `/flights` cold 1,319 ms
-  (1,318–1,322), `/pace` warm 381 ms (379–384) and `/flights` warm 382 ms (381–387). The later
-  v1.02 stories added weight to the pages: PR #91's review measured `/pace` cold at about 1,460 ms
-  on `main` later the same day, after they had merged.
-- **Dropped: a preload of the Inter file.** It started the font at the same time as the app's code,
-  and the 48 KB then took the downlink from the code that every read waits for, so the page came
-  later. With the error node preloaded as well, it made `/pace` cold 47 ms slower than the error
-  node's preload alone, more than the spread, and `/flights` cold 26 ms faster. PR #91's review
-  measured the font's preload on top of the error node's separately and found `/pace` cold 88 to
+  an HTML comment or a `<script>`, `<style>`, `<template>`, `<noscript>`, `<title>` or `<textarea>`
+  element left open before it, when SvelteKit's record of the error node does not start with node
+  1's own module or lists anything but built stylesheets, when a file was not built, or when
+  SvelteKit's `paths.base` or `paths.assets` is set, because the links' hrefs are from the site
+  root. A record that lists no stylesheet preloads the module alone. CI's
+  `node scripts/check-built-shell-preload.js` then asks the built Worker for every page's shell, an
+  unknown route's and a missing flight's, and requires each link once in each, outside those
+  regions, and an answer of the right type from each href. It also requires the client entry that
+  every shell loads to name the stylesheet beside the error page's module, so that a preload the
+  page would not use cannot ship.
+- **Dropped: the module's preload alone, and the stylesheet's alone.** Each saved nothing measurable
+  above, so neither is kept without the other. Before S05 gave the error page a stylesheet, the
+  module's preload alone saved a median of 162 ms a turn on `/pace` cold and 51 ms on `/flights`
+  cold, on `main` at 0382f8a.
+- **Dropped: a preload of the Inter file.** Measured on `main` at 0382f8a, before S05, it started
+  the font at the same time as the app's code, and the 48 KB then took the downlink from the code
+  that every read waits for, so the page came later: +83 ms a turn on `/pace` cold and +72 ms on
+  `/flights` cold. With the error page's module preloaded as well, it made `/pace` cold 47 ms slower
+  than the module's preload alone, more than the spread, and `/flights` cold 26 ms faster. PR #91's
+  review measured the font's preload on top of the module's separately and found `/pace` cold 88 to
   95 ms slower. A measure that slows a page by more than the spread is not one that a measurement
   shows helps, so it was dropped. The browser asks for Inter by itself once the stylesheet has
   arrived, while the code is still running.
