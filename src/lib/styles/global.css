@@ -79,8 +79,8 @@
 	--mdt-primary-hover: #ffffff;
 
 	/*
-		The highlighted option in a suggestion list, with its text. The airport input's list is still
-		white in both schemes, so both schemes use the same pair until that list is restyled.
+		The highlighted option in a suggestion list, with its text. One pair serves both schemes, and it
+		MUST keep AAA contrast against whatever background the list is drawn on, in each scheme.
 	*/
 	--mdt-option-highlight: #1747a6;
 	--mdt-on-option-highlight: #ffffff;
@@ -190,6 +190,8 @@ html {
 
 /* Inter's tabular figures on every number, so that the digits in a column line up. */
 body {
+	/* The header bar runs to the window's edges. */
+	margin: 0;
 	font-family: var(--mdt-font);
 	font-size: var(--mdt-text-base);
 	line-height: var(--mdt-leading);
