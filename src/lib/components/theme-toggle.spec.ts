@@ -1,42 +1,122 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { render } from 'svelte/server';
-import { contrast, readPalette, resolve } from '#lib/styles/palette-support.ts';
+import { contrast, readPalette, resolve, withoutComments } from '#lib/styles/palette-support.ts';
 import ThemeToggle from './ThemeToggle.svelte';
 
-// The click itself, which sets the scheme with no reload, is tested in WebKit by e2e/schemes.e2e.ts.
-describe('the scheme toggle', () => {
-	const body = render(ThemeToggle).body;
+// The click itself, with its cross-fade, is tested in WebKit by e2e/schemes.e2e.ts, and the switch
+// it calls by src/lib/scheme.spec.ts.
 
-	it('is one button that says which scheme it switches to, dark being the default', () => {
-		expect(body.match(/<button/g)).toHaveLength(1);
-		expect(body).toMatch(/<button[^>]*type="button"[^>]*>Switch to light<\/button>/);
+const source = readFileSync(new URL('./ThemeToggle.svelte', import.meta.url), 'utf8');
+const style = withoutComments(/<style>([\s\S]*?)<\/style>/.exec(source)?.[1] ?? '');
+
+/** The body of the rule whose selector is exactly `selector` in the component's style. */
+function rule(selector: string): string {
+	const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+	return new RegExp(`(?:^|\\})\\s*${escaped}\\s*\\{([^}]*)\\}`).exec(style)?.[1] ?? '';
+}
+
+/** The value of `property` in a rule's body. */
+function value(body: string, property: string): string {
+	return new RegExp(`(?:^|[\\s;{])${property}:\\s*([^;]+);`).exec(body)?.[1]?.trim() ?? '';
+}
+
+/** The toggle as drawn on a page whose html element is in `scheme`. */
+function drawn(scheme: 'dark' | 'light'): string {
+	vi.stubGlobal('document', {
+		documentElement: { getAttribute: (name: string) => (name === 'data-theme' ? scheme : null) }
+	});
+	try {
+		return render(ThemeToggle).body;
+	} finally {
+		vi.unstubAllGlobals();
+	}
+}
+
+/** What the button holds between its tags. */
+function inside(body: string): string {
+	return /<button[^>]*>([\s\S]*)<\/button>/.exec(body)?.[1] ?? '';
+}
+
+describe('the scheme toggle', () => {
+	afterEach(() => {
+		vi.unstubAllGlobals();
 	});
 
-	it('does not also carry aria-pressed, because its label changes with the scheme', () => {
-		expect(body).not.toContain('aria-pressed');
+	it('is one button named, by aria-label and title, for the scheme it switches to', () => {
+		const dark = render(ThemeToggle).body;
+		expect(dark.match(/<button/g)).toHaveLength(1);
+		expect(dark).toMatch(/<button[^>]*type="button"/);
+		expect(dark).toMatch(/<button[^>]*aria-label="Switch to light"/);
+		expect(dark).toMatch(/<button[^>]*title="Switch to light"/);
+		const light = drawn('light');
+		expect(light).toMatch(/<button[^>]*aria-label="Switch to dark"/);
+		expect(light).toMatch(/<button[^>]*title="Switch to dark"/);
+	});
+
+	it('does not also carry aria-pressed, because its name changes with the scheme', () => {
+		expect(render(ThemeToggle).body).not.toContain('aria-pressed');
+		expect(drawn('light')).not.toContain('aria-pressed');
+	});
+
+	it('shows a sun while the page is dark and a crescent moon while it is light', () => {
+		const sun = inside(render(ThemeToggle).body);
+		expect(sun).toMatch(/<svg[^>]*class="icon sun[ "]/);
+		expect(sun).not.toContain('moon');
+		// A disc and its rays.
+		expect(sun).toMatch(/<circle[^>]*class="disc[ "]/);
+		expect(sun).toMatch(/<path[^>]*class="rays[ "]/);
+		const moon = inside(drawn('light'));
+		expect(moon).toMatch(/<svg[^>]*class="icon moon[ "]/);
+		expect(moon).not.toContain('sun');
+		// One filled shape, cut by a second arc into a crescent.
+		expect(moon.match(/<path/g)).toHaveLength(1);
+		expect(moon).toMatch(/<path[^>]*d="M[^"]*A[^"]*A[^"]*Z"/);
+	});
+
+	it('draws its icon as an inline SVG hidden from assistive technology, never as text or an image', () => {
+		for (const body of [render(ThemeToggle).body, drawn('light')]) {
+			const icon = inside(body);
+			expect(icon.match(/<svg\b/g)).toHaveLength(1);
+			expect(icon).toMatch(/<svg[^>]*aria-hidden="true"/);
+			expect(icon).toMatch(/<svg[^>]*focusable="false"/);
+			// No character of any font, emoji or otherwise, is drawn: only the SVG's shapes.
+			expect(icon.replace(/<!--[\s\S]*?-->/g, '').replace(/<[^>]*>/g, '')).toMatch(/^\s*$/);
+			expect(icon).not.toMatch(/\p{Extended_Pictographic}|[^\x20-\x7e\s]/u);
+			expect(icon).not.toMatch(/<(text|tspan|image|img|use|foreignObject)\b/i);
+			expect(icon).not.toMatch(/href=|url\(/);
+		}
 	});
 
 	it('takes every colour from a --mdt-* variable', () => {
-		const source = readFileSync(new URL('./ThemeToggle.svelte', import.meta.url), 'utf8');
-		const style = /<style>([\s\S]*?)<\/style>/.exec(source)?.[1] ?? '';
 		expect(style).toMatch(/var\(--mdt-/);
-		expect(style).not.toMatch(/#[0-9a-f]{3,8}\b|rgb|hsl|oklch|\b(white|black)\b/i);
+		expect(style).not.toMatch(/#[0-9a-f]{3,8}\b|rgb|hsl|oklch|\b(white|black|currentcolor)\b/i);
 	});
 
-	it('meets WCAG AAA, 7:1, for its text and its border in both schemes', () => {
-		const source = readFileSync(new URL('./ThemeToggle.svelte', import.meta.url), 'utf8');
-		const style = /<style>([\s\S]*?)<\/style>/.exec(source)?.[1] ?? '';
-		const value = (property: string) =>
-			new RegExp(`(?:^|[\\s;{])${property}:\\s*([^;]+);`).exec(style)?.[1] ?? '';
+	it('is 44 by 44 CSS pixels, with a border', () => {
+		const button = rule('.theme-toggle');
+		expect(value(button, 'width')).toBe('2.75rem');
+		expect(value(button, 'height')).toBe('2.75rem');
+		expect(value(button, 'border')).toMatch(/^2px solid var\(--mdt-/);
+	});
+
+	it("draws its icon and border in the header's on-navy colour, at 3:1 or more on the header, in both schemes", () => {
+		const button = rule('.theme-toggle');
+		const parts = {
+			'the icon fill': value(rule('.disc'), 'fill'),
+			'the icon stroke': value(rule('.rays'), 'stroke'),
+			'the border': value(button, 'border').replace(/^2px solid /, '')
+		};
+		for (const part of Object.values(parts)) expect(part).toBe('var(--mdt-on-navy)');
+		expect(value(button, 'background')).toBe('var(--mdt-navy)');
 		for (const [scheme, palette] of Object.entries(readPalette())) {
-			const ink = resolve(value('color'), palette);
-			const page = resolve(value('background'), palette);
-			const border = resolve(value('border'), palette);
-			expect(ink, `${scheme}: the text colour is not a palette variable`).toMatch(/^#/);
-			expect(page, `${scheme}: the background is not a palette variable`).toMatch(/^#/);
-			expect(contrast(ink!, page!), `${scheme}: text`).toBeGreaterThanOrEqual(7);
-			expect(contrast(border!, page!), `${scheme}: border`).toBeGreaterThanOrEqual(7);
+			const header = resolve('var(--mdt-navy)', palette);
+			expect(header, `${scheme}: no navy`).toMatch(/^#/);
+			for (const [part, colour] of Object.entries(parts)) {
+				const ink = resolve(colour, palette);
+				expect(ink, `${scheme}: ${part} is not a palette variable`).toMatch(/^#/);
+				expect(contrast(ink!, header!), `${scheme}: ${part}`).toBeGreaterThanOrEqual(3);
+			}
 		}
 	});
 });
