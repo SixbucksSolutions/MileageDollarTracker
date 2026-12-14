@@ -6,15 +6,15 @@
 // - Server-side rendering is off for every page, so a page's address answers with the app shell
 //   alone, and the shell MUST carry no data (README, Development). A page's own data arrives after
 //   the shell loads, from the API, in the browser.
-// - A page's HTML MUST answer 200 and carry both `PAGE_MARKS` of
-//   scripts/deploy-access-verdict.js, which the deploy's checks use to recognise the app's page,
-//   and MUST carry none of `SEED_ONLY`.
+// - A page's HTML MUST answer 200 and carry both `PAGE_MARKS` of scripts/deploy-access-verdict.js,
+//   which the deploy's checks use to recognise the app's page, and MUST carry none of `SEED_ONLY`.
 // - `SEED_ONLY` is values that only `e2e/seed.sql` produces and that the shell's static text and
-//   the airport table do not, so that finding one in a page is a leak and never a coincidence.
-//   Each one MUST appear in `e2e/seed.sql`, which scripts/shell-verdict.spec.js checks, so that a
-//   change to the seed cannot leave this list checking for a value that no longer exists. The exceptions are
-//   `10,700.6`, `10700.6` and `10,700 PQP`, which pages and the API compute from the seed's rows,
-//   so the file does not contain them: the spec checks that the seed's PQP adds up to 10,700.6.
+//   the airport table do not, so that finding one in a page is a leak and never a coincidence. Each
+//   one MUST appear in `e2e/seed.sql`, which scripts/shell-verdict.spec.js checks, so that a change
+//   to the seed cannot leave this list checking for a value that no longer exists. The exceptions
+//   are `10,700.6`, `10700.6` and `10,700 PQP`, which pages and the API compute from the seed's
+//   rows, so the file does not contain them: the spec checks that the seed's PQP adds up to
+//   10,700.6.
 // - `/pace` shows no seeded id, description or flight number, so it carries `10,700 PQP`, the
 //   whole-PQP year-end projection that its date line, December 31, makes equal to the seed's total
 //   (`yearEndTenths` in `src/lib/pace.ts` floors the total over the days gone of 365 or 366, and

@@ -4,16 +4,16 @@
 //
 // Usage: node scripts/check-shell.js
 //
-// It starts Vite's dev server on a free port, which needs no Access token, fetches each page's
-// HTML with no JavaScript, and judges it with scripts/shell-verdict.js: 200, both page marks, and
-// none of the values only `e2e/seed.sql` produces. With server-side rendering off, the HTML is the
-// shell alone, so such a value in it is data in the shell. It MUST run with the local database
-// migrated and seeded (`npm run db:migrate:local`, then `npm run e2e:seed`), because a check run against an
+// It starts Vite's dev server on a free port, which needs no Access token, fetches each page's HTML
+// with no JavaScript, and judges it with scripts/shell-verdict.js: 200, both page marks, and none
+// of the values only `e2e/seed.sql` produces. With server-side rendering off, the HTML is the shell
+// alone, so such a value in it is data in the shell. It MUST run with the local database migrated
+// and seeded (`npm run db:migrate:local`, then `npm run e2e:seed`), because a check run against an
 // empty database finds nothing, and so proves nothing. It fails when it cannot find a seeded flight
 // and activity row through the API, which proves that the seed is in the database the app reads.
 //
-// The edit pages' ids are the seed's own: it fixes the flight's and the activity row's `uuid`.
-// It prints each page's path, status and verdict, and a reason names no value from a page.
+// The edit pages' ids are the seed's own: it fixes the flight's and the activity row's `uuid`. It
+// prints each page's path, status and verdict, and a reason names no value from a page.
 import { createServer } from 'vite';
 import { API_VERSION } from '../src/lib/api.ts';
 import { judgeShell } from './shell-verdict.js';
