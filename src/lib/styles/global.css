@@ -200,6 +200,28 @@ html[data-theme]:not(.mdt-loading) body {
 	}
 }
 
+/*
+	The cross-fade of the schemes (card #127): a click on the toggle starts a view transition, and the
+	old picture of the page fades out as the new one fades in, over the same 200 ms, with an ease
+	curve. Only the toggle starts one (src/lib/scheme.ts). The group's own animation is timed too, so
+	that the transition ends with the fade. Under reduced motion the toggle starts none, and these
+	rules would end one at once. The fade's rules above stay together, as src/app.html has them.
+*/
+::view-transition-group(root),
+::view-transition-old(root),
+::view-transition-new(root) {
+	animation-duration: 200ms;
+	animation-timing-function: ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	::view-transition-group(root),
+	::view-transition-old(root),
+	::view-transition-new(root) {
+		animation-duration: 0s;
+	}
+}
+
 *,
 *::before,
 *::after {

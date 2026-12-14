@@ -292,9 +292,37 @@ describe('the rules shared with the scheme script (card #113)', () => {
 				}
 			`)
 		);
-		// No other rule animates anything, so nothing else can start or restart the fade.
-		expect(rules.match(/animation[a-z-]*:/g)).toEqual(['animation:', 'animation-duration:']);
+		// No other rule animates anything but the cross-fade's pseudo-elements, so nothing else can
+		// start or restart the fade.
+		expect(rules.match(/animation[a-z-]*:/g)).toEqual([
+			'animation:',
+			'animation-duration:',
+			'animation-duration:',
+			'animation-timing-function:',
+			'animation-duration:'
+		]);
 		expect(rules.match(/@keyframes/g)).toHaveLength(1);
+	});
+
+	it("cross-fades a scheme change over scheme.ts's FADE_MS, with an ease curve, and at once under reduced motion (#127)", () => {
+		const squeeze = (text: string) => text.replace(/\s+/g, '');
+		const rules = squeeze(withoutComments);
+		const pictures =
+			'::view-transition-group(root),::view-transition-old(root),::view-transition-new(root)';
+		expect(rules).toContain(
+			`${pictures}{animation-duration:${FADE_MS}ms;animation-timing-function:ease;}`
+		);
+		const reduced = [
+			...rules.matchAll(/@media\(prefers-reduced-motion:reduce\)\{((?:[^{}]*\{[^{}]*\})*)\}/g)
+		]
+			.map((match) => match[1])
+			.join('');
+		expect(reduced).toContain(`${pictures}{animation-duration:0s;}`);
+		// Only the root takes part, so no element is pictured apart from the page.
+		expect(rules).not.toMatch(/view-transition-name/);
+		expect(
+			rules.match(/::view-transition-[a-z-]+\(([^)]*)\)/g)?.every((p) => p.endsWith('(root)'))
+		).toBe(true);
 	});
 });
 

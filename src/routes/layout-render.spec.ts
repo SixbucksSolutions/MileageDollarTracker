@@ -37,7 +37,10 @@ describe('the layout', () => {
 	});
 
 	it('offers the scheme toggle', () => {
-		expect(html()).toMatch(/<button[^>]*class="theme-toggle[^"]*"[^>]*>Switch to light<\/button>/);
+		// Named by its label, with an icon in place of words (card #127).
+		expect(html()).toMatch(
+			/<button[^>]*class="theme-toggle[^"]*"[^>]*aria-label="Switch to light"/
+		);
 	});
 
 	it('shows no newer-version notice while SvelteKit has seen no newer version', () => {

@@ -1002,9 +1002,19 @@ The app has a dark and a light scheme, dark by default (card #113, epic v1.02).
 - **The choice** is kept in the browser's `localStorage` under `mdt-theme`, as `light` or `dark`.
   Anything else, no value, or a `localStorage` that throws, as in some private windows, means dark.
   It holds no personal data.
-- **The toggle**, `src/lib/components/ThemeToggle.svelte`, is one button labelled with the scheme it
-  switches to, `Switch to light` or `Switch to dark`. A click sets `data-theme` and `mdt-theme` at
-  once, with no reload. Its label carries its state, so it has no `aria-pressed`.
+- **The toggle**, `src/lib/components/ThemeToggle.svelte`, is one 44 by 44 pixel button in the
+  header that shows an icon, an inline SVG in the header's text colour: a sun while the page is dark
+  and a crescent moon while it is light (card #127). Its name, by `aria-label` and `title`, is the
+  scheme it switches to, `Switch to light` or `Switch to dark`, so it has no `aria-pressed`. A click
+  stores `mdt-theme` at once, so that a reload keeps it, and cross-fades the whole page into the
+  other scheme over 200 ms (`FADE_MS`) with an ease curve, by a view transition
+  (`document.startViewTransition`, timed on `::view-transition-old(root)` and
+  `::view-transition-new(root)` in the global stylesheet), with no reload. `data-theme` changes in
+  the transition's update callback, which the browser runs at its next frame, once it has taken its
+  picture of the old page and before the fade's first frame. The last of several quick clicks
+  wins. In a browser without the API, under `prefers-reduced-motion: reduce`, and while the page's
+  fade-in still runs, the scheme changes at once. Nothing else starts a transition: not a page load,
+  a navigation, or a check that sets `data-theme` itself.
 - **Before anything paints**, the second inline script in `src/app.html`, after the ES2025 check,
   reads `mdt-theme`, sets `data-theme` and adds the class `mdt-loading` to the html element. An
   inline style before it, `mdt-first-paint`, draws the html element's background in the scheme's
@@ -1033,7 +1043,8 @@ The app has a dark and a light scheme, dark by default (card #113, epic v1.02).
   browser the ES2025 check refuses, nothing sets `data-theme`, so nothing fades. Its keyframes set
   only the start, so it ends, or fails, on the body's own opacity, and no script cleans up. Every
   check that reads a page once it is stable waits for `pageIsSettled` in `src/lib/scheme.ts`, which
-  stays false until the fade has ended.
+  stays false until the fade has ended, and while a view transition, the toggle's cross-fade, is under
+  way.
 
 `src/app-scheme.spec.ts` runs the inline script for each stored value, a throwing `localStorage`
 and a refused browser, and `src/lib/scheme.spec.ts` and
@@ -1050,7 +1061,10 @@ frame until the footer's `Latest backup:` line has drawn, and the one call that 
 after that line; with the Inter file held back past the status read, it requires the class to stay
 on until Inter has loaded; and with the years read held back, it requires a later navigation not to
 hide the page again. It also checks the error page, the 3-second fallback with every script blocked, measured in
-the page, the toggle, a refused browser and a browser with JavaScript off, and requires every
+the page, the toggle (its icon, name, size and contrast in each scheme, the choice stored at once,
+the cross-fade under way just after a click and settled after it, the last of two clicks winning,
+and no transition under reduced motion, without the API, on load, on a navigation or when a check
+sets the scheme), a refused browser and a browser with JavaScript off, and requires every
 page's raw HTML, fetched with no JavaScript, to carry the no-JavaScript notice inside `<noscript>`.
 The colours inside the page are the global stylesheet's, and the contrast check covers them.
 

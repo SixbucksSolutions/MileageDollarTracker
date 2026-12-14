@@ -42,6 +42,25 @@
 //   once. Its name stays, so that a change of that setting while the page is open cannot start it.
 // - Only the body fades. The page colour is the html element's background, which never fades, so
 //   the fade is of the content on its scheme's colour, never from white.
+//
+// A click on the toggle changes the scheme with a cross-fade of the whole page (card #127):
+//
+// - The cross-fade is a view transition (`document.startViewTransition`), so every colour changes
+//   together and no rule lists properties. The global stylesheet times it, on
+//   `::view-transition-group(root)`, `::view-transition-old(root)` and `::view-transition-new(root)`,
+//   at `FADE_MS` with an ease curve, so the fade-in and the cross-fade share one named time.
+// - The stored choice MUST be set at the click, before the transition starts, so that a reload in
+//   the middle keeps it. The browser runs the transition's update callback only once it has taken
+//   the old picture of the page, at its next frame, and `data-theme` MUST be set in that callback,
+//   because a page already drawn in the new scheme would leave nothing to fade from. So the
+//   attribute changes within a frame of the click, before any frame of the fade, never after it.
+// - The callback MUST read the latest choice when it runs, not the one of its own click, so that a
+//   second click during the transition leaves the page in the scheme of the last click.
+// - The scheme MUST change at once, with no transition, in a browser without the API, under
+//   `prefers-reduced-motion: reduce`, and while the page is hidden or its fade-in still runs, so
+//   that the two never combine.
+// - Only the toggle's click starts one. Page load, a navigation inside the app, and a check that
+//   sets `data-theme` itself start none.
 
 /** A colour scheme. */
 export type Scheme = 'dark' | 'light';
@@ -59,14 +78,19 @@ export const LOADING_CLASS = 'mdt-loading';
 export const REVEAL_FALLBACK_MS = 3000;
 
 /**
- * How long the page takes to fade in when it is first shown, in milliseconds (card #123). The
- * first-paint style in src/app.html and the global stylesheet each write it into the fade's rule,
- * and src/app-scheme.spec.ts and src/lib/styles/global-css.spec.ts fail when they disagree with it.
+ * How long the page takes to fade in when it is first shown (card #123), and how long the toggle's
+ * cross-fade of the schemes lasts (card #127), in milliseconds. The first-paint style in
+ * src/app.html and the global stylesheet each write it into the fade's rule, the global stylesheet
+ * writes it into the cross-fade's rule, and src/app-scheme.spec.ts and
+ * src/lib/styles/global-css.spec.ts fail when they disagree with it.
  */
 export const FADE_MS = 200;
 
 /** The name of the fade's keyframes, in the first-paint style and the global stylesheet. */
 export const FADE_ANIMATION = 'mdt-fade-in';
+
+/** The media query under which the scheme changes at once, with no cross-fade. */
+export const REDUCED_MOTION = '(prefers-reduced-motion: reduce)';
 
 /** The font that the reveal waits for, by the family name the global stylesheet gives Inter. */
 export const PAGE_FONT = '1em Inter';
@@ -100,22 +124,67 @@ export function otherScheme(scheme: Scheme): Scheme {
 	return scheme === 'light' ? 'dark' : 'light';
 }
 
+/** Redraws the page, in a cross-fade's update callback. */
+export type CrossFade = (update: () => void) => void;
+
 /**
- * Draws the page in `scheme` at once and keeps the choice. `storage` is called inside the guard,
- * because reading `localStorage` itself can throw, such as when the browser blocks storage. A
- * storage that throws leaves the page drawn in the scheme for this visit, and nothing throws.
+ * Keeps the latest choice and draws the page in it, for a click on the toggle. The stored choice is
+ * set at once. `storage` is called inside the guard, because reading `localStorage` itself can
+ * throw, such as when the browser blocks storage; a storage that throws still switches the page for
+ * this visit, and nothing throws. The html element's attribute is set, and `draw` called, at once
+ * with no `crossFade`, or else inside its update callback, each time with the choice that `chosen`
+ * gives at that moment, so that the last click wins.
  */
-export function applyScheme(
+export function switchScheme(
 	root: SchemeRoot,
 	storage: () => SchemeStorage | undefined,
-	scheme: Scheme
+	chosen: () => Scheme,
+	draw: (scheme: Scheme) => void,
+	crossFade: CrossFade | undefined
 ): void {
-	root.setAttribute(SCHEME_ATTRIBUTE, scheme);
 	try {
-		storage()?.setItem(SCHEME_KEY, scheme);
+		storage()?.setItem(SCHEME_KEY, chosen());
 	} catch {
 		// The choice lasts for this page only; the scheme is drawn all the same.
 	}
+	const update = () => {
+		const scheme = chosen();
+		root.setAttribute(SCHEME_ATTRIBUTE, scheme);
+		draw(scheme);
+	};
+	if (crossFade === undefined) update();
+	else crossFade(update);
+}
+
+/** The part of `document` that `schemeCrossFade` reads. */
+export interface FadingDocument {
+	documentElement: { classList: { contains(name: string): boolean } };
+	body: { getAnimations(): Animation[] } | null;
+	startViewTransition?: (update: () => void) => Pick<ViewTransition, 'ready'>;
+}
+
+/**
+ * The toggle's cross-fade: a view transition, or none when the scheme MUST change at once. That is
+ * in a browser without `startViewTransition`, under reduced motion, and while the page is still
+ * hidden or its fade-in still runs, so that the fade-in and a view transition never combine.
+ */
+export function schemeCrossFade(
+	doc: FadingDocument,
+	reducedMotion: boolean
+): CrossFade | undefined {
+	if (typeof doc.startViewTransition !== 'function' || reducedMotion) return undefined;
+	if (doc.documentElement.classList.contains(LOADING_CLASS)) return undefined;
+	const fadingIn = (doc.body?.getAnimations() ?? []).some(
+		(animation) =>
+			(animation as CSSAnimation).animationName === FADE_ANIMATION &&
+			animation.playState !== 'finished'
+	);
+	if (fadingIn) return undefined;
+	return (update) => {
+		// A second click skips the transition before it, whose `ready` then rejects. The page is drawn
+		// by the update callback all the same, so that is not an error.
+		doc.startViewTransition?.(update).ready.catch(() => {});
+	};
 }
 
 /** The part of `document.fonts` that the reveal uses. */
@@ -155,17 +224,31 @@ export const SETTLED_NAMES: SettledNames = {
 };
 
 /**
- * True once the page is shown and fully opaque: the html element has lost the loading class, the
- * body's fade is not still to run, and the body's opacity is 1. The checks that read a page once it
- * is stable wait for it with `page.waitForFunction(pageIsSettled, SETTLED_NAMES)`, so that no text
- * is read half-faded (card #123); the app itself does not call it. Playwright sends it to the page
- * as source, so it MUST use only its argument and the page's own globals.
+ * True once the page is shown, fully opaque and still: the html element has lost the loading class,
+ * the body's fade is not still to run, the body's opacity is 1, and no view transition, the
+ * toggle's cross-fade, is under way. While one is, the page on screen is a picture of the old and
+ * the new scheme, not the page's own text on its own colours. The checks that read a page once it
+ * is stable, or after a scheme change, wait for it with
+ * `page.waitForFunction(pageIsSettled, SETTLED_NAMES)`, so that no text is read half-faded (cards
+ * #123 and #127); the app itself does not call it. Playwright sends it to the page as source, so it
+ * MUST use only its argument and the page's own globals.
  */
 export function pageIsSettled(names: SettledNames): boolean {
 	const body = document.body as HTMLElement | null;
 	if (body === null || document.documentElement.classList.contains(names.loadingClass)) {
 		return false;
 	}
+	// A transition is active from its start, before its pictures are taken, and its pictures animate
+	// as pseudo-elements of the html element until it ends.
+	if ((document as Partial<Pick<Document, 'activeViewTransition'>>).activeViewTransition) {
+		return false;
+	}
+	const transitioning = document
+		.getAnimations()
+		.some((animation) =>
+			/^::view-transition/.test((animation.effect as KeyframeEffect | null)?.pseudoElement ?? '')
+		);
+	if (transitioning) return false;
 	const fading = body
 		.getAnimations()
 		.some(
