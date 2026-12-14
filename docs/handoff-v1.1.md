@@ -106,6 +106,11 @@ Everything under this heading in the earlier handoffs still holds. These are new
   run although the state was right; trying it from the host first would have saved PR #72.
 - **Terry's own steps are walked one per turn**, each with a screenshot back, and recorded on the
   card with no value from the screen. His iPhone browser is Chrome.
+- **Every line of code in this project was written by Claude, and Terry runs none of his own**
+  (Terry, 2026-12-14: "there is no code you haven't written, you're all of this project"). A story
+  MUST NOT assume a script, file or job of his outside the repository, and a story that would
+  change one MUST first find it in the repository or on an earlier card. #104 was laid out to move
+  an unattended export script that does not exist, which #93 had already recorded, and is OBE.
 - **The laptop's time zone was Eastern on 2026-12-13.** Times shown to Terry are read from the
   system each time, never assumed.
 

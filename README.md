@@ -442,8 +442,9 @@ set on 2026-12-13 for the status read (card #96; Terry, 2026-12-13, because the 
 new resource), and every other resource keeps the contract it had under `2026-12-12`. Versions
 `2026-12-09`, `2026-12-10`, `2026-12-11` and `2026-12-12` are retired, and answer 404 like any other
 version the app does not serve, with the problem `type` that tells an old tab the app was updated.
-The first three were retired because the app's pages were their only caller; `2026-12-12` was also
-called by Terry's unattended export script, which moves to `2026-12-14` in a later story of v1.1.
+All four were retired because the app's pages were their only caller. Terry has no unattended
+export script (cards #93 and #104), so retiring `2026-12-12` broke nothing outside the app. A script
+he writes later MUST call the date the app serves, and MUST change with it.
 
 The order of each list is part of the contract from version `2026-12-14`. `GET .../flights` lists
 the newest departure date first, then, within a date, the most recently saved first. `GET
@@ -821,6 +822,24 @@ The check runs in SvelteKit's `handle` hook, so it covers every page and endpoin
 does not cover static files (`static/`, `/_app/immutable/*`, `/_app/version.json`) or prerendered
 pages, which the Worker serves before SvelteKit runs. In production, Access in front of the Worker
 covers them.
+
+**Pages are drawn in the browser** (epic v1.1, card #97). `src/routes/+layout.ts` turns server-side
+rendering off for every page and prerenders none, and every other route module MUST NOT turn it on,
+and MUST NOT set `prerender` to anything but `false`, which `src/routes/layout.spec.ts` checks. Every page's address
+therefore still reaches the Worker and its Access check, and the Worker answers it with the app shell
+alone, which carries no personal data; the browser then loads the page's data and draws the page.
+Until v1.1's later stories replace them, the `+page.server.ts` and `+layout.server.ts` loads still
+run on the Worker, and the browser fetches their data as `__data.json`. A universal `load` that
+reads the API MUST do it through `readJson` in `src/lib/api-client.ts`, with the `fetch` SvelteKit
+gives the `load` and a path from `src/lib/api.ts`, so that a read and a write read an answer the
+same way. It throws SvelteKit's `error` with a message for every answer but a 200 of JSON, a 404
+with the caller's own message such as "Flight not found.", and the root `+error.svelte` shows it,
+so a failure never leaves a blank page. When the browser gets no server data at all, as when the
+connection drops before `__data.json` arrives, `+layout.ts` gives the footer unknown values, so the
+layout still draws around the error page. Because the shell is sent before any data is read, a page
+answers 200 even for a row that does not exist, and the page then shows the 404 and its message.
+`scripts/check-pages-405.js` still gets 405 from every page, and the dev server logs SvelteKit's
+`form_action_error_without_ssr` warning for each of its POSTs, which does not change the result.
 
 **After a deploy** (card #70), a tab opened before it learns of the new version and moves to it on
 the next link. Each build has a new version name, SvelteKit's default of a timestamp taken when the
