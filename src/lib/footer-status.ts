@@ -8,6 +8,8 @@
 //   `src/lib/server/`. The states below repeat `BackupState` in `src/lib/server/backup.ts` for that
 //   reason, and `footerFromStatus` throws on a state it does not know, so that a state added to the
 //   API under this date, which its contract forbids, shows as unavailable and not as a wrong line.
+// - The backup's date and time of day MUST both be the UTC ones in `takenAt` (card #125), so the
+//   footer reads `<date> <time> UTC`.
 
 /** The state of the latest backup that has a date, as the status read gives it. */
 export type DatedBackupState = 'current' | 'stale' | 'future';
@@ -17,7 +19,7 @@ export type FooterSchema = { ok: true; version: number } | { ok: false; message:
 
 /** The footer's latest backup line. */
 export type FooterBackup =
-	| { status: 'found'; date: string; state: DatedBackupState }
+	| { status: 'found'; date: string; time: string; state: DatedBackupState }
 	| { status: 'none' }
 	| { status: 'unknown' };
 
@@ -43,6 +45,17 @@ export const SCHEMA_VERSION_UNREADABLE = 'The server could not read it.';
 const TAKEN_AT = /^(\d{4}-\d{2}-\d{2})T\d{2}:\d{2}:\d{2}Z$/;
 
 /**
+ * A time of day in UTC as `h:mm` and `am` or `pm`, with no leading zero and no space: `2:05am`,
+ * `12:00am` at midnight and `12:00pm` at noon (AGENTS.md, Writing). It MUST read the UTC fields and
+ * MUST NOT convert to the browser's zone, because the footer says UTC.
+ */
+export function formatUtcTime(at: Date): string {
+	const hours = at.getUTCHours();
+	const minutes = String(at.getUTCMinutes()).padStart(2, '0');
+	return `${hours % 12 === 0 ? 12 : hours % 12}:${minutes}${hours < 12 ? 'am' : 'pm'}`;
+}
+
+/**
  * Makes the footer from the status read's JSON. It throws when the JSON is not the status read's,
  * for `readJson`'s `parse` to turn into a failed read.
  */
@@ -66,8 +79,17 @@ export function footerFromStatus(body: unknown): FooterStatus {
 	if (state === 'none' || state === 'unknown') return { schema, backup: { status: state } };
 	if (state === 'current' || state === 'stale' || state === 'future') {
 		const date = typeof takenAt === 'string' ? TAKEN_AT.exec(takenAt)?.[1] : undefined;
-		if (date === undefined) throw new Error('The latest backup has no valid takenAt.');
-		return { schema, backup: { status: 'found', date, state } };
+		const at = new Date(typeof takenAt === 'string' ? takenAt : NaN);
+		// `Date` rolls a day that does not exist over to the next month, so a time counts only when it
+		// reads back as the same text, which also refuses an hour 24 and a second 60.
+		if (
+			date === undefined ||
+			Number.isNaN(at.getTime()) ||
+			at.toISOString().slice(0, 19) + 'Z' !== takenAt
+		) {
+			throw new Error('The latest backup has no valid takenAt.');
+		}
+		return { schema, backup: { status: 'found', date, time: formatUtcTime(at), state } };
 	}
 	throw new Error('The latest backup has an unknown state.');
 }
