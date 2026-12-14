@@ -96,7 +96,8 @@
 	}
 
 	/* The label and its value sit side by side, and wrap inside their own columns, so that the
-	   page never scrolls sideways on a phone. The values are in tabular figures. */
+	   page never scrolls sideways on a phone. The values are prose with numbers in it, not a table's
+	   number column, so they MUST NOT be in tabular figures (card #122). */
 	dl {
 		display: grid;
 		grid-template-columns: max-content 1fr;
@@ -111,7 +112,6 @@
 	dd {
 		margin: 0;
 		overflow-wrap: anywhere;
-		font-variant-numeric: tabular-nums;
 	}
 
 	p {

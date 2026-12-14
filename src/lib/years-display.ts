@@ -77,11 +77,15 @@ export interface TotalRow {
 	value: string;
 }
 
-/** The heading of a year: `2026 activity, for 2027 status`, or `2099 activity` without thresholds. */
+/**
+ * The heading of a year, which `/pace` and `/years` share: `2028 Status (2027 Activity)`, the status
+ * year first, or `2099 Activity` for a year without thresholds (Terry, 2026-12-14: "it reads a bit
+ * cleaner").
+ */
 export function yearHeading(report: YearReport): string {
 	return report.thresholds
-		? `${report.year} activity, for ${report.thresholds.statusYear} status`
-		: `${report.year} activity`;
+		? `${report.thresholds.statusYear} Status (${report.year} Activity)`
+		: `${report.year} Activity`;
 }
 
 /** True when the year has a flight dated after the day the report counted as today. */
