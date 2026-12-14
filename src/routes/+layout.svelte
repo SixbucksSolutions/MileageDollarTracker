@@ -37,34 +37,60 @@
 	<link rel="icon" href={favicon} />
 </svelte:head>
 
+<!--
+	The header bar (E1.02-T02-S05): navy, with the signal-yellow rule as its own bottom border, so that
+	no pseudo-element decorates the text's ancestor, which the contrast check cannot judge.
+-->
+<header class="site">
+	<div class="bar">
+		<div class="brand">
+			<svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+				<rect class="mark-fill" width="32" height="32" rx="7" />
+				<path
+					class="mark-tick"
+					d="M8 17.5l5 5 11-12"
+					fill="none"
+					stroke-width="3.5"
+					stroke-linecap="round"
+					stroke-linejoin="round"
+				/>
+			</svg>
+			<span>Mileage Dollar Tracker</span>
+		</div>
+		<div class="tools">
+			<ThemeToggle />
+		</div>
+	</div>
+
+	<nav aria-label="Main">
+		<a href={resolve('/pace')} aria-current={page.url.pathname === '/pace' ? 'page' : undefined}>
+			Pace
+		</a>
+		<a
+			href={resolve('/flights')}
+			aria-current={page.url.pathname === '/flights' ? 'page' : undefined}
+		>
+			Flights
+		</a>
+		<a
+			href={resolve('/activity')}
+			aria-current={page.url.pathname === '/activity' ? 'page' : undefined}
+		>
+			Activity
+		</a>
+		<a href={resolve('/years')} aria-current={page.url.pathname === '/years' ? 'page' : undefined}>
+			Years
+		</a>
+		<a
+			href={resolve('/export')}
+			aria-current={page.url.pathname === '/export' ? 'page' : undefined}
+		>
+			Export
+		</a>
+	</nav>
+</header>
+
 <NewVersionNotice show={updated.current} />
-
-<!-- Placed here for now; E1.02-T02-S05 moves it into the header. -->
-<ThemeToggle />
-
-<nav aria-label="Main">
-	<a href={resolve('/pace')} aria-current={page.url.pathname === '/pace' ? 'page' : undefined}>
-		Pace
-	</a>
-	<a
-		href={resolve('/flights')}
-		aria-current={page.url.pathname === '/flights' ? 'page' : undefined}
-	>
-		Flights
-	</a>
-	<a
-		href={resolve('/activity')}
-		aria-current={page.url.pathname === '/activity' ? 'page' : undefined}
-	>
-		Activity
-	</a>
-	<a href={resolve('/years')} aria-current={page.url.pathname === '/years' ? 'page' : undefined}>
-		Years
-	</a>
-	<a href={resolve('/export')} aria-current={page.url.pathname === '/export' ? 'page' : undefined}>
-		Export
-	</a>
-</nav>
 
 <main>
 	{@render children()}
@@ -74,34 +100,151 @@
 	{#if data.schema.ok}
 		<p>Schema version: {data.schema.version}</p>
 	{:else}
-		<p>Schema version unavailable: {data.schema.message}</p>
+		<p class="warn">Schema version unavailable: {data.schema.message}</p>
 	{/if}
 	{#if data.backup.status === 'found'}
 		{#if data.backup.state === 'stale'}
-			<p>
+			<p class="warn">
 				Latest backup: {data.backup.date} (UTC). Backups have stopped: the latest is more than 2 days
 				old.
 			</p>
 		{:else if data.backup.state === 'future'}
-			<p>
+			<p class="warn">
 				Latest backup: {data.backup.date} (UTC). Its time is in the future, so the restore drill would
 				refuse it.
 			</p>
 		{:else}
 			<p>Latest backup: {data.backup.date} (UTC)</p>
 		{/if}
+	{:else if data.backup.status === 'unknown'}
+		<p class="warn">Latest backup: {data.backup.status}</p>
 	{:else}
 		<p>Latest backup: {data.backup.status}</p>
 	{/if}
 </footer>
 
 <style>
+	/*
+		The layout's look (E1.02-T02-S05). RFC 2119 keywords; the capitals are load-bearing.
+
+		- A colour MUST come from a --mdt-* variable.
+		- The navigation, its links and the main element MUST be styled through :global inside a class
+		  of this layout, never by a scoped selector of their own, because a scoped selector gives the
+		  element a generated class, and src/routes/layout-render.spec.ts pins their markup exactly.
+		- Everything on the navy header MUST use --mdt-on-navy, and its focus ring MUST use
+		  --mdt-focus-on-navy, because the default ring is too faint on navy in the light scheme.
+	*/
+
+	/* The header bar runs to the window's edges. */
+	:global(body) {
+		margin: 0;
+	}
+
+	.site {
+		padding: var(--mdt-space-3) 1.25rem 0;
+		border-bottom: 4px solid var(--mdt-signal);
+		background: var(--mdt-navy);
+		color: var(--mdt-on-navy);
+	}
+
+	.site :global(:focus-visible) {
+		outline-color: var(--mdt-focus-on-navy);
+	}
+
+	.bar {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: var(--mdt-space-2) var(--mdt-space-4);
+	}
+
+	.brand {
+		display: flex;
+		align-items: center;
+		gap: var(--mdt-space-3);
+		font-size: var(--mdt-text-sm);
+		font-weight: 700;
+		letter-spacing: 0.02em;
+		text-transform: uppercase;
+	}
+
+	.mark {
+		flex: none;
+		width: 26px;
+		height: 26px;
+	}
+
+	.mark-fill {
+		fill: var(--mdt-signal);
+	}
+
+	.mark-tick {
+		stroke: var(--mdt-on-signal);
+	}
+
+	.tools {
+		margin-inline-start: auto;
+	}
+
+	.site :global(nav) {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0 var(--mdt-space-5);
+		margin-top: var(--mdt-space-2);
+	}
+
+	/*
+		A link's bottom border is 4px and its margin pulls it down over the header's own border, so
+		the current page's underline sits on the yellow rule. The current page is marked by that
+		underline and by the bold weight, not by colour.
+	*/
+	.site :global(nav a),
+	.site :global(nav a:visited) {
+		margin-bottom: -4px;
+		padding: var(--mdt-space-3) 0;
+		border-bottom: 4px solid transparent;
+		color: var(--mdt-on-navy);
+		font-weight: 600;
+		text-decoration: none;
+	}
+
+	.site :global(nav a:hover) {
+		text-decoration: underline;
+		text-decoration-thickness: 2px;
+	}
+
+	.site :global(nav a[aria-current='page']) {
+		border-bottom-color: var(--mdt-on-navy);
+		font-weight: 700;
+	}
+
+	:global(main) {
+		max-width: 70rem;
+		padding: var(--mdt-space-5) 1.25rem;
+	}
+
+	/* The footer's rule is inset to the page's text, as in the mockup. */
 	.schema {
-		margin-top: 2rem;
-		font-size: 0.8rem;
+		max-width: 67.5rem;
+		margin: var(--mdt-space-6) 1.25rem var(--mdt-space-5);
+		padding-top: var(--mdt-space-3);
+		border-top: 1px solid var(--mdt-rule);
+		font-size: var(--mdt-text-sm);
 	}
 
 	.schema p {
 		margin: 0;
+	}
+
+	/*
+		A stale, future or unavailable value stands out by its colour, its weight and a bar at its
+		left, so that it is not marked by colour alone.
+	*/
+	.schema .warn {
+		margin-block: var(--mdt-space-1);
+		padding-inline-start: var(--mdt-space-3);
+		border-inline-start: 4px solid var(--mdt-error);
+		color: var(--mdt-error);
+		font-weight: 700;
 	}
 </style>
