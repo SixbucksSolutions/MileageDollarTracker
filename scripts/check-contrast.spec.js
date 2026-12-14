@@ -177,7 +177,10 @@ describe('the judgement that a run saw the page it asked for', () => {
 	it('fails a page whose load failed, so that the error page drew in its place', () => {
 		const reasons = judgeRun(pace, { results: [footer], modal: false, headings: ['Error 500'] });
 		expect(reasons).toContain('it drew the error page, "Error 500", in place of the page');
-		expect(reasons).toContain('it drew no "Pace" heading, so it is not the page asked for');
+		expect(reasons).toContain(
+			'it drew no "Pace" heading, so it is not the page asked for, or, if the heading changed ' +
+				'on purpose, update HEADINGS in scripts/check-contrast.js'
+		);
 	});
 
 	it('requires the 404 target to draw the error page, and passes it when it does', () => {
@@ -187,7 +190,10 @@ describe('the judgement that a run saw the page it asked for', () => {
 		);
 		expect(
 			judgeRun(missing, { results: [footer], modal: false, headings: ['Edit flight'] })
-		).toEqual(['it drew no "Error 404" heading, so it is not the page asked for']);
+		).toEqual([
+			'it drew no "Error 404" heading, so it is not the page asked for, or, if the heading ' +
+				'changed on purpose, update HEADINGS in scripts/check-contrast.js'
+		]);
 		expect(
 			judgeRun(missing, { results: [footer], modal: false, headings: ['Error 500'] })
 		).toHaveLength(1);
@@ -507,6 +513,22 @@ describe('the measurement in WebKit', { timeout: 30_000 }, () => {
 		expect(m.problem('Veiled')).toMatch(/<p\.veil>::after paints a background/);
 		expect(m.problem('Shadowed')).toMatch(/inset box-shadow/);
 		expect(m.failed('Outer shadow')).toBe(false);
+	});
+
+	it('fails a pseudo-element whose border paints under text, and no other', async () => {
+		const m = await run(
+			'<style>.edge { position: relative; z-index: 0 } .edge::before { content: ""; position: absolute; top: 0; left: 0; right: 0; z-index: -1; background: transparent; border-top: 200px solid #222 }</style>' +
+				'<p class="edge">Bordered</p>'
+		);
+		expect(m.problem('Bordered')).toMatch(/<p\.edge>::before paints a background, border/);
+		// A border of no width, or with no style, paints nothing. These are measured apart, because
+		// the first fixture's border reaches 200px down, over anything below it.
+		const quiet = await run(
+			'<style>.clear::before { content: ""; position: absolute; border: 0 solid #222 } .none::before { content: ""; position: absolute; border-top: 200px none #222 }</style>' +
+				'<p class="clear">Zero width</p><p class="none">No style</p>'
+		);
+		expect(quiet.failed('Zero width')).toBe(false);
+		expect(quiet.failed('No style')).toBe(false);
 	});
 
 	it('sees elements whose own !important rule turns pointer-events off', async () => {

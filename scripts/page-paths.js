@@ -3,8 +3,9 @@
 // RFC 2119 keywords; the capitals are load-bearing.
 //
 // - A new page MUST be added to `PATHS`, so that the shell check (`scripts/check-shell.js`) and the
-//   contrast check (`scripts/check-contrast.js`) both visit it. `scripts/check-pages-405.js` keeps
-//   its own list, and a new page MUST be added there too.
+//   contrast check (`scripts/check-contrast.js`) both visit it, and its `h1` MUST be added to
+//   `HEADINGS` in `scripts/check-contrast.js`, which fails a page without one.
+//   `scripts/check-pages-405.js` keeps its own list, and a new page MUST be added there too.
 // - This module MUST NOT do anything when it is imported, because both checks import it.
 // - The edit pages' ids are the seed's own: `e2e/seed.sql` fixes the flight's and the activity
 //   row's `uuid`.

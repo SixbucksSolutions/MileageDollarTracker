@@ -528,8 +528,8 @@ export function collectTexts({ kitSource }) {
 
 	/**
 	 * Fails when the element paints under or over its content in ways that styles do not show at a
-	 * point: an inset box-shadow, or a `::before` or `::after` with a background, border image or
-	 * shadow.
+	 * point: an inset box-shadow, or a `::before` or `::after` with a background, border, border
+	 * image or shadow.
 	 * @param {Element} element
 	 */
 	const checkDecorations = (element) => {
@@ -542,12 +542,22 @@ export function collectTexts({ kitSource }) {
 			if (!p.content || p.content === 'none' || p.content === 'normal' || p.display === 'none') {
 				continue;
 			}
+			const border = ['top', 'right', 'bottom', 'left'].some(
+				(side) =>
+					Number.parseFloat(property(p, `border-${side}-width`) || '0') > 0 &&
+					property(p, `border-${side}-style`) !== 'none' &&
+					property(p, `border-${side}-style`) !== 'hidden' &&
+					colour(property(p, `border-${side}-color`)).a > 0
+			);
 			const paints =
+				border ||
 				colour(p.backgroundColor).a > 0 ||
 				(p.backgroundImage !== '' && p.backgroundImage !== 'none') ||
 				(p.borderImageSource !== '' && p.borderImageSource !== 'none') ||
 				(p.boxShadow !== '' && p.boxShadow !== 'none');
-			if (paints) unjudgeable(`${what}${pseudo} paints a background, border image or shadow`);
+			if (paints) {
+				unjudgeable(`${what}${pseudo} paints a background, border, border image or shadow`);
+			}
 		}
 	};
 
@@ -1241,7 +1251,10 @@ export function judgeRun(target, { results, modal, headings }) {
 	if (target.heading === undefined) {
 		reasons.push('no heading is recorded for this page in HEADINGS of scripts/check-contrast.js');
 	} else if (!drawn.includes(target.heading)) {
-		reasons.push(`it drew no "${target.heading}" heading, so it is not the page asked for`);
+		reasons.push(
+			`it drew no "${target.heading}" heading, so it is not the page asked for, or, if the ` +
+				'heading changed on purpose, update HEADINGS in scripts/check-contrast.js'
+		);
 	}
 	if (!target.errorPage && error !== undefined) {
 		reasons.push(`it drew the error page, "${error}", in place of the page`);
