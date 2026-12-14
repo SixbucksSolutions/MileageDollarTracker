@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isHttpError } from '@sveltejs/kit';
+import { error, isHttpError, isRedirect, redirect } from '@sveltejs/kit';
 import {
 	API_MESSAGES,
 	READ_MESSAGES,
@@ -260,6 +260,22 @@ describe('readJson', () => {
 	it('returns what parse makes of the body', async () => {
 		const parse = (body: unknown) => (body as { count: number }).count * 2;
 		expect(await readJson(answering(json(200, { count: 2 })).fetchFn, '/x', { parse })).toBe(4);
+	});
+
+	it('lets a SvelteKit error or redirect that parse throws pass through unchanged', async () => {
+		const notFound = () => error(404, 'Fictional row not found.');
+		expect(await failure(json(200, {}), { parse: notFound })).toEqual({
+			status: 404,
+			message: 'Fictional row not found.'
+		});
+		const moved = () => redirect(307, '/flights');
+		let thrown: unknown;
+		try {
+			await readJson(() => Promise.resolve(json(200, {})), '/x', { parse: moved });
+		} catch (caught) {
+			thrown = caught;
+		}
+		expect(isRedirect(thrown) && thrown.status === 307 && thrown.location).toBe('/flights');
 	});
 
 	it('fails with the unexpected-answer message when parse throws', async () => {

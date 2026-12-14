@@ -14,8 +14,12 @@ function callLoad(data: unknown): unknown {
 	return load({ data } as unknown as Parameters<typeof load>[0]);
 }
 
-// A module's `prerender` setting, with its value in the first group.
-const PRERENDER = /export\s+const\s+prerender\s*=\s*([^;\n]+)/g;
+// A module's `prerender` setting, declared with `const`, `let` or `var` and with or without a type,
+// with its value in the first group.
+const PRERENDER = /export\s+(?:const|let|var)\s+prerender\b\s*(?::[^=]*)?=\s*([^;\n]+)/g;
+
+// A module's `ssr` setting, declared with `const`, `let` or `var`.
+const SSR = /export\s+(?:const|let|var)\s+ssr\b/;
 
 describe('the root layout', () => {
 	it('turns server-side rendering off for every page', () => {
@@ -54,6 +58,9 @@ describe('the route modules', () => {
 		// The pattern finds a setting of each kind, so that an empty result below means none is set.
 		expect(values('export const prerender = true;')).toEqual(['true']);
 		expect(values("export const prerender = 'auto';")).toEqual(["'auto'"]);
+		expect(values('export const prerender: boolean = true;')).toEqual(['true']);
+		expect(values('export let prerender = true;')).toEqual(['true']);
+		expect(values('export var prerender = true')).toEqual(['true']);
 		expect(values(sources['/src/routes/+layout.ts'] ?? '')).toEqual(['false']);
 		const offending = Object.entries(sources)
 			.filter(([, source]) => values(source).some((value) => value !== 'false'))
@@ -62,8 +69,12 @@ describe('the route modules', () => {
 	});
 
 	it('never turn server-side rendering back on', () => {
+		// The pattern finds a setting of each kind, so that the list below holds every module that sets it.
+		expect(SSR.test('export const ssr = true;')).toBe(true);
+		expect(SSR.test('export let ssr = true')).toBe(true);
+		expect(SSR.test('export var ssr: boolean = true;')).toBe(true);
 		const setters = Object.entries(sources)
-			.filter(([, source]) => /export\s+const\s+ssr\b/.test(source))
+			.filter(([, source]) => SSR.test(source))
 			.map(([path]) => path);
 		expect(setters).toEqual(['/src/routes/+layout.ts']);
 	});

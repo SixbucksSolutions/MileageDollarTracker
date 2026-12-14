@@ -758,8 +758,8 @@ pages, which the Worker serves before SvelteKit runs. In production, Access in f
 covers them.
 
 **Pages are drawn in the browser** (epic v1.1, card #97). `src/routes/+layout.ts` turns server-side
-rendering off for every page and prerenders none, and no other route module MAY turn it on or set
-`prerender` to anything but `false`, which `src/routes/layout.spec.ts` checks. Every page's address
+rendering off for every page and prerenders none, and every other route module MUST NOT turn it on,
+and MUST NOT set `prerender` to anything but `false`, which `src/routes/layout.spec.ts` checks. Every page's address
 therefore still reaches the Worker and its Access check, and the Worker answers it with the app shell
 alone, which carries no personal data; the browser then loads the page's data and draws the page.
 Until v1.1's later stories replace them, the `+page.server.ts` and `+layout.server.ts` loads still

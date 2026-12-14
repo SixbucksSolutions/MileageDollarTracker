@@ -4,7 +4,7 @@
 //
 // - Server-side rendering MUST stay off for every page, so the Worker answers a page's address with
 //   the app shell alone, which carries no personal data, and the browser loads the page's data.
-// - No page MAY be prerendered, so every page's address still reaches the Worker, whose Access hook
+// - A page MUST NOT be prerendered, so every page's address still reaches the Worker, whose Access hook
 //   checks the token before it answers. A prerendered page is served before that check runs.
 // - The server loads that remain, such as `+layout.server.ts`, still run on the Worker behind the
 //   token check: SvelteKit fetches their data as `__data.json` when SSR is off.

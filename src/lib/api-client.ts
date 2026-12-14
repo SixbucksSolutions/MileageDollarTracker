@@ -12,7 +12,7 @@
 //   through, so that SvelteKit shows the message on the error page.
 // - This file MUST stay usable from both the client and the server, so it MUST NOT import anything
 //   from `src/lib/server/`.
-import { error } from '@sveltejs/kit';
+import { error, isHttpError, isRedirect } from '@sveltejs/kit';
 import { UNSERVED_VERSION_TYPE } from './api.ts';
 
 /** The part of `fetch` the clients use, so that a test can pass a fake one. */
@@ -255,20 +255,22 @@ export interface ReadOptions<T> {
 	notFound?: string;
 	/**
 	 * Checks the parsed body and returns it as the type the page needs. It MAY throw when the body
-	 * is not that type, and the read then fails with the unexpected-answer message. Without it, the
-	 * body is returned as `T` unchecked.
+	 * is not that type, and the read then fails with the unexpected-answer message. A SvelteKit
+	 * `error` or `redirect` that it throws passes through unchanged, so that it can choose its own.
+	 * Without it, the body is returned as `T` unchecked.
 	 */
 	parse?: (body: unknown) => T;
 }
 
 /**
- * The status the error page gets for a read that got an answer and failed: the answer's own when it
- * is an error status, 401 for a redirect the browser did not follow, and 502 for any other answer,
- * such as a 200 that is not JSON. A read that got no answer gets 503.
+ * The status the error page gets for a read that got an answer and failed, from what
+ * `classifyAnswer` made of it: the answer's own when it is an error status, 401 for a sign-in that
+ * has ended without one, which is a redirect the browser did not follow, and 502 for any other
+ * answer, such as a 200 that is not JSON. A read that got no answer gets 503.
  */
-function readErrorStatus(response: Response): number {
-	if (response.type === 'opaqueredirect') return 401;
+function readErrorStatus(answer: Answer, response: Response): number {
 	if (response.status >= 400 && response.status <= 599) return response.status;
+	if (answer.kind === 'signedOut') return 401;
 	return 502;
 }
 
@@ -303,8 +305,8 @@ export async function readJson<T = unknown>(
 		redirect: REDIRECT
 	});
 	if (response === null) error(503, READ_MESSAGES.network);
-	const status = readErrorStatus(response);
 	const answer = await classifyAnswer(response, 200);
+	const status = readErrorStatus(answer, response);
 	if (answer.kind === 'success') {
 		let body: unknown;
 		try {
@@ -315,7 +317,8 @@ export async function readJson<T = unknown>(
 		if (options.parse === undefined) return body as T;
 		try {
 			return options.parse(body);
-		} catch {
+		} catch (thrown) {
+			if (isHttpError(thrown) || isRedirect(thrown)) throw thrown;
 			error(502, API_MESSAGES.unexpected(response.status));
 		}
 	}
