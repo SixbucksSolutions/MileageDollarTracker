@@ -166,6 +166,25 @@ RFC 2119 keywords; the capitals are load-bearing.
   display until it is loaded and hide all page elements until the page is stable"), with a fallback
   so that a failure never leaves it blank. Page load SHOULD use every measure that a measurement
   shows helps (Terry: "do as many tricks as possible to speed page load").
+- **The page MUST fade in over 200 ms when it is first shown**, once for a page load (Terry,
+  2026-12-14: "let's do a fade-in animation to make the load less jarring", with the time left to
+  the architect, who chose 200 ms from his range of 200 to 300). It MUST NOT fade on a navigation
+  inside the app, and MUST NOT fade under `prefers-reduced-motion: reduce`.
+- **The scheme toggle MUST be a sun or moon icon, and a change of scheme MUST cross-fade over the
+  same 200 ms** (Terry, 2026-12-14: "let's use a widely-recognizable glyph for it and do a
+  200-300ms transition animation"; the architect chose the icons and the time). An animation in the
+  app SHOULD use that one time, and MUST NOT run under `prefers-reduced-motion: reduce`.
+- **Where years sit side by side, the same part of each year MUST start at the same height**: each
+  tier's line and the flights rows on `/pace` (Terry, 2026-12-14: "Silver should start at same y for
+  all years"). A year's heading MUST read `2028 Status (2027 Activity)`, the status year first
+  (Terry: "it reads a bit cleaner").
+- **A column of numbers that a reader compares down the column, such as a price, PQP or miles, MUST
+  be right-aligned**, so that their order of magnitude shows (Terry, 2026-12-14: "numbers that will
+  be compared, like price or miles, are right aligned to see order of magnitude"). A number that is
+  a label, such as a flight number or a year, is not compared and follows its own column's rule.
+- **Tabular figures MUST apply only to a table cell that holds a number**, never to `body`, prose, a
+  label or a date, because Inter draws its hyphen at a figure's width with them (architect,
+  2026-12-14, at Terry's request; card #122).
 - **Every text MUST meet WCAG 2.x AAA contrast** in both schemes: 7:1, or 4.5:1 for large text
   (Terry: "definitely keep WCAG AAA contrast"). CI checks it on every page.
 - **Text MUST sit on a solid fill.** A page MUST NOT put an image, a gradient, a filter, a blend

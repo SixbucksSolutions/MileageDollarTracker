@@ -3,7 +3,10 @@ import {
 	dateText,
 	flightRows,
 	monthName,
+	PACE_ROWS,
 	paceDateLine,
+	paceFlightsRow,
+	paceLineRow,
 	paceLineParts,
 	paceLineText,
 	paceLines,
@@ -15,7 +18,7 @@ import {
 	VERDICT_TEXT
 } from './pace-display.ts';
 import type { PaceProjection, PaceTier, YearPace } from './pace.ts';
-import { validateQualificationYears } from './qualification-years.ts';
+import { TIERS, validateQualificationYears } from './qualification-years.ts';
 import { yearReport, type YearReport } from './year-standing.ts';
 
 // Every number here is made up. The tiers are written by hand, so that each state and each wording
@@ -237,7 +240,8 @@ describe('flightRows', () => {
 				label: 'United-operated flights',
 				met: 0,
 				required: 4,
-				text: 'United-operated flights: 0 of 4'
+				text: 'United-operated flights: 0 of 4',
+				tier: null
 			}
 		]);
 	});
@@ -279,13 +283,15 @@ describe('flightRows', () => {
 				label: 'United-operated flights, Silver',
 				met: 2,
 				required: 2,
-				text: 'United-operated flights, Silver: 2 of 2, met'
+				text: 'United-operated flights, Silver: 2 of 2, met',
+				tier: 'silver'
 			},
 			{
 				label: 'United-operated flights, Gold',
 				met: 3,
 				required: 4,
-				text: 'United-operated flights, Gold: 3 of 4'
+				text: 'United-operated flights, Gold: 3 of 4',
+				tier: 'gold'
 			}
 		]);
 	});
@@ -349,7 +355,8 @@ describe('paceTierParts and paceLineParts', () => {
 		expect(paceTierParts(tier(), at)).toEqual({
 			name: 'Silver:',
 			text: '40% of 6,000 PQP at 62% of the year. At this rate, Silver in November.',
-			verdict: 'onPace'
+			verdict: 'onPace',
+			tier: 'silver'
 		});
 	});
 
@@ -358,7 +365,8 @@ describe('paceTierParts and paceLineParts', () => {
 		expect(paceTierParts(behind, at)).toEqual({
 			name: 'Silver:',
 			text: '40% of 6,000 PQP at 62% of the year. At this rate, Silver in December.',
-			verdict: 'behind'
+			verdict: 'behind',
+			tier: 'silver'
 		});
 	});
 
@@ -369,20 +377,21 @@ describe('paceTierParts and paceLineParts', () => {
 			tier({ state: 'noPqp', pqpTenths: 0, projection: null })
 		];
 		expect(states.map((each) => paceTierParts(each, at))).toEqual([
-			{ name: 'Silver:', text: 'met.', verdict: null },
+			{ name: 'Silver:', text: 'met.', verdict: null, tier: 'silver' },
 			{
 				name: 'Silver:',
 				text: '6,000 PQP reached; 1 more United-operated flight needed.',
-				verdict: null
+				verdict: null,
+				tier: 'silver'
 			},
-			{ name: 'Silver:', text: 'no PQP yet this year.', verdict: null }
+			{ name: 'Silver:', text: 'no PQP yet this year.', verdict: null, tier: 'silver' }
 		]);
 	});
 
 	it('names no tier in the line that says once that a year has no PQP', () => {
 		const none = { state: 'noPqp' as const, pqpTenths: 0, projection: null };
 		expect(paceLineParts(pace([tier(none), tier({ ...GOLD, ...none })]))).toEqual([
-			{ name: null, text: 'No PQP yet this year.', verdict: null }
+			{ name: null, text: 'No PQP yet this year.', verdict: null, tier: null }
 		]);
 	});
 
@@ -457,7 +466,7 @@ describe('paceSection', () => {
 		expect(dated.pace?.basis).toBe('today');
 		const section = paceSection(dated);
 		expect(section?.year).toBe(2099);
-		expect(section?.heading).toBe('2099 activity, for 2100 status');
+		expect(section?.heading).toBe('2100 Status (2099 Activity)');
 		expect(section?.dateLine).toBe('As of today, March 3:');
 		expect(section?.lines).toHaveLength(2);
 		expect(section?.parts.map(paceLineText)).toEqual(section?.lines);
@@ -493,8 +502,8 @@ describe('pacedYears and paceSections', () => {
 
 	it('makes a section for each, earliest first', () => {
 		expect(paceSections(reports).map((section) => section.heading)).toEqual([
-			'2098 activity, for 2099 status',
-			'2099 activity, for 2100 status'
+			'2099 Status (2098 Activity)',
+			'2100 Status (2099 Activity)'
 		]);
 	});
 
@@ -512,5 +521,58 @@ describe('the wording', () => {
 				expect(line).toMatch(/^[A-Z]/);
 			}
 		}
+	});
+});
+
+describe('the rows of a year where years sit side by side', () => {
+	it('names a row for the heading, the date line, each tier’s line and each tier’s flights', () => {
+		expect(PACE_ROWS.count).toBe(2 + 2 * TIERS.length);
+		expect(PACE_ROWS.lines).toBe(
+			'[heading-start] [heading-end date-start] [date-end tier-silver-start tiers-start] ' +
+				'[tier-silver-end tier-gold-start] [tier-gold-end tiers-end flights-silver-start ' +
+				'flights-start] [flights-silver-end flights-gold-start] [flights-gold-end flights-end]'
+		);
+	});
+
+	it('names every row once, with a line on each side of it, from TIERS', () => {
+		const names = PACE_ROWS.lines.match(/[a-z-]+/g) ?? [];
+		expect(new Set(names).size).toBe(names.length);
+		expect(PACE_ROWS.lines.match(/\[/g)).toHaveLength(PACE_ROWS.count + 1);
+		for (const { id } of TIERS) {
+			for (const row of [`tier-${id}`, `flights-${id}`]) {
+				expect(names).toContain(`${row}-start`);
+				expect(names).toContain(`${row}-end`);
+			}
+		}
+	});
+
+	it('puts each line in its own tier’s row, whatever its place in the year', () => {
+		const met = tier({ ...GOLD, state: 'met', projection: null });
+		// Gold first, so that a line placed by its position would land in Silver's row.
+		expect(paceLineParts(pace([met, tier()])).map(paceLineRow)).toEqual([
+			'tier-gold',
+			'tier-silver'
+		]);
+	});
+
+	it('spans every tier’s row with the line that says once that a year has no PQP', () => {
+		const none = { state: 'noPqp' as const, pqpTenths: 0, projection: null };
+		expect(paceLineParts(pace([tier(none), tier({ ...GOLD, ...none })])).map(paceLineRow)).toEqual([
+			'tiers'
+		]);
+	});
+
+	it('puts each tier’s flights in its tier’s row, and the row every tier shares across them', () => {
+		const flights = (count: number) => ({ count, required: 4, needed: Math.max(0, 4 - count) });
+		const apart = pace([
+			tier({ ...GOLD, unitedFlights: flights(2) }),
+			tier({ unitedFlights: flights(4) })
+		]);
+		expect(flightRows(apart).map(paceFlightsRow)).toEqual(['flights-gold', 'flights-silver']);
+		const shared = pace([
+			tier({ unitedFlights: flights(2) }),
+			tier({ ...GOLD, unitedFlights: flights(2) })
+		]);
+		expect(flightRows(shared).map(paceFlightsRow)).toEqual(['flights']);
 	});
 });
