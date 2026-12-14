@@ -66,10 +66,15 @@
 		<p>Schema version unavailable: {data.schema.message}</p>
 	{/if}
 	{#if data.backup.status === 'found'}
-		{#if data.backup.stale}
+		{#if data.backup.state === 'stale'}
 			<p>
 				Latest backup: {data.backup.date} (UTC). Backups have stopped: the latest is more than 2 days
 				old.
+			</p>
+		{:else if data.backup.state === 'future'}
+			<p>
+				Latest backup: {data.backup.date} (UTC). Its time is in the future, so the restore drill would
+				refuse it.
 			</p>
 		{:else}
 			<p>Latest backup: {data.backup.date} (UTC)</p>
