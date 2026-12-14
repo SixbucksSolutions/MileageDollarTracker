@@ -740,22 +740,27 @@ in either scheme (AGENTS.md, Look and feel).
   both schemes, set by `data-theme` on the html element and by the stored choice `mdt-theme`, at the
   phone's 402 by 874 and at 1280 by 800, once it is stable: the footer's `Latest backup:` line is
   visible, no `mdt-loading` class remains, the network is idle and the fonts have loaded. A run fails
-  if it did not judge the footer line, or for the dialog, any text in the dialog, so that a page the
-  check did not see cannot pass.
+  unless the page drew its own `h1`, from `HEADINGS` in the check, where a new page's heading MUST be
+  added. It fails if the root error page drew in its place, which only the 404 target MUST do, and if
+  it did not judge the footer line, or for the dialog any text in the dialog, so that a page the check
+  did not see cannot pass.
 - **It judges every visible text** against what it is drawn on: each text node, each control's value
   or placeholder, a select's chosen option, a file input's button, generated content and a list's
   numbers. The text's colour is the one WebKit paints with (`-webkit-text-fill-color`, a stroke, or
   its shadow when its fill is transparent). What it sits on is found at three points along each line,
   scrolled into view: every ancestor's background that covers the point, every element the browser's
   hit test finds painted between them or over the text, each with its opacity, down to the page's
-  background and the browser's canvas; a modal dialog sits on its `::backdrop`. A gradient is judged
-  at its worst point. The threshold is 7:1, or 4.5:1 for 24px, or 18.66px and bold, text, and text
+  background and the browser's canvas; a modal dialog sits on its `::backdrop`. Elements whose own
+  styles turn `pointer-events` off are found too. The threshold is 7:1, or 4.5:1 for 24px, or 18.66px and bold, text, and text
   under a `transform`, `scale` or `zoom` gets no large-text allowance. Transparent text with no stroke
   or shadow is judged at 1:1, so it fails.
-- **What it cannot judge from styles fails it**, saying why: a background image, an image, video,
-  canvas or SVG painted under or over the text, a `filter`, `backdrop-filter`, `mix-blend-mode` or
-  mask on an ancestor, and `background-clip: text`. A page MUST NOT rely on one of these behind text
-  without a change to the check.
+- **Text MUST sit on a solid fill** (AGENTS.md, Look and feel), so what the check cannot judge from
+  styles fails it as "cannot be judged", saying why and naming that rule: a gradient or background
+  image, an image, video, canvas or SVG painted under or over the text, a `filter`,
+  `backdrop-filter`, `mix-blend-mode` or mask on an ancestor, `background-clip: text`, an inset
+  `box-shadow`, a `::before` or `::after` that paints a background, border image or shadow on the
+  text's ancestors or on an element at its point, and generated text positioned away from its
+  element. An SVG graphic that holds no text is outside the rule.
 - **It leaves out**, and counts in its summary, text that no one can see (`display: none`,
   `visibility: hidden`, `opacity: 0`, clipped away by an ancestor as visually hidden text is, covered
   by an opaque element, or off the page's top or left edge), text in an SVG, which `FlightChecks`
@@ -766,8 +771,9 @@ in either scheme (AGENTS.md, Look and feel).
   `#ffffff` on `#2e7d32` at 5.13:1, and stops if that is not found. `scripts/check-contrast.spec.js`
   runs the same measurement in WebKit on fixtures built to fool it (a translucent background over a
   dark page, `opacity` on an ancestor, transparent and overridden text colours, gradients, images,
-  positioned elements, striped rows, a modal dialog, placeholders, generated content, scaled text,
-  and text below the fold or scrolled out of a container), so `npm test` needs WebKit, installed once
+  positioned elements, striped rows, pseudo-elements and inset shadows, `pointer-events` turned off,
+  a modal dialog, placeholders, generated content, scaled text, and text below the fold or scrolled
+  out of a container), and checks the judgement that a run saw its page, so `npm test` needs WebKit, installed once
   with `npx playwright install --with-deps webkit`. CI installs it before the tests and runs the check
   after the phone guard.
 

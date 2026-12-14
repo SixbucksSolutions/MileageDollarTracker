@@ -20,7 +20,11 @@ import {
 	fails,
 	failures,
 	formatRatio,
-	gradientStopLists,
+	backgroundImageKind,
+	hasInsetShadow,
+	HEADINGS,
+	judgeRun,
+	SOLID_FILL_RULE,
 	judgePair,
 	measure,
 	parseColor,
@@ -77,14 +81,30 @@ describe('the verdict on a colour pair', () => {
 		expect(formatRatio(5.1273)).toBe('5.13');
 	});
 
-	it('finds the stops of a gradient, and refuses an image', () => {
-		expect(gradientStopLists('none')).toEqual([]);
+	it('tells a gradient from an image, and finds nothing in none', () => {
+		expect(backgroundImageKind('none')).toBeNull();
+		expect(backgroundImageKind('linear-gradient(rgb(255, 255, 255), rgb(0, 0, 0))')).toBe(
+			'a gradient'
+		);
 		expect(
-			gradientStopLists('linear-gradient(rgb(255, 255, 255), rgba(0, 0, 0, 0.5) 40%)')
-		).toEqual([['rgb(255, 255, 255)', 'rgba(0, 0, 0, 0.5)']]);
-		expect(gradientStopLists('url("a.png")')).toBeNull();
-		expect(gradientStopLists('linear-gradient(red, blue), url("a.png")')).toBeNull();
-		expect(gradientStopLists('image-set("a.png" 1x)')).toBeNull();
+			backgroundImageKind('repeating-conic-gradient(rgb(0, 0, 0) 0deg, rgb(1, 1, 1) 9deg)')
+		).toBe('a gradient');
+		expect(backgroundImageKind('url("a.png")')).toBe('a background image');
+		expect(backgroundImageKind('linear-gradient(red, blue), url("a.png")')).toBe(
+			'a background image'
+		);
+		expect(backgroundImageKind('image-set("a.png" 1x)')).toBe('a background image');
+	});
+
+	it('finds an inset box-shadow that paints, and no other', () => {
+		const read = (/** @type {string} */ text) => parseColor(text) ?? { r: 0, g: 0, b: 0, a: 1 };
+		expect(hasInsetShadow('none', read)).toBe(false);
+		expect(hasInsetShadow('rgb(0, 0, 0) 0px 1px 2px 0px', read)).toBe(false);
+		expect(hasInsetShadow('rgb(0, 0, 0) 0px 0px 0px 200px inset', read)).toBe(true);
+		expect(hasInsetShadow('rgba(0, 0, 0, 0) 0px 0px 0px 200px inset', read)).toBe(false);
+		expect(
+			hasInsetShadow('rgb(0, 0, 0) 0px 1px 2px 0px, rgba(1, 2, 3, 0.5) 0px 0px 4px inset', read)
+		).toBe(true);
 	});
 
 	it('names the page, scheme, width, text cut to 30 characters, both colours and the ratio', () => {
@@ -113,7 +133,11 @@ describe('the verdict on a colour pair', () => {
 				{ label: '/pace', scheme: 'light', width: 1280 },
 				{ text: 'Odd', problem: 'it sits on a background image on <div>' }
 			)
-		).toBe('/pace, light, 1280px: "Odd" cannot be judged: it sits on a background image on <div>.');
+		).toBe(
+			'/pace, light, 1280px: "Odd" cannot be judged: it sits on a background image on <div>. ' +
+				'Text MUST sit on a solid fill (AGENTS.md, Look and feel).'
+		);
+		expect(SOLID_FILL_RULE).toBe('Text MUST sit on a solid fill (AGENTS.md, Look and feel)');
 	});
 });
 
@@ -127,15 +151,69 @@ describe('the pages it visits', () => {
 		]);
 		expect(TARGETS[TARGETS.length - 1].openDialog).toBe(true);
 	});
+
+	it('knows the heading of every page it visits', () => {
+		for (const path of PATHS) expect(HEADINGS[path], path).toMatch(/^[A-Z]/);
+		for (const target of TARGETS) expect(target.heading, target.label).toBeTypeOf('string');
+	});
 });
 
-describe('the measurement in WebKit', () => {
+describe('the judgement that a run saw the page it asked for', () => {
+	const footer = {
+		text: 'Latest backup: 2000-01-01 (UTC)',
+		ratio: 21,
+		need: 7,
+		fg: '#000000',
+		bg: '#ffffff'
+	};
+	const pace = TARGETS[0];
+	const missing = TARGETS[TARGETS.length - 2];
+	const dialog = TARGETS[TARGETS.length - 1];
+
+	it('passes a page that drew its own heading and the footer', () => {
+		expect(judgeRun(pace, { results: [footer], modal: false, headings: ['Pace'] })).toEqual([]);
+	});
+
+	it('fails a page whose load failed, so that the error page drew in its place', () => {
+		const reasons = judgeRun(pace, { results: [footer], modal: false, headings: ['Error 500'] });
+		expect(reasons).toContain('it drew the error page, "Error 500", in place of the page');
+		expect(reasons).toContain('it drew no "Pace" heading, so it is not the page asked for');
+	});
+
+	it('requires the 404 target to draw the error page, and passes it when it does', () => {
+		expect(missing.errorPage).toBe(true);
+		expect(judgeRun(missing, { results: [footer], modal: false, headings: ['Error 404'] })).toEqual(
+			[]
+		);
+		expect(
+			judgeRun(missing, { results: [footer], modal: false, headings: ['Edit flight'] })
+		).toEqual(['it drew no "Error 404" heading, so it is not the page asked for']);
+		expect(
+			judgeRun(missing, { results: [footer], modal: false, headings: ['Error 500'] })
+		).toHaveLength(1);
+	});
+
+	it('fails a page with no recorded heading, and a run that saw no footer or dialog', () => {
+		expect(
+			judgeRun({ path: '/new', label: '/new' }, { results: [footer], modal: false, headings: [] })
+		).toEqual(['no heading is recorded for this page in HEADINGS of scripts/check-contrast.js']);
+		expect(judgeRun(pace, { results: [], modal: false, headings: ['Pace'] })).toEqual([
+			'the check found no footer line, so it did not see the page'
+		]);
+		expect(judgeRun(dialog, { results: [footer], modal: false, headings: ['Flights'] })).toEqual([
+			'the check found no text in the dialog, so it did not see the page'
+		]);
+	});
+});
+
+// Each test MAY take seconds on a loaded runner, far past Vitest's default of 5.
+describe('the measurement in WebKit', { timeout: 30_000 }, () => {
 	/** @type {import('@playwright/test').Browser | undefined} */
 	let browser;
 
 	beforeAll(async () => {
 		browser = await webkit.launch();
-	}, 120_000);
+	}, 30_000);
 
 	afterAll(async () => {
 		await browser?.close();
@@ -280,7 +358,7 @@ describe('the measurement in WebKit', () => {
 		expect(m.failed('Ok')).toBe(false);
 	});
 
-	it('judges a gradient at its worst point, and fails an image it cannot judge', async () => {
+	it('fails a gradient or an image under text, because text MUST sit on a solid fill', async () => {
 		const image =
 			"url(&quot;data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='4' height='4'/%3E&quot;)";
 		const m = await run(
@@ -288,9 +366,8 @@ describe('the measurement in WebKit', () => {
 				`<div style="background-image:${image}"><p>Image</p></div>` +
 				'<div style="position:relative"><img alt="" src="data:image/gif;base64,R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw==" style="position:absolute;inset:0;width:100%;height:100%"><p style="position:relative">Over img</p></div>'
 		);
-		expect(m.failed('Gradient')).toBe(true);
-		expect(m.judged('Gradient').bg).toBe('#777777');
-		expect(m.problem('Image')).toMatch(/background image/);
+		expect(m.problem('Gradient')).toMatch(/a gradient on <div>/);
+		expect(m.problem('Image')).toMatch(/a background image on <div>/);
 		expect(m.problem('Over img')).toMatch(/an image, <img>/);
 	});
 
@@ -416,6 +493,43 @@ describe('the measurement in WebKit', () => {
 		);
 		expect(m.reasonFor('Mark')).toBe('svg');
 		expect(m.results.map((r) => r.text)).toEqual(['Plain']);
+	});
+
+	it('fails a pseudo-element that paints under or over text, and an inset shadow', async () => {
+		const m = await run(
+			'<style>.under { position: relative; z-index: 0 } .under::before { content: ""; position: absolute; inset: 0; z-index: -1; background: #333 }' +
+				' .veil { position: relative } .veil::after { content: ""; position: absolute; inset: 0; background: rgba(255, 255, 255, 0.8) }</style>' +
+				'<p class="under">Under</p><p class="veil">Veiled</p>' +
+				'<p style="box-shadow: inset 0 0 0 200px #333">Shadowed</p>' +
+				'<p style="box-shadow: 0 2px 4px #333">Outer shadow</p>'
+		);
+		expect(m.problem('Under')).toMatch(/<p\.under>::before paints a background/);
+		expect(m.problem('Veiled')).toMatch(/<p\.veil>::after paints a background/);
+		expect(m.problem('Shadowed')).toMatch(/inset box-shadow/);
+		expect(m.failed('Outer shadow')).toBe(false);
+	});
+
+	it('sees elements whose own !important rule turns pointer-events off', async () => {
+		const m = await run(
+			'<style>.ghost { pointer-events: none !important }</style>' +
+				'<div style="position:relative"><p>Veiled</p><div class="ghost" style="position:absolute;inset:0;background:rgba(255,255,255,0.8)"></div></div>' +
+				'<div style="position:relative"><div class="ghost" style="position:absolute;inset:0;background:#333"></div><p style="position:relative">Sibling</p></div>',
+			{ act: () => undefined }
+		);
+		expect(m.failed('Veiled')).toBe(true);
+		expect(m.judged('Sibling').bg).toBe('#333333');
+		expect(m.after).toContain('class="ghost" style="position:absolute;inset:0;background:#333"');
+		expect(m.after).not.toContain('auto !important');
+		expect(m.after).not.toContain('style=""');
+	});
+
+	it('fails generated text that is positioned away from its element', async () => {
+		const m = await run(
+			'<style>.tip { position: relative } .tip::after { content: "Tip"; position: absolute; top: 40px; color: #000 }</style>' +
+				'<p class="tip">Anchor</p>'
+		);
+		expect(m.problem('::after Tip')).toMatch(/positioned away from its element/);
+		expect(m.failed('Anchor')).toBe(false);
 	});
 
 	it('passes a page whose every text meets AAA, at both widths', async () => {

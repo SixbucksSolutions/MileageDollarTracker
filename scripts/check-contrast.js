@@ -31,10 +31,13 @@
 //   composited with its opacity, as the browser does with `opacity` groups, down to the html
 //   element's or body's background and the browser's canvas. A modal dialog sits on its
 //   `::backdrop` over the page. The worst point counts.
-// - A background gradient is judged at each colour stop and at points between them, and the worst
-//   counts. A background image, an `<img>`, `<video>`, `<canvas>`, `<svg>` or embedded frame painted
-//   under or over the text, a `filter`, `backdrop-filter`, `mix-blend-mode` or mask on an ancestor,
-//   and `background-clip: text` cannot be judged from styles, so each fails the check, saying why.
+// - Text MUST sit on a solid fill (AGENTS.md, Look and feel). So a gradient or background image, an
+//   `<img>`, `<video>`, `<canvas>`, `<svg>` or embedded frame painted under or over the text, a
+//   `filter`, `backdrop-filter`, `mix-blend-mode` or mask on an ancestor, `background-clip: text`,
+//   an inset `box-shadow`, a `::before` or `::after` that paints a background, border image or
+//   shadow on the text's ancestors or on an element at its point, and generated text that is
+//   positioned away from its element each fail the check as "cannot be judged", naming that rule.
+//   An SVG graphic that holds no text is outside the rule.
 // - The threshold: 7:1, or 4.5:1 for large text, which is 24px, or 18.66px and bold (700 or more),
 //   from the computed size and weight. Text under a `transform`, `scale` or `zoom` gets no large-text
 //   allowance, because its drawn size is not its computed size.
@@ -47,7 +50,7 @@
 import { createServer } from 'vite';
 import { webkit } from '@playwright/test';
 import { API_VERSION } from '../src/lib/api.ts';
-import { FLIGHT_ID, PATHS } from './page-paths.js';
+import { ACTIVITY_ID, FLIGHT_ID, PATHS } from './page-paths.js';
 
 /** @typedef {{ r: number, g: number, b: number, a: number }} Rgba */
 /** @typedef {{ text: string, ratio: number, need: number, fg: string, bg: string }} Judged */
@@ -154,21 +157,6 @@ export function contrastKit() {
 	}
 
 	/**
-	 * A point `t` of the way from `from` to `to`, interpolated in sRGB with premultiplied alpha.
-	 * @param {Rgba} from
-	 * @param {Rgba} to
-	 * @param {number} t
-	 * @returns {Rgba}
-	 */
-	function interpolate(from, to, t) {
-		const a = from.a + (to.a - from.a) * t;
-		if (a === 0) return { ...TRANSPARENT };
-		/** @type {(x: number, y: number) => number} */
-		const mix = (x, y) => (x * from.a + (y * to.a - x * from.a) * t) / a;
-		return { r: mix(from.r, to.r), g: mix(from.g, to.g), b: mix(from.b, to.b), a };
-	}
-
-	/**
 	 * WCAG 2.x relative luminance of an opaque colour.
 	 * @param {Rgba} colour
 	 */
@@ -268,40 +256,31 @@ export function contrastKit() {
 	}
 
 	/**
-	 * The colour stops of each gradient in a computed `background-image`, as lists of colour texts,
-	 * or null when any layer is not a gradient (an image, `image-set()`, `cross-fade()` and so on),
-	 * because then the colours under the text cannot be known from styles.
+	 * What a computed `background-image` paints, when it paints anything: "a gradient" or "a
+	 * background image". Text MUST sit on a solid fill, so either one under text fails the check.
 	 * @param {string} backgroundImage
-	 * @returns {string[][] | null}
+	 * @returns {string | null}
 	 */
-	function gradientStopLists(backgroundImage) {
-		if (backgroundImage === 'none' || backgroundImage === '') return [];
-		const lists = [];
-		for (const layer of splitTopLevel(backgroundImage)) {
-			if (layer === 'none') continue;
-			const gradient =
-				/^(?:-webkit-)?(?:repeating-)?(?:linear|radial|conic)-gradient\((.*)\)$/is.exec(layer);
-			if (!gradient) return null;
-			const stops = colourTokens(gradient[1]);
-			if (stops.length === 0) return null;
-			lists.push(stops);
-		}
-		return lists;
+	function backgroundImageKind(backgroundImage) {
+		const layers = splitTopLevel(backgroundImage).filter((layer) => layer !== 'none');
+		if (layers.length === 0) return null;
+		return layers.every((layer) => /^(?:-webkit-)?(?:repeating-)?[a-z]+-gradient\(/i.test(layer))
+			? 'a gradient'
+			: 'a background image';
 	}
 
 	/**
-	 * The colours along a gradient: each stop, and `steps` - 1 points between each pair.
-	 * @param {Rgba[]} stops
-	 * @param {number} [steps]
+	 * Whether a computed `box-shadow` has an inset layer that paints, which lies inside the box,
+	 * under its text.
+	 * @param {string} boxShadow
+	 * @param {(text: string) => Rgba} readColour
 	 */
-	function gradientSamples(stops, steps = 8) {
-		if (stops.length === 1) return [stops[0]];
-		const samples = [];
-		for (let i = 0; i + 1 < stops.length; i++) {
-			for (let s = 0; s < steps; s++) samples.push(interpolate(stops[i], stops[i + 1], s / steps));
-		}
-		samples.push(stops[stops.length - 1]);
-		return samples;
+	function hasInsetShadow(boxShadow, readColour) {
+		return splitTopLevel(boxShadow).some((layer) => {
+			if (!/\binset\b/.test(layer)) return false;
+			const colours = colourTokens(layer);
+			return colours.length === 0 || colours.some((c) => readColour(c).a > 0);
+		});
 	}
 
 	return {
@@ -311,7 +290,6 @@ export function contrastKit() {
 		parseColor,
 		over,
 		fade,
-		interpolate,
 		luminance,
 		contrastRatio,
 		isLargeText,
@@ -319,8 +297,9 @@ export function contrastKit() {
 		hex,
 		formatRatio,
 		colourTokens,
-		gradientStopLists,
-		gradientSamples
+		splitTopLevel,
+		backgroundImageKind,
+		hasInsetShadow
 	};
 }
 
@@ -335,8 +314,12 @@ export const {
 	requiredRatio,
 	hex,
 	formatRatio,
-	gradientStopLists
+	backgroundImageKind,
+	hasInsetShadow
 } = contrastKit();
+
+/** The rule that text the check cannot judge breaks, which each such failure names. */
+export const SOLID_FILL_RULE = 'Text MUST sit on a solid fill (AGENTS.md, Look and feel)';
 
 /**
  * The verdict on one pair: a text colour on what it sits on, both colour texts, at a computed size
@@ -387,7 +370,7 @@ export function failures(results) {
 export function describeFailure({ label, scheme, width }, result) {
 	const where = `${label}, ${scheme}, ${width}px`;
 	if ('problem' in result) {
-		return `${where}: "${shortText(result.text)}" cannot be judged: ${result.problem}.`;
+		return `${where}: "${shortText(result.text)}" cannot be judged: ${result.problem}. ${SOLID_FILL_RULE}.`;
 	}
 	if (result.ratio >= result.need) return null;
 	return (
@@ -414,6 +397,7 @@ export function collectTexts({ kitSource }) {
 	 *   font: CSSStyleDeclaration,
 	 *   colourStyle: CSSStyleDeclaration,
 	 *   firstLine?: boolean,
+	 *   problem?: string,
 	 *   innerLayer?: Rgba[],
 	 *   rects: () => DOMRect[]
 	 * }} Item
@@ -527,7 +511,8 @@ export function collectTexts({ kitSource }) {
 	const MEDIA = new Set(['img', 'video', 'canvas', 'iframe', 'embed', 'object', 'svg', 'picture']);
 
 	/**
-	 * Each colour an element's background can be at a point: one, or a gradient's samples.
+	 * An element's background colour, as the one candidate of its layer. A gradient or an image
+	 * fails the check, because text MUST sit on a solid fill.
 	 * @param {CSSStyleDeclaration} s
 	 * @param {string} what
 	 * @returns {Rgba[]}
@@ -536,15 +521,34 @@ export function collectTexts({ kitSource }) {
 		if (s.backgroundClip === 'text' || property(s, '-webkit-background-clip') === 'text') {
 			unjudgeable(`${what} paints its text with background-clip: text`);
 		}
-		const base = colour(s.backgroundColor);
-		const lists = kit.gradientStopLists(s.backgroundImage);
-		if (lists === null) return unjudgeable(`it sits on a background image on ${what}`);
-		if (lists.length === 0) return [base];
-		const samples = [];
-		for (const list of lists) {
-			for (const sample of kit.gradientSamples(list.map(colour))) samples.push(over(sample, base));
+		const kind = kit.backgroundImageKind(s.backgroundImage);
+		if (kind !== null) unjudgeable(`it sits on ${kind} on ${what}`);
+		return [colour(s.backgroundColor)];
+	};
+
+	/**
+	 * Fails when the element paints under or over its content in ways that styles do not show at a
+	 * point: an inset box-shadow, or a `::before` or `::after` with a background, border image or
+	 * shadow.
+	 * @param {Element} element
+	 */
+	const checkDecorations = (element) => {
+		const what = describe(element);
+		if (kit.hasInsetShadow(style(element).boxShadow, colour)) {
+			unjudgeable(`${what} has an inset box-shadow`);
 		}
-		return samples;
+		for (const pseudo of ['::before', '::after']) {
+			const p = style(element, pseudo);
+			if (!p.content || p.content === 'none' || p.content === 'normal' || p.display === 'none') {
+				continue;
+			}
+			const paints =
+				colour(p.backgroundColor).a > 0 ||
+				(p.backgroundImage !== '' && p.backgroundImage !== 'none') ||
+				(p.borderImageSource !== '' && p.borderImageSource !== 'none') ||
+				(p.boxShadow !== '' && p.boxShadow !== 'none');
+			if (paints) unjudgeable(`${what}${pseudo} paints a background, border image or shadow`);
+		}
 	};
 
 	/**
@@ -684,8 +688,8 @@ export function collectTexts({ kitSource }) {
 	})();
 
 	/**
-	 * The verdict at one point of the viewport: the worst ratio over every combination of gradient
-	 * samples, or `{ hidden }` when the text is not drawn there.
+	 * The verdict at one point of the viewport: the worst ratio over the colours the text is drawn
+	 * in, or `{ hidden }` when the text is not drawn there.
 	 * @param {Item & { colours: Rgba[] }} item
 	 * @param {number} x
 	 * @param {number} y
@@ -707,6 +711,7 @@ export function collectTexts({ kitSource }) {
 		const top = chain[chain.length - 1];
 		const topLayer = isTopLayer(top);
 		const inChain = new Set(chain);
+		for (const element of new Set([...chain, ...hits])) checkDecorations(element);
 		/** @type {Slot[]} */
 		const slots = [];
 
@@ -798,7 +803,7 @@ export function collectTexts({ kitSource }) {
 		};
 
 		const combinations = slots.reduce((n, slot) => n * slot.candidates.length, 1);
-		if (combinations > 4096) unjudgeable('it sits on too many gradients to judge');
+		if (combinations > 4096) unjudgeable('it is drawn in too many layers to judge');
 		/** @type {{ ratio: number, fg: string, bg: string } | null} */
 		let worst = null;
 		for (let n = 0; n < combinations; n++) {
@@ -925,6 +930,16 @@ export function collectTexts({ kitSource }) {
 	forced.textContent =
 		'*, *::before, *::after { pointer-events: auto !important; scroll-behavior: auto !important; }';
 	document.documentElement.appendChild(forced);
+	// An `!important` rule of the page's own can still win over that one, so every element also gets
+	// it inline, which wins over any rule in a stylesheet, and gets its own `style` back afterwards.
+	/** @type {[HTMLElement | SVGElement, string | null][]} */
+	const inlineStyles = [];
+	for (const element of document.querySelectorAll('*')) {
+		const inline = /** @type {unknown} */ (element);
+		if (!(inline instanceof HTMLElement || inline instanceof SVGElement)) continue;
+		inlineStyles.push([inline, inline.getAttribute('style')]);
+		inline.style.setProperty('pointer-events', 'auto', 'important');
+	}
 
 	try {
 		const modals = [...document.querySelectorAll('*')].filter((e) => matches(e, ':modal'));
@@ -1058,6 +1073,17 @@ export function collectTexts({ kitSource }) {
 					else text += '0';
 				}
 				if (text.trim() === '') continue;
+				if (p.position === 'absolute' || p.position === 'fixed') {
+					// Its box is not its element's, and the check cannot find where it is drawn.
+					add(element, {
+						text: `${pseudo} ${text}`,
+						font: p,
+						colourStyle: p,
+						problem: `its ${pseudo} is positioned away from its element`,
+						rects: boxRects(element)
+					});
+					continue;
+				}
 				add(element, {
 					text: `${pseudo} ${text}`,
 					font: p,
@@ -1080,6 +1106,10 @@ export function collectTexts({ kitSource }) {
 		/** @type {Result[]} */
 		const results = [];
 		for (const item of items) {
+			if (item.problem !== undefined) {
+				results.push({ text: item.text, problem: item.problem });
+				continue;
+			}
 			try {
 				const colours = textColours(item.colourStyle);
 				if (item.firstLine) colours.push(...firstLineColours(item.element));
@@ -1104,6 +1134,13 @@ export function collectTexts({ kitSource }) {
 		return { results, skipped, leftOut, modal: modals.length > 0 };
 	} finally {
 		forced.remove();
+		for (const [inline, attribute] of inlineStyles) {
+			// WebKit writes an inline change to the attribute lazily, and would write it back after a
+			// removal, so the attribute is read, which writes it, before it is put back.
+			inline.getAttribute('style');
+			if (attribute === null) inline.removeAttribute('style');
+			else inline.setAttribute('style', attribute);
+		}
 		for (const element of inert) element.setAttribute('inert', '');
 	}
 }
@@ -1146,20 +1183,84 @@ export const MISSING_FLIGHT_ID = '00000000-0000-4000-8000-000000000404';
 export const PATHS_CHECKED = PATHS;
 
 /**
+ * Each page's own `h1`, the mark that the page drawn is the one asked for. The root error page,
+ * which a failed load draws in its place, has the same footer, so the footer alone does not tell
+ * them apart. A new page in `PATHS` MUST have its heading here, or the check fails on it.
+ * @type {Record<string, string>}
+ */
+export const HEADINGS = {
+	'/pace': 'Pace',
+	'/years': 'Years',
+	'/flights': 'Flights',
+	'/flights/new': 'Add a flight',
+	[`/flights/${FLIGHT_ID}`]: 'Edit flight',
+	'/flights/import': 'Import flights',
+	'/activity': 'PQP activity',
+	'/activity/new': 'Add PQP activity',
+	[`/activity/${ACTIVITY_ID}`]: 'Edit PQP activity',
+	'/export': 'Export'
+};
+
+/** @typedef {{ path: string, label: string, heading?: string, errorPage?: boolean, openDialog?: boolean }} Target */
+
+/**
  * Every page the check visits: each of `PATHS`, then the 404 page and the open delete dialog.
- * @type {{ path: string, label: string, heading?: string, openDialog?: boolean }[]}
+ * @type {Target[]}
  */
 export const TARGETS = [
-	...PATHS.map((path) => ({ path, label: path })),
-	{ path: `/flights/${MISSING_FLIGHT_ID}`, label: 'a missing flight (404)', heading: 'Error 404' },
-	{ path: '/flights', label: '/flights with its delete dialog open', openDialog: true }
+	...PATHS.map((path) => ({ path, label: path, heading: HEADINGS[path] })),
+	{
+		path: `/flights/${MISSING_FLIGHT_ID}`,
+		label: 'A missing flight (404)',
+		heading: 'Error 404',
+		errorPage: true
+	},
+	{
+		path: '/flights',
+		label: '/flights with its delete dialog open',
+		heading: HEADINGS['/flights'],
+		openDialog: true
+	}
 ];
+
+/** An error page's heading, from the root `+error.svelte`. */
+const ERROR_HEADING = /^Error \d+$/;
+
+/**
+ * Why a run did not see the page it was asked for, if it did not: an empty list when it did. The
+ * page drawn MUST carry the target's own heading, and only the 404 target MAY be the error page.
+ * A run that judged no footer line, or for the dialog no text in it, did not see the page either.
+ * @param {Target} target
+ * @param {{ results: Result[], modal: boolean, headings: string[] }} run
+ * @returns {string[]}
+ */
+export function judgeRun(target, { results, modal, headings }) {
+	const reasons = [];
+	const drawn = headings.map((h) => h.replace(/\s+/g, ' ').trim());
+	const error = drawn.find((h) => ERROR_HEADING.test(h));
+	if (target.heading === undefined) {
+		reasons.push('no heading is recorded for this page in HEADINGS of scripts/check-contrast.js');
+	} else if (!drawn.includes(target.heading)) {
+		reasons.push(`it drew no "${target.heading}" heading, so it is not the page asked for`);
+	}
+	if (!target.errorPage && error !== undefined) {
+		reasons.push(`it drew the error page, "${error}", in place of the page`);
+	}
+	const saw = target.openDialog
+		? modal && results.length > 0
+		: results.some((r) => r.text.trim().startsWith('Latest backup:'));
+	if (!saw) {
+		const missing = target.openDialog ? 'no text in the dialog' : 'no footer line';
+		reasons.push(`the check found ${missing}, so it did not see the page`);
+	}
+	return reasons;
+}
 
 /**
  * Loads a page in a scheme and waits until it is stable.
  * @param {import('@playwright/test').BrowserContext} context
  * @param {string} origin
- * @param {(typeof TARGETS)[number]} target
+ * @param {Target} target
  * @param {string} scheme
  */
 async function openStable(context, origin, target, scheme) {
@@ -1174,9 +1275,6 @@ async function openStable(context, origin, target, scheme) {
 		.waitFor({ state: 'visible', timeout: 30_000 });
 	await page.waitForFunction(() => !document.documentElement.classList.contains('mdt-loading'));
 	await page.waitForLoadState('networkidle');
-	if (target.heading) {
-		await page.getByRole('heading', { name: target.heading }).waitFor({ state: 'visible' });
-	}
 	if (target.openDialog) {
 		await page.locator('button[title="Delete"]').first().click();
 		await page.waitForFunction(() => document.querySelector('dialog:modal') !== null);
@@ -1248,8 +1346,14 @@ async function main() {
 				}, scheme);
 				for (const target of TARGETS) {
 					const where = `${target.label}, ${scheme}, ${width}px`;
-					const page = await openStable(context, origin, target, scheme);
+					let page;
+					try {
+						page = await openStable(context, origin, target, scheme);
+					} catch (error) {
+						throw new Error(`${where}: the page did not become stable.`, { cause: error });
+					}
 					const { results, skipped, modal } = await measure(page);
+					const headings = await page.locator('h1').allTextContents();
 					const theme = await page.evaluate(() =>
 						document.documentElement.getAttribute('data-theme')
 					);
@@ -1259,14 +1363,10 @@ async function main() {
 						failed = true;
 						console.error(`${where}: the page changed data-theme to ${theme}.`);
 					}
-					// A run that judged nothing, or missed the footer, would pass for want of looking.
-					const sawPage = target.openDialog
-						? modal && results.length > 0
-						: results.some((r) => r.text.trim().startsWith('Latest backup:'));
-					if (!sawPage) {
+					// A run that saw the error page, or judged nothing, would pass for want of looking.
+					for (const reason of judgeRun(target, { results, modal, headings })) {
 						failed = true;
-						const missing = target.openDialog ? 'no text in the dialog' : 'no footer line';
-						console.error(`${where}: the check found ${missing}, so it did not see the page.`);
+						console.error(`${where}: ${reason}.`);
 					}
 					let below = 0;
 					for (const result of results) {
