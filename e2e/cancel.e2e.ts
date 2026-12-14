@@ -17,6 +17,9 @@
 // - Every edit MUST be one that would save: a valid change on an edit page and a complete valid
 //   form on an add page, so that a Cancel that submitted would send a write, and the no-write
 //   tests would see it.
+import { EDITABLE_FIELDS } from '../src/lib/flight-format.ts';
+import { PQP_ACTIVITY_EDITABLE_FIELDS } from '../src/lib/pqp-activity-json.ts';
+import { flightPath, pqpActivityItemPath } from '../src/lib/api.ts';
 import { expect, test, type Page, type Request } from '@playwright/test';
 
 const FLIGHT_ID = '00000000-0000-4000-8000-000000009990';
@@ -65,9 +68,11 @@ const FORMS: Form[] = [
 		isEdit: true,
 		typed: FLIGHT_TYPED,
 		edit: async (page, token) => {
-			const number = String(1000 + (Number(token) % 9000));
-			await page.getByLabel('Flight number', { exact: true }).fill(number);
-			return number;
+			// A number of the seed's own range that the seeded row does not have. Another row has it,
+			// so the list test reads this flight's own row and not the whole page.
+			void token;
+			await page.getByLabel('Flight number', { exact: true }).fill('9997');
+			return '9997';
 		}
 	},
 	{
@@ -142,6 +147,18 @@ async function holdWrites(
 	return { sent, release: () => waiting.forEach((go) => go()) };
 }
 
+// The two seeded rows that the list tests really write, as they were before any test ran. They are
+// put back in `afterAll`, through the same API, so that the seed reads as `e2e/seed.sql` says: the
+// flight's number is one of 9990 to 9999 and the activity has its long description.
+const SEEDED = [
+	{ path: flightPath(FLIGHT_ID), fields: EDITABLE_FIELDS, row: {} },
+	{
+		path: pqpActivityItemPath(ACTIVITY_ID),
+		fields: PQP_ACTIVITY_EDITABLE_FIELDS,
+		row: {}
+	}
+] as Array<{ path: string; fields: readonly string[]; row: Record<string, unknown> }>;
+
 // `npm run dev` builds a page's modules on its first visit, so each form is visited once first.
 test.beforeAll(async ({ browser }) => {
 	const page = await browser.newPage();
@@ -149,7 +166,44 @@ test.beforeAll(async ({ browser }) => {
 		await page.goto(form.path);
 		await page.locator('form').waitFor({ timeout: 60_000 });
 	}
+	// The rows are read here, before any test writes, from the page's own origin.
+	for (const seeded of SEEDED) {
+		const read = await page.evaluate<{ status: number; body: Record<string, unknown> }, string>(
+			async (path) => {
+				const response = await fetch(path, { headers: { accept: 'application/json' } });
+				return { status: response.status, body: await response.json() };
+			},
+			seeded.path
+		);
+		expect(read.status).toBe(200);
+		seeded.row = Object.fromEntries(seeded.fields.map((field) => [field, read.body[field]]));
+	}
 	await page.close();
+});
+
+// It runs whether the tests passed or not, and a failure to put one row back does not stop the
+// other from being put back.
+test.afterAll(async ({ browser }) => {
+	const page = await browser.newPage();
+	await page.goto('/pace');
+	const failures: string[] = [];
+	for (const seeded of SEEDED) {
+		if (Object.keys(seeded.row).length === 0) continue;
+		const status = await page.evaluate(
+			async ([path, body]) => {
+				const response = await fetch(path, {
+					method: 'PUT',
+					headers: { 'content-type': 'application/json', accept: 'application/json' },
+					body
+				});
+				return response.status;
+			},
+			[seeded.path, JSON.stringify(seeded.row)]
+		);
+		if (status !== 200) failures.push(`${seeded.path}: ${status}`);
+	}
+	await page.close();
+	expect(failures, 'The seeded rows were not put back').toEqual([]);
 });
 
 for (const form of FORMS) {
@@ -228,6 +282,8 @@ for (const form of EDIT_FORMS) {
 		await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
 		held.release();
 		// The save is really written here, to the local seed, and the list reads it again.
-		await expect(page.locator('main')).toContainText(shown, { timeout: 10_000 });
+		// The text is read from this row only, because another row can have the same number.
+		const row = page.locator('tr', { has: page.locator(`a[href$="${form.path}"]`) });
+		await expect(row).toContainText(shown, { timeout: 10_000 });
 	});
 }
