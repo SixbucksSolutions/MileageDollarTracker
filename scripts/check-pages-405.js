@@ -48,6 +48,12 @@ const PATHS = [
 	'/export?/update'
 ];
 
+// The icons that browsers fetch from these paths on their own, with their content types.
+const ICONS = [
+	['/favicon.ico', 'image/'],
+	['/apple-touch-icon.png', 'image/png']
+];
+
 const server = await createServer({ server: { port: 0, host: '127.0.0.1' }, logLevel: 'error' });
 let failed = false;
 try {
@@ -74,6 +80,20 @@ try {
 			console.error(`POST ${path} answered ${response.status}, not 405.`);
 		}
 	}
+	// The icons browsers fetch by themselves MUST answer 200, not 404. They are static files with
+	// no personal data, served before the Worker's Access check.
+	for (const [path, type] of ICONS) {
+		const response = await fetch(`${origin}${path}`);
+		const bytes = (await response.arrayBuffer()).byteLength;
+		if (
+			response.status !== 200 ||
+			bytes === 0 ||
+			!response.headers.get('content-type')?.includes(type)
+		) {
+			failed = true;
+			console.error(`GET ${path} answered ${response.status} (${type} wanted), not 200.`);
+		}
+	}
 } catch (error) {
 	failed = true;
 	console.error('The 405 check could not run:', error);
@@ -82,4 +102,6 @@ try {
 }
 
 if (failed) process.exit(1);
-console.log(`Checked ${PATHS.length} POSTs to the pages; every one answered 405.`);
+console.log(
+	`Checked ${PATHS.length} POSTs to the pages; every one answered 405, and ${ICONS.length} icons answered 200.`
+);
