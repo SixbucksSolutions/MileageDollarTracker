@@ -1,20 +1,25 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createRawSnippet } from 'svelte';
 import { render } from 'svelte/server';
+import { FOOTER_UNAVAILABLE } from '#lib/footer-status.ts';
 import Layout from './+layout.svelte';
+import { load } from './+layout.ts';
 import type { LayoutProps } from './$types';
 
 type Schema = { ok: true; version: number } | { ok: false; message: string };
 type Backup =
-	{ status: 'found'; date: string; stale: boolean } | { status: 'none' } | { status: 'unknown' };
+	| { status: 'found'; date: string; state: 'current' | 'stale' | 'future' }
+	| { status: 'none' }
+	| { status: 'unknown' };
 
 function html(
 	schema: Schema = { ok: true, version: 4 },
 	path = '/flights',
-	backup: Backup = { status: 'none' }
+	backup: Backup = { status: 'none' },
+	data: unknown = { schema, backup }
 ): string {
 	const children = createRawSnippet(() => ({ render: () => '<p>Page content</p>' }));
-	const props = { children, data: { schema, backup }, params: {} } as unknown as LayoutProps;
+	const props = { children, data, params: {} } as unknown as LayoutProps;
 	// The layout reads the page state that SvelteKit puts in the render context. The `__request__`
 	// key is SvelteKit's private API, so a SvelteKit upgrade MAY break this test.
 	const context = new Map([
@@ -49,23 +54,68 @@ describe('the layout', () => {
 		const body = html(undefined, undefined, {
 			status: 'found',
 			date: '2099-01-01',
-			stale: false
+			state: 'current'
 		});
 		expect(body).toMatch(/<footer[^>]*>[\s\S]*Latest backup: 2099-01-01 \(UTC\)[\s\S]*<\/footer>/);
 		expect(body).not.toContain('Backups have stopped');
 	});
 
 	it('warns in plain text after the date when the latest backup is stale', () => {
-		const body = html(undefined, undefined, { status: 'found', date: '2099-01-01', stale: true });
+		const body = html(undefined, undefined, {
+			status: 'found',
+			date: '2099-01-01',
+			state: 'stale'
+		});
 		const footer = /<footer[^>]*>([\s\S]*?)<\/footer>/.exec(body)?.[1] ?? '';
 		expect(footer.replace(/\s+/g, ' ')).toContain(
 			'Latest backup: 2099-01-01 (UTC). Backups have stopped: the latest is more than 2 days old.'
 		);
 	});
 
+	it('warns in plain text after the date when the latest backup is dated in the future', () => {
+		const body = html(undefined, undefined, {
+			status: 'found',
+			date: '2099-01-01',
+			state: 'future'
+		});
+		const footer = /<footer[^>]*>([\s\S]*?)<\/footer>/.exec(body)?.[1] ?? '';
+		expect(footer.replace(/\s+/g, ' ')).toContain(
+			'Latest backup: 2099-01-01 (UTC). Its time is in the future, so the restore drill would refuse it.'
+		);
+		expect(footer).not.toContain('Backups have stopped');
+	});
+
+	it('does not warn of a future time when the backup is current or stale', () => {
+		for (const state of ['current', 'stale'] as const) {
+			expect(
+				html(undefined, undefined, { status: 'found', date: '2099-01-01', state })
+			).not.toContain('in the future');
+		}
+	});
+
 	it('does not warn when there is no backup or the backups could not be read', () => {
-		expect(html()).not.toContain('Backups have stopped');
-		expect(html(undefined, undefined, { status: 'unknown' })).not.toContain('Backups have stopped');
+		for (const status of ['none', 'unknown'] as const) {
+			const body = html(undefined, undefined, { status });
+			expect(body).not.toContain('Backups have stopped');
+			expect(body).not.toContain('in the future');
+		}
+	});
+
+	it('draws the page, with the footer saying its values are unavailable, when the status read fails', async () => {
+		const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+		try {
+			const data = await load({
+				fetch: () => Promise.resolve(new Response('', { status: 500 }))
+			} as unknown as Parameters<typeof load>[0]);
+			expect(data).toEqual(FOOTER_UNAVAILABLE);
+			const body = html(undefined, undefined, undefined, data);
+			expect(body).toMatch(/<main>[\s\S]*<p>Page content<\/p>[\s\S]*<\/main>/);
+			const footer = /<footer[^>]*>([\s\S]*?)<\/footer>/.exec(body)?.[1] ?? '';
+			expect(footer).toContain('Schema version unavailable: The page did not load.');
+			expect(footer).toContain('Latest backup: unknown');
+		} finally {
+			log.mockRestore();
+		}
 	});
 
 	it('says none when there is no backup, and unknown when the backups could not be read', () => {

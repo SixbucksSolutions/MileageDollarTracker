@@ -796,15 +796,17 @@ rendering off for every page and prerenders none, and every other route module M
 and MUST NOT set `prerender` to anything but `false`, which `src/routes/layout.spec.ts` checks. Every page's address
 therefore still reaches the Worker and its Access check, and the Worker answers it with the app shell
 alone, which carries no personal data; the browser then loads the page's data and draws the page.
-Until v1.1's later stories replace them, the `+page.server.ts` and `+layout.server.ts` loads still
+Until v1.1's later stories replace them, the remaining `+page.server.ts` loads still
 run on the Worker, and the browser fetches their data as `__data.json`. A universal `load` that
 reads the API MUST do it through `readJson` in `src/lib/api-client.ts`, with the `fetch` SvelteKit
 gives the `load` and a path from `src/lib/api.ts`, so that a read and a write read an answer the
 same way. It throws SvelteKit's `error` with a message for every answer but a 200 of JSON, a 404
 with the caller's own message such as "Flight not found.", and the root `+error.svelte` shows it,
-so a failure never leaves a blank page. When the browser gets no server data at all, as when the
-connection drops before `__data.json` arrives, `+layout.ts` gives the footer unknown values, so the
-layout still draws around the error page. Because the shell is sent before any data is read, a page
+so a failure never leaves a blank page. The one `load` that catches that `error` is the root
+layout's in `src/routes/+layout.ts`, which reads the status read for the footer (card #98): a
+status read that fails in any way gives the footer `Schema version unavailable: The page did not
+load.` and `Latest backup: unknown`, so the page and the error page still draw, because an error
+thrown from the root layout's load would replace them. Because the shell is sent before any data is read, a page
 answers 200 even for a row that does not exist, and the page then shows the 404 and its message.
 `scripts/check-pages-405.js` still gets 405 from every page, and the dev server logs SvelteKit's
 `form_action_error_without_ssr` warning for each of its POSTs, which does not change the result.
@@ -871,8 +873,15 @@ scratch database, which Time Travel cannot do because it restores only in place.
   days older than the request, the footer says so in plain text after the date: `Latest backup:
   2099-01-01 (UTC). Backups have stopped: the latest is more than 2 days old.` Exactly 2 days is
   no warning. The limit is `MAX_AGE_MS` in `src/lib/server/backup-format.ts`, which the restore
-  drill uses too, and the age comes from the full time in the object's name, not its date. The
-  time comes from the newest object's name; no page reads a backup's contents.
+  drill uses too, and the age comes from the full time in the object's name, not its date. A
+  newest backup whose time is more than 5 minutes after the request's is dated in the future,
+  as the restore drill counts it, and the footer says so in plain text after the date: `Latest
+  backup: 2099-01-01 (UTC). Its time is in the future, so the restore drill would refuse it.`
+  Exactly 5 minutes ahead is no warning. The footer reads the status read above, so these states
+  are its `current`, `stale` and `future`, and the date is the UTC date of `takenAt`. If the
+  status read cannot be read at all, the footer says `Schema version unavailable: The page did not
+  load.` and `Latest backup: unknown`. The time comes from the newest object's name; no page reads
+  a backup's contents.
 
 The rules, which `AGENTS.md`'s Privacy section also states:
 
