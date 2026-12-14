@@ -26,11 +26,20 @@
 //   a projected tier's verdict as a badge of its own. `paceLineParts` gives those parts, and
 //   `paceLineText` joins them with single spaces into exactly the line that `paceTierLine` and
 //   `paceLines` give, so the parts MUST NOT change a line's wording.
+// - Where years sit side by side, each part of a year starts at the same height as the same part of
+//   the year beside it (Terry, 2026-12-14: "Silver should start at same y for all years"). The page
+//   lays each year on the rows of one grid, and `PACE_ROWS` names those rows: the heading, the date
+//   line, a row for each tier's line and a row for each tier's flights, in the order of `TIERS`.
+//   A line and a flights row MUST be placed in the row of their own tier, as `paceLineRow` and
+//   `paceFlightsRow` give it, and never by their position in the year, so that a year that lacks
+//   a line leaves its row empty. A part that stands for every tier, the line `No PQP yet this
+//   year.` and a flights row shared by every tier, spans every tier's row from the first.
 // - PQP is written with `formatPqp`, as the years page writes it, from the pace's tenths.
 // - This file MUST stay usable from both the client and the server, so it MUST NOT import anything
 //   from `src/lib/server/`, and it MUST NOT import `airports.ts`.
 import { formatPqp } from './activity-display.ts';
 import type { PaceTier, YearPace } from './pace.ts';
+import { TIERS, type TierId } from './qualification-years.ts';
 import type { YearReport } from './year-standing.ts';
 import { formatCount, yearHeading } from './years-display.ts';
 
@@ -99,6 +108,8 @@ export interface PaceLine {
 	text: string;
 	/** A projected tier's verdict, or null for any other line. */
 	verdict: PaceVerdict | null;
+	/** The tier the line is about, or null for the line that stands for every tier. */
+	tier: TierId | null;
 }
 
 /** A line's parts joined with single spaces, as the line reads. */
@@ -123,13 +134,19 @@ function projectedParts(tier: PaceTier, pace: YearPace): PaceLine {
 	return {
 		name: `${tier.name}:`,
 		text: `${share} ${rate}`,
-		verdict: projection.onPace ? 'onPace' : 'behind'
+		verdict: projection.onPace ? 'onPace' : 'behind',
+		tier: tier.tier
 	};
 }
 
 /** One tier's line in parts; `paceTierLine` gives it as it reads. */
 export function paceTierParts(tier: PaceTier, pace: YearPace): PaceLine {
-	const named = (text: string): PaceLine => ({ name: `${tier.name}:`, text, verdict: null });
+	const named = (text: string): PaceLine => ({
+		name: `${tier.name}:`,
+		text,
+		verdict: null,
+		tier: tier.tier
+	});
 	switch (tier.state) {
 		case 'met':
 			return named('met.');
@@ -177,9 +194,15 @@ export interface FlightRow {
 	 * number past the last check (Terry, 2026-12-10: "once all four are met, leave it be").
 	 */
 	text: string;
+	/** The tier whose row this is, or null for the one row that every tier shares. */
+	tier: TierId | null;
 }
 
-function flightRow(label: string, flights: PaceTier['unitedFlights']): FlightRow {
+function flightRow(
+	label: string,
+	flights: PaceTier['unitedFlights'],
+	tier: TierId | null
+): FlightRow {
 	const required = Math.max(0, flights.required);
 	const met = Math.min(Math.max(0, flights.count), required);
 	const complete = met >= required;
@@ -187,7 +210,8 @@ function flightRow(label: string, flights: PaceTier['unitedFlights']): FlightRow
 		label,
 		met,
 		required,
-		text: `${label}: ${formatCount(met)} of ${formatCount(required)}${complete ? ', met' : ''}`
+		text: `${label}: ${formatCount(met)} of ${formatCount(required)}${complete ? ', met' : ''}`,
+		tier
 	};
 }
 
@@ -204,8 +228,10 @@ export function flightRows(pace: YearPace): FlightRow[] {
 			tier.unitedFlights.count === first.unitedFlights.count &&
 			tier.unitedFlights.required === first.unitedFlights.required
 	);
-	if (same) return [flightRow(FLIGHTS_LABEL, first.unitedFlights)];
-	return pace.tiers.map((tier) => flightRow(`${FLIGHTS_LABEL}, ${tier.name}`, tier.unitedFlights));
+	if (same) return [flightRow(FLIGHTS_LABEL, first.unitedFlights, null)];
+	return pace.tiers.map((tier) =>
+		flightRow(`${FLIGHTS_LABEL}, ${tier.name}`, tier.unitedFlights, tier.tier)
+	);
 }
 
 /**
@@ -216,7 +242,7 @@ export function flightRows(pace: YearPace): FlightRow[] {
 export function paceLineParts(pace: YearPace): PaceLine[] {
 	const allNoPqp = pace.tiers.length > 0 && pace.tiers.every((tier) => tier.state === 'noPqp');
 	return allNoPqp
-		? [{ name: null, text: 'No PQP yet this year.', verdict: null }]
+		? [{ name: null, text: 'No PQP yet this year.', verdict: null, tier: null }]
 		: pace.tiers.map((tier) => paceTierParts(tier, pace));
 }
 
@@ -228,7 +254,7 @@ export function paceLines(pace: YearPace): string[] {
 /** One year of the pace page, as the lines to show. */
 export interface PaceSection {
 	year: number;
-	/** `2027 activity, for 2028 status`, as the years page heads a year. */
+	/** `2028 Status (2027 Activity)`, as the years page heads a year. */
 	heading: string;
 	/** `As of your latest flight, August 14:`. */
 	dateLine: string;
@@ -269,3 +295,51 @@ export function paceSections(reports: readonly YearReport[]): PaceSection[] {
 
 /** What the page says when no year has a pace. */
 export const NO_PACE_TEXT = 'No year to pace right now.';
+
+/**
+ * The rows of one year where years sit side by side, as the line names of a CSS grid's row list:
+ * `heading`, `date`, then `tier-silver`, `tier-gold` and so on for each tier of `TIERS`, then
+ * `flights-silver`, `flights-gold` and so on. Each row is named by the lines on either side of it,
+ * `tier-silver-start` and `tier-silver-end`, so that `grid-row: tier-silver` places a part in it.
+ * `tiers` spans every tier's line and `flights` every tier's flights.
+ */
+function rowLines(): string {
+	const rows = [
+		'heading',
+		'date',
+		...TIERS.map((tier) => `tier-${tier.id}`),
+		...TIERS.map((tier) => `flights-${tier.id}`)
+	];
+	const first = TIERS[0].id;
+	const last = TIERS[TIERS.length - 1].id;
+	const opens: Record<string, string[]> = {
+		[`tier-${first}`]: ['tiers-start'],
+		[`flights-${first}`]: ['flights-start']
+	};
+	const closes: Record<string, string[]> = {
+		[`tier-${last}`]: ['tiers-end'],
+		[`flights-${last}`]: ['flights-end']
+	};
+	const lines = Array.from({ length: rows.length + 1 }, (): string[] => []);
+	rows.forEach((row, index) => {
+		lines[index].push(`${row}-start`, ...(opens[row] ?? []));
+		lines[index + 1].push(`${row}-end`, ...(closes[row] ?? []));
+	});
+	return lines.map((names) => `[${names.join(' ')}]`).join(' ');
+}
+
+/** The rows of one year where years sit side by side, for the page's grid; see `rowLines`. */
+export const PACE_ROWS: Readonly<{ count: number; lines: string }> = {
+	count: 2 + 2 * TIERS.length,
+	lines: rowLines()
+};
+
+/** The row of a line: its tier's, or every tier's for the line that names none. */
+export function paceLineRow(line: PaceLine): string {
+	return line.tier === null ? 'tiers' : `tier-${line.tier}`;
+}
+
+/** The row of a row of flights: its tier's, or every tier's for the row they share. */
+export function paceFlightsRow(row: FlightRow): string {
+	return row.tier === null ? 'flights' : `flights-${row.tier}`;
+}
