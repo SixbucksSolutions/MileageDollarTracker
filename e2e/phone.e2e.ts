@@ -1,5 +1,6 @@
-// Fails when /pace or /years scrolls sideways on Terry's phone (card #74), or when a burndown rate's
-// badge wraps or is missing there (cards #117 and #137).
+// Fails when /pace or /years scrolls sideways on Terry's phone (card #74), when a tier's badge wraps,
+// is missing or is out of place there (cards #117 and #141), or when the phone shows what only a
+// computer MAY show (card #141).
 //
 // RFC 2119 keywords; the capitals are load-bearing.
 //
@@ -21,13 +22,10 @@
 //   `seededYear` of scripts/page-paths.js, rather than work it out again. So a job that crosses
 //   midnight UTC on December 31 does not seed one year and test the next, and the year it seeded,
 //   the next one, has a pace on the server on both sides of midnight (card #134). The date makes
-//   the guard fail only when no year from today on has thresholds. The seed's latest flight is
-//   December 31, which pins the pace's date there on every day of the year. `/pace` says `As of
-//   your latest flight, December 31:`, or `As of today, December 31:` on that day when the seed
-//   is in the year that is ending, because it was put in on December 30 or no later year has
-//   thresholds. An unseeded paced year says the latter that day too, so `/pace` also requires that
-//   the section does not say `No PQP yet this year.`, which an unseeded year always says and the
-//   seeded one never does. `/years` shows one year at a time, the year of today first (card #128),
+//   the guard fail only when no year from today on has thresholds. `/pace` says that Silver is met
+//   as of April 17 of the seed year, the date of the seed's fourth flight, with a safety margin of
+//   78%, the seed's total over Silver's 6,000 PQP. An unseeded paced year has no PQP, so it says
+//   neither. `/years` shows one year at a time, the year of today first (card #128),
 //   so the test opens it at the seed year, `/years?year=<seed year>`, by `seededAddress` of
 //   scripts/page-paths.js, and does not depend on today's date. There it says `10,700.6` for the
 //   PQP in all. The thresholds alone give the seed year's section, so a heading proves nothing.
@@ -38,28 +36,33 @@
 // - Each page is checked in both colour schemes (v1.02, card #117), dark and light, chosen as the
 //   toggle chooses them, by the scheme's key in `localStorage` before the page loads, and the
 //   test requires the html element to carry that scheme before it measures.
-// - On both pages, each burndown rate MUST have exactly one verdict badge, which MUST sit on its own
-//   line under the rate's number, above the words that follow, at the body's size or larger, and
-//   MUST NOT wrap (cards #117 and #137). Every badge in the year's section is read, not only those
-//   in a rate, and one outside a rate fails. The seed year falls short of a tier, so the section
-//   MUST show at least one rate and its badge, and a section with none fails.
-// - The seed gives only Gold a rate, so a second set of tests serves fictional years, on dates far in
-//   the future, in place of the years API's answer: usual rates, and rates of 12.34 and 0.00, far
-//   from the usual. At 402 and at 1280 CSS pixels, on both pages, no rate MAY make the page scroll
-//   sideways, and no number or badge MAY wrap; Silver's number MUST be larger than Gold's, and both
-//   MUST be in the text colour and in Inter's own figures, not tabular ones. A screen reader MUST be
-//   given each rate as one paragraph that says its name, number and verdict once. At 1280 the badge
-//   MUST sit beside the number.
+// - On both pages, each tier MUST have exactly one badge, which MUST NOT wrap and MUST be at the
+//   body's size or larger (cards #117 and #141). On /pace it MUST stand beside its tier's name, at
+//   one place from the left for every tier, and on /years under its tier's heading and above its
+//   detail lines. A met tier's date MUST stand beside the badge, and a tier's line MUST start under
+//   it, at the left. Every badge in the year's section is read, and one outside a tier fails. The
+//   seed year MUST show Met and Impossible, so that the contrast check, which opens the same year,
+//   sees both.
+// - A second set of tests serves fictional years, on dates far in the future, in place of the years
+//   API's answer, which have every badge and every line between them, the longest margins included.
+//   At 402 and at 1280 CSS pixels, on both pages, each tier MUST say what card #141's table says,
+//   and a screen reader MUST be given its paragraphs in that order, in normal case, once.
 // - With enlarged text, neither page MAY scroll sideways: 150% of the usual size at 402 pixels, and
-//   125% at 320. A badge is then wider than its column, so it wraps instead, and the test requires
-//   one that does, so that text that did not grow fails instead of passing.
+//   125% at 320. On /pace a met tier's date is then too wide for its place beside the badge, so it
+//   drops under, and the test requires that, so that text that did not grow fails instead of
+//   passing. At 250% at 320 pixels the badge `Impossible` is wider than the page's column, and it
+//   MUST break rather than scroll /pace sideways.
+// - Under 1024 CSS pixels, /years MUST show no United-operated flights and no standing without the
+//   booked flights, to the eye or to a screen reader, and MUST NOT leave a rule, a gap or words
+//   about them behind, and from 1024 it MUST show them all (card #141). Both sides of the
+//   breakpoint are checked. /pace MUST NOT name the flights at any width.
 // - Before the tests, a warm-up visits each page once and waits up to a minute for its footer, as
 //   `e2e/schemes.e2e.ts` does, because `npm run dev` builds a page's modules on its first visit.
 //   On a slow runner that first build outlasted the 5-second wait of a test's first check, which
 //   then failed with "element(s) not found" (card #117). The tests themselves keep the 5 seconds.
 import { expect, test, type Page } from '@playwright/test';
 import { seededAddress, seededYear } from '../scripts/page-paths.js';
-import { RATE_NOTE, VERDICT_TEXT } from '../src/lib/pace-display.ts';
+import { BADGE_TEXT } from '../src/lib/pace-display.ts';
 import { validateQualificationYears } from '../src/lib/qualification-years.ts';
 import { pageIsSettled, SCHEME_KEY, SETTLED_NAMES, type Scheme } from '../src/lib/scheme.ts';
 import { yearReportJson } from '../src/lib/server/years.ts';
@@ -119,34 +122,37 @@ const SCHEMES: readonly Scheme[] = ['dark', 'light'];
 
 const FOOTER_LINE = /^Latest backup:/;
 
-/** A verdict badge of a burndown rate: whether it wraps, where it sits, and its text's size. */
+/** A tier's badge, where it sits and the size of its text. */
 interface Badge {
 	text: string;
-	/** The place in the section of the rate it belongs to, from 0, or -1 when it is in none. */
-	rate: number;
+	/** The place in the section of the tier it belongs to, from 0, or -1 when it is in none. */
+	tier: number;
 	/** The number of lines its text is drawn on. */
 	lines: number;
-	/** True when it is a block at the left edge of its rate, under the number. */
-	ownLine: boolean;
-	/** True when it starts after the number's right edge, level with it. */
-	beside: boolean;
-	/** True when it ends above the words that come after the rate. */
-	aboveWords: boolean;
+	capitals: boolean;
+	left: number;
 	fontSize: number;
 	bodyFontSize: number;
 }
 
-/** A burndown rate as it is drawn. */
-interface Rate {
-	/** Its whole text: its name, number and verdict. */
-	text: string;
-	number: { lines: number; fontSize: number; inkColour: boolean; figures: string };
+/** A tier of a year as it is drawn, with where its parts sit. A part it lacks is null. */
+interface Tier {
+	/** Its paragraphs' text: the badge's, with the name and date it has, and its line's. */
+	says: string[];
+	/** True when the badge starts after the tier's name, level with it. */
+	besideName: boolean | null;
+	/** True when the badge is below the heading above it and above the list under it, at its left. */
+	underHeading: boolean | null;
+	/** True when the date starts after the badge, level with it. */
+	dateBeside: boolean | null;
+	/** True when the line starts at the tier's left edge, below the whole badge. */
+	lineUnder: boolean | null;
 }
 
 /** What a year's section draws, in the page's order. */
 interface Drawn {
-	rates: Rate[];
-	/** Every verdict badge in the section, whether or not a rate holds it. */
+	tiers: Tier[];
+	/** Every badge in the section, whether or not a tier holds it. */
 	badges: Badge[];
 }
 
@@ -159,51 +165,55 @@ async function drawn(page: Page, year: number): Promise<Drawn> {
 			range.selectNodeContents(element);
 			return new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size;
 		};
-		const numberOf = (rate: Element) => {
-			const number = rate.querySelector('.number');
-			if (number === null) throw new Error(`A rate of ${year} has no number.`);
-			return number;
+		const box = (element: Element | null | undefined) => element?.getBoundingClientRect();
+		const level = (a: DOMRect, b: DOMRect) => {
+			const middle = b.top + b.height / 2;
+			return middle > a.top && middle < a.bottom;
 		};
-		const all = [...(section?.querySelectorAll('.burndown') ?? [])];
+		const all = [...(section?.querySelectorAll('p.status') ?? [])];
 		return {
-			rates: all.map((rate) => {
-				const number = numberOf(rate);
-				const style = getComputedStyle(number);
+			tiers: all.map((status) => {
+				const own = status.getBoundingClientRect();
+				const badge = box(status.querySelector('.badge'));
+				const name = box(status.querySelector('.name'));
+				const date = box(status.querySelector('.as-of'));
+				const next = status.nextElementSibling;
+				const line = next?.matches('p.line') ? next : null;
+				const under = box(line);
+				const heading = box(status.parentElement?.previousElementSibling);
+				const list = box(status.parentElement?.nextElementSibling);
 				return {
-					text: rate.textContent ?? '',
-					number: {
-						lines: lines(number),
-						fontSize: parseFloat(style.fontSize),
-						inkColour: style.color === body.color,
-						figures: style.fontVariantNumeric
-					}
+					says: [status, line].flatMap((part) => (part === null ? [] : (part.textContent ?? ''))),
+					besideName:
+						name === undefined || badge === undefined
+							? null
+							: badge.left > name.right && level(name, badge),
+					underHeading:
+						name !== undefined || badge === undefined || heading === undefined || list === undefined
+							? null
+							: Math.abs(badge.left - heading.left) < 1 &&
+								badge.top >= heading.bottom &&
+								Math.max(badge.bottom, under?.bottom ?? 0) <= list.top,
+					dateBeside:
+						date === undefined || badge === undefined
+							? null
+							: date.left > badge.right && level(badge, date),
+					lineUnder:
+						under === undefined || badge === undefined
+							? null
+							: Math.abs(under.left - own.left) < 1 && under.top >= badge.bottom
 				};
 			}),
-			badges: [...(section?.querySelectorAll('.verdict') ?? [])].map((badge) => {
-				const rate = badge.closest('.burndown');
-				const own = badge.getBoundingClientRect();
-				const left = rate?.getBoundingClientRect().left;
-				const digits = rate === null ? undefined : numberOf(rate).getBoundingClientRect();
-				// The sentence on /pace, and the list of lines on /years.
-				const words = rate?.parentElement?.nextElementSibling?.getBoundingClientRect();
+			badges: [...(section?.querySelectorAll('.badge') ?? [])].map((badge) => {
+				const status = badge.closest('p.status');
+				const style = getComputedStyle(badge);
 				return {
-					text: (badge.textContent ?? '').trim(),
-					rate: rate === null ? -1 : all.indexOf(rate),
+					text: badge.textContent ?? '',
+					tier: status === null ? -1 : all.indexOf(status),
 					lines: lines(badge),
-					// A block of its own, at the rate's left edge, below the whole number.
-					ownLine:
-						getComputedStyle(badge).display === 'block' &&
-						left !== undefined &&
-						digits !== undefined &&
-						Math.abs(own.left - left) < 1 &&
-						own.top >= digits.bottom,
-					beside:
-						digits !== undefined &&
-						own.left > digits.right &&
-						own.top >= digits.top &&
-						own.bottom <= digits.bottom,
-					aboveWords: words !== undefined && own.bottom <= words.top,
-					fontSize: parseFloat(getComputedStyle(badge).fontSize),
+					capitals: style.textTransform === 'uppercase',
+					left: badge.getBoundingClientRect().left,
+					fontSize: parseFloat(style.fontSize),
 					bodyFontSize: parseFloat(body.fontSize)
 				};
 			})
@@ -212,34 +222,41 @@ async function drawn(page: Page, year: number): Promise<Drawn> {
 }
 
 /**
- * Requires every badge in the section to be on one line, in its place by a rate's number and no
- * smaller than the body's text, and each rate to have exactly one.
+ * Requires a year's two tiers to have one badge each, on one line, in capitals, in its place and no
+ * smaller than the body's text, with the date beside it and the line under it.
  */
-function expectBadges({ rates, badges }: Drawn, place: 'ownLine' | 'beside'): void {
+function expectBadges({ tiers, badges }: Drawn, path: string): void {
+	expect(tiers, 'The year does not show two tiers').toHaveLength(2);
 	for (const badge of badges) {
-		expect(Object.values(VERDICT_TEXT), 'A badge does not say a verdict').toContain(badge.text);
+		expect(Object.values(BADGE_TEXT), 'A badge does not say a status').toContain(badge.text);
 		expect(badge.lines, `The badge "${badge.text}" wraps`).toBe(1);
-		expect(
-			badge.rate,
-			`A badge "${badge.text}" is outside every burndown rate`
-		).toBeGreaterThanOrEqual(0);
-		expect(
-			badge[place],
-			place === 'ownLine'
-				? `The badge "${badge.text}" does not sit on its own line under its number`
-				: `The badge "${badge.text}" does not sit beside its number`
-		).toBe(true);
-		expect(badge.aboveWords, `The badge "${badge.text}" is not above the tier's words`).toBe(true);
+		expect(badge.tier, `A badge "${badge.text}" is outside every tier`).toBeGreaterThanOrEqual(0);
+		expect(badge.capitals, `The badge "${badge.text}" is not in capitals`).toBe(true);
 		expect(
 			badge.fontSize,
 			`The badge "${badge.text}" is smaller than the body's text`
 		).toBeGreaterThanOrEqual(badge.bodyFontSize);
-	}
-	for (const [index, rate] of rates.entries()) {
 		expect(
-			badges.filter((badge) => badge.rate === index),
-			`"${rate.text}" does not have exactly one verdict badge`
+			Math.abs(badge.left - badges[0].left),
+			`The badge "${badge.text}" does not start where the one above it does`
+		).toBeLessThan(0.5);
+	}
+	for (const [index, tier] of tiers.entries()) {
+		const says = tier.says.join(' / ');
+		expect(
+			badges.filter((badge) => badge.tier === index),
+			`"${says}" does not have exactly one badge`
 		).toHaveLength(1);
+		if (path === '/pace') {
+			expect(tier.besideName, `The badge of "${says}" is not beside the tier's name`).toBe(true);
+		} else {
+			expect(
+				tier.underHeading,
+				`The badge of "${says}" is not between its tier's heading and detail lines`
+			).toBe(true);
+		}
+		expect(tier.dateBeside, `The date of "${says}" is not beside its badge`).not.toBe(false);
+		expect(tier.lineUnder, `The line of "${says}" is not under its badge`).not.toBe(false);
 	}
 }
 
@@ -275,19 +292,15 @@ for (const scheme of SCHEMES) {
 
 			// The seeded content, so that an empty or failed page cannot pass.
 			if (path === '/pace') {
-				await expectSeeded(page, year, /As of (your latest flight|today), December 31:/);
-				// `scripts/shell-verdict.js` relies on this line: it looks for `10,700 PQP` in the shell as
-				// the one value `/pace` shows from the seed. A tier that the total reaches drops the line.
+				await expectSeeded(page, year, `as of ${year}-04-17`);
+				// `scripts/shell-verdict.js` looks for this text in the shell, as the one value `/pace`
+				// shows from the seed.
 				await expect(
 					page.locator(`section[aria-labelledby="year-${year}"]`),
-					`The ${year} section lacks "10,700 PQP", which scripts/shell-verdict.js relies on to find the ` +
-						'seed on /pace: a tier of the seed year may now be at or below the seed total, so the shell ' +
+					`The ${year} section lacks "Safety margin: 78%", which scripts/shell-verdict.js relies on ` +
+						'to find the seed on /pace: the seed total or Silver may have changed, so the shell ' +
 						'check would pass in silence. Choose another seeded value there.'
-				).toContainText('10,700 PQP');
-				await expect(
-					page.locator(`section[aria-labelledby="year-${year}"]`),
-					`The ${year} section says no PQP yet, so the seed is not in the database that the app reads`
-				).not.toContainText('No PQP yet this year.');
+				).toContainText('Safety margin: 78%');
 			} else {
 				await expectSeeded(page, year, '10,700.6');
 			}
@@ -310,17 +323,19 @@ for (const scheme of SCHEMES) {
 
 			const shown = await drawn(page, year);
 			expect(
-				shown.rates.length,
-				`The ${year} section shows no burndown rate, so the seed no longer falls short of a tier`
-			).toBeGreaterThan(0);
-			expectBadges(shown, 'ownLine');
+				shown.badges.map((badge) => badge.text),
+				`The ${year} section does not show Met and Impossible, so the contrast check misses one`
+			).toEqual(['Met', 'Impossible']);
+			expectBadges(shown, path);
 		});
 	}
 }
 
-// Fictional years, as of 2098-01-02. Silver is 6,000 PQP and Gold 12,000.
+// Fictional years, as of 2098-06-01. Silver is 6,000 PQP and Gold 12,000.
+const TODAY = '2098-06-01';
+const YEARS = [2098, 2099, 2100, 2101, 2102, 2103];
 const fictional = validateQualificationYears({
-	years: [2098, 2099, 2100].map((activityYear) => ({
+	years: YEARS.map((activityYear) => ({
 		activityYear,
 		statusYear: activityYear + 1,
 		source: 'https://example.com/fictional-thresholds',
@@ -334,29 +349,42 @@ const fictional = validateQualificationYears({
 if (!fictional.ok) throw new Error(fictional.errors.join('\n'));
 const { years: fictionalYears } = fictional;
 
-/** A fictional year with one made-up flight. */
-function report(year: number, departureDate: string, pqp: number) {
+/** A fictional year with made-up flights, each a date and its PQP. */
+function report(year: number, ...flights: [string, number][]) {
 	const entry = fictionalYears.find((each) => each.activityYear === year) ?? null;
-	return yearReport(year, [{ departureDate, pqp, pqf: false }], [], entry, '2098-01-02');
+	return yearReport(
+		year,
+		flights.map(([day, pqp]) => ({ departureDate: `${year}-${day}`, pqp, pqf: true })),
+		[],
+		entry,
+		TODAY
+	);
 }
 
-// 2098's rates are far over the usual, 2099's are the usual, and 2100's are as low as they go.
 const REPORTS = [
-	report(2098, '2098-01-02', 406),
-	report(2099, '2099-08-14', 4087),
-	report(2100, '2100-12-30', 1)
+	// A flight booked after today is the one that meets Silver, so the year has every part that only
+	// a computer shows.
+	report(2098, ['01-10', 1900], ['02-20', 1900], ['04-05', 1900], ['09-14', 1800]),
+	report(2099, ['08-14', 4087]),
+	report(2100, ['12-30', 1]),
+	report(2101, ['01-01', 1000]),
+	report(2102, ['03-14', 0]),
+	report(2103, ['03-14', 2520])
 ];
 
-/** What each fictional year's rates say, Silver's and then Gold's. */
-const SAYS: Readonly<Record<number, string[]>> = {
-	2098: ['Silver burndown rate 12.34 On pace.', 'Gold burndown rate 6.17 On pace.'],
-	2099: [
-		'Silver burndown rate 1.10 Behind pace: book more travel.',
-		'Gold burndown rate 0.55 Behind pace: book more travel.'
+/** What each fictional year's tiers say, Silver's and then Gold's, without their names. */
+const SAYS: Readonly<Record<number, string[][]>> = {
+	2098: [['Met as of 2098-09-14', 'Safety margin: 25%'], ['Impossible']],
+	2099: [['Fly more', 'Projected: +10% of PQP'], ['Impossible']],
+	2100: [['Fly more', 'Projected: \u2212100% of PQP'], ['Impossible']],
+	2101: [
+		['On pace', 'Projected safety margin: 5,983%'],
+		['On pace', 'Projected safety margin: 2,941%']
 	],
-	2100: [
-		'Silver burndown rate 0.00 Behind pace: book more travel.',
-		'Gold burndown rate 0.00 Behind pace: book more travel.'
+	2102: [['Fly more'], ['Impossible']],
+	2103: [
+		['On pace', 'Projected safety margin: 110%'],
+		['Fly more', 'Projected: +5% of PQP']
 	]
 };
 
@@ -365,7 +393,7 @@ async function openFictional(page: Page, address: string): Promise<void> {
 	const body = [...REPORTS].reverse().map(yearReportJson);
 	await page.route('**/api/*/years', (route) => route.fulfill({ json: body }));
 	await page.goto(address);
-	await expect(page.getByText(RATE_NOTE)).toBeVisible();
+	await expect(page.locator('section .badge').first()).toBeVisible();
 	await expect(page.getByText(FOOTER_LINE)).toBeVisible();
 	await page.waitForFunction(pageIsSettled, SETTLED_NAMES);
 }
@@ -380,80 +408,178 @@ async function expectNoSidewaysScroll(page: Page, address: string): Promise<void
 	).toBeLessThanOrEqual(viewportWidth);
 }
 
-/** Opens a page on the fictional years and requires every rate of `years` as it should be drawn. */
-async function expectRates(
-	page: Page,
-	address: string,
-	years: number[],
-	place: 'ownLine' | 'beside'
-): Promise<void> {
+/** Opens a page on the fictional years and requires every tier of `years` as it should be drawn. */
+async function expectTiers(page: Page, path: string, years: number[]): Promise<void> {
+	const address = path === '/years' ? `/years?year=${years[0]}` : path;
 	await openFictional(page, address);
 	await expectNoSidewaysScroll(page, address);
 
 	for (const year of years) {
+		const says = SAYS[year].map(([status, ...line], index) => [
+			path === '/pace' ? `${['Silver', 'Gold'][index]}: ${status}` : status,
+			...line
+		]);
 		const shown = await drawn(page, year);
-		expect(shown.rates.map((rate) => rate.text)).toEqual(SAYS[year]);
-		expectBadges(shown, place);
-		for (const { text, number } of shown.rates) {
-			expect(number.lines, `The number of "${text}" wraps`).toBe(1);
-			expect(number.inkColour, `The number of "${text}" is not in the text colour`).toBe(true);
-			expect(number.figures, `The number of "${text}" is in tabular figures`).toBe('normal');
-		}
-		const [silver, gold] = shown.rates;
-		expect(
-			silver.number.fontSize,
-			`${year}'s Silver number is not larger than its Gold one`
-		).toBeGreaterThan(gold.number.fontSize);
-		// What a screen reader is given: one paragraph, with each part once and no other name.
-		const paragraphs = page.locator(`section[aria-labelledby="year-${year}"] .burndown`);
-		for (const [index, says] of SAYS[year].entries()) {
-			expect(await paragraphs.nth(index).ariaSnapshot()).toBe(
-				`- paragraph: ${says.includes(': ') ? JSON.stringify(says) : says}`
-			);
-		}
+		expect(shown.tiers.map((tier) => tier.says)).toEqual(says);
+		expectBadges(shown, path);
+		// What a screen reader is given: each tier's paragraphs in order, each part once.
+		const paragraphs = page.locator(
+			`section[aria-labelledby="year-${year}"] :is(p.status, p.line)`
+		);
+		const heard: string[] = [];
+		for (const paragraph of await paragraphs.all()) heard.push(await paragraph.ariaSnapshot());
+		expect(heard.map(heardText)).toEqual(says.flat());
 	}
+}
+
+/**
+ * The text of a paragraph's accessibility snapshot, in its order: one line for the paragraph, which
+ * holds its text when it has nothing else, and one line for each part inside it, in quotes when the
+ * text has a colon. A part with a role of its own, such as an image, fails.
+ */
+function heardText(snapshot: string): string {
+	return snapshot
+		.split('\n')
+		.flatMap((line) => {
+			const match = /^\s*- (?:paragraph|strong|text):(?: (.*))?$/.exec(line);
+			if (match === null) throw new Error(`A paragraph is heard as more than text: ${snapshot}`);
+			const text = match[1] ?? '';
+			return text.startsWith('"') ? [JSON.parse(text) as string] : text === '' ? [] : [text];
+		})
+		.join(' ');
 }
 
 /** Both pages' checks of the fictional years, at the width that is set. */
-function rateTests(width: number, place: 'ownLine' | 'beside'): void {
-	test(`/pace draws every burndown rate and its badge at ${width} pixels`, async ({ page }) => {
-		await expectRates(page, '/pace', [2098, 2099, 2100], place);
+function tierTests(width: number): void {
+	test(`/pace draws every tier's badge and line at ${width} pixels`, async ({ page }) => {
+		await expectTiers(page, '/pace', YEARS);
 	});
-	for (const year of [2098, 2099, 2100]) {
-		test(`/years draws the burndown rates of ${year} at ${width} pixels`, async ({ page }) => {
-			await expectRates(page, `/years?year=${year}`, [year], place);
+	test(`/pace never names the United-operated flights at ${width} pixels`, async ({ page }) => {
+		await openFictional(page, '/pace');
+		expect(await page.locator('body').innerText()).not.toMatch(/United|[Ww]ithout/);
+		expect(await page.locator('body').ariaSnapshot()).not.toMatch(/United|[Ww]ithout/);
+	});
+	for (const year of YEARS) {
+		test(`/years draws the badges and lines of ${year} at ${width} pixels`, async ({ page }) => {
+			await expectTiers(page, '/years', [year]);
 		});
 	}
 }
 
-rateTests(402, 'ownLine');
+tierTests(402);
 
 // Text enlarged by the reader, as a share of the root's usual size, at the phone's width and at the
 // narrowest a page is checked at.
-for (const { width, percent } of [
-	{ width: 402, percent: 150 },
-	{ width: 320, percent: 125 }
+for (const { path, width, percent } of [
+	{ path: '/pace', width: 402, percent: 150 },
+	{ path: '/years', width: 402, percent: 150 },
+	{ path: '/pace', width: 320, percent: 125 },
+	{ path: '/years', width: 320, percent: 125 },
+	{ path: '/pace', width: 320, percent: 250 }
 ]) {
-	for (const path of PATHS) {
-		test(`${path} does not scroll sideways at ${width} pixels with ${percent}% text`, async ({
-			page
-		}) => {
-			await page.setViewportSize({ width, height: 874 });
-			const address = path === '/years' ? '/years?year=2099' : path;
-			await openFictional(page, address);
-			await page.addStyleTag({ content: `html { font-size: ${percent}%; }` });
-			await expectNoSidewaysScroll(page, address);
-			// What the test rests on: a badge too wide for its column, which wraps rather than widen it.
-			const { badges } = await drawn(page, 2099);
-			expect(
-				badges.map((badge) => badge.lines > 1 && badge.bodyFontSize === (16 * percent) / 100),
-				'No badge is too wide for its column, so the test shows nothing'
-			).toEqual([true, true]);
-		});
-	}
+	test(`${path} does not scroll sideways at ${width} pixels with ${percent}% text`, async ({
+		page
+	}) => {
+		await page.setViewportSize({ width, height: 874 });
+		const address = path === '/years' ? '/years?year=2098' : path;
+		await openFictional(page, address);
+		await page.addStyleTag({ content: `html { font-size: ${percent}%; }` });
+		await expectNoSidewaysScroll(page, address);
+		// What the test rests on: text that grew, and on /pace a date with no room beside its badge, or
+		// a badge with no room in the column, which breaks rather than widen it.
+		const { tiers, badges } = await drawn(page, 2098);
+		expect(badges.map((badge) => badge.fontSize)).toEqual(
+			[percent, percent].map((each) => (16 * each) / 100)
+		);
+		if (path === '/pace') {
+			expect(tiers[0].dateBeside, 'The date fits beside its badge, so the test shows nothing').toBe(
+				false
+			);
+		}
+		const impossible = badges.find((badge) => badge.text === 'Impossible');
+		expect(impossible?.lines, 'The lines of the badge "Impossible"').toBe(percent === 250 ? 2 : 1);
+	});
 }
+
+/** What /years shows of the parts that only a computer's width shows. */
+async function computerParts(page: Page) {
+	return page.evaluate(() => {
+		const section = document.querySelector('section');
+		if (section === null) throw new Error('No year is shown.');
+		const shown = (element: Element | null | undefined) =>
+			element !== null && element !== undefined && element.getClientRects().length > 0;
+		const bottom = (element: Element) => element.getBoundingClientRect().bottom;
+		const all = [...section.querySelectorAll('*')].filter(shown);
+		const term = [...section.querySelectorAll('dt')].find((dt) =>
+			dt.textContent?.startsWith('United-operated')
+		);
+		const without = [...section.querySelectorAll('h3')].find((h3) =>
+			h3.textContent?.startsWith('Without booked flights')
+		);
+		const values = [...section.querySelectorAll('dd')].filter(shown);
+		const list = section.querySelector('dl');
+		if (list === null || values.length === 0) throw new Error('The totals are missing.');
+		return {
+			marked: section.ownerDocument.querySelectorAll('.computer-only').length,
+			totalsRow: shown(term) && shown(term?.nextElementSibling),
+			checks: shown(section.querySelector('[role="img"]')),
+			without: shown(without) && shown(without?.nextElementSibling),
+			firstLine: (document.querySelector('h1 + p') as HTMLElement).innerText,
+			/** The rules drawn across the year: one above each part. */
+			rules: all.filter((element) => parseFloat(getComputedStyle(element).borderTopWidth) > 0)
+				.length,
+			/** The space under the last value of the totals, inside their list. */
+			underTotals: Math.round(bottom(list) - Math.max(...values.map(bottom))),
+			/** The space under the last thing drawn in the year, inside the year. */
+			underYear: Math.round(
+				bottom(section) - Math.max(...all.filter((e) => e.childElementCount === 0).map(bottom))
+			)
+		};
+	});
+}
+
+/** The test of those parts on one side of the breakpoint or the other. */
+function computerOnlyTest(width: number): void {
+	const computer = width >= 1024;
+	test(`/years ${computer ? 'shows' : 'hides'} what is for planning at ${width} pixels`, async ({
+		page
+	}) => {
+		await page.setViewportSize({ width, height: 900 });
+		await openFictional(page, '/years?year=2098');
+		expect(await computerParts(page)).toEqual({
+			// The words of the first line, the totals' label and value, the checks and the standing.
+			marked: 5,
+			totalsRow: computer,
+			checks: computer,
+			without: computer,
+			firstLine:
+				`Booked: flights dated after ${TODAY}, which is today in UTC. Booked flights count in ` +
+				'every total and standing below' +
+				(computer ? ', except under the heading that says without them.' : '.'),
+			// Silver and Gold have a rule each, and so do the checks and the standing.
+			rules: computer ? 4 : 2,
+			underTotals: 0,
+			underYear: 0
+		});
+		const seen = await page.locator('body').innerText();
+		const heard = await page.locator('body').ariaSnapshot();
+		for (const text of [seen, heard]) {
+			if (computer) {
+				expect(text).toContain('United-operated flights');
+				expect(text).toContain('Without booked flights: 5,700 PQP');
+				expect(text).toContain('United-operated flights short by 1');
+			} else {
+				expect(text).not.toMatch(/United|[Ww]ithout/);
+			}
+		}
+		if (computer) expect(heard).toContain('img "United-operated flights: 4 of 4, met"');
+	});
+}
+
+computerOnlyTest(402);
 
 test.describe('on a computer', () => {
 	test.use({ viewport: { width: 1280, height: 900 }, isMobile: false, hasTouch: false });
-	rateTests(1280, 'beside');
+	tierTests(1280);
+	for (const width of [1023, 1024, 1280]) computerOnlyTest(width);
 });

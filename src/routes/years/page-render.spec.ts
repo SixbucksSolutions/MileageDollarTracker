@@ -2,7 +2,6 @@ import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'svelte/server';
 import Page from './+page.svelte';
-import { RATE_NOTE } from '#lib/pace-display.ts';
 import { validateQualificationYears } from '#lib/qualification-years.ts';
 import { yearReport, type YearReport } from '#lib/year-standing.ts';
 
@@ -253,59 +252,82 @@ describe('the years page', () => {
 		);
 	}
 
-	it('shows each projected tier’s rate and verdict under its heading, above its lines', () => {
-		const body = html([projected]);
-		expect(tiers(body)).toEqual([
-			['Silver: not met', 'Silver burndown rate 1.00 Behind pace: book more travel.'],
-			['Gold: not met', 'Gold burndown rate 0.50 Behind pace: book more travel.']
+	it('shows each tier’s badge and line under its heading, above its lines, with no name again', () => {
+		expect(tiers(html([projected]))).toEqual([
+			['Silver: not met', 'Fly more Projected: +0% of PQP'],
+			['Gold: not met', 'Impossible']
 		]);
-		expect(section(body, 2101).match(/<span class="number large">[^<]*/g)).toEqual([
-			'<span class="number large">1.00'
-		]);
-	});
-
-	it('shows no rate for a met tier beside one that has a rate', () => {
 		expect(tiers(html([met]))).toEqual([
-			['Silver: met by PQP alone', ''],
-			['Gold: not met', 'Gold burndown rate 1.50 On pace.']
+			['Silver: met by PQP alone', 'Met as of 2101-04-05 Safety margin: 37%'],
+			['Gold: not met', 'On pace Projected safety margin: 50%']
+		]);
+		expect(tiers(html([reached]))).toEqual([
+			['Silver: not met', 'On pace Projected safety margin: 100%'],
+			['Gold: not met', 'On pace Projected safety margin: 0%']
+		]);
+		expect(tiers(html([noPqp]))).toEqual([
+			['Silver: not met', 'Fly more'],
+			['Gold: not met', 'Impossible']
 		]);
 	});
 
-	it('says once, after the tiers, what the rate means', () => {
-		for (const report of [projected, met]) {
-			const year = section(html([report]), 2101);
-			expect(year.split(RATE_NOTE)).toHaveLength(2);
-			expect(year.indexOf(RATE_NOTE)).toBeGreaterThan(year.lastIndexOf('burndown rate'));
-		}
-	});
-
-	it('shows no rate, verdict, placeholder or note for a year with nothing to project', () => {
-		// The PQP reached, no PQP yet, a finished year, one with no thresholds and one all met.
-		expect(reached.pace?.tiers.map((tier) => tier.state)).toEqual(['pqpReached', 'pqpReached']);
-		expect(noPqp.pace?.tiers.map((tier) => tier.state)).toEqual(['noPqp', 'noPqp']);
+	it('shows no badge, line or placeholder for a finished year or one with no thresholds', () => {
 		expect([short.pace, noThresholds.pace]).toEqual([null, null]);
-		for (const report of [reached, noPqp, short, noThresholds]) {
-			const body = html([report]);
-			for (const part of [
-				'burndown',
-				'class="verdict',
-				'class="rate"',
-				'class="note"',
-				RATE_NOTE
-			]) {
-				expect(body, `${report.year} ${part}`).not.toContain(part);
-			}
+		for (const report of [short, noThresholds]) {
+			expect(html([report]), `${report.year}`).not.toMatch(/class="(?:badge|status|line|as-of)/);
 		}
-		for (const report of [reached, noPqp]) {
-			expect(tiers(html([report])).map(([, between]) => between)).toEqual(['', '']);
+		expect(
+			[...section(html([short]), 2099).matchAll(/<\/h3>([\s\S]*?)<ul>/g)].map((m) => text(m[1]))
+		).toEqual(['', '']);
+	});
+
+	it('shows no rate as a number, and no words about one', () => {
+		for (const report of [projected, met, reached, noPqp]) {
+			expect(html([report])).not.toMatch(/burndown|1\.00|1\.20/);
 		}
 	});
 
-	it('shows the note by the year chosen, not by the other years of the select', () => {
-		at('2099');
-		expect(html([met, short])).not.toContain(RATE_NOTE);
-		at('2101');
-		expect(html([met, short])).toContain(RATE_NOTE);
+	it('marks the flights, the standing without the booked ones and the words about it for a computer only', () => {
+		const marked = (body: string) =>
+			[...body.matchAll(/<(dt|dd|div|span) class="[^"]*\bcomputer-only\b[^"]*">/g)].map((m) => {
+				const rest = body.slice(m.index);
+				return [m[1], text(rest.slice(0, rest.indexOf(`</${m[1]}>`))).slice(0, 60)];
+			});
+		expect(marked(html([booked]))).toEqual([
+			['span', ', except under the heading that says without them'],
+			['dt', 'United-operated flights'],
+			['dd', '3, of which 1 is booked'],
+			['div', 'United-operated flights, Silver:'],
+			['div', 'Without booked flights: 800 PQP Silver: not met (PQP alone s']
+		]);
+	});
+
+	it('names the United-operated flights only inside what a computer alone shows', () => {
+		for (const report of [booked, met, short, noThresholds, reached, noPqp]) {
+			const body = html([report]);
+			let rest = body;
+			// Every marked element, with the elements of its own kind inside it.
+			for (;;) {
+				const start = /<(dt|dd|div|span) class="[^"]*\bcomputer-only\b[^"]*">/.exec(rest);
+				if (start === null) break;
+				let depth = 0;
+				let end = -1;
+				for (const tag of rest
+					.slice(start.index)
+					.matchAll(new RegExp(`<(/?)${start[1]}\\b[^>]*>`, 'g'))) {
+					depth += tag[1] === '' ? 1 : -1;
+					if (depth === 0) {
+						end = start.index + tag.index + tag[0].length;
+						break;
+					}
+				}
+				expect(end).toBeGreaterThan(start.index);
+				rest = rest.slice(0, start.index) + rest.slice(end);
+			}
+			expect(rest.length).toBeLessThan(body.length);
+			expect(rest, `${report.year}`).not.toMatch(/United|[Ww]ithout/);
+			expect(rest).toContain('standing below.');
+		}
 	});
 
 	it('shows the United-operated flights once for the year, as checks, and no line for them', () => {
@@ -331,7 +353,7 @@ describe('the years page', () => {
 
 	it('leaves PQF out of a year with no combined path', () => {
 		const dl = /<dl>([\s\S]*?)<\/dl>/.exec(section(html([met]), 2101))?.[1] ?? '';
-		expect([...dl.matchAll(/<dt>([^<]*)<\/dt>/g)].map((m) => m[1])).toEqual([
+		expect([...dl.matchAll(/<dt(?: [^>]*)?>([^<]*)<\/dt>/g)].map((m) => m[1])).toEqual([
 			'PQP from flights',
 			'PQP from activity',
 			'PQP in all',

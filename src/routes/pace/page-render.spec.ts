@@ -2,7 +2,6 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { render } from 'svelte/server';
 import Page from './+page.svelte';
-import { RATE_NOTE } from '#lib/pace-display.ts';
 import { validateQualificationYears } from '#lib/qualification-years.ts';
 import { yearReport, type YearReport } from '#lib/year-standing.ts';
 
@@ -97,34 +96,20 @@ function sectionOf(body: string, year: number): string {
 
 /**
  * The text of each paragraph of one year's section, in order, exactly as its text nodes read: the
- * tags inside it, such as a tier's name in bold (card #117) and the parts of its burndown rate
- * (card #137), and Svelte's comments removed, and nothing else changed, so that a stray space fails.
+ * tags inside it, such as a tier's name in bold, and Svelte's comments removed, and nothing else
+ * changed, so that a stray space fails.
  */
 function paragraphs(body: string, year: number): string[] {
-	return [
-		...sectionOf(body, year).matchAll(/<p(?: (?:style|class)="[^"]*")?>([\s\S]*?)<\/p>/g)
-	].map((match) => match[1].replace(/<!--[\s\S]*?-->/g, '').replace(/<[^>]*>/g, ''));
-}
-
-/** The verdict badges of one year's section, in order, as `class: text`. */
-function badges(body: string, year: number): string[] {
-	return [
-		...sectionOf(body, year).matchAll(/<span class="verdict ([a-z-]+)">([^<]*)<\/span>/g)
-	].map((match) => `${match[1]}: ${match[2]}`);
-}
-
-/** The numbers of one year's burndown rates, in order, as `class: text`. */
-function numbers(body: string, year: number): string[] {
-	return [...sectionOf(body, year).matchAll(/<span class="(number[a-z ]*)">([^<]*)<\/span>/g)].map(
-		(match) => `${match[1]}: ${match[2]}`
+	return [...sectionOf(body, year).matchAll(/<p(?: class="[^"]*")?>([\s\S]*?)<\/p>/g)].map(
+		(match) => match[1].replace(/<!--[\s\S]*?-->/g, '').replace(/<[^>]*>/g, '')
 	);
 }
 
-/** The accessible text of each row of United-operated flights in one year's section, in order. */
-function rows(body: string, year: number): string[] {
-	return [
-		...sectionOf(body, year).matchAll(/<div class="row" role="img" aria-label="([^"]*)">/g)
-	].map((match) => match[1]);
+/** The badges of one year's section, in order, as `class: text`. */
+function badges(body: string, year: number): string[] {
+	return [...sectionOf(body, year).matchAll(/<span class="badge ([a-z-]+)">([^<]*)<\/span>/g)].map(
+		(match) => `${match[1]}: ${match[2]}`
+	);
 }
 
 describe('the pace page', () => {
@@ -140,103 +125,53 @@ describe('the pace page', () => {
 		);
 	});
 
-	it('shows a pace dated by a booked flight with its date line, tiers and flights', () => {
-		const body = html([booked]);
+	it('shows each tier’s name, badge and line, and nothing else of a year', () => {
+		const body = html([noPqp, booked, dated, met]);
+		// 4,000 PQP by August 14 is 6,460 at December 31: 107% of Silver's 6,000.
 		expect(paragraphs(body, 2098)).toEqual([
-			'As of your latest flight, August 14:',
-			'Silver burndown rate 1.07 Behind pace: book more travel.',
-			'Silver: 66% of 6,000 PQP at 62% of the year. At this rate, Silver in December.',
-			'Gold burndown rate 0.53 Behind pace: book more travel.',
-			'Gold: 33% of 12,000 PQP at 62% of the year. At this rate, 6,460 PQP by December 31, ' +
-				'5,540 short.'
+			'Silver: Fly more',
+			'Projected: +7% of PQP',
+			'Gold: Impossible'
 		]);
-		expect(rows(body, 2098)).toEqual(['United-operated flights: 2 of 4']);
-	});
-
-	it('shows a pace dated today, with one tier on pace and one short', () => {
-		const body = html([dated]);
 		expect(paragraphs(body, 2099)).toEqual([
-			'As of today, March 3:',
-			'Silver burndown rate 1.96 On pace.',
-			'Silver: 33% of 6,000 PQP at 17% of the year. At this rate, Silver in July.',
-			'Gold burndown rate 0.98 Behind pace: book more travel.',
-			'Gold: 16% of 12,000 PQP at 17% of the year. At this rate, 11,774 PQP by December 31, ' +
-				'226 short.'
+			'Silver: On pace',
+			'Projected safety margin: 96%',
+			'Gold: Impossible'
 		]);
-		expect(rows(body, 2099)).toEqual(['United-operated flights: 1 of 4']);
-	});
-
-	it('shows a met tier, a tier with its PQP reached, and each tier’s flights when they differ', () => {
-		const body = html([met]);
+		// Gold's PQP is reached and its flights are one short, which the page does not say.
 		expect(paragraphs(body, 2100)).toEqual([
-			'As of today, June 15:',
-			'Silver: met.',
-			'Gold: 12,000 PQP reached; 1 more United-operated flight needed.'
+			'Silver: Met as of 2100-04-05',
+			'Safety margin: 100%',
+			'Gold: On pace',
+			'Projected safety margin: 0%'
 		]);
-		expect(rows(body, 2100)).toEqual([
-			'United-operated flights, Silver: 4 of 4, met',
-			'United-operated flights, Gold: 4 of 5'
-		]);
-	});
-
-	it('draws a filled check for each flight met and an outlined one for each not', () => {
-		const body = html([booked, dated, met]);
-		const count = (year: number, shape: string) =>
-			(sectionOf(body, year).match(new RegExp(`class="box ${shape}"`, 'g')) ?? []).length;
-		expect([count(2098, 'filled'), count(2098, 'outlined')]).toEqual([2, 2]);
-		expect([count(2099, 'filled'), count(2099, 'outlined')]).toEqual([1, 3]);
-		// Silver is four of four and Gold four of five.
-		expect([count(2100, 'filled'), count(2100, 'outlined')]).toEqual([8, 1]);
-	});
-
-	it('keeps the label in front of the checks, and hides each check from a screen reader', () => {
-		const section = sectionOf(html([dated]), 2099);
-		expect(section).toContain('<span class="label">United-operated flights:</span>');
-		const svgs = section.match(/<svg [^>]*>/g) ?? [];
-		expect(svgs).toHaveLength(4);
-		for (const svg of svgs) {
-			expect(svg).toContain('aria-hidden="true"');
-			expect(svg).toContain('focusable="false"');
+		expect(paragraphs(body, 2097)).toEqual(['Silver: Fly more', 'Gold: Impossible']);
+		for (const year of [2097, 2098, 2099, 2100]) {
+			const words = sectionOf(body, year)
+				.replace(/<!--[\s\S]*?-->|<[^>]*>/g, ' ')
+				.replace(/\s+/g, ' ')
+				.trim();
+			const heading = `${year + 1} Status (${year} Activity)`;
+			expect(words).toBe([heading, ...paragraphs(body, year)].join(' '));
 		}
 	});
 
-	it('draws each verdict as a badge of its own and each tier’s name in bold', () => {
-		const body = html([booked, dated, met]);
-		expect(badges(body, 2098)).toEqual([
-			'behind: Behind pace: book more travel.',
-			'behind: Behind pace: book more travel.'
-		]);
-		expect(badges(body, 2099)).toEqual([
-			'on-pace: On pace.',
-			'behind: Behind pace: book more travel.'
-		]);
-		expect(badges(body, 2100)).toEqual([]);
-		expect(
-			[...sectionOf(body, 2100).matchAll(/<strong>([^<]*)<\/strong>/g)].map((m) => m[1])
-		).toEqual(['Silver:', 'Gold:']);
-	});
-
-	it('draws Silver’s number large and Gold’s not, and no number for a tier with no rate', () => {
+	it('draws each tier’s badge by its state, and each tier’s name in bold', () => {
 		const body = html([noPqp, booked, dated, met]);
-		expect(numbers(body, 2097)).toEqual([]);
-		expect(numbers(body, 2098)).toEqual(['number large: 1.07', 'number: 0.53']);
-		expect(numbers(body, 2099)).toEqual(['number large: 1.96', 'number: 0.98']);
-		expect(numbers(body, 2100)).toEqual([]);
-		for (const year of [2097, 2100]) {
-			expect(sectionOf(body, year)).not.toContain('burndown');
-			expect(sectionOf(body, year)).not.toContain('class="rate"');
+		expect(badges(body, 2097)).toEqual(['fly-more: Fly more', 'impossible: Impossible']);
+		expect(badges(body, 2098)).toEqual(['fly-more: Fly more', 'impossible: Impossible']);
+		expect(badges(body, 2099)).toEqual(['on-pace: On pace', 'impossible: Impossible']);
+		expect(badges(body, 2100)).toEqual(['met: Met', 'on-pace: On pace']);
+		for (const year of [2097, 2098, 2099, 2100]) {
+			expect(
+				[...sectionOf(body, year).matchAll(/<strong[^>]*>([^<]*)<\/strong>/g)].map((m) => m[1])
+			).toEqual(['Silver:', 'Gold:']);
 		}
 	});
 
-	it('says once, after the years, what the rate means, and only when a year shows one', () => {
+	it('shows no rate, no date line and no United-operated flights', () => {
 		const body = html([noPqp, booked, dated, met]);
-		expect(body.split(RATE_NOTE)).toHaveLength(2);
-		expect(body.indexOf(RATE_NOTE)).toBeGreaterThan(body.lastIndexOf('</section>'));
-		for (const years of [[], [noPqp], [met], [noPqp, met], [over, none]]) {
-			const without = html(years);
-			expect(without).not.toContain(RATE_NOTE);
-			expect(without).not.toContain('class="note"');
-		}
+		expect(body).not.toMatch(/burndown|As of|United|At this rate|1\.20|role="img"|<svg/);
 	});
 
 	it('gives every paragraph no space at either end and no doubled space', () => {
@@ -249,32 +184,18 @@ describe('the pace page', () => {
 		}
 	});
 
-	it('puts each rate, each line and each row of flights in its tier’s row of the grid', () => {
-		const body = html([noPqp, booked, met]);
+	it('puts each tier in its own two rows of the grid', () => {
+		const body = html([noPqp, met]);
 		const placed = (year: number) =>
-			[...sectionOf(body, year).matchAll(/style="--pace-row: ([a-z-]+);"/g)].map((m) => m[1]);
-		expect(placed(2097)).toEqual(['tiers', 'flights']);
-		expect(placed(2098)).toEqual([
-			'rate-silver',
-			'tier-silver',
-			'rate-gold',
-			'tier-gold',
-			'flights'
-		]);
-		expect(placed(2100)).toEqual(['tier-silver', 'tier-gold', 'flights-silver', 'flights-gold']);
+			[...sectionOf(body, year).matchAll(/<div class="tier" style="--pace-row: ([^;]+);"/g)].map(
+				(m) => m[1]
+			);
+		const rows = ['badge-silver-start / line-silver-end', 'badge-gold-start / line-gold-end'];
+		expect(placed(2097)).toEqual(rows);
+		expect(placed(2100)).toEqual(rows);
 		expect(body).toMatch(
-			/<div class="years" style="--pace-rows: \[heading-start\] [^"]*; --pace-span: 8;">/
+			/<div class="years" style="--pace-rows: \[heading-start\] [^"]*; --pace-span: 5;">/
 		);
-	});
-
-	it('names no tier in bold in the line that says a year has no PQP', () => {
-		expect(sectionOf(html([noPqp]), 2097)).not.toContain('<strong');
-	});
-
-	it('says once that a year has no PQP yet', () => {
-		const body = html([noPqp]);
-		expect(paragraphs(body, 2097)).toEqual(['As of today, February 1:', 'No PQP yet this year.']);
-		expect(rows(body, 2097)).toEqual(['United-operated flights: 0 of 4']);
 	});
 
 	it('shows no year that has no pace, and says so when none has', () => {
@@ -308,9 +229,5 @@ describe('the pace page on a narrow window', () => {
 		expect(style).not.toMatch(/\bwidth:\s*\d/);
 		expect(style).not.toMatch(/white-space:\s*nowrap/);
 		expect(style).not.toMatch(/overflow-x:\s*(auto|scroll)/);
-	});
-
-	it('lets a long line wrap', () => {
-		expect(style).toMatch(/overflow-wrap:\s*anywhere/);
 	});
 });

@@ -185,8 +185,8 @@ describe('yearPace: which years have one', () => {
 
 	it('refuses a latest flight that is not in the year', () => {
 		const report = yearReport(2099, [], [], entryOf(2099), MARCH_14);
-		expect(() => yearPace(report, '2100-01-01')).toThrow(RangeError);
-		expect(yearPace(report, null)).toEqual(report.pace);
+		expect(() => yearPace(report, '2100-01-01', [])).toThrow(RangeError);
+		expect(yearPace(report, null, [])).toEqual(report.pace);
 	});
 });
 
@@ -199,6 +199,8 @@ describe('yearPace: each tier', () => {
 			name: 'Silver',
 			state: 'met',
 			path: 'pqp',
+			metDate: '2099-02-10',
+			marginPercent: 10,
 			pqpTenths: 11000,
 			thresholdTenths: 10000,
 			unitedFlights: { count: 2, required: 2, needed: 0 },
@@ -450,6 +452,301 @@ describe('yearPace: the burndown rate', () => {
 		expect(rates([])).toEqual([
 			['noPqp', null],
 			['noPqp', null]
+		]);
+	});
+});
+
+describe('yearPace: the date a tier is met', () => {
+	/** Silver's state, path and date, and then Gold's. */
+	function datesOf(flights: StandingFlight[], rows: StandingActivity[] = [], today = MARCH_14) {
+		return tiersOf(2099, today, flights, rows).map((tier) => [tier.state, tier.path, tier.metDate]);
+	}
+
+	it('is the date of the flight that meets it, and null for a tier that is not met', () => {
+		// Silver needs 1,000 PQP and two flights: 600 on January 10, 1,100 on February 10.
+		const flights = [
+			flight('2099-03-01', 50, true),
+			flight('2099-01-10', 600, true),
+			flight('2099-02-10', 500, true)
+		];
+		expect(datesOf(flights)).toEqual([
+			['met', 'pqp', '2099-02-10'],
+			['projected', null, null]
+		]);
+	});
+
+	it('is the date of an activity row when that is what meets it', () => {
+		const flights = [flight('2099-01-10', 400, true), flight('2099-02-10', 400, true)];
+		expect(datesOf(flights, [activity('2099-03-05', 2000)])[0]).toEqual([
+			'met',
+			'pqp',
+			'2099-03-05'
+		]);
+	});
+
+	it('waits for the United-operated flights when the PQP comes first', () => {
+		const flights = [flight('2099-01-10', 1500, true), flight('2099-02-20', 0, true)];
+		expect(datesOf(flights)[0]).toEqual(['met', 'pqp', '2099-02-20']);
+	});
+
+	it('is the date from which the tier stays met, when negative activity undoes it', () => {
+		const flights = [flight('2099-01-10', 600, true), flight('2099-01-20', 500, true)];
+		// Met on January 20, undone on February 1 at 900, and met again on February 15 at 1,000.
+		const undone = [activity('2099-02-01', -2000), activity('2099-02-15', 1000)];
+		expect(datesOf(flights, undone)[0]).toEqual(['met', 'pqp', '2099-02-15']);
+		// Without the last row the year ends at 900, so the tier is not met and has no date.
+		expect(datesOf(flights, undone.slice(0, 1))[0]).toEqual(['projected', null, null]);
+	});
+
+	it('counts every row of one date together, so a date is not met part of the way through', () => {
+		const flights = [flight('2099-01-10', 600, true), flight('2099-01-20', 500, true)];
+		// January 20 meets it only before its own negative row is counted: 1,100 less 200.
+		const rows = [activity('2099-01-20', -2000), activity('2099-02-15', 1000)];
+		expect(datesOf(flights, rows)[0]).toEqual(['met', 'pqp', '2099-02-15']);
+	});
+
+	it('is the date the combined path meets it, when that path met it', () => {
+		// Silver's combined path is 800 PQP and 10 PQF: 850 PQP by February 10, and the tenth PQF in
+		// a row of March 1.
+		const flights = [flight('2099-01-10', 450, true), flight('2099-02-10', 400, true)];
+		expect(datesOf(flights, [activity('2099-03-01', 0, 8)])[0]).toEqual([
+			'met',
+			'combined',
+			'2099-03-01'
+		]);
+	});
+
+	it('is the first date that any path met it, when the PQP alone comes later', () => {
+		// Met by PQP and PQF on February 10, and by PQP alone from March 1. The tier never stops
+		// being met, so its date is the first, though the standing names the path PQP alone.
+		const flights = [
+			flight('2099-01-10', 450, true),
+			flight('2099-02-10', 400, true),
+			flight('2099-03-01', 300, true)
+		];
+		expect(datesOf(flights, [activity('2099-01-02', 0, 8)])[0]).toEqual([
+			'met',
+			'pqp',
+			'2099-02-10'
+		]);
+	});
+
+	it('is after today when the flight that meets it is booked', () => {
+		const flights = [flight('2099-01-10', 600, true), flight('2099-11-20', 500, true)];
+		expect(datesOf(flights)[0]).toEqual(['met', 'pqp', '2099-11-20']);
+	});
+
+	it('is null for a tier whose PQP is reached and whose flights are short, or with no PQP', () => {
+		expect(datesOf([flight('2099-01-10', 1000, true)])[0]).toEqual(['pqpReached', null, null]);
+		expect(datesOf([])).toEqual([
+			['noPqp', null, null],
+			['noPqp', null, null]
+		]);
+	});
+
+	it('refuses dates whose last one does not meet a tier that the year meets', () => {
+		const flights = [flight('2099-01-10', 600, true), flight('2099-02-10', 500, true)];
+		const report = yearReport(2099, flights, [], entryOf(2099), MARCH_14);
+		expect(() => yearPace(report, null, [{ date: '2099-01-10', tiers: [] }])).toThrow(RangeError);
+	});
+});
+
+describe('yearPace: the date a tier is met, against a count day by day', () => {
+	/** A generator of fractions from 0 up to 1, the same on every run (mulberry32). */
+	function generator(seed: number): () => number {
+		let state = seed;
+		return () => {
+			state = (state + 0x6d2b79f5) | 0;
+			let t = Math.imul(state ^ (state >>> 15), 1 | state);
+			t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+			return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+		};
+	}
+
+	/**
+	 * The first day from which every day to December 31 meets the thresholds, worked out with no
+	 * code of `pace.ts` or `year-standing.ts`: each day is added up from nothing, and judged here.
+	 */
+	function bruteForce(
+		year: number,
+		flights: StandingFlight[],
+		rows: StandingActivity[],
+		needs: { pqp: number; combined?: { pqp: number; pqf: number } | null; unitedFlights: number }
+	): string | null {
+		let from: string | null = null;
+		for (let month = 1; month <= 12; month += 1) {
+			for (let day = 1; day <= 31; day += 1) {
+				const date = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+				let [tenths, pqf, united] = [0, 0, 0];
+				for (const each of flights) {
+					if (each.departureDate > date) continue;
+					tenths += each.pqp * 10;
+					if (each.pqf) pqf += 1;
+					if (each.pqf || each.pqp > 0) united += 1;
+				}
+				for (const each of rows) {
+					if (each.date > date) continue;
+					tenths += each.pqpTenths;
+					pqf += each.pqf;
+				}
+				const alone = tenths >= needs.pqp * 10;
+				const both =
+					!!needs.combined && tenths >= needs.combined.pqp * 10 && pqf >= needs.combined.pqf;
+				const met = united >= needs.unitedFlights && (alone || both);
+				if (!met) from = null;
+				else from ??= date;
+			}
+		}
+		return from;
+	}
+
+	it('agrees for both tiers over generated years, and only a met tier has a date', () => {
+		const random = generator(141);
+		const whole = (below: number) => Math.floor(random() * below);
+		const seen = { met: 0, combined: 0, undone: 0, afterToday: 0, sameDate: 0, flightsLast: 0 };
+		const others = { pqpReached: 0, noPqp: 0, projected: 0 };
+		for (let turn = 0; turn < 3000; turn += 1) {
+			const year = [2096, 2098, 2099][turn % 3];
+			const entry = entryOf(year);
+			if (entry === null) throw new Error(`${year} has no thresholds.`);
+			// Few dates, so that rows often share one.
+			const date = () => dateOfDay(year, 1 + 12 * whole(30));
+			const flights = Array.from({ length: whole(7) }, () =>
+				flight(date(), random() < 0.2 ? 0 : whole(700), random() < 0.7)
+			);
+			const rows = Array.from({ length: whole(7) }, () =>
+				activity(date(), whole(9000) - 3500, random() < 0.5 ? whole(6) : 0)
+			);
+			const today = dateOfDay(year, 1 + whole(365));
+			for (const tier of tiersOf(year, today, flights, rows)) {
+				const needs = entry.tiers[tier.tier];
+				const expected = bruteForce(year, flights, rows, needs);
+				const at = `turn ${turn}, ${tier.name}`;
+				expect(tier.metDate, at).toBe(expected);
+				expect(tier.state === 'met', at).toBe(expected !== null);
+				if (expected === null) {
+					if (tier.state !== 'met') others[tier.state] += 1;
+					continue;
+				}
+				const dates = [...flights.map((each) => each.departureDate), ...rows.map((r) => r.date)];
+				expect(dates, at).toContain(expected);
+				seen.met += 1;
+				if (tier.path === 'combined') seen.combined += 1;
+				if (expected > today) seen.afterToday += 1;
+				if (dates.filter((each) => each === expected).length > 1) seen.sameDate += 1;
+				// Met on an earlier date and undone before this one.
+				const before = dates.filter((each) => each < expected).sort();
+				if (
+					before.some(
+						(end) =>
+							bruteForce(
+								year,
+								flights.filter((each) => each.departureDate <= end),
+								rows.filter((each) => each.date <= end),
+								needs
+							) !== null
+					)
+				) {
+					seen.undone += 1;
+				}
+				// The PQP alone was there the day before, so the flights are what it waited for.
+				if (
+					bruteForce(
+						year,
+						flights.filter((each) => each.departureDate < expected),
+						rows.filter((each) => each.date < expected),
+						{ ...needs, unitedFlights: 0 }
+					) !== null
+				) {
+					seen.flightsLast += 1;
+				}
+			}
+		}
+		// What the test rests on: every kind of year came up often.
+		for (const [kind, count] of Object.entries({ ...seen, ...others })) {
+			expect(count, kind).toBeGreaterThan(20);
+		}
+	});
+});
+
+describe('yearPace: the margin', () => {
+	/** Silver's and Gold's states and margins from activity alone, after flights of no PQP. */
+	function marginsOf(pqpTenths: number, flights = 3, year = 2099, today = MARCH_14) {
+		const flown = Array.from({ length: flights }, () => flight(`${year}-01-02`, 0, true));
+		return tiersOf(year, today, flown, [activity(`${year}-01-02`, pqpTenths)]).map((tier) => [
+			tier.state,
+			tier.marginPercent
+		]);
+	}
+
+	it('is the PQP over the threshold of a tier met by PQP alone, rounded down', () => {
+		expect(marginsOf(10000)[0]).toEqual(['met', 0]);
+		expect(marginsOf(12500)[0]).toEqual(['met', 25]);
+		expect(marginsOf(12599)[0]).toEqual(['met', 25]);
+		expect(marginsOf(12600)[0]).toEqual(['met', 26]);
+		// Silver is 1,001 PQP in 2098, so 1,251.2 is 124.995% of it.
+		expect(marginsOf(12512, 3, 2098, '2098-03-14')[0]).toEqual(['met', 24]);
+		expect(marginsOf(12513, 3, 2098, '2098-03-14')[0]).toEqual(['met', 25]);
+	});
+
+	it('is over the combined path’s lower threshold when that path met the tier', () => {
+		// 900 PQP is 90% of Silver's 1,000 alone, and 112.5% of the combined path's 800.
+		const flights = [flight('2099-01-10', 450, true), flight('2099-02-10', 450, true)];
+		const [silver] = tiersOf(2099, MARCH_14, flights, [activity('2099-03-01', 0, 8)]);
+		expect(silver).toMatchObject({ state: 'met', path: 'combined', marginPercent: 12 });
+	});
+
+	it('is over the PQP-only threshold when the PQP is reached and the flights are short', () => {
+		expect(marginsOf(12599, 1)[0]).toEqual(['pqpReached', 25]);
+		expect(marginsOf(10000, 1)[0]).toEqual(['pqpReached', 0]);
+	});
+
+	it('is null with no PQP, at 0 and below', () => {
+		expect(marginsOf(0)).toEqual([
+			['noPqp', null],
+			['noPqp', null]
+		]);
+		expect(marginsOf(-15)[0]).toEqual(['noPqp', null]);
+	});
+
+	it('is the rate less 1.00 for a projected tier, and a negative one rounds away from zero', () => {
+		// At a fifth of the year, so Silver's 169.8 PQP is 84.9% of its threshold at December 31.
+		expect(marginsOf(1698)[0]).toEqual(['projected', -16]);
+		expect(marginsOf(1700)[0]).toEqual(['projected', -15]);
+		expect(marginsOf(1999)[0]).toEqual(['projected', -1]);
+		expect(marginsOf(2000)[0]).toEqual(['projected', 0]);
+		expect(marginsOf(2399)[0]).toEqual(['projected', 19]);
+		expect(marginsOf(2400)[0]).toEqual(['projected', 20]);
+		for (let pqpTenths = 1; pqpTenths < 10000; pqpTenths += 7) {
+			for (const tier of tiersOf(2099, MARCH_14, [], [activity('2099-01-02', pqpTenths)])) {
+				expect(tier.state).toBe('projected');
+				expect(tier.marginPercent).toBe((tier.projection?.rateHundredths ?? NaN) - 100);
+			}
+		}
+	});
+
+	it('is null over a threshold of zero, which the file allows, and such a tier is still dated', () => {
+		const check = validateQualificationYears({
+			years: [
+				{
+					activityYear: 2099,
+					statusYear: 2100,
+					source: 'https://example.com/fictional-thresholds',
+					checked: '2099-01-01',
+					tiers: {
+						silver: { pqp: 0, unitedFlights: 0 },
+						gold: { pqp: 1, combined: { pqp: 0, pqf: 0 }, unitedFlights: 0 }
+					}
+				}
+			]
+		});
+		if (!check.ok) throw new Error(check.errors.join('\n'));
+		const pace = yearReport(2099, [], [], check.years[0], MARCH_14).pace;
+		expect(
+			pace?.tiers.map((tier) => [tier.state, tier.path, tier.metDate, tier.marginPercent])
+		).toEqual([
+			['met', 'pqp', '2099-01-01', null],
+			['met', 'combined', '2099-01-01', null]
 		]);
 	});
 });
