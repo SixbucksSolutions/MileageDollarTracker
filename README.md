@@ -401,11 +401,14 @@ parts, `PQP with PQF: 9,100 earned / 8,000 PQP needed (delta: +1,100, +13.8%); 1
 needed (delta: −2, −11.1%)` (Terry, 2026-12-14). A negative value carries the minus sign U+2212,
 and zero reads `0` and `0.0%` with no sign. The share has one decimal place, rounded half away from
 zero, and its sign is the difference's, so a share that rounds to zero reads `+0.0%` or `−0.0%`.
-After the tiers, the United-operated flights are the pace page's row of checks, below, from
-`reportFlightRows` in `src/lib/pace-display.ts`, the same rows that `/pace` draws for a year with a
-pace: one check for each flight the minimum asks for, every check met once the minimum is, and
-nothing said of any flights past it. A year with no entry in the thresholds file shows its totals
-and says that it has no thresholds and no standing.
+A tier that is projected also shows its burndown rate and its verdict, as the pace page draws them
+below, between its heading and its lines, and the line that says what the rate means follows the
+tiers. They come from the year's pace by `reportRate` in `src/lib/pace-display.ts`, so a finished
+year and any other year with no pace show neither. After them, the United-operated flights are the
+pace page's row of checks, below, from `reportFlightRows` in `src/lib/pace-display.ts`, the same rows
+that `/pace` draws for a year with a pace: one check for each flight the minimum asks for, every
+check met once the minimum is, and nothing said of any flights past it. A year with no entry in the
+thresholds file shows its totals and says that it has no thresholds and no standing.
 PQP has thousands separators and a decimal place only when it has one. The headline counts booked
 flights, as Terry counts them; a year with a booked flight says how much of its PQP and PQF and how
 many of its United-operated flights are booked, and gives the standing without them as one
@@ -420,14 +423,22 @@ address opens it with a 307 redirect. It shows each year's pace, from the year r
 described above, as it is and not worked out again, one section for each year that has one, the
 earliest year first, under the years page's heading, such as `2028 Status (2027 Activity)`; with
 no year to pace it says so. Each section has a date line, `As of your latest flight, August 14:` or
-`As of today, March 3:`, then a line for each of Silver and Gold, then the United-operated flights.
-A projected tier reads `Silver: 40% of 6,000 PQP at 62% of the year. At this rate, Silver in
-November. On pace.`, or, when it does not reach the threshold by December 31, `Gold: 25% of 12,000
-PQP at 62% of the year. At this rate, 4,800 PQP by December 31, 7,200 short. Behind pace: book more
-travel.`; a tier that is behind pace says `Behind pace: book more travel.` after either. A met tier
-reads `Silver: met.`, and one with its PQP reached and flights short reads `Silver: 6,000 PQP
-reached; 1 more United-operated flight needed.` A year with no PQP at all says `No PQP yet this
-year.` once, and not for each tier. The flights are a row of check marks after the label
+`As of today, March 3:`, then each of Silver and Gold, then the United-operated flights.
+A projected tier leads with its burndown rate and its verdict (card #137): `Silver burndown rate
+1.10`, with the badge `Behind pace: book more travel.` or `On pace.` beside the number, or under it
+on a phone. `BurndownRate.svelte` in `src/lib/components/` draws them on both pages, as one paragraph
+of text, so that a screen reader says the name, the number and the verdict once. The number is
+the API's `rate`, always with two decimals; Silver's is the large one, which `LARGE_RATE_TIER` in
+`src/lib/pace-display.ts` decides by the tier. A tier with no projection, because it is met, its PQP
+is reached or the year has no PQP, shows no rate and nothing in its place. Once on each page, after
+the rates and only when it shows one, a line says `1.00 lands exactly on the target on December 31.
+On pace starts at 1.20, to land with margin to spare.`, and `pace-display.spec.ts` fails if those
+figures and the ones in `pace.ts` ever disagree. Under its rate, the tier reads `Silver: 75% of 6,000
+PQP at 62% of the year. At this rate, Silver in October.`, or, when it does not reach the threshold
+by December 31, `Gold: 25% of 12,000 PQP at 62% of the year. At this rate, 4,845 PQP by December 31,
+7,155 short.` A met tier reads `Silver: met.`, and one with its PQP reached and flights short reads
+`Silver: 6,000 PQP reached; 1 more United-operated flight needed.` A year with no PQP at all says
+`No PQP yet this year.` once, and not for each tier. The flights are a row of check marks after the label
 `United-operated flights:` (Terry, 2026-12-10: "four gray checks marks that turn green as they get
 hit"), one for each flight the minimum asks for, so four for Silver and Gold today, and the first
 `count` of them are met; a count over the minimum shows every check met and no number past it. A met
@@ -801,8 +812,13 @@ waits for the footer's `Latest backup:` line, which arrives by its own read of t
 fails when `document.documentElement.scrollWidth` is greater than the viewport's width, naming the
 page and the widest element. It checks each page in both schemes, dark and light, set by the stored
 choice `mdt-theme` before the page loads, and requires the html element's `data-theme` to match. On
-`/pace` it also requires at least one verdict badge, and that each badge sits on its own line under
-its sentence, at the body's size or larger, without wrapping (card #117). Before the tests, a
+both pages it also requires at least one burndown rate, and that each has one verdict badge, on its
+own line under the number and above the tier's words, at the body's size or larger, without wrapping
+(cards #117 and #137). It then serves fictional years whose rates are usual, 12.34 and 0.00, and
+checks them on both pages at 402 and at 1280 pixels: no sideways scroll, no number or badge that
+wraps, Silver's number larger than Gold's, and one paragraph for a screen reader. With text
+enlarged to 150% at 402 pixels and to 125% at 320, neither page scrolls sideways, and a badge too
+wide for its column wraps. Before the tests, a
 warm-up visits each page once and waits up to a minute for its footer, because `npm run dev` builds
 a page's modules on its first visit, and on a slow runner that build outlasted the 5-second wait of
 a test's first check (card #117). It runs against `npm run dev`, which needs no Access token, and
@@ -832,7 +848,7 @@ that `overflow-x: clip` or an inner scroller hides, because only the page's own 
 the guard's test. The date makes the guard fail only when no year from today on has thresholds, which means
 `/pace` would show nothing, and its message names the activity year to add to
 `src/lib/qualification-years.json`. CI runs the guard before the build, and its `CI` check fails with it.
-`e2e/pace-rows.e2e.ts` runs with the phone guard under `npm run e2e`, in WebKit against `npm run dev`, and fails when the years on `/pace` come out of their rows at 1024 pixels and wider (card #124).
+`e2e/pace-rows.e2e.ts` runs with the phone guard under `npm run e2e`, in WebKit against `npm run dev`, and fails when the years on `/pace` come out of their rows at 1024 pixels and wider (card #124), each tier's burndown rate included, with a year that has no rate beside one that has (card #137).
 
 **The contrast check** (card #114) fails when any text on any page is below WCAG 2.x AAA contrast,
 in either scheme (AGENTS.md, Look and feel).
@@ -1395,7 +1411,7 @@ which MUST stay the only global stylesheet. It holds:
 the field colours and the flight checks' colours. A fill that
   carries text has an `--mdt-on-*` partner for it, such as `--mdt-on-signal`. Every colour variable
   MUST be set in both schemes.
-- **The type scale** (`--mdt-text-xs` to `--mdt-text-2xl`), the line heights and the spacing
+- **The type scale** (`--mdt-text-xs` to `--mdt-text-3xl`), the line heights and the spacing
   (`--mdt-space-1` to `--mdt-space-6`).
 - **Base styles** for the body, headings, paragraphs, the footer, links (normal, visited and hover),
   a focus ring on everything the keyboard reaches, buttons (secondary unless they have the class

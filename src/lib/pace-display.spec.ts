@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
 	dateText,
 	flightRows,
+	hasRate,
+	LARGE_RATE_TIER,
 	monthName,
 	PACE_ROWS,
 	paceDateLine,
@@ -10,12 +12,17 @@ import {
 	paceLineParts,
 	paceLineText,
 	paceLines,
+	paceRate,
+	paceRateRow,
 	paceSection,
 	paceSections,
 	paceTierLine,
 	paceTierParts,
 	pacedYears,
+	RATE_NOTE,
+	rateText,
 	reportFlightRows,
+	reportRate,
 	VERDICT_TEXT
 } from './pace-display.ts';
 import type { PaceProjection, PaceTier, YearPace } from './pace.ts';
@@ -24,29 +31,31 @@ import { yearReport, type YearReport } from './year-standing.ts';
 
 // Every number here is made up. The tiers are written by hand, so that each state and each wording
 // is checked without the arithmetic of `pace.ts`, which `pace.spec.ts` checks; the reports at the
-// end come through `yearReport` with fictional thresholds, to check the two files agree.
+// end come through `yearReport` with fictional thresholds, to check the two files agree, and the
+// projections of `tier()`, `BEHIND` and `GOLD` are checked there against a real report's.
 
-// Each projection's rate agrees with its year-end total, its verdict and its day reached, as
-// `PaceProjection` says they always do. This one is exactly on pace, at 1.20.
+// Every projection is as of August 14, day 226 of 365, and its rate, share, year-end total and day
+// reached follow from one PQP, as `pace.ts` works them out. This one is 4,500 of 6,000 PQP.
 function projection(fields: Partial<PaceProjection> = {}): PaceProjection {
 	return {
-		rateHundredths: 120,
-		percentOfThreshold: 40,
-		yearEndTenths: 72000,
+		rateHundredths: 121,
+		percentOfThreshold: 75,
+		yearEndTenths: 72670,
 		onPace: true,
-		reachDate: '2099-11-01',
-		reachMonth: 11,
+		reachDate: '2099-10-29',
+		reachMonth: 10,
 		shortfallTenths: null,
 		...fields
 	};
 }
 
-/** Reaches the threshold on December 14, at a rate of 1.05, so it is behind pace. */
+/** 4,000 of 6,000 PQP: reaches the threshold on December 5, at a rate of 1.07, so behind pace. */
 const BEHIND = projection({
-	rateHundredths: 105,
-	yearEndTenths: 63000,
+	rateHundredths: 107,
+	percentOfThreshold: 66,
+	yearEndTenths: 64600,
 	onPace: false,
-	reachDate: '2099-12-14',
+	reachDate: '2099-12-05',
 	reachMonth: 12
 });
 
@@ -56,7 +65,7 @@ function tier(fields: Partial<PaceTier> = {}): PaceTier {
 		name: 'Silver',
 		state: 'projected',
 		path: null,
-		pqpTenths: 24000,
+		pqpTenths: 45000,
 		thresholdTenths: 60000,
 		unitedFlights: { count: 3, required: 4, needed: 1 },
 		projection: projection(),
@@ -71,11 +80,11 @@ const GOLD = {
 	// The same PQP and year-end total as Silver's, against twice the threshold.
 	projection: projection({
 		rateHundredths: 60,
-		percentOfThreshold: 20,
+		percentOfThreshold: 37,
 		onPace: false,
 		reachDate: null,
 		reachMonth: null,
-		shortfallTenths: 48000
+		shortfallTenths: 47330
 	})
 };
 
@@ -155,15 +164,14 @@ describe('paceTierLine', () => {
 
 	it('says a projected tier that reaches its threshold in time, and is on pace', () => {
 		expect(paceTierLine(tier(), at)).toBe(
-			'Silver: 40% of 6,000 PQP at 62% of the year. At this rate, Silver in November. On pace.'
+			'Silver: 75% of 6,000 PQP at 62% of the year. At this rate, Silver in October.'
 		);
 	});
 
 	it('says a projected tier that reaches its threshold in time, and is behind pace', () => {
-		const behind = tier({ projection: BEHIND });
+		const behind = tier({ pqpTenths: 40000, projection: BEHIND });
 		expect(paceTierLine(behind, at)).toBe(
-			'Silver: 40% of 6,000 PQP at 62% of the year. At this rate, Silver in December. ' +
-				'Behind pace: book more travel.'
+			'Silver: 66% of 6,000 PQP at 62% of the year. At this rate, Silver in December.'
 		);
 	});
 
@@ -174,16 +182,16 @@ describe('paceTierLine', () => {
 			projection: projection({
 				rateHundredths: 40,
 				percentOfThreshold: 25,
-				yearEndTenths: 48000,
+				yearEndTenths: 48450,
 				onPace: false,
 				reachDate: null,
 				reachMonth: null,
-				shortfallTenths: 72000
+				shortfallTenths: 71550
 			})
 		});
 		expect(paceTierLine(short, at)).toBe(
-			'Gold: 25% of 12,000 PQP at 62% of the year. At this rate, 4,800 PQP by December 31, ' +
-				'7,200 short. Behind pace: book more travel.'
+			'Gold: 25% of 12,000 PQP at 62% of the year. At this rate, 4,845 PQP by December 31, ' +
+				'7,155 short.'
 		);
 	});
 
@@ -192,6 +200,7 @@ describe('paceTierLine', () => {
 			thresholdTenths: 60005,
 			projection: projection({
 				rateHundredths: 20,
+				percentOfThreshold: 12,
 				yearEndTenths: 12345,
 				onPace: false,
 				reachDate: null,
@@ -200,8 +209,8 @@ describe('paceTierLine', () => {
 			})
 		});
 		expect(paceTierLine(short, at)).toBe(
-			'Silver: 40% of 6,000.5 PQP at 62% of the year. At this rate, 1,234.5 PQP by December 31, ' +
-				'4,766 short. Behind pace: book more travel.'
+			'Silver: 12% of 6,000.5 PQP at 62% of the year. At this rate, 1,234.5 PQP by December 31, ' +
+				'4,766 short.'
 		);
 	});
 
@@ -353,7 +362,7 @@ describe('paceLines', () => {
 			pace([tier(), tier({ ...GOLD, state: 'met', projection: null })], { basis: 'today' })
 		);
 		expect(lines).toEqual([
-			'Silver: 40% of 6,000 PQP at 62% of the year. At this rate, Silver in November. On pace.',
+			'Silver: 75% of 6,000 PQP at 62% of the year. At this rate, Silver in October.',
 			'Gold: met.'
 		]);
 	});
@@ -375,51 +384,63 @@ describe('paceLines', () => {
 describe('paceTierParts and paceLineParts', () => {
 	const at = pace([]);
 
-	it('gives the name, the words and the verdict of an on-pace tier apart', () => {
+	it('gives the name, the words, and the rate with its verdict of an on-pace tier apart', () => {
 		expect(paceTierParts(tier(), at)).toEqual({
 			name: 'Silver:',
-			text: '40% of 6,000 PQP at 62% of the year. At this rate, Silver in November.',
-			verdict: 'onPace',
+			text: '75% of 6,000 PQP at 62% of the year. At this rate, Silver in October.',
+			rate: {
+				tier: 'silver',
+				label: 'Silver burndown rate',
+				value: '1.21',
+				verdict: 'onPace',
+				large: true
+			},
 			tier: 'silver'
 		});
 	});
 
-	it('gives a behind-pace verdict as its own part', () => {
-		const behind = tier({ projection: BEHIND });
+	it('gives a behind-pace verdict with the rate, and not in the words', () => {
+		const behind = tier({ pqpTenths: 40000, projection: BEHIND });
 		expect(paceTierParts(behind, at)).toEqual({
 			name: 'Silver:',
-			text: '40% of 6,000 PQP at 62% of the year. At this rate, Silver in December.',
-			verdict: 'behind',
+			text: '66% of 6,000 PQP at 62% of the year. At this rate, Silver in December.',
+			rate: {
+				tier: 'silver',
+				label: 'Silver burndown rate',
+				value: '1.07',
+				verdict: 'behind',
+				large: true
+			},
 			tier: 'silver'
 		});
 	});
 
-	it('gives no verdict to a tier that is not projected', () => {
+	it('gives no rate and no verdict to a tier that is not projected', () => {
 		const states = [
 			tier({ state: 'met', projection: null }),
 			tier({ state: 'pqpReached', projection: null }),
 			tier({ state: 'noPqp', pqpTenths: 0, projection: null })
 		];
 		expect(states.map((each) => paceTierParts(each, at))).toEqual([
-			{ name: 'Silver:', text: 'met.', verdict: null, tier: 'silver' },
+			{ name: 'Silver:', text: 'met.', rate: null, tier: 'silver' },
 			{
 				name: 'Silver:',
 				text: '6,000 PQP reached; 1 more United-operated flight needed.',
-				verdict: null,
+				rate: null,
 				tier: 'silver'
 			},
-			{ name: 'Silver:', text: 'no PQP yet this year.', verdict: null, tier: 'silver' }
+			{ name: 'Silver:', text: 'no PQP yet this year.', rate: null, tier: 'silver' }
 		]);
 	});
 
 	it('names no tier in the line that says once that a year has no PQP', () => {
 		const none = { state: 'noPqp' as const, pqpTenths: 0, projection: null };
 		expect(paceLineParts(pace([tier(none), tier({ ...GOLD, ...none })]))).toEqual([
-			{ name: null, text: 'No PQP yet this year.', verdict: null, tier: null }
+			{ name: null, text: 'No PQP yet this year.', rate: null, tier: null }
 		]);
 	});
 
-	it('words the verdicts as the lines end', () => {
+	it('words the verdicts', () => {
 		expect(VERDICT_TEXT).toEqual({
 			onPace: 'On pace.',
 			behind: 'Behind pace: book more travel.'
@@ -429,20 +450,13 @@ describe('paceTierParts and paceLineParts', () => {
 	it('joins the parts into exactly the line, with single spaces', () => {
 		const reached = tier({ ...GOLD, state: 'pqpReached', projection: null });
 		const noPqp = tier({ state: 'noPqp', pqpTenths: 0, projection: null });
-		const behind = tier({ projection: BEHIND });
+		const behind = tier({ pqpTenths: 40000, projection: BEHIND });
 		const cases: [PaceTier, string][] = [
 			[tier({ state: 'met', projection: null }), 'Silver: met.'],
 			[reached, 'Gold: 12,000 PQP reached; 1 more United-operated flight needed.'],
 			[noPqp, 'Silver: no PQP yet this year.'],
-			[
-				tier(),
-				'Silver: 40% of 6,000 PQP at 62% of the year. At this rate, Silver in November. On pace.'
-			],
-			[
-				behind,
-				'Silver: 40% of 6,000 PQP at 62% of the year. At this rate, Silver in December. ' +
-					'Behind pace: book more travel.'
-			]
+			[tier(), 'Silver: 75% of 6,000 PQP at 62% of the year. At this rate, Silver in October.'],
+			[behind, 'Silver: 66% of 6,000 PQP at 62% of the year. At this rate, Silver in December.']
 		];
 		for (const [each, line] of cases) {
 			expect(paceLineText(paceTierParts(each, at))).toBe(line);
@@ -484,6 +498,127 @@ const booked = yearReport(
 // 2100 is over on 2101-02-01, and 2101 has no thresholds.
 const over = yearReport(2100, [flight('2100-02-01', 100)], [], entry(2100), '2101-02-01');
 const none = yearReport(2101, [flight('2101-02-01', 100)], [], null, '2101-03-01');
+
+describe('the burndown rate', () => {
+	// Every tenth of a PQP from 2,400 to 4,800 on July 1 of 2096, day 183 of 366, where the year-end
+	// total is exactly twice the PQP, so Silver's 6,000 is reached from 3,000 and on pace from 3,600.
+	const leap = validateQualificationYears({
+		years: [
+			{
+				activityYear: 2096,
+				statusYear: 2097,
+				source: 'https://example.com/fictional-thresholds',
+				checked: '2095-01-01',
+				tiers: {
+					silver: { pqp: 6000, unitedFlights: 4 },
+					gold: { pqp: 12000, unitedFlights: 4 }
+				}
+			}
+		]
+	});
+	if (!leap.ok) throw new Error(leap.errors.join('\n'));
+	const sweep = Array.from({ length: 24001 }, (_, index) => 24000 + index).map((pqpTenths) => {
+		const activity = [{ date: '2096-02-01', pqpTenths, pqf: 0 }];
+		const report = yearReport(2096, [], activity, leap.years[0], '2096-07-01');
+		const silver = report.pace?.tiers.find((each) => each.tier === 'silver');
+		const rate = reportRate(report, 'silver');
+		if (!silver?.projection || rate === null) throw new Error(`No rate at ${pqpTenths} tenths.`);
+		return { value: rate.value, verdict: rate.verdict, reached: silver.projection.reachDate };
+	});
+
+	it('checks the hand-written projections above against a real report', () => {
+		const at = (pqp: number) =>
+			yearReport(2099, [flight('2099-08-14', pqp)], [], entry(2099), '2099-03-03').pace;
+		expect(at(4500)?.percentOfYear).toBe(62);
+		expect(at(4500)?.tiers.map((each) => each.projection)).toEqual([projection(), GOLD.projection]);
+		expect(at(4000)?.tiers[0].projection).toEqual(BEHIND);
+	});
+
+	it('always has two decimals', () => {
+		expect([0, 5, 55, 100, 110, 121, 1234, 123456].map(rateText)).toEqual([
+			'0.00',
+			'0.05',
+			'0.55',
+			'1.00',
+			'1.10',
+			'1.21',
+			'12.34',
+			'1,234.56'
+		]);
+	});
+
+	it('refuses a rate that is not whole hundredths of 0 or more', () => {
+		for (const rate of [-1, 110.5, Number.NaN]) expect(() => rateText(rate)).toThrow(RangeError);
+	});
+
+	it('names what it is, and carries the verdict of its tier', () => {
+		const behind = tier({ ...GOLD });
+		expect(paceRate(behind)).toEqual({
+			tier: 'gold',
+			label: 'Gold burndown rate',
+			value: '0.60',
+			verdict: 'behind',
+			large: false
+		});
+	});
+
+	it('is large for Silver alone, whatever the order of the tiers', () => {
+		expect(LARGE_RATE_TIER).toBe('silver');
+		const reversed = [tier({ ...GOLD }), tier()].map(paceRate);
+		expect(reversed.map((rate) => [rate?.tier, rate?.large])).toEqual([
+			['gold', false],
+			['silver', true]
+		]);
+	});
+
+	it('is null for a tier that is met, has its PQP reached or has no PQP', () => {
+		for (const state of ['met', 'pqpReached', 'noPqp'] as const) {
+			expect(paceRate(tier({ state, projection: null })), state).toBeNull();
+		}
+	});
+
+	it('is the same from a year’s report as from its pace, found by the tier', () => {
+		const tiers = booked.pace?.tiers ?? [];
+		expect(tiers.map((each) => reportRate(booked, each.tier))).toEqual(tiers.map(paceRate));
+		expect(reportRate(booked, 'silver')?.label).toBe('Silver burndown rate');
+		expect(hasRate(booked)).toBe(true);
+	});
+
+	it('is null for a finished year and a year with no thresholds, which have no pace', () => {
+		for (const report of [over, none]) {
+			expect(reportRate(report, 'silver')).toBeNull();
+			expect(reportRate(report, 'gold')).toBeNull();
+			expect(hasRate(report)).toBe(false);
+		}
+	});
+
+	it('is in no tier of a paced year with no PQP, so that year has none to show', () => {
+		const empty = yearReport(2099, [], [], entry(2099), '2099-03-03');
+		expect(empty.pace).not.toBeNull();
+		expect(hasRate(empty)).toBe(false);
+	});
+
+	it('has a note whose figures are where pace.ts reaches the target and turns on pace', () => {
+		const figures = /^(\d+\.\d\d) lands exactly .* On pace starts at (\d+\.\d\d),/.exec(RATE_NOTE);
+		const [, lands, starts] = figures ?? [];
+		// The lowest rate that reaches the threshold does so on December 31.
+		const first = sweep.find((each) => each.reached !== null);
+		expect(first).toMatchObject({ value: lands, reached: '2096-12-31' });
+		// The lowest rate on pace is the note's, and every rate under it is behind.
+		const onPace = sweep.filter((each) => each.verdict === 'onPace').map((each) => each.value);
+		const behind = sweep.filter((each) => each.verdict === 'behind').map((each) => each.value);
+		expect(onPace[0], 'pace.ts turns on pace at another rate than RATE_NOTE says').toBe(starts);
+		expect(onPace).not.toContain(behind.at(-1));
+		expect(Number(behind.at(-1))).toBeLessThan(Number(starts));
+	});
+
+	it('has the note’s words as the architect set them', () => {
+		expect(RATE_NOTE).toBe(
+			'1.00 lands exactly on the target on December 31. ' +
+				'On pace starts at 1.20, to land with margin to spare.'
+		);
+	});
+});
 
 describe('paceSection', () => {
 	it('gives a year its heading, date line and lines', () => {
@@ -549,11 +684,12 @@ describe('the wording', () => {
 });
 
 describe('the rows of a year where years sit side by side', () => {
-	it('names a row for the heading, the date line, each tier’s line and each tier’s flights', () => {
-		expect(PACE_ROWS.count).toBe(2 + 2 * TIERS.length);
+	it('names a row for the heading, the date line, each tier’s rate and line, and its flights', () => {
+		expect(PACE_ROWS.count).toBe(2 + 3 * TIERS.length);
 		expect(PACE_ROWS.lines).toBe(
-			'[heading-start] [heading-end date-start] [date-end tier-silver-start tiers-start] ' +
-				'[tier-silver-end tier-gold-start] [tier-gold-end tiers-end flights-silver-start ' +
+			'[heading-start] [heading-end date-start] [date-end rate-silver-start] ' +
+				'[rate-silver-end tier-silver-start tiers-start] [tier-silver-end rate-gold-start] ' +
+				'[rate-gold-end tier-gold-start] [tier-gold-end tiers-end flights-silver-start ' +
 				'flights-start] [flights-silver-end flights-gold-start] [flights-gold-end flights-end]'
 		);
 	});
@@ -563,7 +699,7 @@ describe('the rows of a year where years sit side by side', () => {
 		expect(new Set(names).size).toBe(names.length);
 		expect(PACE_ROWS.lines.match(/\[/g)).toHaveLength(PACE_ROWS.count + 1);
 		for (const { id } of TIERS) {
-			for (const row of [`tier-${id}`, `flights-${id}`]) {
+			for (const row of [`rate-${id}`, `tier-${id}`, `flights-${id}`]) {
 				expect(names).toContain(`${row}-start`);
 				expect(names).toContain(`${row}-end`);
 			}
@@ -577,6 +713,13 @@ describe('the rows of a year where years sit side by side', () => {
 			'tier-gold',
 			'tier-silver'
 		]);
+	});
+
+	it('puts each rate in its own tier’s row, whatever its place in the year', () => {
+		const rates = paceLineParts(pace([tier({ ...GOLD }), tier()])).flatMap(
+			(line) => line.rate ?? []
+		);
+		expect(rates.map(paceRateRow)).toEqual(['rate-gold', 'rate-silver']);
 	});
 
 	it('spans every tier’s row with the line that says once that a year has no PQP', () => {

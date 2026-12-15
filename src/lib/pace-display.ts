@@ -11,8 +11,8 @@
 //     and `As of today, March 3:` when it is dated today. A date is written from its
 //     `YYYY-MM-DD` text, with no `Date`, so that no time zone can move it by a day.
 //   - A projected tier says its share of the threshold and of the year, then either the month it
-//     reaches the threshold or the PQP it ends the year with and how far short that is, and then
-//     `On pace.` or `Behind pace: book more travel.`
+//     reaches the threshold or the PQP it ends the year with and how far short that is. Its
+//     verdict, `On pace.` or `Behind pace: book more travel.`, stands with its burndown rate.
 //   - A tier that is met says `Silver: met.`, one with its PQP reached and its United-operated
 //     flights short says how many more it needs, and when every tier has no PQP, the year says so
 //     once, as `No PQP yet this year.`
@@ -22,18 +22,30 @@
 //     reader says. It is one row when every tier has the same minimum and the same count, and a
 //     row for each tier otherwise, so that tiers with different minimums are never merged. A
 //     count over the minimum fills the row and shows no number past it.
-// - The page draws each line in parts (v1.02, card #117): the tier's name in bold, the words, and
-//   a projected tier's verdict as a badge of its own. `paceLineParts` gives those parts, and
-//   `paceLineText` joins them with single spaces into exactly the line that `paceTierLine` and
-//   `paceLines` give, so the parts MUST NOT change a line's wording.
+// - The page draws each line in parts (v1.02, card #117): the tier's name in bold, and the words.
+//   `paceLineParts` gives those parts, and `paceLineText` joins them with a single space into
+//   exactly the line that `paceTierLine` and `paceLines` give, so the parts MUST NOT change a
+//   line's wording.
+// - The burndown rate (v1.03, card #137) is a projected tier's `rateHundredths`, written with two
+//   decimals under the tier's name, `Silver burndown rate 1.10`, and drawn with the verdict as a
+//   badge beside it, before the tier's sentence, so that the call to action leads:
+//   - `paceRate` gives it for one tier, and `reportRate` for a tier of any year's report, as the
+//     years page shows it. Both give null for a tier that is not projected and for a year with no
+//     pace, and a page MUST then show nothing in its place: no zero, dash or placeholder (Terry,
+//     2026-12-15: "If there's nothing to show, don't make it up").
+//   - `LARGE_RATE_TIER` is the one place that decides which tier's number is the large one.
+//   - `RATE_NOTE` says what the number means, and a page shows it once, after the rates, only when
+//     it shows a rate. Its 1.00 and 1.20 are text, and `pace-display.spec.ts` reads them back out
+//     of it and fails when `pace.ts` reaches the threshold or turns `On pace.` at any other rate.
 // - Where years sit side by side, each part of a year starts at the same height as the same part of
 //   the year beside it (Terry, 2026-12-14: "Silver should start at same y for all years"). The page
 //   lays each year on the rows of one grid, and `PACE_ROWS` names those rows: the heading, the date
-//   line, a row for each tier's line and a row for each tier's flights, in the order of `TIERS`.
-//   A line and a flights row MUST be placed in the row of their own tier, as `paceLineRow` and
-//   `paceFlightsRow` give it, and never by their position in the year, so that a year that lacks
-//   a line leaves its row empty. A part that stands for every tier, the line `No PQP yet this
-//   year.` and a flights row shared by every tier, spans every tier's row from the first.
+//   line, a row for each tier's rate and then one for its line, and a row for each tier's flights,
+//   in the order of `TIERS`. A rate, a line and a flights row MUST be placed in the row of their
+//   own tier, as `paceRateRow`, `paceLineRow` and `paceFlightsRow` give it, and never by their
+//   position in the year, so that a year that lacks one leaves its row empty. A part that stands
+//   for every tier, the line `No PQP yet this year.` and a flights row shared by every tier, spans
+//   from the first tier's row of its kind to the last's.
 // - PQP is written with `formatPqp`, as the years page writes it, from the pace's tenths.
 // - This file MUST stay usable from both the client and the server, so it MUST NOT import anything
 //   from `src/lib/server/`, and it MUST NOT import `airports.ts`.
@@ -88,34 +100,95 @@ function moreFlights(needed: number): string {
 	return `${formatCount(needed)} more United-operated ${needed === 1 ? 'flight' : 'flights'}`;
 }
 
-/** A projected tier's verdict, which the page draws as a badge. */
+/** A projected tier's verdict, which the pages draw as a badge beside its burndown rate. */
 export type PaceVerdict = 'onPace' | 'behind';
 
-/** The words of each verdict, which end a projected tier's line. */
+/** The words of each verdict's badge. */
 export const VERDICT_TEXT: Readonly<Record<PaceVerdict, string>> = {
 	onPace: 'On pace.',
 	behind: 'Behind pace: book more travel.'
 };
 
 /**
+ * The tier whose burndown rate is the large number, so that the glance lands on it: Terry's "Silver
+ * is the only realistic target for now" (2026-12-15). Every other tier's is smaller. It is decided
+ * here, by the tier, and nowhere else.
+ */
+export const LARGE_RATE_TIER: TierId = 'silver';
+
+/**
+ * What the burndown rate means, which a page says once when it shows a rate. The second figure is
+ * the 120% at which `pace.ts` turns a tier on pace; see the note at the top of this file.
+ */
+export const RATE_NOTE =
+	'1.00 lands exactly on the target on December 31. ' +
+	'On pace starts at 1.20, to land with margin to spare.';
+
+/** A projected tier's burndown rate and its verdict, as `BurndownRate.svelte` draws them. */
+export interface BurndownRate {
+	tier: TierId;
+	/** What the number is: `Silver burndown rate`. */
+	label: string;
+	/** The rate with two decimals: `1.10`. */
+	value: string;
+	verdict: PaceVerdict;
+	/** True for the tier whose number is the large one, `LARGE_RATE_TIER`. */
+	large: boolean;
+}
+
+/** A rate in whole hundredths, 0 or more, with two decimals always: `1.10`, `0.05`, `12.34`. */
+export function rateText(hundredths: number): string {
+	if (!Number.isSafeInteger(hundredths) || hundredths < 0) {
+		throw new RangeError('The rate is not a whole number of hundredths of 0 or more.');
+	}
+	const cents = hundredths % 100;
+	return `${formatCount((hundredths - cents) / 100)}.${String(cents).padStart(2, '0')}`;
+}
+
+/** A tier's burndown rate with its verdict, or null for a tier that is not projected. */
+export function paceRate(tier: PaceTier): BurndownRate | null {
+	if (tier.projection === null) return null;
+	return {
+		tier: tier.tier,
+		label: `${tier.name} burndown rate`,
+		value: rateText(tier.projection.rateHundredths),
+		verdict: tier.projection.onPace ? 'onPace' : 'behind',
+		large: tier.tier === LARGE_RATE_TIER
+	};
+}
+
+/**
+ * The burndown rate of one tier of a year's report, found by the tier, as the years page shows it:
+ * exactly the pace page's, or null when that page shows none, a year with no pace included.
+ */
+export function reportRate(report: YearReport, tier: TierId): BurndownRate | null {
+	const paced = report.pace?.tiers.find((each) => each.tier === tier);
+	return paced === undefined ? null : paceRate(paced);
+}
+
+/** True when a year's report has a rate to show for any tier. */
+export function hasRate(report: YearReport): boolean {
+	return report.pace !== null && report.pace.tiers.some((tier) => paceRate(tier) !== null);
+}
+
+/**
  * One line under a year's date line, in the parts the page draws: `Silver:` in bold, then the
- * words, then a projected tier's verdict as a badge. `paceLineText` joins them into the line.
+ * words. `paceLineText` joins them into the line. A projected tier's rate stands before it.
  */
 export interface PaceLine {
 	/** The tier's name with its colon, `Silver:`, or null for a line that names no tier. */
 	name: string | null;
-	/** The words after the name and before the verdict. */
+	/** The words after the name. */
 	text: string;
-	/** A projected tier's verdict, or null for any other line. */
-	verdict: PaceVerdict | null;
+	/** A projected tier's burndown rate and verdict, or null for any other line. */
+	rate: BurndownRate | null;
 	/** The tier the line is about, or null for the line that stands for every tier. */
 	tier: TierId | null;
 }
 
-/** A line's parts joined with single spaces, as the line reads. */
+/** A line's name and words joined with a single space, as the line reads. */
 export function paceLineText(line: PaceLine): string {
-	const parts = [line.name, line.text, line.verdict === null ? null : VERDICT_TEXT[line.verdict]];
-	return parts.filter((part) => part !== null).join(' ');
+	return line.name === null ? line.text : `${line.name} ${line.text}`;
 }
 
 function projectedParts(tier: PaceTier, pace: YearPace): PaceLine {
@@ -134,7 +207,7 @@ function projectedParts(tier: PaceTier, pace: YearPace): PaceLine {
 	return {
 		name: `${tier.name}:`,
 		text: `${share} ${rate}`,
-		verdict: projection.onPace ? 'onPace' : 'behind',
+		rate: paceRate(tier),
 		tier: tier.tier
 	};
 }
@@ -144,7 +217,7 @@ export function paceTierParts(tier: PaceTier, pace: YearPace): PaceLine {
 	const named = (text: string): PaceLine => ({
 		name: `${tier.name}:`,
 		text,
-		verdict: null,
+		rate: null,
 		tier: tier.tier
 	});
 	switch (tier.state) {
@@ -165,10 +238,11 @@ export function paceTierParts(tier: PaceTier, pace: YearPace): PaceLine {
 }
 
 /**
- * One tier's line, such as `Silver: 40% of 6,000 PQP at 62% of the year. At this rate, Silver in
- * November. On pace.`, `Silver: met.` or `Silver: 6,000 PQP reached; 1 more United-operated flight
- * needed.` A tier with no PQP reads `Silver: no PQP yet this year.`, though a year whose every tier
- * has none says it once; see `paceLines`.
+ * One tier's line, such as `Silver: 75% of 6,000 PQP at 62% of the year. At this rate, Silver in
+ * October.`, `Silver: met.` or `Silver: 6,000 PQP reached; 1 more United-operated flight needed.`
+ * A projected tier's verdict is not in its line but beside its rate; see `paceRate`. A tier with no
+ * PQP reads `Silver: no PQP yet this year.`, though a year whose every tier has none says it once;
+ * see `paceLines`.
  */
 export function paceTierLine(tier: PaceTier, pace: YearPace): string {
 	return paceLineText(paceTierParts(tier, pace));
@@ -273,7 +347,7 @@ export function reportFlightRows(report: YearReport): FlightRow[] {
 export function paceLineParts(pace: YearPace): PaceLine[] {
 	const allNoPqp = pace.tiers.length > 0 && pace.tiers.every((tier) => tier.state === 'noPqp');
 	return allNoPqp
-		? [{ name: null, text: 'No PQP yet this year.', verdict: null, tier: null }]
+		? [{ name: null, text: 'No PQP yet this year.', rate: null, tier: null }]
 		: pace.tiers.map((tier) => paceTierParts(tier, pace));
 }
 
@@ -329,16 +403,17 @@ export const NO_PACE_TEXT = 'No year to pace right now.';
 
 /**
  * The rows of one year where years sit side by side, as the line names of a CSS grid's row list:
- * `heading`, `date`, then `tier-silver`, `tier-gold` and so on for each tier of `TIERS`, then
- * `flights-silver`, `flights-gold` and so on. Each row is named by the lines on either side of it,
- * `tier-silver-start` and `tier-silver-end`, so that `grid-row: tier-silver` places a part in it.
- * `tiers` spans every tier's line and `flights` every tier's flights.
+ * `heading`, `date`, then `rate-silver`, `tier-silver`, `rate-gold`, `tier-gold` and so on for each
+ * tier of `TIERS`, then `flights-silver`, `flights-gold` and so on. Each row is named by the lines
+ * on either side of it, `tier-silver-start` and `tier-silver-end`, so that `grid-row: tier-silver`
+ * places a part in it. `tiers` spans from the first tier's line to the last's, with the rates
+ * between them, and `flights` spans every tier's flights.
  */
 function rowLines(): string {
 	const rows = [
 		'heading',
 		'date',
-		...TIERS.map((tier) => `tier-${tier.id}`),
+		...TIERS.flatMap((tier) => [`rate-${tier.id}`, `tier-${tier.id}`]),
 		...TIERS.map((tier) => `flights-${tier.id}`)
 	];
 	const first = TIERS[0].id;
@@ -361,9 +436,14 @@ function rowLines(): string {
 
 /** The rows of one year where years sit side by side, for the page's grid; see `rowLines`. */
 export const PACE_ROWS: Readonly<{ count: number; lines: string }> = {
-	count: 2 + 2 * TIERS.length,
+	count: 2 + 3 * TIERS.length,
 	lines: rowLines()
 };
+
+/** The row of a burndown rate: its tier's, above the row of that tier's line. */
+export function paceRateRow(rate: BurndownRate): string {
+	return `rate-${rate.tier}`;
+}
 
 /** The row of a line: its tier's, or every tier's for the line that names none. */
 export function paceLineRow(line: PaceLine): string {

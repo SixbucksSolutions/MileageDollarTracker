@@ -17,6 +17,8 @@
 //     difference's, so a share that rounds to zero reads `+0.1, +0.0%` or `−0.1, −0.0%`, and only
 //     a difference of zero reads `0, 0.0%` (architect, 2026-12-14). A threshold of zero has no
 //     share, and its line gives the difference alone.
+//   - An unfinished year's burndown rate and its verdict, under a tier's heading, come from
+//     `reportRate` in `pace-display.ts`, so that this page and the pace page cannot disagree.
 //   - The `Without booked flights` lines say how far a threshold is in words: `N over`, `exactly
 //     met` or `short by N`, where N is the distance from the threshold, never negative.
 //   - A tier reads `met by PQP alone`, `met by PQP and PQF` or `not met`. When both paths are met
