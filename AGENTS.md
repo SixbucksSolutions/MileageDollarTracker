@@ -170,8 +170,7 @@ RFC 2119 keywords; the capitals are load-bearing.
 - **Every page MUST be drawn in direction A, Signage**: a navy header bar with a signal-yellow rule,
   year labels on navy tabs, solid verdict badges, a navy table header and striped rows. Terry had a
   Fable 5.2/medium reviewer choose it from three mockups, saying "Whatever it recommends is
-  accepted". A new figure, such as v1.03's burndown rate, SHOULD be a large numeral under the same
-  navy tab, and a graph SHOULD use navy for actual, green for on pace and yellow only for a shortfall.
+  accepted". A graph SHOULD use navy for actual, green for on pace and yellow only for a shortfall.
 - **Every page MUST use Inter**, self-hosted from one variable woff2 file with `font-display:
   block` (Terry: "for fonts, I want to use inter"). A font service MUST NOT be used.
 - **The page MUST stay hidden until it is stable**: its font and its data have loaded (Terry: "Block
@@ -182,9 +181,21 @@ RFC 2119 keywords; the capitals are load-bearing.
   2026-12-14: "let's do a fade-in animation to make the load less jarring", with the time left to
   the architect, who chose 200 ms from his range of 200 to 300). It MUST NOT fade on a navigation
   inside the app, and MUST NOT fade under `prefers-reduced-motion: reduce`.
-- **A page that shows Terry's status MUST lead with the call to action**, such as a tier's rate and
-  its verdict before the words that explain them (Terry, 2026-12-15: "this site needs to focus on
-  CTA").
+- **A page that shows Terry's status MUST lead with the call to action**, such as a tier's badge
+  before the words that explain it (Terry, 2026-12-15: "this site needs to focus on CTA").
+- **The phone is for a glance, and planning happens on a computer** (Terry, 2026-12-15: "Phone is
+  just for a glance. Any actual analysis/planning will happen at a real keyboard"). A page on a
+  phone SHOULD show only what gives peace of mind or asks for action, and SHOULD be as minimal as
+  that allows: "the only CTA is 'go check on laptop but be in "I need to fly more" head space'".
+  Detail, figures and explanations SHOULD go on a computer's width only.
+- **A tier's status MUST be one of four badges**, the same on every page (Terry, 2026-12-15): MET
+  and ON PACE in bold white on green, FLY MORE in navy on signal yellow, and IMPOSSIBLE in light gray
+  on dark gray, because it asks for nothing ("don't stress it").
+- **The burndown rate MUST NOT be shown as a number on a page** unless Terry asks for it (Terry,
+  2026-12-15, at v1.03's demo: "Let's drop the rate as it's extra"). The safety margin, which is the
+  rate less 1.00 as a percentage, is shown instead.
+- **United-operated flights MUST show only on `/years`, and only on a computer** (Terry, 2026-12-15:
+  "that's an automatic every year, only show it on PC in years not even pace").
 - **A page MUST NOT show a projected figure that has nothing behind it.** Where there is nothing to
   project, the figure is left out, with no zero, dash or placeholder in its place (Terry,
   2026-12-15: "If there's nothing to show, don't make it up").
@@ -195,7 +206,7 @@ RFC 2119 keywords; the capitals are load-bearing.
   200-300ms transition animation"; the architect chose the icons and the time). An animation in the
   app SHOULD use that one time, and MUST NOT run under `prefers-reduced-motion: reduce`.
 - **Where years sit side by side, the same part of each year MUST start at the same height**: each
-  tier's line and the flights rows on `/pace` (Terry, 2026-12-14: "Silver should start at same y for
+  tier's badge and the line under it on `/pace` (Terry, 2026-12-14: "Silver should start at same y for
   all years"). A year's heading MUST read `2028 Status (2027 Activity)`, the status year first
   (Terry: "it reads a bit cleaner").
 - **A column of numbers that a reader compares down the column, such as a price, PQP or miles, MUST
