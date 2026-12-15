@@ -14,7 +14,7 @@
 	- A colour MUST come from a variable here, never be written into a component. A CSS framework
 	  or preprocessor MUST NOT be added.
 	- Signal yellow MUST NOT be used as text on the light page, where it is 1.8:1. It is kept for
-	  the header rule, the logo and Behind pace, with navy text on it.
+	  the header rule, the logo and the Fly more badge, with navy text on it.
 	- Inter is self-hosted from the one variable Latin file beside this stylesheet, which Vite
 	  bundles under a hashed name. A font service MUST NOT be used.
 */
@@ -52,12 +52,15 @@
 	/* A table's header row and a year's label tab, with the text on them. */
 	--mdt-tab: #22375c;
 	--mdt-on-tab: #ffffff;
-	/* Signal yellow, with the text on it: the header rule, the logo and Behind pace. */
+	/* Signal yellow, with the text on it: the header rule, the logo and the Fly more badge. */
 	--mdt-signal: #f5b700;
 	--mdt-on-signal: #0e1f38;
-	/* On pace, with the text on it. */
+	/* The Met and On pace badges, with the text on them. */
 	--mdt-ok: #1b5e20;
 	--mdt-on-ok: #ffffff;
+	/* The Impossible badge, with the text on it: gray, because it asks for nothing. */
+	--mdt-impossible: #363d48;
+	--mdt-on-impossible: #d3d8e0;
 	/* A destructive button, such as Delete, with the text on it. */
 	--mdt-danger: #8b0000;
 	--mdt-on-danger: #ffffff;
@@ -106,8 +109,6 @@
 	--mdt-text-lg: 1.125rem;
 	--mdt-text-xl: 1.375rem;
 	--mdt-text-2xl: 1.875rem;
-	/* The one large number of a page, such as Silver's burndown rate. */
-	--mdt-text-3xl: 3rem;
 	--mdt-leading: 1.45;
 	--mdt-leading-tight: 1.2;
 
@@ -143,6 +144,8 @@
 	--mdt-on-signal: #0e1f38;
 	--mdt-ok: #1b5e20;
 	--mdt-on-ok: #ffffff;
+	--mdt-impossible: #363d48;
+	--mdt-on-impossible: #d3d8e0;
 	--mdt-danger: #8b0000;
 	--mdt-on-danger: #ffffff;
 	/* A destructive button under the pointer: a red fill that differs from --mdt-danger. */

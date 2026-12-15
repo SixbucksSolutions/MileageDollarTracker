@@ -11,6 +11,10 @@
 // - The API gives a tier's burndown rate as a JSON number with at most two decimal places, and it is
 //   converted back here to the exact hundredths of `src/lib/pace.ts`. Code that compares a rate MUST
 //   compare the hundredths, because a product such as 0.29 * 100 is not exact.
+// - A pace tier's `metDate` MUST be a real date for a met tier and null for any other, and its
+//   `marginPercent` MUST be a whole number for a projected tier and null for one with no PQP, as
+//   `src/lib/pace.ts` gives them (card #141). Anything else throws, so that no page draws a badge
+//   with its date or its margin missing.
 // - `yearReportFromJson` and `parseYearReports` MUST check the shape and throw a `TypeError` for
 //   anything that is not the API's JSON, so that the read fails with SvelteKit's error page and
 //   not with a page of undefined values. They MUST NOT work out a share, a projection or a date:
@@ -19,6 +23,7 @@
 //   time zone difference does not change what a page says.
 // - This file MUST stay usable from both the client and the server, so it MUST NOT import anything
 //   from `src/lib/server/`, and it MUST NOT import `airports.ts`.
+import { isRealDate } from './calendar-date.ts';
 import type { PaceBasis, PaceProjection, PaceState, PaceTier, YearPace } from './pace.ts';
 import { TIERS, type TierId } from './qualification-years.ts';
 import type {
@@ -192,14 +197,39 @@ function paceProjection(value: unknown, where: string): PaceProjection {
 	};
 }
 
+/** The date a tier is met from: a real date for a met tier, and null for any other state. */
+function metDate(value: unknown, state: PaceState, where: string): string | null {
+	if (state !== 'met') {
+		if (value !== null) fail(where, 'null for a tier that is not met');
+		return null;
+	}
+	if (typeof value !== 'string' || !isRealDate(value)) fail(where, 'date of a met tier');
+	return value;
+}
+
+/**
+ * A tier's margin, a whole number of percents. It is always a number for a projected tier and null
+ * for one with no PQP. For any other it is null only over a threshold of zero.
+ */
+function marginPercent(value: unknown, state: PaceState, where: string): number | null {
+	if (state === 'noPqp') {
+		if (value !== null) fail(where, 'null for a tier with no PQP');
+		return null;
+	}
+	return value === null && state !== 'projected' ? null : whole(value, where);
+}
+
 function paceTier(value: unknown, where: string): PaceTier {
 	const tier = record(value, where);
 	const united = record(tier.unitedFlights, `${where}.unitedFlights`);
+	const state = oneOf(tier.state, STATES, `${where}.state`);
 	return {
 		tier: oneOf(tier.tier, TIER_IDS, `${where}.tier`),
 		name: text(tier.name, `${where}.name`),
-		state: oneOf(tier.state, STATES, `${where}.state`),
+		state,
 		path: nullable(tier.path, (path) => oneOf(path, PATHS, `${where}.path`)),
+		metDate: metDate(tier.metDate, state, `${where}.metDate`),
+		marginPercent: marginPercent(tier.marginPercent, state, `${where}.marginPercent`),
 		pqpTenths: tenths(tier.pqp, `${where}.pqp`),
 		thresholdTenths: tenths(tier.threshold, `${where}.threshold`),
 		unitedFlights: {

@@ -29,10 +29,13 @@
 //   flights together, as Terry counts them (2026-12-10: "booked flights are 98% likely to happen so
 //   I price them in"), and a second that counts flown flights and activity alone. It also gives the
 //   year's pace, `yearPace` of `pace.ts`, dated by the latest of the year's flights it was given,
-//   flown or booked, so that a report and its pace always agree.
+//   flown or booked, so that a report and its pace always agree. For the date a tier is met, it
+//   gives the pace the standing at the end of each date that has a row, from `tierStandings`, the
+//   function that the headline standing comes from (card #141). Any other standing MUST come from
+//   it too, so that a date and a standing cannot disagree.
 // - This file MUST stay usable from both the client and the server, so it MUST NOT import anything
 //   from `src/lib/server/`, nor `flight-rules.ts`, which would bring the airport table with it.
-import { yearPace, type YearPace } from './pace.ts';
+import { yearPace, type DayStanding, type YearPace } from './pace.ts';
 import { TIERS, type QualificationYear, type TierId } from './qualification-years.ts';
 
 /** A saved flight, as far as a year's standing needs it. */
@@ -210,6 +213,27 @@ function countMargin(total: number, required: number): CountMargin {
 	return { required, difference, met: difference >= 0 };
 }
 
+/** The standing of a year's totals in each tier of its entry, in the order of `TIERS`. */
+function tierStandings(totals: YearTotals, entry: QualificationYear): TierStanding[] {
+	return TIERS.map(({ id, name }): TierStanding => {
+		const thresholds = entry.tiers[id];
+		const pqp = pqpMargin(totals.pqpTenths, thresholds.pqp);
+		const unitedFlights = countMargin(totals.unitedFlights, thresholds.unitedFlights);
+		const combined = thresholds.combined && {
+			pqp: pqpMargin(totals.pqpTenths, thresholds.combined.pqp),
+			pqf: countMargin(totals.pqf, thresholds.combined.pqf)
+		};
+		const path: TierPath | null = !unitedFlights.met
+			? null
+			: pqp.met
+				? 'pqp'
+				: combined && combined.pqp.met && combined.pqf.met
+					? 'combined'
+					: null;
+		return { tier: id, name, met: path !== null, path, pqp, combined, unitedFlights };
+	});
+}
+
 /**
  * One year's standing: its totals and, when `entry` is the year's entry in the file, its standing in
  * each tier. Every flight and activity row MUST fall in `year`, and `entry`, when given, MUST be
@@ -238,30 +262,38 @@ export function yearStanding(
 	const totals = yearTotals(flights, activity);
 	if (!entry) return { year, totals, thresholds: null, tiers: [] };
 
-	const tiers = TIERS.map(({ id, name }): TierStanding => {
-		const thresholds = entry.tiers[id];
-		const pqp = pqpMargin(totals.pqpTenths, thresholds.pqp);
-		const unitedFlights = countMargin(totals.unitedFlights, thresholds.unitedFlights);
-		const combined = thresholds.combined && {
-			pqp: pqpMargin(totals.pqpTenths, thresholds.combined.pqp),
-			pqf: countMargin(totals.pqf, thresholds.combined.pqf)
-		};
-		const path: TierPath | null = !unitedFlights.met
-			? null
-			: pqp.met
-				? 'pqp'
-				: combined && combined.pqp.met && combined.pqf.met
-					? 'combined'
-					: null;
-		return { tier: id, name, met: path !== null, path, pqp, combined, unitedFlights };
-	});
-
 	return {
 		year,
 		totals,
 		thresholds: { statusYear: entry.statusYear, source: entry.source, checked: entry.checked },
-		tiers
+		tiers: tierStandings(totals, entry)
 	};
+}
+
+/**
+ * The standing in each tier at the end of each date of the year that has a flight or an activity
+ * row, in order, every row up to and including that date counted. The last is the year's headline
+ * standing.
+ */
+function dayStandings(
+	flights: readonly StandingFlight[],
+	activity: readonly StandingActivity[],
+	entry: QualificationYear
+): DayStanding[] {
+	const dates = new Set([
+		...flights.map((flight) => flight.departureDate),
+		...activity.map((row) => row.date)
+	]);
+	return [...dates].sort().map((date) => ({
+		date,
+		tiers: tierStandings(
+			yearTotals(
+				flights.filter((flight) => flight.departureDate <= date),
+				activity.filter((row) => row.date <= date)
+			),
+			entry
+		)
+	}));
 }
 
 /**
@@ -416,7 +448,8 @@ export function yearReport(
 		tiers: headline.tiers,
 		flownTiers: flownStanding.tiers
 	};
-	return { ...report, pace: yearPace(report, latestFlight) };
+	const days = entry === null ? [] : dayStandings(flights, activity, entry);
+	return { ...report, pace: yearPace(report, latestFlight, days) };
 }
 
 /**

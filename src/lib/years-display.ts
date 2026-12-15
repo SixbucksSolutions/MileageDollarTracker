@@ -17,8 +17,8 @@
 //     difference's, so a share that rounds to zero reads `+0.1, +0.0%` or `−0.1, −0.0%`, and only
 //     a difference of zero reads `0, 0.0%` (architect, 2026-12-14). A threshold of zero has no
 //     share, and its line gives the difference alone.
-//   - An unfinished year's burndown rate and its verdict, under a tier's heading, come from
-//     `reportRate` in `pace-display.ts`, so that this page and the pace page cannot disagree.
+//   - An unfinished year's badge and its line, under a tier's heading, come from
+//     `reportTierStatus` in `pace-display.ts`, so that this page and the pace page cannot disagree.
 //   - The `Without booked flights` lines say how far a threshold is in words: `N over`, `exactly
 //     met` or `short by N`, where N is the distance from the threshold, never negative.
 //   - A tier reads `met by PQP alone`, `met by PQP and PQF` or `not met`. When both paths are met
@@ -30,6 +30,11 @@
 //     dropdown, never need to show more than one a time"). `yearOptions` lists the years newest
 //     first under their headings, and `shownYear` picks the year from the address's `?year=`, or,
 //     when it names no year the page has, the year of today's date, or else the newest year.
+// - What is detail for planning shows only on a computer, 1024 CSS pixels and wider (Terry,
+//   2026-12-15: "only show it on PC"; card #141): the United-operated flights, as a row of the totals
+//   and as checks, and the standing without the booked flights. This file marks the row with
+//   `computerOnly` and gives the words of `asOfText` that name that standing apart, and the page
+//   hides them all by one rule.
 // - This file MUST stay usable from both the client and the server, so it MUST NOT import anything
 //   from `src/lib/server/`, and it MUST NOT import `airports.ts`.
 import { formatPqp } from './activity-display.ts';
@@ -159,6 +164,8 @@ export function tierLines(tier: TierStanding): string[] {
 export interface TotalRow {
 	label: string;
 	value: string;
+	/** True for a row that the page shows only on a computer's width, and absent for any other. */
+	computerOnly?: true;
 }
 
 /**
@@ -186,7 +193,8 @@ export function hasCombinedPath(report: YearReport): boolean {
  * The year's totals as label and value rows: PQP from flights, from activity and in all, PQF where
  * the year has a combined path, and United-operated flights. When the year has booked flights, the
  * flight rows say how much of each is booked. A PQP amount is `is booked`, and a count is `is
- * booked` for one and `are booked` for any other number.
+ * booked` for one and `are booked` for any other number. The United-operated flights show only on a
+ * computer.
  */
 export function totalRows(report: YearReport): TotalRow[] {
 	const { totals } = report;
@@ -211,7 +219,8 @@ export function totalRows(report: YearReport): TotalRow[] {
 	}
 	rows.push({
 		label: 'United-operated flights',
-		value: countBooked(totals.all.unitedFlights, totals.booked.unitedFlights)
+		value: countBooked(totals.all.unitedFlights, totals.booked.unitedFlights),
+		computerOnly: true
 	});
 	return rows;
 }
@@ -261,13 +270,27 @@ export function flownSection(report: YearReport): FlownSection | null {
 	};
 }
 
-/** The line that says which day counted as today, so that the split into booked is understood. */
-export function asOfText(asOf: string): string {
-	return (
-		`Booked: flights dated after ${asOf}, which is today in UTC. ` +
-		'Booked flights count in every total and standing below, except under the heading ' +
-		'that says without them.'
-	);
+/** The line of `asOfText`, in the parts the page draws one after the other. */
+export interface AsOfText {
+	text: string;
+	/** The words that name the standing without the booked flights, shown only where it shows. */
+	computerOnly: string;
+	end: string;
+}
+
+/**
+ * The line that says which day counted as today, so that the split into booked is understood. On a
+ * narrow window the page has no heading without the booked flights, so the words about that heading
+ * are apart, and the rest reads as a sentence without them.
+ */
+export function asOfText(asOf: string): AsOfText {
+	return {
+		text:
+			`Booked: flights dated after ${asOf}, which is today in UTC. ` +
+			'Booked flights count in every total and standing below',
+		computerOnly: ', except under the heading that says without them',
+		end: '.'
+	};
 }
 
 /** One choice of the page's Year select: the activity year, and its heading as the option's text. */

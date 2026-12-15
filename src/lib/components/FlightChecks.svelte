@@ -1,5 +1,5 @@
 <script lang="ts">
-	// One row of the pace page's United-operated flights: the label, then a check for each flight the
+	// One row of the years page's United-operated flights: the label, then a check for each flight the
 	// tier's minimum asks for, the first `met` of them met. It is drawn as inline SVG and not as an
 	// emoji, because an emoji's colours belong to the platform's font and cannot be checked.
 	//
@@ -56,11 +56,7 @@
 		align-items: center;
 		column-gap: var(--mdt-space-2);
 		row-gap: var(--mdt-space-1);
-		/*
-			The space is above the row only. In a page's flow the space below it collapsed into what
-			came next, so it looks the same there, and on the pace page's grid, where margins add, it
-			keeps the rows the same distance apart (card #124).
-		*/
+		/* The space is above the row only, so that rows are the same distance apart. */
 		margin-block: var(--mdt-space-3) 0;
 	}
 

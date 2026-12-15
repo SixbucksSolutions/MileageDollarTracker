@@ -42,7 +42,7 @@ describe('yearReportFromJson', () => {
 			const pqpTenths = Math.max(1, Math.ceil((rate * 120000 * 4) / (100 * 365)));
 			const totals = { ...dated.totals, all: { ...dated.totals.all, pqpTenths } };
 			const report = { ...dated, asOf, totals };
-			const sent = { ...report, pace: yearPace(report, null) };
+			const sent = { ...report, pace: yearPace(report, null, []) };
 			expect(sent.pace?.tiers[1].projection?.rateHundredths).toBe(rate);
 
 			const json = yearReportJson(sent);
@@ -68,6 +68,83 @@ describe('yearReportFromJson', () => {
 		if (rate === undefined) delete projection.rate;
 		expect(() => yearReportFromJson(json)).toThrow(TypeError);
 		expect(() => yearReportFromJson(json)).toThrow(/pace\.tiers\[1\]\.projection\.rate/);
+	});
+
+	/** The JSON of a year whose Silver is met and Gold projected, with one of Silver's or Gold's fields set. */
+	function withField(report: typeof met, index: number, name: string, value: unknown): unknown {
+		const json = yearReportJson(report);
+		const tier = json.pace?.tiers[index] as Record<string, unknown>;
+		if (value === undefined) delete tier[name];
+		else tier[name] = value;
+		return json;
+	}
+
+	it('gives a met tier’s date and every state’s margin back as the pace has them', () => {
+		const tiers = yearReportFromJson(wire(yearReportJson(met))).pace?.tiers;
+		expect(tiers?.map((tier) => [tier.state, tier.metDate, tier.marginPercent])).toEqual([
+			['met', '2100-04-05', 120],
+			['pqpReached', null, 10]
+		]);
+		const behind = yearReportFromJson(wire(yearReportJson(dated))).pace?.tiers[1];
+		expect(behind).toMatchObject({ state: 'projected', metDate: null, marginPercent: -3 });
+		const empty = yearReportFromJson(wire(yearReportJson(noPqp))).pace?.tiers[0];
+		expect(empty).toMatchObject({ state: 'noPqp', metDate: null, marginPercent: null });
+	});
+
+	it.each([
+		['missing', undefined],
+		['null', null],
+		['a number', 20990914],
+		['not written as YYYY-MM-DD', '2100-4-5'],
+		['a day that does not exist', '2100-02-29'],
+		['a date with a time', '2100-04-05T00:00:00Z']
+	])('throws a TypeError that names the date of a met tier when it is %s', (_name, value) => {
+		const json = withField(met, 0, 'metDate', value);
+		expect(() => yearReportFromJson(json)).toThrow(TypeError);
+		expect(() => yearReportFromJson(json)).toThrow(/pace\.tiers\[0\]\.metDate/);
+	});
+
+	it.each([
+		['missing', undefined],
+		['a date', '2100-04-05']
+	])('throws a TypeError when the date of a tier that is not met is %s', (_name, value) => {
+		for (const [report, index] of [
+			[met, 1],
+			[dated, 0],
+			[noPqp, 0]
+		] as const) {
+			const json = withField(report, index, 'metDate', value);
+			expect(() => yearReportFromJson(json)).toThrow(TypeError);
+			expect(() => yearReportFromJson(json)).toThrow(/metDate/);
+		}
+	});
+
+	it.each([
+		['missing', undefined],
+		['text', '25'],
+		['not whole', 12.5],
+		['not a number', NaN],
+		['infinite', Infinity]
+	])('throws a TypeError that names the margin of any state when it is %s', (_name, value) => {
+		for (const [report, index] of [
+			[met, 0],
+			[met, 1],
+			[dated, 1],
+			[noPqp, 0]
+		] as const) {
+			const json = withField(report, index, 'marginPercent', value);
+			expect(() => yearReportFromJson(json)).toThrow(TypeError);
+			expect(() => yearReportFromJson(json)).toThrow(/pace\.tiers\[\d\]\.marginPercent/);
+		}
+	});
+
+	it('throws for a projected tier with no margin, and for one with no PQP that has one', () => {
+		for (const json of [
+			withField(dated, 1, 'marginPercent', null),
+			withField(noPqp, 0, 'marginPercent', 0)
+		]) {
+			expect(() => yearReportFromJson(json)).toThrow(/marginPercent/);
+		}
 	});
 
 	it('reads the day from the JSON’s asOf, never from the clock', () => {

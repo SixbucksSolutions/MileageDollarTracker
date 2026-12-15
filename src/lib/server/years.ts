@@ -24,7 +24,8 @@
 //   converted from the exact tenths by `pqpFromTenths`, as the PQP activity resource shows it, so
 //   that the API speaks of PQP one way throughout. A caller that adds PQP SHOULD add the tenths of
 //   `yearReport`, as the years page of card #57 does, and not these numbers. The `pace` field was
-//   added under the same date, because a new field breaks no caller (Terry, 2026-12-10).
+//   added under the same date, because a new field breaks no caller (Terry, 2026-12-10), and so
+//   were its tiers' `metDate` and `marginPercent` (card #141).
 import { pqpFromTenths } from '#lib/pqp-activity-rules.ts';
 import { QUALIFICATION_YEARS, type QualificationYear } from '#lib/qualification-years.ts';
 import {
@@ -175,6 +176,8 @@ function paceTierJson(tier: PaceTier) {
 		name: tier.name,
 		state: tier.state,
 		path: tier.path,
+		metDate: tier.metDate,
+		marginPercent: tier.marginPercent,
 		pqp: pqpFromTenths(tier.pqpTenths),
 		threshold: pqpFromTenths(tier.thresholdTenths),
 		unitedFlights: {
@@ -223,12 +226,16 @@ function paceJson(pace: YearPace) {
  *   `{ required, difference, met }` and `difference` is the total less the threshold.
  * - `pace` is the year's pace, as `src/lib/pace.ts` says, or null where that file says it is null:
  *   `{ date, basis, dayOfYear, daysInYear, percentOfYear, tiers }`, where `basis` is `today` or
- *   `latestFlight` and each tier is `{ tier, name, state, path, pqp, threshold, unitedFlights,
- *   projection }`. `state` is `met`, `pqpReached`, `noPqp` or `projected`, `unitedFlights` is
- *   `{ count, required, needed }`, and `projection` is null unless `state` is `projected`, when it
- *   is `{ rate, percentOfThreshold, yearEnd, onPace, reachDate, reachMonth, shortfall }`. `rate` is
- *   the burndown rate, a JSON number with at most two decimal places, converted from exact
- *   hundredths. It was added under the same date too.
+ *   `latestFlight` and each tier is `{ tier, name, state, path, metDate, marginPercent, pqp,
+ *   threshold, unitedFlights, projection }`. `state` is `met`, `pqpReached`, `noPqp` or `projected`,
+ *   `unitedFlights` is `{ count, required, needed }`, and `projection` is null unless `state` is
+ *   `projected`, when it is `{ rate, percentOfThreshold, yearEnd, onPace, reachDate, reachMonth,
+ *   shortfall }`. `rate` is the burndown rate, a JSON number with at most two decimal places,
+ *   converted from exact hundredths. It was added under the same date too.
+ * - `metDate` is the date, `YYYY-MM-DD`, from which a met tier is met for good, and null for any
+ *   other state. `marginPercent` is a whole number, rounded down: the PQP over the threshold of the
+ *   path that met the tier, or over the PQP-only one for `pqpReached`, less 100, and for `projected`
+ *   the rate in hundredths less 100. It is null for `noPqp` and over a threshold of zero.
  */
 export function yearReportJson(report: YearReport) {
 	const { totals } = report;

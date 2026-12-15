@@ -61,7 +61,7 @@ describe('the list and delete dialog styles', () => {
 		expect(colourLiterals(styleOf(file))).toEqual([]);
 	});
 
-	// Signal yellow is for the header rule, the logo and Behind pace only (architect, #118).
+	// Signal yellow is for the header rule, the logo and the Fly more badge only (architect, #118).
 	it.each(FILES)('%s does not use signal yellow', (file) => {
 		expect(styleOf(file)).not.toContain('--mdt-signal');
 	});

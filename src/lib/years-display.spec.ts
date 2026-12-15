@@ -160,7 +160,7 @@ describe('a year that met Silver', () => {
 			{ label: 'PQP from activity', value: '12.5' },
 			{ label: 'PQP in all', value: '1,462.5' },
 			{ label: 'PQF', value: '3' },
-			{ label: 'United-operated flights', value: '3' }
+			{ label: 'United-operated flights', value: '3', computerOnly: true }
 		]);
 	});
 
@@ -245,7 +245,7 @@ describe('a year with no thresholds', () => {
 			{ label: 'PQP from flights', value: '1,234' },
 			{ label: 'PQP from activity', value: '1,240' },
 			{ label: 'PQP in all', value: '2,474' },
-			{ label: 'United-operated flights', value: '1' }
+			{ label: 'United-operated flights', value: '1', computerOnly: true }
 		]);
 		expect(flownSection(NO_THRESHOLDS)).toBeNull();
 	});
@@ -258,7 +258,11 @@ describe('a year with booked flights', () => {
 			{ label: 'PQP from activity', value: '12.5' },
 			{ label: 'PQP in all', value: '1,512.5' },
 			{ label: 'PQF', value: '2, of which 1 is booked' },
-			{ label: 'United-operated flights', value: '3, of which 1 is booked' }
+			{
+				label: 'United-operated flights',
+				value: '3, of which 1 is booked',
+				computerOnly: true
+			}
 		]);
 		expect(tierHeadline(BOOKED.tiers[0])).toBe('Silver: met by PQP alone');
 		expect(tierLines(BOOKED.tiers[0])[0]).toBe(
@@ -364,10 +368,19 @@ describe('a tier whose PQP is met but whose United-operated flights are too few'
 
 describe('asOfText', () => {
 	it('names the day that counted as today', () => {
-		expect(asOfText('2099-06-15')).toBe(
+		const { text, computerOnly, end } = asOfText('2099-06-15');
+		expect(text + computerOnly + end).toBe(
 			'Booked: flights dated after 2099-06-15, which is today in UTC. ' +
 				'Booked flights count in every total and standing below, except under the heading ' +
 				'that says without them.'
+		);
+	});
+
+	it('is a whole sentence without the words about the heading that only a computer shows', () => {
+		const { text, end } = asOfText('2099-06-15');
+		expect(text + end).toBe(
+			'Booked: flights dated after 2099-06-15, which is today in UTC. ' +
+				'Booked flights count in every total and standing below.'
 		);
 	});
 });
