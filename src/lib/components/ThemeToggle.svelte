@@ -46,6 +46,8 @@
 	let button: HTMLButtonElement;
 	/** The cross-fade this button started, while it is active. */
 	let active: SchemeTransition | undefined;
+	/** Removes the click listener of the latest cross-fade, if it is still there. */
+	let stopRouting: (() => void) | undefined;
 
 	function toggle() {
 		chosen = otherScheme(chosen);
@@ -66,13 +68,21 @@
 				: undefined
 		);
 		running?.skipTransition();
+		// The skipped cross-fade may end only in a later task, so its listener is removed here.
+		stopRouting?.();
+		stopRouting = undefined;
 		if (transition === undefined) return;
 		active = transition;
 		const ended = () => {
 			if (active === transition) active = undefined;
 		};
 		transition.finished.then(ended, ended);
-		routeClicksDuring(transition, window, () => button.getBoundingClientRect(), toggle);
+		stopRouting = routeClicksDuring(
+			transition,
+			window,
+			() => button.getBoundingClientRect(),
+			toggle
+		);
 	}
 </script>
 

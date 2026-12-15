@@ -1163,6 +1163,31 @@ test('a click that does reach the button during the cross-fade acts once', async
 	expect((await watched(page)).transitions).toEqual(['/pace']);
 });
 
+test('four presses before the browser redraws each act once, so none is lost (#135)', async ({
+	page
+}) => {
+	await page.addInitScript(watchTransitions);
+	await openPace(page);
+	const base = (await watched(page)).listeners;
+	// All in one task, so that the first cross-fade, which the second press skips, has not ended when
+	// the third press starts another. The first three are at 0, 0, as a key press is, and the last is
+	// at the toggle's centre, where a cross-fade's listener takes it.
+	const centre = await toggleCentre(page);
+	const stored = await page.locator('.theme-toggle').evaluate((button: HTMLElement, { x, y }) => {
+		const press = (clientX: number, clientY: number) => {
+			button.dispatchEvent(
+				new MouseEvent('click', { bubbles: true, cancelable: true, clientX, clientY })
+			);
+			return localStorage.getItem('mdt-theme');
+		};
+		return [press(0, 0), press(0, 0), press(0, 0), press(x, y)];
+	}, centre);
+	expect(stored).toEqual(['light', 'dark', 'light', 'dark']);
+	await frames(page, 2 * FADE_MS);
+	expect(await now(page)).toEqual({ theme: 'dark', stored: 'dark', active: false });
+	expect(await watched(page)).toEqual({ transitions: ['/pace', '/pace'], listeners: base });
+});
+
 test('a click while the page is still fading in changes the scheme at once, with no cross-fade', async ({
 	page
 }) => {

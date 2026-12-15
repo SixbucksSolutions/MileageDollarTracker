@@ -64,6 +64,10 @@
 //   browser does deliver to the button is not acted on twice. It MUST be added when the transition
 //   starts and removed when the transition ends, is skipped or the listener acts, and MUST act on no
 //   other click (card #127, architect's ruling).
+// - A press that skips a transition MUST remove that transition's listener itself, in the same task.
+//   When the update callback has not run yet, the browser runs it, and settles `finished`, only in a
+//   later task, and a press before that starts a new transition with a listener of its own. One click
+//   would then reach both, and the second would undo the first (card #135).
 // - The scheme MUST change at once, with no transition, in a browser without the API, under
 //   `prefers-reduced-motion: reduce`, and while the html element has the loading class or the
 //   page's fade-in still runs, so that the two never combine.
@@ -215,15 +219,16 @@ export type Box = Pick<DOMRect, 'left' | 'right' | 'top' | 'bottom'>;
 /**
  * While `transition` is active, treats a click whose point is inside `box()` as a click on the
  * toggle: it stops the click in the capture phase, so that nothing else acts on it, and calls
- * `activate` once. The listener is removed when the transition ends or is skipped, or when it acts.
- * A click outside the box is left alone.
+ * `activate` once. The listener is removed when the transition's `finished` settles, or when it acts.
+ * A click outside the box is left alone. It gives a function that removes the listener at once, for a
+ * caller that skips the transition, whose `finished` can settle later.
  */
 export function routeClicksDuring(
 	transition: Pick<ViewTransition, 'finished'>,
 	events: ClickEvents,
 	box: () => Box,
 	activate: () => void
-): void {
+): () => void {
 	let armed = true;
 	const remove = () => {
 		if (!armed) return;
@@ -240,6 +245,7 @@ export function routeClicksDuring(
 	}
 	events.addEventListener('click', listener, true);
 	transition.finished.then(remove, remove);
+	return remove;
 }
 
 /** The part of `document.fonts` that the reveal uses. */
