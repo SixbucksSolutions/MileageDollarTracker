@@ -25,8 +25,9 @@
 set -euo pipefail
 
 # The seconds each attempt's download may take. A fast connection usually needs 3 to 13. With
-# UPDATE_SECONDS for each attempt's package lists, the attempts end within 6 minutes, and ci.yml's
-# time limit for the step MUST stay above that.
+# UPDATE_SECONDS for each attempt's package lists, and the 12 seconds that Playwright has needed at
+# most to name the packages, the attempts end within 6 minutes. An install after the last one can
+# take most of another minute, and ci.yml's time limit for the step MUST stay above both.
 DOWNLOAD_SECONDS=(30 60 60 60)
 UPDATE_SECONDS=20
 
@@ -34,10 +35,25 @@ UPDATE_SECONDS=20
 MIRRORS=/etc/apt/apt-mirrors.txt
 FALLBACK_MIRROR=https://archive.ubuntu.com/ubuntu/
 
-# Prints what Playwright's WebKit still needs, one package a line, by the package lists apt has now.
-# Playwright exits 1 when there are any, so its status is not used here.
-missing_packages() {
-	npx --no playwright install-deps --dry-run webkit | sed -n 's/^  \([^ ]*\)$/\1/p' || true
+# Sets "packages" to what Playwright's WebKit still needs, by the package lists apt has now. It fails
+# if Playwright did not give an answer. Playwright exits 1 both when packages are missing and when it
+# fails, and prints apt's output when it fails, so only its exact answers count: status 0 with "All
+# system dependencies are installed.", or "Missing system dependencies (N):" and then N names.
+find_missing_packages() {
+	local output status=0 count
+	packages=()
+	output=$(npx --no playwright install-deps --dry-run webkit) || status=$?
+	if ((status == 0)) && grep -qxF 'All system dependencies are installed.' <<< "$output"; then
+		return 0
+	fi
+	count=$(sed -n 's/^Missing system dependencies (\([0-9]*\)):$/\1/p' <<< "$output")
+	mapfile -t packages < <(sed -n '/^Missing system dependencies (/,$ s/^  \([^ ]*\)$/\1/p' <<< "$output")
+	if ((status == 1 && ${#packages[@]} > 0)) && [ "$count" = "${#packages[@]}" ]; then
+		return 0
+	fi
+	echo "Playwright did not say which packages are missing. It exited $status and printed:"
+	echo "$output"
+	return 1
 }
 
 original_mirrors=$(mktemp)
@@ -48,7 +64,8 @@ else
 	echo "This runner has no $MIRRORS, so every attempt uses its own mirror."
 fi
 
-# Runs one attempt: attempt NUMBER SECONDS. It fails if any package is still to be downloaded.
+# Runs one attempt: attempt NUMBER SECONDS. It fails if any package is still to be downloaded, or if
+# Playwright did not say which are, and sets "reason" to which of the two it was.
 attempt() {
 	if [ -f "$MIRRORS" ]; then
 		if (($1 % 2 == 0)); then
@@ -59,15 +76,18 @@ attempt() {
 		echo "Attempt $1 downloads from $(head -n 1 "$MIRRORS")"
 	fi
 	# Lists that did not arrive are not fatal, because the image carries its own.
-	sudo timeout --kill-after=5 "$UPDATE_SECONDS" apt-get update -qq ||
+	sudo timeout --kill-after=2 "$UPDATE_SECONDS" apt-get update -qq ||
 		echo "The package lists did not all arrive within $UPDATE_SECONDS seconds."
-	mapfile -t packages < <(missing_packages)
+	reason="Playwright did not say which packages are missing"
+	find_missing_packages || return 1
 	((${#packages[@]} == 0)) && return 0
-	sudo timeout --kill-after=5 "$2" \
+	reason="the Ubuntu mirror did not deliver every package"
+	sudo timeout --kill-after=2 "$2" \
 		apt-get install -y -q --no-install-recommends --download-only "${packages[@]}"
 }
 
 packages=()
+reason=
 downloaded=false
 for index in "${!DOWNLOAD_SECONDS[@]}"; do
 	number=$((index + 1))
@@ -76,18 +96,17 @@ for index in "${!DOWNLOAD_SECONDS[@]}"; do
 		downloaded=true
 		break
 	fi
-	echo "Attempt $number did not finish, $SECONDS seconds after the start."
+	echo "Attempt $number failed, $SECONDS seconds after the start, because $reason."
 done
 if [ "$downloaded" = false ]; then
-	echo "::error::The Ubuntu mirrors did not deliver WebKit's packages in ${#DOWNLOAD_SECONDS[@]} attempts. Run the job again later."
+	echo "::error::WebKit's packages were not downloaded in ${#DOWNLOAD_SECONDS[@]} attempts. The last one failed because $reason."
 	exit 1
 fi
 
 if ((${#packages[@]} > 0)); then
 	sudo apt-get install -y -q --no-install-recommends --no-download "${packages[@]}"
 fi
-# The check fails the step if Playwright still misses a package, or if its output changed so that
-# missing_packages read nothing.
+# This fails the step if Playwright still misses a package.
 npx --no playwright install-deps --dry-run webkit
 
 # The browser itself comes from Playwright's own servers, unless ci.yml's cache restored it.
