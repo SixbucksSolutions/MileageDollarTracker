@@ -134,6 +134,8 @@ either.
   For Review, so the longest story in a turn holds up every later turn (Terry, 2026-12-15: "longest
   story in a turn is long pole for every story in subsequent turns"). v1.03's T01 and T02 overlapped
   before Terry said this, and he let them run on.
+- **A slow story MUST be split, and MUST NOT be moved to a later turn to keep it from holding one
+  up** (Terry, 2026-12-15: "always earliest possible turn, split slow stories").
 - **A story MUST be placed in the first turn in which all of its entry requirements are met**, that
   is, the turn after the last story it depends on. Its card MUST list those entry requirements, and
   each one SHOULD also be a `blocks` relationship on the board.
