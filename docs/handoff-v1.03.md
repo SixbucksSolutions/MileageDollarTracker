@@ -25,7 +25,8 @@ RFC 2119 keywords; the capitals are load-bearing.
   enters In Progress and tell the keeper, which may have stopped the reporter on an empty list.
 - **Nothing is in progress.** Work MUST NOT start on v1.03, or on any other card, until Terry says go.
 - **The v1.02 dev lead, "MDT v1.02 dev lead (EC2)", is finished.** Its final epic
-  report, with all 31 leftovers in one list, is a comment on #111. Archiving it waits for Terry's OK.
+  report, with all 31 leftovers in one list, is a comment on #111. It was
+  archived on 2026-12-15 with Terry's OK.
 
 ## Starting v1.03 Burndown rate (#40)
 
