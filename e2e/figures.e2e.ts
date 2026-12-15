@@ -308,8 +308,9 @@ test('a number column’s digits still line up', async ({ page }) => {
 	expect(new Set(flightNumbers), 'The /flights Flight column is in tabular figures').toEqual(
 		new Set(['normal'])
 	);
+	// The activity list's Year cell spans its rows (card #129), so PQP is found by its header.
 	await open(page, '/activity');
-	await expectAlignedDigits(page.locator('tbody tr'), 'The /activity PQP column', 3, false);
+	await expectAlignedDigits(page.locator('tbody tr'), 'The /activity PQP column', 'PQP', false);
 });
 
 test('the import preview’s date cell and number columns', async ({ page }) => {

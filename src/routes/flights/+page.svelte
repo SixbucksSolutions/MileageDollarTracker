@@ -3,6 +3,8 @@
 	import { resolve } from '$app/paths';
 	import { APP_NAME } from '#lib/app-name.ts';
 	import DeleteFlightDialog from '#lib/components/DeleteFlightDialog.svelte';
+	import ListTable from '#lib/components/ListTable.svelte';
+	import { groupByYear } from '#lib/components/list-table.ts';
 	import {
 		cabinLabel,
 		describeFlight,
@@ -11,7 +13,6 @@
 		formatFlightNumber,
 		formatFlownMiles,
 		formatPrice,
-		groupByYear,
 		splitPrice
 	} from '#lib/flight-display.ts';
 	import type { ReadFlight } from '#lib/flight-reads.ts';
@@ -28,7 +29,7 @@
 	let heading: HTMLHeadingElement | undefined = $state();
 
 	// The flights in a body per calendar year, newest first, as the API orders them.
-	let years = $derived(groupByYear(data.flights));
+	let years = $derived(groupByYear(data.flights, (flight) => flight.departureDate));
 
 	// Each price is drawn in three parts, so that it lines up on its sign and its decimal point: the
 	// mark before the figures, the figures, and the mark after them. A mark's box is drawn only when
@@ -79,7 +80,7 @@
 	<!-- A scrolling region takes focus, so that a keyboard can scroll it. -->
 	<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 	<div class="scroller" role="region" aria-labelledby="flights-caption" tabindex="0">
-		<table style:--mark-before={markBefore} style:--mark-after={markAfter}>
+		<ListTable style={`--mark-before: ${markBefore}; --mark-after: ${markAfter};`}>
 			<caption id="flights-caption">Every flight, newest departure first</caption>
 			<thead>
 				<tr>
@@ -94,17 +95,19 @@
 					<th scope="col" class="num">PQP</th>
 					<th scope="col" class="mid">PQF</th>
 					<th scope="col" class="num">Miles Flown</th>
-					<th scope="col">Actions</th>
+					<!-- Actions takes the rest of the table's width, so that every other column is as wide as its
+					     content and the gaps between columns are equal (card #129). -->
+					<th scope="col" class="fill">Actions</th>
 				</tr>
 			</thead>
 			{#each years as group, index (index)}
 				<tbody>
-					{#each group.flights as flight, row (flight.id)}
+					{#each group.rows as flight, row (flight.id)}
 						{@const priceText = formatPrice(flight.priceCents, flight.currency)}
 						{@const price = splitPrice(priceText)}
 						<tr>
 							{#if row === 0}
-								<th scope="rowgroup" rowspan={group.flights.length} class="mid year">
+								<th scope="rowgroup" rowspan={group.rows.length} class="mid year">
 									{group.year}
 								</th>
 							{/if}
@@ -178,7 +181,7 @@
 					{/each}
 				</tbody>
 			{/each}
-		</table>
+		</ListTable>
 	</div>
 
 	<DeleteFlightDialog bind:this={dialog} ondeleted={deleted} />
@@ -225,6 +228,16 @@
 		margin-inline-start: var(--mdt-space-1);
 	}
 
+	/* Each 20px glyph is centred in its 32px target, so the first glyph would start 6px inside the
+	   cell's content. This margin moves the first target out by that much, into the cell's padding,
+	   so that its glyph starts at the Actions header's text and the gap before the column matches the
+	   others (card #129). The target keeps its 32px. The last target ends at the cell's content edge,
+	   with no such margin, so that its focus ring stays inside the cell's padding and is not clipped
+	   by the scrolling box when Actions is the table's last column. */
+	.action:first-child {
+		margin-inline-start: calc((20px - 32px) / 2);
+	}
+
 	/* A button starts with a border, a background, padding and its own font. Reset them, so that it
 	   looks like the Edit link beside it. */
 	button.action {
@@ -257,75 +270,8 @@
 		outline-offset: 2px;
 	}
 
-	/* The table fills the content width. */
-	table {
-		width: 100%;
-		font-size: var(--mdt-text-sm);
-	}
-
-	/* The caption is small, in capitals. */
-	caption {
-		font-size: var(--mdt-text-xs);
-		letter-spacing: 0.06em;
-		text-transform: uppercase;
-	}
-
-	/* No heading or cell wraps. Each cell's side padding is between space-2 and space-3, so that on
-	   the seed the twelve columns fit a 1,280-pixel window's content width (card #126). */
-	th,
-	td {
-		white-space: nowrap;
-		padding: var(--mdt-space-1) calc((var(--mdt-space-2) + var(--mdt-space-3)) / 2);
-		text-align: start;
-	}
-
-	thead th {
-		font-size: var(--mdt-text-xs);
-		letter-spacing: 0.04em;
-		text-transform: uppercase;
-	}
-
-	/* A row's date is its header cell, drawn as plain text. */
-	tbody th {
-		font-weight: 400;
-	}
-
-	/* RFC 2119 keywords; the capitals are load-bearing. Each column's alignment is set by a class on
-	   its header cell and on each of its cells, never by position, because the Year cell spans its
-	   rows and a body row's cells do not then line up with the header's by position (card #126).
-	   Year, Date, Route, Airline, Cabin, Fare class and PQF are centred. */
-	:is(th, td).mid {
-		text-align: center;
-	}
-
-	/* Flight is right-aligned, in proportional figures, because a flight number is a label that a
-	   reader does not compare down the column (architect, on card #122). */
-	:is(th, td).end {
-		text-align: end;
-	}
-
-	/* RFC 2119 keywords; the capitals are load-bearing. The numbers a reader compares down their
-	   column, Price, PQP and Miles Flown, are right-aligned and MUST be in tabular figures, so that
-	   their digits line up. A flight number is a label, so its column MUST NOT be, and the table
-	   MUST NOT be either, because Inter's tabular hyphen would widen each date (card #122). */
-	:is(th, td).num {
-		text-align: end;
-		font-variant-numeric: tabular-nums;
-	}
-
-	/* A year's cell spans that year's rows, centred across and down. It sits on the page colour, so
-	   that it takes no row's stripe. The stripes start again in each year, whose first row is plain. */
-	th.year {
-		/* As narrow as its year: a table cell is never narrower than its content. */
-		width: 1px;
-		vertical-align: middle;
-		background: var(--mdt-page);
-	}
-
-	/* A heavier rule between one year's rows and the next. */
-	tbody + tbody {
-		border-block-start: 2px solid var(--mdt-rule);
-	}
+	/* The table's cells, their alignment by the classes mid, end and num, the year's cell and the
+	   spacing between columns are ListTable's (card #129). */
 
 	/* A route is centred on its " to ": the origin ends, and the destination starts, at the same place
 	   in every row, because each sits in a box as wide as "WWW", three of Inter's widest capital, W

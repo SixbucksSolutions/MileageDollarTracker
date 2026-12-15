@@ -31,25 +31,64 @@ function html(activity: ActivityRow[]): string {
 
 function headers(body: string): string[] {
 	const thead = /<thead>([\s\S]*?)<\/thead>/.exec(body)?.[1] ?? '';
-	return [...thead.matchAll(/<th scope="col">([^<]*)<\/th>/g)].map((match) => match[1]);
+	return [...thead.matchAll(/<th scope="col"[^>]*>([^<]*)<\/th>/g)].map((match) => match[1]);
 }
 
-/** The cells of every body row, as the raw HTML between each cell's tags. */
+/**
+ * The cells of every body row, in every year's body, as the raw HTML between each cell's tags. A
+ * year's cell, which spans its rows (card #129), is left out, so that each row's cells start at
+ * its date.
+ */
 function rows(body: string): string[][] {
-	const tbody = /<tbody>([\s\S]*?)<\/tbody>/.exec(body)?.[1] ?? '';
-	return [...tbody.matchAll(/<tr>([\s\S]*?)<\/tr>/g)].map((tr) =>
-		[...tr[1].matchAll(/<t[hd][^>]*>([\s\S]*?)<\/t[hd]>/g)].map((cell) => cell[1].trim())
+	return [...body.matchAll(/<tbody>([\s\S]*?)<\/tbody>/g)].flatMap((tbody) =>
+		[...tbody[1].matchAll(/<tr>([\s\S]*?)<\/tr>/g)].map((tr) =>
+			[...tr[1].matchAll(/<t[hd]([^>]*)>([\s\S]*?)<\/t[hd]>/g)]
+				.filter((cell) => !cell[1].includes('scope="rowgroup"'))
+				.map((cell) => cell[2].trim())
+		)
 	);
 }
 
+/** Each year's cell: its year, its rowspan and the number of rows in its body. */
+function years(body: string): { year: string; rowspan: number; rows: number }[] {
+	return [...body.matchAll(/<tbody>([\s\S]*?)<\/tbody>/g)].map((tbody) => {
+		const cells = [
+			...tbody[1].matchAll(/<th scope="rowgroup" rowspan="(\d+)" class="mid year">([^<]*)<\/th>/g)
+		];
+		expect(cells, 'one year cell in each body').toHaveLength(1);
+		// Svelte's markers are comments, which are left out here.
+		const firstRow = /<tr>([\s\S]*?)<\/tr>/.exec(tbody[1])?.[1].replace(/<!--[\s\S]*?-->/g, '');
+		expect(firstRow?.startsWith(cells[0][0]), 'the year cell opens the first row').toBe(true);
+		return {
+			year: cells[0][2].trim(),
+			rowspan: Number(cells[0][1]),
+			rows: [...tbody[1].matchAll(/<tr>/g)].length
+		};
+	});
+}
+
 describe('the activity list', () => {
-	it('has the date, description, PQP, PQF and actions columns', () => {
-		expect(headers(html([row]))).toEqual(['Date', 'Description', 'PQP', 'PQF', 'Actions']);
+	it('has the year, date, description, PQP, PQF and actions columns (card #129)', () => {
+		expect(headers(html([row]))).toEqual(['Year', 'Date', 'Description', 'PQP', 'PQF', 'Actions']);
+	});
+
+	it('shows each year once, in a cell that spans its rows, newest first (card #129)', () => {
+		const body = html([
+			{ ...row, id: 'a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d', activityDate: '2099-06-01' },
+			row,
+			{ ...row, id: 'b1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d', activityDate: '2098-12-31' }
+		]);
+		expect(years(body)).toEqual([
+			{ year: '2099', rowspan: 2, rows: 2 },
+			{ year: '2098', rowspan: 1, rows: 1 }
+		]);
+		// The date keeps its full ISO 8601 form, in the order the load gave.
+		expect(rows(body).map((cells) => cells[0])).toEqual(['2099-06-01', '2099-01-01', '2098-12-31']);
 	});
 
 	it('shows each row’s date as the row header, then its description, PQP and PQF', () => {
 		const body = html([row]);
-		expect(body).toMatch(/<th scope="row">2099-01-01<\/th>/);
+		expect(body).toMatch(/<th scope="row" class="mid">2099-01-01<\/th>/);
 		expect(rows(body)[0].slice(0, 4)).toEqual([
 			'2099-01-01',
 			'Fictional seat purchase',
@@ -154,10 +193,16 @@ describe('the activity list', () => {
 describe('the activity list on a narrow window', () => {
 	const source = readFileSync(new URL('./+page.svelte', import.meta.url), 'utf8');
 	const style = /<style>([\s\S]*?)<\/style>/.exec(source)?.[1] ?? '';
+	// The table's cells are drawn by the shared ListTable (card #129).
+	const tableSource = readFileSync(
+		new URL('../../lib/components/ListTable.svelte', import.meta.url),
+		'utf8'
+	);
+	const tableStyle = /<style>([\s\S]*?)<\/style>/.exec(tableSource)?.[1] ?? '';
 
 	/** The declarations of the first rule whose selector list is exactly `selectors`. */
-	function rule(selectors: string): string {
-		const rules = [...style.matchAll(/([^{}]+)\{([^{}]*)\}/g)];
+	function rule(selectors: string, from = style): string {
+		const rules = [...from.matchAll(/([^{}]+)\{([^{}]*)\}/g)];
 		const found = rules.find(
 			(match) =>
 				match[1]
@@ -170,7 +215,7 @@ describe('the activity list on a narrow window', () => {
 	}
 
 	it('keeps every heading and cell on one line, in a sideways-scrolling container', () => {
-		expect(rule('th,td')).toMatch(/white-space:\s*nowrap\s*;/);
+		expect(rule('table :global(:is(th,td))', tableStyle)).toMatch(/white-space:\s*nowrap\s*;/);
 		const body = html([row]);
 		expect(body).toMatch(
 			/<div class="scroller" role="region" aria-labelledby="activity-caption" tabindex="0"><table>/

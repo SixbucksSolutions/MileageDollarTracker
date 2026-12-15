@@ -22,6 +22,7 @@ import {
 const FILES = [
 	'../../routes/flights/+page.svelte',
 	'../../routes/activity/+page.svelte',
+	'./ListTable.svelte',
 	'./DeleteButton.svelte',
 	'./DeleteFlightConfirm.svelte',
 	'./DeleteFlightDialog.svelte',
@@ -296,61 +297,6 @@ describe('the lists’ numbers', () => {
 		form: null
 	};
 
-	/** The header texts of the table, in order, and the number of cells in its first body row. */
-	function columns(body: string): { headers: string[]; cells: number } {
-		const thead = /<thead\b[^>]*>([\s\S]*?)<\/thead>/.exec(body)?.[1] ?? '';
-		const row = /<tbody\b[^>]*>(?:<!--.*?-->|\s)*<tr\b[^>]*>([\s\S]*?)<\/tr>/.exec(body)?.[1] ?? '';
-		return {
-			headers: [...thead.matchAll(/<th\b[^>]*>([^<]*)<\/th>/g)].map((m) => m[1].trim()),
-			cells: [...row.matchAll(/<t[hd]\b/g)].length
-		};
-	}
-
-	it.each([
-		[
-			'activity',
-			ActivityPage,
-			activityProps,
-			'../../routes/activity/+page.svelte',
-			['PQP'],
-			['PQP']
-		]
-	] as const)(
-		'right-aligns exactly the %s columns whose headers are named, found by header text, and sets the compared ones in tabular figures',
-		(_name, Page, props, file, numeric, compared) => {
-			const body = render(Page as never, { props: props as never }).body;
-			const { headers, cells } = columns(body);
-			// The header row and the rows have the same columns, so a position names one column.
-			expect(cells).toBe(headers.length);
-			const positions = (names: readonly string[]) =>
-				names
-					.map((text) => {
-						expect(headers, `no "${text}" column`).toContain(text);
-						return headers.indexOf(text) + 1;
-					})
-					.toSorted((a, b) => a - b);
-			const style = styleOf(file);
-			/** The columns, by position, of the selectors of every rule whose declarations match. */
-			const columnsWhere = (declaration: RegExp, inColumns: boolean) =>
-				[...style.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
-					.filter((m) => declaration.test(m[2]) && (!inColumns || m[1].includes(':nth-child(')))
-					.flatMap((m) => m[1].split(/,(?![^()]*\))/).map((part) => part.replace(/\s+/g, '')))
-					.map((selector) => {
-						// Each selector covers the header cell and the body cells of one column, by position.
-						const match = /^:is\(th,td\):nth-child\((\d+)\)$/.exec(selector);
-						expect(match, `unexpected selector ${selector}`).not.toBeNull();
-						return Number(match![1]);
-					})
-					.toSorted((a, b) => a - b);
-			expect(columnsWhere(/text-align\s*:\s*end\s*;/, true)).toEqual(positions(numeric));
-			// Card #122: the columns of numbers a reader compares alone are in tabular figures, and no
-			// other rule, the table's included, sets them, because Inter's tabular hyphen widens each
-			// date.
-			expect(columnsWhere(/tabular-nums|['"]tnum['"]/i, false)).toEqual(positions(compared));
-			expect(rule(style, 'table').width).toBe('100%');
-		}
-	);
-
 	/*
 		Card #126. RFC 2119 keywords; the capitals are load-bearing. The flight list's first column, Year,
 		spans its rows, so a body row's cells MUST NOT be matched to a header by position. Each column's
@@ -404,6 +350,55 @@ describe('the lists’ numbers', () => {
 		return result;
 	}
 
+	/*
+		Card #129. RFC 2119 keywords; the capitals are load-bearing. The activity list has a Year column
+		that spans its rows, as the flight list has, so it MUST be aligned by class in the same way. PQP
+		is the one number a reader compares; PQF is Yes or No, so it is centred, as on the flight list
+		(architect, on card #129). Description is prose, and is left-aligned.
+	*/
+	const ACTIVITY_COLUMNS: Record<string, 'mid' | 'end' | 'num' | 'start'> = {
+		Year: 'mid',
+		Date: 'mid',
+		Description: 'start',
+		PQP: 'num',
+		PQF: 'mid',
+		Actions: 'start'
+	};
+
+	/** The header cells of `body`'s table, with their text and their classes. */
+	function headerCells(body: string): { text: string; classes: string }[] {
+		const thead = /<thead\b[^>]*>([\s\S]*?)<\/thead>/.exec(body)?.[1] ?? '';
+		return [...thead.matchAll(/<th\b([^>]*)>([^<]*)<\/th>/g)].map((m) => ({
+			text: m[2].trim(),
+			classes: /class="([^"]*)"/.exec(m[1])?.[1] ?? ''
+		}));
+	}
+
+	const alignment = (classes: string) =>
+		(['mid', 'end', 'num'] as const).filter((name) => classes.split(/\s+/).includes(name));
+
+	/** Requires every column of `body` to carry the class `columns` names, in its header and every cell. */
+	function expectAligned(body: string, columns: Record<string, string>, rowCount: number) {
+		const cells = headerCells(body);
+		const headers = cells.map((cell) => cell.text);
+		// Every header is named, and nothing else is.
+		expect(headers.toSorted()).toEqual(Object.keys(columns).toSorted());
+		const rows = classesByHeader(body, headers);
+		expect(rows).toHaveLength(rowCount);
+		for (const [name, wanted] of Object.entries(columns)) {
+			const expected = wanted === 'start' ? [] : [wanted];
+			const header = cells.find((cell) => cell.text === name)!;
+			expect(alignment(header.classes), `the ${name} header`).toEqual(expected);
+			rows.forEach((row, index) => {
+				expect(alignment(row.get(name) ?? ''), `the ${name} cell of row ${index + 1}`).toEqual(
+					expected
+				);
+			});
+		}
+		// Exactly one column takes the rest of the width: its header has the class fill.
+		return cells.filter((cell) => cell.classes.split(/\s+/).includes('fill')).map((c) => c.text);
+	}
+
 	it('aligns every flight list column by its header’s class, found by header text', () => {
 		const flights = [
 			flight,
@@ -413,35 +408,41 @@ describe('the lists’ numbers', () => {
 		const body = render(FlightsPage as never, {
 			props: { ...flightsProps, data: { ...flightsProps.data, flights } } as never
 		}).body;
-		const thead = /<thead\b[^>]*>([\s\S]*?)<\/thead>/.exec(body)?.[1] ?? '';
-		const headerCells = [...thead.matchAll(/<th\b([^>]*)>([^<]*)<\/th>/g)].map((m) => ({
-			text: m[2].trim(),
-			classes: /class="([^"]*)"/.exec(m[1])?.[1] ?? ''
-		}));
-		const headers = headerCells.map((cell) => cell.text);
-		// Every header is named here, and nothing else is.
-		expect(headers.toSorted()).toEqual(Object.keys(FLIGHT_COLUMNS).toSorted());
-		const alignment = (classes: string) =>
-			(['mid', 'end', 'num'] as const).filter((name) => classes.split(/\s+/).includes(name));
-		const rows = classesByHeader(body, headers);
-		expect(rows).toHaveLength(3);
-		for (const [name, wanted] of Object.entries(FLIGHT_COLUMNS)) {
-			const expected = wanted === 'start' ? [] : [wanted];
-			const header = headerCells.find((cell) => cell.text === name)!;
-			expect(alignment(header.classes), `the ${name} header`).toEqual(expected);
-			rows.forEach((row, index) => {
-				expect(alignment(row.get(name) ?? ''), `the ${name} cell of row ${index + 1}`).toEqual(
-					expected
-				);
-			});
-		}
+		expect(expectAligned(body, FLIGHT_COLUMNS, 3)).toEqual(['Actions']);
+	});
 
-		const style = styleOf('../../routes/flights/+page.svelte');
-		// No rule picks a column by position.
+	it('aligns every activity list column by its header’s class, found by header text', () => {
+		const activities = [
+			activity,
+			{ ...activity, id: '7c0d1e2f-3a4b-4c5d-9e6f-1a2b3c4d5e6f', activityDate: '2099-01-02' },
+			{ ...activity, id: 'a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d', activityDate: '2098-06-15' }
+		];
+		const body = render(ActivityPage as never, {
+			props: { ...activityProps, data: { ...activityProps.data, activity: activities } } as never
+		}).body;
+		expect(expectAligned(body, ACTIVITY_COLUMNS, 3)).toEqual(['Description']);
+	});
+
+	it('draws both lists’ alignment classes in ListTable, and picks no column by position', () => {
+		for (const file of [
+			'../../routes/flights/+page.svelte',
+			'../../routes/activity/+page.svelte'
+		]) {
+			const page = readFileSync(new URL(file, import.meta.url), 'utf8');
+			// Each list draws its table with the shared ListTable (card #129).
+			expect(page, file).toMatch(/<ListTable\b/);
+			expect(page, file).not.toMatch(/<table\b/);
+			// No rule picks a column by position, and the page centres nothing or sets figures of its own.
+			const style = styleOf(file);
+			expect(style, file).not.toContain('nth-child');
+			expect(style, file).not.toMatch(/text-align\s*:\s*center/);
+			expect(style, file).not.toMatch(/tabular-nums|['"]tnum['"]/i);
+		}
+		const style = styleOf('./ListTable.svelte');
 		expect(style).not.toContain('nth-child');
-		expect(rule(style, ':is(th, td).mid')).toEqual({ 'text-align': 'center' });
-		expect(rule(style, ':is(th, td).end')).toEqual({ 'text-align': 'end' });
-		expect(rule(style, ':is(th, td).num')).toEqual({
+		expect(rule(style, 'table :global(:is(th, td).mid)')).toEqual({ 'text-align': 'center' });
+		expect(rule(style, 'table :global(:is(th, td).end)')).toEqual({ 'text-align': 'end' });
+		expect(rule(style, 'table :global(:is(th, td).num)')).toEqual({
 			'text-align': 'end',
 			'font-variant-numeric': 'tabular-nums'
 		});
@@ -449,7 +450,16 @@ describe('the lists’ numbers', () => {
 		const tabular = [...style.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
 			.filter((m) => /tabular-nums|['"]tnum['"]/.test(m[2]))
 			.map((m) => m[1].trim());
-		expect(tabular).toEqual([':is(th, td).num']);
+		expect(tabular).toEqual(['table :global(:is(th, td).num)']);
 		expect(rule(style, 'table').width).toBe('100%');
+		// Card #129: every cell has the same padding at each side, and one column takes the rest.
+		expect(rule(style, 'table :global(:is(th, td))').padding).toBe(
+			'var(--mdt-space-1) var(--mdt-space-2)'
+		);
+		expect(rule(style, 'table :global(th.fill)')).toEqual({ width: '100%' });
+		const padded = [...style.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+			.filter((m) => /(?:^|;|\s)padding/.test(m[2]))
+			.map((m) => m[1].trim());
+		expect(padded).toEqual(['table :global(:is(th, td))']);
 	});
 });
