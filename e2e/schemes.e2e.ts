@@ -32,7 +32,8 @@
 //   that clicks it waits for `pageIsSettled`, which is false while a view transition is under way,
 //   before it reads the page, so that nothing is read from the transition's pictures. A listener on
 //   the window, which runs after the toggle's own handler in the same task, notes what the click set
-//   at once.
+//   at once. Their clicks during the cross-fade are pressed and released within it, so no test here
+//   covers the held press, the exception that src/lib/scheme.ts states (card #140).
 import { expect, test, type Page } from '@playwright/test';
 import {
 	FADE_ANIMATION,
@@ -1103,8 +1104,14 @@ test('a key press during the cross-fade changes the scheme at once, so the last 
 	await page.keyboard.press('Enter');
 	expect((await now(page)).stored).toBe('light');
 	expect((await watched(page)).transitions).toEqual(['/pace', '/pace']);
-	await page.evaluate(() => document.activeViewTransition?.skipTransition());
-	await settled(page);
+	// The last cross-fade may not have redrawn the page yet. Skipping it then ends it at once, so the
+	// page counts as settled, but the browser runs its update callback, which sets the scheme, only in
+	// a later task (card #135). So this waits for the cross-fade's own end, which follows the callback.
+	await page.evaluate(async () => {
+		const crossFade = document.activeViewTransition;
+		crossFade?.skipTransition();
+		await crossFade?.finished;
+	});
 	expect(await now(page)).toEqual({ theme: 'light', stored: 'light', active: false });
 	expect((await watched(page)).listeners).toBe(base);
 });
@@ -1155,6 +1162,32 @@ test('a click that does reach the button during the cross-fade acts once', async
 	}, centre);
 	expect(await now(page)).toEqual({ theme: 'dark', stored: 'dark', active: false });
 	expect((await watched(page)).transitions).toEqual(['/pace']);
+});
+
+test('four presses before the browser redraws each act once, so none is lost (#135)', async ({
+	page
+}) => {
+	await page.addInitScript(watchTransitions);
+	await openPace(page);
+	const base = (await watched(page)).listeners;
+	// All in one task, so that the first cross-fade, which the second press skips, has not ended when
+	// the third press starts another. The first three are at 0, 0, as a scripted click() is, so no
+	// cross-fade's listener takes them, and the last is at the toggle's centre, where one does. A real
+	// key press on the toggle is at its centre too, so this order of events needs scripted clicks.
+	const centre = await toggleCentre(page);
+	const stored = await page.locator('.theme-toggle').evaluate((button: HTMLElement, { x, y }) => {
+		const press = (clientX: number, clientY: number) => {
+			button.dispatchEvent(
+				new MouseEvent('click', { bubbles: true, cancelable: true, clientX, clientY })
+			);
+			return localStorage.getItem('mdt-theme');
+		};
+		return [press(0, 0), press(0, 0), press(0, 0), press(x, y)];
+	}, centre);
+	expect(stored).toEqual(['light', 'dark', 'light', 'dark']);
+	await frames(page, 2 * FADE_MS);
+	expect(await now(page)).toEqual({ theme: 'dark', stored: 'dark', active: false });
+	expect(await watched(page)).toEqual({ transitions: ['/pace', '/pace'], listeners: base });
 });
 
 test('a click while the page is still fading in changes the scheme at once, with no cross-fade', async ({

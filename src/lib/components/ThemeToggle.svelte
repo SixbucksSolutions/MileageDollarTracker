@@ -17,7 +17,8 @@
 	  reloads the page. A storage that throws still switches the page for this visit.
 	- A click or key press while its cross-fade is active MUST change the scheme at once and skip the
 	  cross-fade. Because WebKit hit-tests the html element during the cross-fade, a click inside the
-	  button's box then reaches it only through `routeClicksDuring` in src/lib/scheme.ts.
+	  button's box then reaches it only through `routeClicksDuring` in src/lib/scheme.ts. That file
+	  states the exception, a held press (card #140).
 	- Its colours MUST come from the global stylesheet's `--mdt-*` variables.
 -->
 <script lang="ts">
@@ -46,10 +47,13 @@
 	let button: HTMLButtonElement;
 	/** The cross-fade this button started, while it is active. */
 	let active: SchemeTransition | undefined;
+	/** Removes the click listener of the latest cross-fade, if it is still there. */
+	let stopRouting: (() => void) | undefined;
 
 	function toggle() {
 		chosen = otherScheme(chosen);
-		// A press during the cross-fade changes the scheme at once, and then ends the cross-fade.
+		// A press during the cross-fade changes the scheme at once, and then ends the cross-fade. A held
+		// press may never get here (card #140, src/lib/scheme.ts).
 		const running = active;
 		active = undefined;
 		const transition = switchScheme(
@@ -66,13 +70,22 @@
 				: undefined
 		);
 		running?.skipTransition();
+		// The skipped cross-fade may end only in a later task, so its listener is removed here, if it
+		// did not remove itself by acting on this press.
+		stopRouting?.();
+		stopRouting = undefined;
 		if (transition === undefined) return;
 		active = transition;
 		const ended = () => {
 			if (active === transition) active = undefined;
 		};
 		transition.finished.then(ended, ended);
-		routeClicksDuring(transition, window, () => button.getBoundingClientRect(), toggle);
+		stopRouting = routeClicksDuring(
+			transition,
+			window,
+			() => button.getBoundingClientRect(),
+			toggle
+		);
 	}
 </script>
 
