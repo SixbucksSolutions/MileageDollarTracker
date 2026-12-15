@@ -349,9 +349,13 @@ path, `pqpReached` when its PQP is reached but its United-operated flights are s
 PQP or less, and otherwise `projected`, on the straight line from January 1, to a year-end total of
 PQP x days in the year / days gone. A projection gives the day the threshold is reached, if it is by
 December 31, or else the shortfall then, and is on pace only at 120% of the threshold or more
-(Terry, 2026-12-10). The combined PQP and PQF path counts only toward `met`, and United-operated
-flights are counted, not paced. Each rounding leans toward behind: the share of the threshold rounds
-down to a whole percent, the share of the year up, the year-end total down to a whole PQP, so that
+(Terry, 2026-12-10). It also gives the burndown rate (card #136), the year-end total over the
+threshold before either is rounded, as `rateHundredths`, a whole number of hundredths. A rate of
+1.00 lands exactly on the threshold on December 31, so the rate is 1.00 or more exactly when the
+threshold is reached by then, and 1.20 or more exactly when the tier is on pace. The combined PQP
+and PQF path counts only toward `met`, and United-operated flights are counted, not paced. Each
+rounding leans toward behind: the share of the threshold rounds down to a whole percent, the share
+of the year up, the rate down to a whole hundredth, the year-end total down to a whole PQP, so that
 the shortfall rounds up, and the day the threshold is reached up. All of it is integer arithmetic on
 tenths, so a projection exactly at 120%, or reaching the threshold exactly on December 31, is exact.
 In the years API, `pace` is null or
@@ -362,7 +366,9 @@ tier, Silver then Gold, is
 is one of the four above, `path` the headline standing's path, `pqp` the headline PQP, `threshold`
 the PQP-only threshold, `unitedFlights` is `{ "count", "required", "needed" }`, and `projection` is
 null unless `state` is `projected`, when it is
-`{ "percentOfThreshold", "yearEnd", "onPace", "reachDate", "reachMonth", "shortfall" }`.
+`{ "rate", "percentOfThreshold", "yearEnd", "onPace", "reachDate", "reachMonth", "shortfall" }`.
+`rate` is the burndown rate, a JSON number with at most two decimal places, such as `1.1` or `0.55`,
+which `src/lib/years-reads.ts` turns back into exact hundredths.
 `reachDate` is `YYYY-MM-DD` and `reachMonth` 1 to 12, both null when the threshold is not reached
 by December 31, and `shortfall` is null when it is. A page SHOULD show these as they are rather than
 recompute them; the exact shares, where one is wanted, are `pqp` over `threshold` and `dayOfYear`
@@ -806,17 +812,21 @@ fictional, with flight numbers 9990 to 9999 and only the airports `NRT`, `CDG`, 
 `JNB`, and a PQP activity row with a long description and PQP over 10,000. It MUST NOT be built from
 real data. Neither page shows a flight's number, airport or carrier, or an activity's description,
 so the rows exercise a paced year with a PQP total over 10,000. **The seed's year is not fixed:**
-`scripts/seed-year.js` takes the activity year that contains today in UTC if
+`scripts/seed-year.js` takes the activity year that contains the time a day from now in UTC if
 `src/lib/qualification-years.json` has thresholds for it, and otherwise the earliest later year that
-has them, and the seed script and the test both use it. The latest seeded flight is dated December
+has them, or today's year when there is none, which is December 31 of the last year in the file.
+The seed script and the checks all use it. The latest seeded flight is dated December
 31, so the pace's date is December 31 on every day of the year and its figures do not move with the
 date. The seed script writes the year it used to `.cloudflare/e2e-seed-year.txt`, and the test reads
 that file instead of working the year out again, so a run that crosses midnight UTC on December 31
-tests the year it seeded. The test requires that year's section on each page. On `/years` it also
+tests the year it seeded. **The day's lead is for that run** (card #134): the server has its own
+today and drops the pace of a year that has ended, so on December 31 the seed is in the next year,
+which the server paces on both sides of midnight because it has a flight. Nothing sets the server's
+today, so there is nothing to keep out of a build. The test requires that year's section on each page. On `/years` it also
 requires `10,700.6`, a figure only the seed produces, and it opens `/years` at the seed's year,
 `/years?year=<seed year>`, because the page shows today's year first. On `/pace` it requires the date line `As of
-your latest flight, December 31:` (or `As of today, December 31:` on that day, which an unseeded
-year says too) and that the section does not say `No PQP yet this year.`, which an unseeded paced
+your latest flight, December 31:` (or `As of today, December 31:` on that day, when the seed is in
+the year that is ending, which an unseeded year says too) and that the section does not say `No PQP yet this year.`, which an unseeded paced
 year always says and the seeded one never does, so a database the seed did not reach fails. It does not count an overflow
 that `overflow-x: clip` or an inner scroller hides, because only the page's own sideways scroll is
 the guard's test. The date makes the guard fail only when no year from today on has thresholds, which means

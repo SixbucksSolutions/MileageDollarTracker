@@ -8,6 +8,9 @@
 //   converted back here with `Math.round(pqp * 10)`, which is exact for a number that began as
 //   tenths. A caller that adds PQP MUST add the tenths of the report this file returns, never the
 //   API's numbers.
+// - The API gives a tier's burndown rate as a JSON number with at most two decimal places, and it is
+//   converted back here to the exact hundredths of `src/lib/pace.ts`. Code that compares a rate MUST
+//   compare the hundredths, because a product such as 0.29 * 100 is not exact.
 // - `yearReportFromJson` and `parseYearReports` MUST check the shape and throw a `TypeError` for
 //   anything that is not the API's JSON, so that the read fails with SvelteKit's error page and
 //   not with a page of undefined values. They MUST NOT work out a share, a projection or a date:
@@ -69,6 +72,19 @@ function nullable<T>(value: unknown, read: (value: unknown) => T): T | null {
 function tenths(value: unknown, where: string): number {
 	if (typeof value !== 'number' || !Number.isFinite(value)) fail(where, 'number of PQP');
 	return Math.round(value * 10);
+}
+
+/**
+ * A burndown rate as the API gives it, 0 or more with at most two decimal places, as exact
+ * hundredths. The hundredths divided by 100 MUST give back exactly the same number, so a rate with a
+ * third decimal place is refused and not rounded.
+ */
+function hundredths(value: unknown, where: string): number {
+	const wanted = 'rate of 0 or more with at most two decimal places';
+	if (typeof value !== 'number' || !(value >= 0)) fail(where, wanted);
+	const rate = Math.round(value * 100);
+	if (!Number.isSafeInteger(rate) || rate / 100 !== value) fail(where, wanted);
+	return rate;
 }
 
 function oneOf<T extends string>(value: unknown, allowed: readonly T[], where: string): T {
@@ -164,6 +180,7 @@ function countedTotals(value: unknown, where: string): CountedTotals {
 function paceProjection(value: unknown, where: string): PaceProjection {
 	const projection = record(value, where);
 	return {
+		rateHundredths: hundredths(projection.rate, `${where}.rate`),
 		percentOfThreshold: whole(projection.percentOfThreshold, `${where}.percentOfThreshold`),
 		yearEndTenths: tenths(projection.yearEnd, `${where}.yearEnd`),
 		onPace: flag(projection.onPace, `${where}.onPace`),

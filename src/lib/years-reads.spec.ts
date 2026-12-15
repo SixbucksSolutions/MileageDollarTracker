@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { yearPace } from './pace.ts';
 import { pqpFromTenths } from './pqp-activity-rules.ts';
 import { parseYearReports, yearReportFromJson } from './years-reads.ts';
 import { yearReportJson } from './server/years.ts';
@@ -31,6 +32,42 @@ describe('yearReportFromJson', () => {
 			);
 			expect(yearReportFromJson(json).totals.activity.pqpTenths).toBe(tenths);
 		}
+	});
+
+	it('gives every rate from 0.00 to 10.00 back as the exact hundredths of the pace', () => {
+		// 2099-01-04 is day 4 of 365, so a tenth of a PQP moves Gold's rate by less than a hundredth
+		// and every hundredth can be reached.
+		const asOf = '2099-01-04';
+		for (let rate = 0; rate <= 1000; rate += 1) {
+			const pqpTenths = Math.max(1, Math.ceil((rate * 120000 * 4) / (100 * 365)));
+			const totals = { ...dated.totals, all: { ...dated.totals.all, pqpTenths } };
+			const report = { ...dated, asOf, totals };
+			const sent = { ...report, pace: yearPace(report, null) };
+			expect(sent.pace?.tiers[1].projection?.rateHundredths).toBe(rate);
+
+			const json = yearReportJson(sent);
+			expect(JSON.stringify(json.pace?.tiers[1].projection?.rate)).toMatch(/^\d+(\.\d{1,2})?$/);
+			expect(yearReportFromJson(wire(json)).pace).toEqual(sent.pace);
+		}
+	});
+
+	it.each([
+		['missing', undefined],
+		['null', null],
+		['text', '1.10'],
+		['negative', -0.01],
+		['not a number', NaN],
+		['infinite', Infinity],
+		['too large to be exact', 1e300],
+		['given with three decimal places', 1.105],
+		['a sum that is not exact', 0.1 + 0.2]
+	])('throws a TypeError that names the rate when it is %s', (_name, rate) => {
+		const json = yearReportJson(booked);
+		const projection = json.pace?.tiers[1].projection as Record<string, unknown>;
+		projection.rate = rate;
+		if (rate === undefined) delete projection.rate;
+		expect(() => yearReportFromJson(json)).toThrow(TypeError);
+		expect(() => yearReportFromJson(json)).toThrow(/pace\.tiers\[1\]\.projection\.rate/);
 	});
 
 	it('reads the day from the JSON’s asOf, never from the clock', () => {

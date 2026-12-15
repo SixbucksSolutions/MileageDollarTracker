@@ -5,7 +5,8 @@
 // Usage: node scripts/db-seed-e2e.js
 //
 // The rows are dated in the seed year of scripts/seed-year.js, which the script puts in place of
-// `{{YEAR}}` in the seed. It fails, naming the year to add to `src/lib/qualification-years.json`,
+// `{{YEAR}}` in the seed: today's year in UTC, or on December 31 the next one, so that a run that
+// crosses midnight keeps a year that the server paces. It fails, naming the year to add to `src/lib/qualification-years.json`,
 // when no year from today on has thresholds.
 //
 // It MUST touch the local database only, and has no argument that chooses another, so it needs no
@@ -44,8 +45,8 @@ try {
 			String(year)
 		)
 	);
-	// The test reads the year from this file, so that it tests the year seeded here even when a run
-	// crosses midnight UTC on December 31. `.cloudflare/` is gitignored.
+	// The checks read the year from this file, by `seededYear` of scripts/page-paths.js, so that they
+	// check the year seeded here even when a run crosses midnight UTC. `.cloudflare/` is gitignored.
 	const yearFile = new URL('../.cloudflare/e2e-seed-year.txt', import.meta.url);
 	mkdirSync(new URL('./', yearFile), { recursive: true });
 	writeFileSync(yearFile, `${year}\n`);

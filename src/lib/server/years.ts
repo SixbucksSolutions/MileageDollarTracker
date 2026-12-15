@@ -183,6 +183,7 @@ function paceTierJson(tier: PaceTier) {
 			needed: tier.unitedFlights.needed
 		},
 		projection: projection && {
+			rate: projection.rateHundredths / 100,
 			percentOfThreshold: projection.percentOfThreshold,
 			yearEnd: pqpFromTenths(projection.yearEndTenths),
 			onPace: projection.onPace,
@@ -225,7 +226,9 @@ function paceJson(pace: YearPace) {
  *   `latestFlight` and each tier is `{ tier, name, state, path, pqp, threshold, unitedFlights,
  *   projection }`. `state` is `met`, `pqpReached`, `noPqp` or `projected`, `unitedFlights` is
  *   `{ count, required, needed }`, and `projection` is null unless `state` is `projected`, when it
- *   is `{ percentOfThreshold, yearEnd, onPace, reachDate, reachMonth, shortfall }`.
+ *   is `{ rate, percentOfThreshold, yearEnd, onPace, reachDate, reachMonth, shortfall }`. `rate` is
+ *   the burndown rate, a JSON number with at most two decimal places, converted from exact
+ *   hundredths. It was added under the same date too.
  */
 export function yearReportJson(report: YearReport) {
 	const { totals } = report;

@@ -10,7 +10,7 @@
 // - The edit pages' ids are the seed's own: `e2e/seed.sql` fixes the flight's and the activity
 //   row's `uuid`.
 // - The seed's year is not fixed, because only a year from today on is paced: `npm run e2e:seed`
-//   chooses it and records it in `SEED_YEAR_FILE`. `/years` shows one year at a time, and the year
+//   chooses it, the next year on December 31, and records it in `SEED_YEAR_FILE`. `/years` shows one year at a time, and the year
 //   it shows first is today's (card #128), so a check that looks for the seed's values on `/years`
 //   MUST open it at the seeded year, `seededAddress('/years')`, and MUST NOT rely on the seed's year
 //   being the one shown first. No check MAY depend on today's date (architect, 2026-12-14).
