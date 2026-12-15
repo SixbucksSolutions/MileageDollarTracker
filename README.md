@@ -827,17 +827,21 @@ fictional, with flight numbers 9990 to 9999 and only the airports `NRT`, `CDG`, 
 `JNB`, and a PQP activity row with a long description and PQP over 10,000. It MUST NOT be built from
 real data. Neither page shows a flight's number, airport or carrier, or an activity's description,
 so the rows exercise a paced year with a PQP total over 10,000. **The seed's year is not fixed:**
-`scripts/seed-year.js` takes the activity year that contains today in UTC if
+`scripts/seed-year.js` takes the activity year that contains the time a day from now in UTC if
 `src/lib/qualification-years.json` has thresholds for it, and otherwise the earliest later year that
-has them, and the seed script and the test both use it. The latest seeded flight is dated December
+has them, or today's year when there is none, which is December 31 of the last year in the file.
+The seed script and the checks all use it. The latest seeded flight is dated December
 31, so the pace's date is December 31 on every day of the year and its figures do not move with the
 date. The seed script writes the year it used to `.cloudflare/e2e-seed-year.txt`, and the test reads
 that file instead of working the year out again, so a run that crosses midnight UTC on December 31
-tests the year it seeded. The test requires that year's section on each page. On `/years` it also
+tests the year it seeded. **The day's lead is for that run** (card #134): the server has its own
+today and drops the pace of a year that has ended, so on December 31 the seed is in the next year,
+which the server paces on both sides of midnight because it has a flight. Nothing sets the server's
+today, so there is nothing to keep out of a build. The test requires that year's section on each page. On `/years` it also
 requires `10,700.6`, a figure only the seed produces, and it opens `/years` at the seed's year,
 `/years?year=<seed year>`, because the page shows today's year first. On `/pace` it requires the date line `As of
-your latest flight, December 31:` (or `As of today, December 31:` on that day, which an unseeded
-year says too) and that the section does not say `No PQP yet this year.`, which an unseeded paced
+your latest flight, December 31:` (or `As of today, December 31:` on that day, when the seed is in
+the year that is ending, which an unseeded year says too) and that the section does not say `No PQP yet this year.`, which an unseeded paced
 year always says and the seeded one never does, so a database the seed did not reach fails. It does not count an overflow
 that `overflow-x: clip` or an inner scroller hides, because only the page's own sideways scroll is
 the guard's test. The date makes the guard fail only when no year from today on has thresholds, which means
