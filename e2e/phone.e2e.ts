@@ -14,7 +14,8 @@
 //   10,000. Each test requires the seed year's section and a figure that only the seed produces and
 //   that does not move with the date, so that a database the seed missed fails instead of passing.
 //   The seed year is the activity year that contains the time a day from now in UTC if it has
-//   thresholds, and otherwise the earliest later one (`scripts/seed-year.js`). The seed script
+//   thresholds, and otherwise the earliest later one, or today's year when there is none, on
+//   December 31 of the last year in the file (`scripts/seed-year.js`). The seed script
 //   writes the year it used to `.cloudflare/e2e-seed-year.txt` and this file reads it, by
 //   `seededYear` of scripts/page-paths.js, rather than work it out again. So a job that crosses
 //   midnight UTC on December 31 does not seed one year and test the next, and the year it seeded,

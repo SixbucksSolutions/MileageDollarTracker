@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { todayUtc } from '../src/lib/server/years.ts';
 import { QUALIFICATION_YEARS } from '../src/lib/qualification-years.ts';
 import { yearReport } from '../src/lib/year-standing.ts';
-import { currentSeedYear, missingYearMessage, SEED_LEAD_MS, seedYear } from './seed-year.js';
+import { currentSeedYear, missingYearMessage, seedYear } from './seed-year.js';
 
 describe('seedYear', () => {
 	it('is the year that contains today when it has thresholds', () => {
@@ -57,6 +57,8 @@ describe('currentSeedYear', () => {
 // The year the seed script picks against the server's own today, `todayUtc`, through the report that
 // `/pace` draws, so that a run which crosses midnight UTC on December 31 keeps its year (card #134).
 describe('a run that crosses midnight UTC on December 31', () => {
+	// A day, written out and not `SEED_LEAD_MS`, so that a shorter lead still has to cross midnight.
+	const DAY_MS = 86_400_000;
 	const seed = readFileSync(new URL('../e2e/seed.sql', import.meta.url), 'utf8');
 	// Every flight the seed gives the year: its month and day, and its PQP.
 	const rows = [...seed.matchAll(/'\{\{YEAR\}\}(-\d\d-\d\d)', '[A-Z]{3}'.*, (\d+), [01]\)/g)];
@@ -94,7 +96,7 @@ describe('a run that crosses midnight UTC on December 31', () => {
 		expect(first?.tiers).not.toHaveLength(0);
 		for (const share of [0.25, 0.5, 0.75, 1]) {
 			// A seed put in on December 30 reads `today` once it is December 31, with the same figures.
-			expect(paceAcross(seededAt, start + share * SEED_LEAD_MS - 1)).toEqual({
+			expect(paceAcross(seededAt, start + share * DAY_MS - 1)).toEqual({
 				...first,
 				basis: /** @type {unknown} */ (expect.stringMatching(/^(latestFlight|today)$/))
 			});

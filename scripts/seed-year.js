@@ -26,13 +26,13 @@ import { readFileSync } from 'node:fs';
 export const SEED_LEAD_MS = 24 * 60 * 60 * 1000;
 
 /**
- * The year to seed, or null when no year from `todayYear` on has thresholds.
- * @param {number} todayYear The year of today's UTC date.
+ * The earliest year from `fromYear` on that has thresholds, or null when there is none.
+ * @param {number} fromYear The first year to look at: today's in UTC, or the one `SEED_LEAD_MS` ahead.
  * @param {readonly number[]} activityYears The activity years that have thresholds.
  * @returns {number | null}
  */
-export function seedYear(todayYear, activityYears) {
-	const later = activityYears.filter((year) => year >= todayYear);
+export function seedYear(fromYear, activityYears) {
+	const later = activityYears.filter((year) => year >= fromYear);
 	return later.length === 0 ? null : Math.min(...later);
 }
 

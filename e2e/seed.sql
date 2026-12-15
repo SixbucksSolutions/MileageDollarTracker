@@ -8,7 +8,8 @@
 --   GRU and JNB, so that no row can pass for a real one.
 -- - `{{YEAR}}` is replaced by scripts/db-seed-e2e.js with the seed year of scripts/seed-year.js: the
 --   activity year that contains the time a day from now in UTC if `src/lib/qualification-years.json`
---   has thresholds for it, and otherwise the earliest later year that has them. Only such a year is
+--   has thresholds for it, and otherwise the earliest later year that has them, or today's year when
+--   there is none, on December 31 of the last year in the file. Only a year with thresholds is
 --   paced, and the day's lead keeps it paced when a run crosses midnight UTC on December 31.
 -- - The latest flight is dated December 31, so that the pace's date, the later of today and the
 --   latest flight, is December 31 on every day of the year, and every figure of the pace is the

@@ -808,7 +808,8 @@ real data. Neither page shows a flight's number, airport or carrier, or an activ
 so the rows exercise a paced year with a PQP total over 10,000. **The seed's year is not fixed:**
 `scripts/seed-year.js` takes the activity year that contains the time a day from now in UTC if
 `src/lib/qualification-years.json` has thresholds for it, and otherwise the earliest later year that
-has them, and the seed script and the checks all use it. The latest seeded flight is dated December
+has them, or today's year when there is none, which is December 31 of the last year in the file.
+The seed script and the checks all use it. The latest seeded flight is dated December
 31, so the pace's date is December 31 on every day of the year and its figures do not move with the
 date. The seed script writes the year it used to `.cloudflare/e2e-seed-year.txt`, and the test reads
 that file instead of working the year out again, so a run that crosses midnight UTC on December 31
