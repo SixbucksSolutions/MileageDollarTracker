@@ -122,8 +122,8 @@
 		page's grid, and each year takes them as a subgrid, whose lines `PACE_ROWS` names from the
 		tiers. Each part goes in its own row by name: the heading, the date line, then each rate, each
 		line and each row of flights in its tier's row, as `--pace-row` gives it. A year without a rate
-		or a line leaves its row empty, and a part never takes a row by its place in the year. There is no script and
-		no fixed height. The markup stays a section for each year, in reading order.
+		or a line leaves its row empty, and a part never takes a row by its place in the year. There is
+		no script and no fixed height. The markup stays a section for each year, in reading order.
 
 		In the grid, margins add rather than collapse, so each part keeps the space above it, and the
 		date line also the space below it, so that the parts are as far apart as on a phone. A margin
