@@ -17,7 +17,8 @@
 	  reloads the page. A storage that throws still switches the page for this visit.
 	- A click or key press while its cross-fade is active MUST change the scheme at once and skip the
 	  cross-fade. Because WebKit hit-tests the html element during the cross-fade, a click inside the
-	  button's box then reaches it only through `routeClicksDuring` in src/lib/scheme.ts.
+	  button's box then reaches it only through `routeClicksDuring` in src/lib/scheme.ts. That file
+	  states the exception, a held press (card #140).
 	- Its colours MUST come from the global stylesheet's `--mdt-*` variables.
 -->
 <script lang="ts">
@@ -51,7 +52,8 @@
 
 	function toggle() {
 		chosen = otherScheme(chosen);
-		// A press during the cross-fade changes the scheme at once, and then ends the cross-fade.
+		// A press during the cross-fade changes the scheme at once, and then ends the cross-fade. A held
+		// press may never get here (card #140, src/lib/scheme.ts).
 		const running = active;
 		active = undefined;
 		const transition = switchScheme(

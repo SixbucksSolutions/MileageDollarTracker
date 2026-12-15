@@ -55,9 +55,15 @@
 //   because a page already drawn in the new scheme would leave nothing to fade from. So the
 //   attribute changes within a frame of the click, before any frame of the fade, never after it.
 // - The callback MUST read the latest choice when it runs, not the one of its own click, so that a
-//   second click during the transition leaves the page in the scheme of the last click.
+//   second click during the transition leaves the page in the scheme of the last click, with the
+//   held press below excepted.
 // - A second click or key press on the toggle while a transition it started is active MUST change
 //   the scheme at once, stored choice first, then skip that transition, with no second fade.
+// - The held press is the known exception to that rule (card #140): in WebKit a pointer pressed on
+//   the toggle during the transition and released after it ends is lost, because WebKit sends its
+//   click to the html element once the listener below has gone. So is one pressed before the update
+//   callback has redrawn the icon and released after it has, because WebKit then sends no click to
+//   the toggle. Every other place that repeats the rule SHOULD point here and not restate this.
 // - While such a transition is active, WebKit hit-tests the html element, so a click on the toggle
 //   never reaches it. A capture-phase listener on the window MUST therefore treat a click whose
 //   point is inside the toggle's box as a click on the toggle, and stop it there, so that a click the
@@ -151,7 +157,7 @@ export type CrossFade = (update: () => void) => SchemeTransition;
  * throw, such as when the browser blocks storage; a storage that throws still switches the page for
  * this visit, and nothing throws. The html element's attribute is set, and `draw` called, at once
  * with no `crossFade`, or else inside its update callback, each time with the choice that `chosen`
- * gives at that moment, so that the last click wins. It gives the transition it started, if any.
+ * gives at that moment, so that the last click it is called for wins. It gives the transition it started, if any.
  */
 export function switchScheme(
 	root: SchemeRoot,

@@ -32,7 +32,8 @@
 //   that clicks it waits for `pageIsSettled`, which is false while a view transition is under way,
 //   before it reads the page, so that nothing is read from the transition's pictures. A listener on
 //   the window, which runs after the toggle's own handler in the same task, notes what the click set
-//   at once.
+//   at once. Their clicks during the cross-fade are pressed and released within it, so no test here
+//   covers the held press, the exception that src/lib/scheme.ts states (card #140).
 import { expect, test, type Page } from '@playwright/test';
 import {
 	FADE_ANIMATION,
