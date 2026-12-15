@@ -393,8 +393,9 @@ describe('tabular figures (card #122)', () => {
 		// position does not name a column there (cards #126 and #129); list-colours.spec.ts requires
 		// the class on exactly those columns' headers and cells, found by header text.
 		'lib/components/ListTable.svelte': ['table :global(:is(th, td).num)'],
-		// The cells with the class num, which the test below names.
-		'routes/flights/import/+page.svelte': [':is(th, td).num']
+		// The import preview's table of bad rows, whose line numbers have the class num. Its other tables
+		// are ListTable's (card #130). The test below names every cell with the class.
+		'routes/flights/import/+page.svelte': ['table.bad :is(th, td).num']
 	};
 
 	/**
@@ -410,7 +411,7 @@ describe('tabular figures (card #122)', () => {
 		'{row.line}',
 		'{formatCount(entry.flight.pqp)}',
 		'{formatCount(entry.savedPqp)}',
-		'{pqpFormat.format(pqpFromTenths(entry.activity.pqpTenths))}'
+		'{formatPqpCell(entry.activity.pqpTenths)}'
 	];
 
 	/** Every stylesheet in src, by path from src: global.css, and each Svelte file's style block. */

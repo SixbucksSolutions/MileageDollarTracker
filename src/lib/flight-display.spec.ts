@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
 	cabinLabel,
-	departureYear,
 	describeFlight,
 	flightToFormValues,
 	formatCount,
@@ -9,7 +8,6 @@ import {
 	formatFlightNumber,
 	formatFlownMiles,
 	formatPrice,
-	groupByYear,
 	splitPrice
 } from './flight-display.ts';
 import { parseFlightForm, type FlightFormValue } from './flight-form.ts';
@@ -59,37 +57,6 @@ describe('splitPrice', () => {
 	});
 });
 
-describe('departureYear and groupByYear', () => {
-	// Fictional dates far in the future.
-	const at = (departureDate: string, id: string) => ({ departureDate, id });
-
-	it('takes the calendar year of the date', () => {
-		expect(departureYear('2199-12-31')).toBe('2199');
-		expect(departureYear('2198-01-01')).toBe('2198');
-	});
-
-	it('groups consecutive flights of one year, keeping their order', () => {
-		const flights = [
-			at('2199-12-31', 'a'),
-			at('2199-01-01', 'b'),
-			at('2198-12-31', 'c'),
-			at('2197-06-01', 'd')
-		];
-		expect(groupByYear(flights)).toEqual([
-			{ year: '2199', flights: [flights[0], flights[1]] },
-			{ year: '2198', flights: [flights[2]] },
-			{ year: '2197', flights: [flights[3]] }
-		]);
-		expect(groupByYear([])).toEqual([]);
-	});
-
-	it('never reorders: a year that comes back starts a second group', () => {
-		const flights = [at('2199-01-01', 'a'), at('2198-01-01', 'b'), at('2199-02-01', 'c')];
-		expect(groupByYear(flights).map((group) => group.year)).toEqual(['2199', '2198', '2199']);
-		expect(groupByYear(flights).flatMap((group) => group.flights)).toEqual(flights);
-	});
-});
-
 describe('formatCount', () => {
 	it('leaves small values alone and groups larger ones', () => {
 		expect(formatCount(0)).toBe('0');
@@ -97,6 +64,13 @@ describe('formatCount', () => {
 		expect(formatCount(1000)).toBe('1,000');
 		expect(formatCount(1234)).toBe('1,234');
 		expect(formatCount(Number.MAX_SAFE_INTEGER)).toBe('9,007,199,254,740,991');
+	});
+
+	it('writes a negative value with the minus sign U+2212, not a hyphen (card #130)', () => {
+		expect(formatCount(-5)).toBe('\u22125');
+		expect(formatCount(-250)).toBe('\u2212250');
+		expect(formatCount(-1234)).toBe('\u22121,234');
+		expect(formatCount(-0)).toBe('0');
 	});
 });
 
@@ -220,5 +194,11 @@ describe('flightToFormValues', () => {
 
 	it('shows a zero price as 0.00, not as empty', () => {
 		expect(flightToFormValues({ ...flight, priceCents: 0 }).priceCents).toBe('0.00');
+	});
+
+	it('never writes the minus sign U+2212, which is a number column’s (card #130)', () => {
+		const values = flightToFormValues({ ...flight, pqp: -1200, flownMiles: -5000 });
+		expect(values.pqp).toBe('-1200');
+		expect(values.flownMiles).toBe('-5000');
 	});
 });

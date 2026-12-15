@@ -4,8 +4,11 @@
 // RFC 2119 keywords; the capitals are load-bearing.
 //
 // - The lists' reads of the API are answered with `ACTIVITY` and `FLIGHTS`, fictional rows in two
-//   years far in the future, or, with `seed`, the seeded rows of `e2e/seed.sql`. A flights read MAY
-//   be given one price in euros, a made-up currency for a seeded flight. Nothing is saved.
+//   years far in the future, with `long`, `LONG_ACTIVITY`, whose description is wider than a 1,280
+//   pixel window, or, with `seed`, the seeded flights of `e2e/seed.sql`. A flights read MAY be given
+//   one price in euros, a made-up currency for a seeded flight. Nothing is saved.
+// - An activity check MUST NOT read the seeded activity: `e2e/cancel.e2e.ts` writes over its long
+//   description and puts it back, and can do so in another worker at the same time (card #130).
 // - It runs under the phone guard's configuration, `playwright.config.ts`, against `npm run dev`, at
 //   402 by 874 pixels or at 1280 by 900, and reads no secret.
 // - A column is found by its header's text, and its cells by where they are drawn: in each row, the
@@ -67,6 +70,17 @@ const ACTIVITY = [
 	activity(4, '2198-02-01', 'Fictional upgrade', 42.5)
 ];
 
+/** A fictional row with a description of 200 characters, the longest a row holds, and a short one. */
+const LONG_ACTIVITY = [
+	activity(
+		5,
+		'2199-07-04',
+		'Fictional seat purchase '.repeat(9).slice(0, 199).trimEnd().padEnd(200, '.'),
+		10000.6
+	),
+	activity(6, '2198-03-15', 'Fictional card spend', 500)
+];
+
 /** One fictional flight as the API sends it. */
 function flight(n: number, departureDate: string, priceCents: number, currency: string) {
 	return {
@@ -111,19 +125,24 @@ type List = keyof typeof FILL;
 
 /**
  * Opens `path` and waits until the page is stable: Inter loaded, the page revealed and its rows
- * drawn. Its read is answered with the fictional rows, or with `seed`, the seeded ones, and with
- * `euros`, the first seeded flight's price is in euros.
+ * drawn. Its read is answered with the fictional rows, for /activity those of `LONG_ACTIVITY` with
+ * `long`, or with `seed`, the seeded flights, and with `euros`, the first one's price is in euros.
  */
 async function open(
 	page: Page,
 	path: List,
-	{ seed = false, euros = false }: { seed?: boolean; euros?: boolean } = {}
+	{
+		seed = false,
+		euros = false,
+		long = false
+	}: { seed?: boolean; euros?: boolean; long?: boolean } = {}
 ): Promise<void> {
+	const rows = path === '/flights' ? FLIGHTS : long ? LONG_ACTIVITY : ACTIVITY;
 	// A route of an earlier open would answer this one's read.
 	await page.unrouteAll({ behavior: 'wait' });
 	if (!seed) {
 		await page.route(path === '/activity' ? '**/api/*/pqp-activity' : '**/api/*/flights', (route) =>
-			route.fulfill({ json: path === '/activity' ? ACTIVITY : FLIGHTS })
+			route.fulfill({ json: rows })
 		);
 	} else if (euros) {
 		await page.route('**/api/*/flights', async (route) => {
@@ -147,8 +166,7 @@ async function open(
 		)
 		.toBe(true);
 	if (!seed) {
-		const count = path === '/activity' ? ACTIVITY.length : FLIGHTS.length;
-		await expect(page.locator('tbody tr')).toHaveCount(count, { timeout: FIRST_VISIT_MS });
+		await expect(page.locator('tbody tr')).toHaveCount(rows.length, { timeout: FIRST_VISIT_MS });
 	} else {
 		await expect(page.locator('tbody tr').first()).toBeVisible({ timeout: FIRST_VISIT_MS });
 	}
@@ -593,7 +611,7 @@ test('every activity column is aligned as its header says, found by header text'
 		);
 	}
 	const text = (name: string) => columns.find((c) => c.name === name)!.cells.map((c) => c.text);
-	expect(text('PQP')).toEqual(['PQP', '12,345.5', '7', '-250', '1,000', '42.5']);
+	expect(text('PQP')).toEqual(['PQP', '12,345.5', '7', '\u2212250', '1,000', '42.5']);
 	expect(text('PQF')).toEqual(['PQF', 'No', 'Yes', 'No', 'Yes', 'No']);
 });
 
@@ -606,8 +624,8 @@ test('the gaps between columns are equal on /activity and /flights, on a phone',
 		await expectIconsUnderHeader(page, `${path} at 402 pixels`);
 		await expectIconSpacing(page, `${path} at 402 pixels`);
 	}
-	await open(page, '/activity', { seed: true });
-	await expectEqualGaps(page, '/activity seeded at 402 pixels', FILL['/activity']);
+	await open(page, '/activity', { long: true });
+	await expectEqualGaps(page, '/activity with a long row at 402 pixels', FILL['/activity']);
 });
 
 test('at 1280 pixels the gaps are equal, and the spare width goes to one column', async ({
@@ -626,12 +644,12 @@ test('at 1280 pixels the gaps are equal, and the spare width goes to one column'
 		const fill = (await measure(page)).find((c) => c.name === FILL[path])!;
 		expect(spareOf(fill), `${path}: No spare width`).toBeGreaterThan(GAP_PX);
 	}
-	// The seed's long description is wider than the window: the table scrolls in its own box.
-	await open(page, '/activity', { seed: true });
-	await expectEqualGaps(page, '/activity seeded at 1280 pixels', FILL['/activity']);
+	// The long description is wider than the window: the table scrolls in its own box.
+	await open(page, '/activity', { long: true });
+	await expectEqualGaps(page, '/activity with a long row at 1280 pixels', FILL['/activity']);
 	const size = await widths(page);
 	expect(size.page, 'The page scrolls sideways').toBeLessThanOrEqual(size.window);
-	expect(size.table, 'The seeded table does not scroll in its box').toBeGreaterThan(size.box);
+	expect(size.table, 'The long table does not scroll in its box').toBeGreaterThan(size.box);
 });
 
 test('at 1280 pixels the seeded flights with a price in euros fit, with Actions visible', async ({

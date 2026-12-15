@@ -8,6 +8,7 @@
 // shift it by the time zone. A saved flight's cabin, fare class and price can be unknown, from
 // migration 0005 on, and each MUST then be shown blank, in the list and on the edit form.
 
+import { withMinusSign } from '#lib/components/list-table.ts';
 import { CURRENCY } from '#lib/deployment.ts';
 import { CABINS, formatCents, type Cabin } from '#lib/flight-format.ts';
 import type { FlightFormValues } from '#lib/flight-form.ts';
@@ -60,9 +61,12 @@ function groupDigits(digits: string): string {
 	return digits.replace(/\B(?=(\d{3})+$)/g, ',');
 }
 
-/** A whole number with thousands commas, such as `1,234`. */
+/**
+ * A whole number with thousands commas, such as `1,234`, and the minus sign U+2212 for a negative one,
+ * such as `−250` (card #130). It is for showing only, and MUST NOT fill a form field or the API.
+ */
 export function formatCount(count: number): string {
-	return groupDigits(String(count));
+	return withMinusSign(groupDigits(String(count)));
 }
 
 /**
@@ -88,29 +92,6 @@ export function splitPrice(text: string): { before: string; figures: string; aft
 	const match = /^(\D*)(\d[\d,]*(?:\.\d+)?)(\D*)$/.exec(text);
 	if (match === null) return { before: '', figures: text, after: '' };
 	return { before: match[1], figures: match[2], after: match[3] };
-}
-
-/** The calendar year of a departure date stored as `YYYY-MM-DD`, such as `2199`. */
-export function departureYear(departureDate: string): string {
-	return departureDate.slice(0, 4);
-}
-
-/**
- * The flights in runs of consecutive flights that depart in the same calendar year, in the order
- * given, which the list keeps. A year that came back after another year's flights would start a
- * second run, so the order never changes.
- */
-export function groupByYear<T extends { departureDate: string }>(
-	flights: readonly T[]
-): { year: string; flights: T[] }[] {
-	const groups: { year: string; flights: T[] }[] = [];
-	for (const flight of flights) {
-		const year = departureYear(flight.departureDate);
-		const last = groups.at(-1);
-		if (last?.year === year) last.flights.push(flight);
-		else groups.push({ year, flights: [flight] });
-	}
-	return groups;
 }
 
 /** Flown miles with thousands commas, or a dash when they are not known. */

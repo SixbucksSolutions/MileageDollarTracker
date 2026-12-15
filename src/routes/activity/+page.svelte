@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { tick } from 'svelte';
 	import { resolve } from '$app/paths';
-	import { describeActivity, formatActivityPqf, formatPqp } from '#lib/activity-display.ts';
+	import { describeActivity, formatActivityPqf, formatPqpCell } from '#lib/activity-display.ts';
 	import { APP_NAME } from '#lib/app-name.ts';
 	import DeleteActivityDialog from '#lib/components/DeleteActivityDialog.svelte';
 	import ListTable from '#lib/components/ListTable.svelte';
@@ -83,7 +83,7 @@
 							{/if}
 							<th scope="row" class="mid">{row.activityDate}</th>
 							<td>{row.description}</td>
-							<td class="num">{formatPqp(row.pqpTenths)}</td>
+							<td class="num">{formatPqpCell(row.pqpTenths)}</td>
 							<td class="mid">{formatActivityPqf(row.pqf)}</td>
 							<td>
 								<a

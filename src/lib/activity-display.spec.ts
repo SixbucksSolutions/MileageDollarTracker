@@ -4,6 +4,7 @@ import {
 	describeActivity,
 	formatActivityPqf,
 	formatPqp,
+	formatPqpCell,
 	pqpToInputText
 } from './activity-display.ts';
 import { parseActivityForm } from './activity-form.ts';
@@ -38,6 +39,25 @@ describe('formatPqp', () => {
 	it('refuses a value that is not a safe integer', () => {
 		expect(() => formatPqp(1.5)).toThrow(RangeError);
 		expect(() => formatPqp(Number.NaN)).toThrow(RangeError);
+	});
+});
+
+describe('formatPqpCell', () => {
+	it.each([
+		[2500, '250'],
+		[12505, '1,250.5'],
+		[-1, '\u22120.1'],
+		[-125, '\u221212.5'],
+		[-2500, '\u2212250'],
+		[-12500000, '\u22121,250,000'],
+		[-MAX_PQP_TENTHS, '\u22121,000,000']
+	])('shows %d tenths in a number column as %s, with the minus sign U+2212', (tenths, text) => {
+		expect(formatPqpCell(tenths)).toBe(text);
+	});
+
+	it('leaves formatPqp and the form’s text with their hyphen', () => {
+		expect(formatPqp(-12505)).toBe('-1,250.5');
+		expect(pqpToInputText(-12505)).toBe('-1250.5');
 	});
 });
 

@@ -1,8 +1,8 @@
 <script lang="ts">
-	// The table of the flight and activity lists (card #129), so that the two read as one design. The
-	// page writes the caption, the header row and the bodies, and this component draws them by the
-	// rules below. A rule here reaches the page's cells through `:global`, always under this
-	// component's own table, so that it styles no other table.
+	// The table of the flight and activity lists (card #129) and of the import preview (card #130), so
+	// that they read as one design. The page writes the caption, the header row and the bodies, and this
+	// component draws them by the rules below. A rule here reaches the page's cells through `:global`,
+	// always under this component's own table, so that it styles no other table.
 	//
 	// RFC 2119 keywords; the capitals are load-bearing.
 	//
@@ -14,21 +14,34 @@
 	// - Every cell MUST take the same padding at each side, so that the gap between one column's
 	//   content and the next is the same for every pair. Every column MUST be as wide as its widest
 	//   content, except the one whose header has the class `fill`, which takes the rest of the
-	//   table's width. A list MUST mark exactly one such column.
+	//   table's width. A list MUST mark exactly one such column. A table with `fit` is only as wide as
+	//   its columns, and MUST mark none: the import preview's tables, some of which have no
+	//   left-aligned column that could take the rest (card #130).
+	// - A route's cell is a `td` with the classes `mid` and `route`, and holds three spans with no space
+	//   between them: `from`, the origin, then ` to `, then `dest`, the destination.
 	// - A year's cell is a `th` with the classes `mid` and `year`, `scope="rowgroup"` and a rowspan
 	//   of its rows, in the first row of the year's own `tbody`.
 	import type { Snippet } from 'svelte';
 
-	let { style, children }: { style?: string; children: Snippet } = $props();
+	let {
+		style,
+		fit = false,
+		children
+	}: { style?: string; fit?: boolean; children: Snippet } = $props();
 </script>
 
-<table {style}>{@render children()}</table>
+<table {style} class={fit ? 'fit' : undefined}>{@render children()}</table>
 
 <style>
 	/* The table fills the content width. */
 	table {
 		width: 100%;
 		font-size: var(--mdt-text-sm);
+	}
+
+	/* A table as wide as its columns, so that no column has spare width (card #130). */
+	table.fit {
+		width: auto;
 	}
 
 	/* The caption is small, in capitals. */
@@ -73,6 +86,25 @@
 	table :global(:is(th, td).num) {
 		text-align: end;
 		font-variant-numeric: tabular-nums;
+	}
+
+	/* A route is centred on its " to ": the origin ends, and the destination starts, at the same place
+	   in every row, because each sits in a box as wide as "WWW", three of Inter's widest capital, W
+	   (about 1.0em). WebKit draws "WWW" 3.005em wide at the cell's size, and Chromium at 150% zoom up
+	   to 3.09em, so the box is 3.1em. The boxes are inline, so that the cell reads and copies as
+	   "AAA to BBB" (card #126). */
+	table :global(.route .from),
+	table :global(.route .dest) {
+		display: inline-block;
+		width: 3.1em;
+	}
+
+	table :global(.route .from) {
+		text-align: end;
+	}
+
+	table :global(.route .dest) {
+		text-align: start;
 	}
 
 	/* The one column that takes the rest of the width. A table's columns are never narrower than their

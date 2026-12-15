@@ -9,6 +9,7 @@
 // - This file MUST stay usable from both the client and the server, so it MUST NOT import anything
 //   from `src/lib/server/`, and it MUST NOT import `airports.ts`.
 import type { ActivityFormValues } from './activity-form.ts';
+import { withMinusSign } from './components/list-table.ts';
 
 /** A saved PQP activity row's fields as the pages receive them. */
 export interface SavedActivityFields {
@@ -33,8 +34,8 @@ function partsOf(tenths: number): { negative: boolean; whole: string; tenth: num
 }
 
 /**
- * PQP for the list, with thousands commas, one decimal place only when it has one, and a minus
- * sign for a negative value: `250`, `1,250.5` and `-12.5`.
+ * PQP in a sentence or a dialog, with thousands commas, one decimal place only when it has one, and a
+ * hyphen before a negative value: `250`, `1,250.5` and `-12.5`. The edit form's text comes from it.
  */
 export function formatPqp(tenths: number): string {
 	const { negative, whole, tenth } = partsOf(tenths);
@@ -42,7 +43,15 @@ export function formatPqp(tenths: number): string {
 	return `${negative ? '-' : ''}${groupDigits(whole)}${fraction}`;
 }
 
-/** PQP as the edit form shows it: the same as the list, without thousands commas. */
+/**
+ * PQP in a number column, the activity list's and the import preview's: as `formatPqp` writes it, with
+ * the minus sign U+2212 for a negative value, such as `−12.5` (card #130).
+ */
+export function formatPqpCell(tenths: number): string {
+	return withMinusSign(formatPqp(tenths));
+}
+
+/** PQP as the edit form shows it: as `formatPqp` writes it, without thousands commas. */
 export function pqpToInputText(tenths: number): string {
 	return formatPqp(tenths).replaceAll(',', '');
 }

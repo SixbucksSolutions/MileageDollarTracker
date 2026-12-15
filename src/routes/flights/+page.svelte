@@ -271,26 +271,7 @@
 	}
 
 	/* The table's cells, their alignment by the classes mid, end and num, the year's cell and the
-	   spacing between columns are ListTable's (card #129). */
-
-	/* A route is centred on its " to ": the origin ends, and the destination starts, at the same place
-	   in every row, because each sits in a box as wide as "WWW", three of Inter's widest capital, W
-	   (about 1.0em). WebKit draws "WWW" 3.005em wide at the cell's size, and Chromium at 150% zoom up
-	   to 3.09em, so the box is 3.1em. The boxes are inline, so that the cell reads and copies as
-	   "AAA to BBB". */
-	.route .from,
-	.route .dest {
-		display: inline-block;
-		width: 3.1em;
-	}
-
-	.route .from {
-		text-align: end;
-	}
-
-	.route .dest {
-		text-align: start;
-	}
+	   spacing between columns are ListTable's (card #129), and so are a route's boxes (card #130). */
 
 	/* A price lines up on its sign and on its decimal point. Its marks sit in boxes as wide as the
 	   widest mark formatPrice writes there, measured in WebKit at the cell's size: before the figures

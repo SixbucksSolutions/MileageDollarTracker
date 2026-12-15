@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { groupByYear } from './list-table.ts';
+import { groupByYear, withMinusSign } from './list-table.ts';
 
 // Every value is fictional: made-up rows on dates far in the future.
 const row = (id: string, date: string) => ({ id, date });
@@ -40,5 +40,14 @@ describe('groupByYear', () => {
 	it('reads the year from the date text, never through a Date', () => {
 		// 2199-01-01 is 2198-12-31 in any time zone west of UTC, through a Date.
 		expect(groupByYear([row('a', '2199-01-01')], dateOf)[0].year).toBe('2199');
+	});
+});
+
+describe('withMinusSign', () => {
+	it('puts the minus sign U+2212 in place of a leading hyphen, and changes nothing else', () => {
+		expect(withMinusSign('-1,250.5')).toBe('\u22121,250.5');
+		expect(withMinusSign('1,250.5')).toBe('1,250.5');
+		expect(withMinusSign('\u2212250')).toBe('\u2212250');
+		expect(withMinusSign('2199-01-02')).toBe('2199-01-02');
 	});
 });

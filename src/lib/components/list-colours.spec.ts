@@ -462,4 +462,138 @@ describe('the lists’ numbers', () => {
 			.map((m) => m[1].trim());
 		expect(padded).toEqual(['table :global(:is(th, td))']);
 	});
+
+	/*
+		Card #130. RFC 2119 keywords; the capitals are load-bearing. The import preview's columns MUST be
+		aligned as the same kind of column is on the two lists: Line and each PQP are numbers, Flight is a
+		label at the right, Date, Route, each PQF and Carrier in file are centred, and prose is
+		left-aligned. The preview is drawn only in a browser, from a file, so this reads the header cells
+		in the source; e2e/import-tables.e2e.ts measures every header and cell as WebKit draws it.
+	*/
+	const PREVIEW_COLUMNS: Record<string, 'mid' | 'end' | 'num' | 'start'> = {
+		Line: 'num',
+		Date: 'mid',
+		Flight: 'end',
+		Route: 'mid',
+		PQP: 'num',
+		'Saved PQP': 'num',
+		'Posted PQP': 'num',
+		PQF: 'mid',
+		'Saved PQF': 'mid',
+		'Posted PQF': 'mid',
+		'Carrier in file': 'mid',
+		'Saved flight': 'start',
+		Matches: 'start',
+		Description: 'start',
+		'Read as': 'start',
+		Reason: 'start'
+	};
+	const IMPORT = '../../routes/flights/import/+page.svelte';
+
+	it('aligns the import preview’s headers as the lists align the same kind of column', () => {
+		const page = readFileSync(new URL(IMPORT, import.meta.url), 'utf8');
+		const heads = [...page.matchAll(/<thead>([\s\S]*?)<\/thead>/g)].map((m) =>
+			headerCells(m[0].replace(/\{[#/][^}]*\}/g, ''))
+		);
+		// The corrected flights, the bad rows, the flights and the activity, the last two drawn twice.
+		expect(heads.map((cells) => cells.length)).toEqual([10, 2, 8, 7]);
+		const cells = heads.flat();
+		expect(new Set(cells.map((cell) => cell.text))).toEqual(new Set(Object.keys(PREVIEW_COLUMNS)));
+		for (const { text, classes } of cells) {
+			const wanted = PREVIEW_COLUMNS[text];
+			expect(alignment(classes), `the ${text} header`).toEqual(wanted === 'start' ? [] : [wanted]);
+			// Each table is as wide as its columns, so no column takes spare width.
+			expect(classes.split(/\s+/), `the ${text} header`).not.toContain('fill');
+		}
+	});
+
+	it('draws the preview’s tables with ListTable, as wide as their columns, all but the bad rows', () => {
+		const page = readFileSync(new URL(IMPORT, import.meta.url), 'utf8');
+		expect(page.match(/<ListTable\b[^>]*>/g)).toEqual(Array(3).fill('<ListTable fit>'));
+		expect(page.match(/<table\b[^>]*>/g)).toEqual(['<table class="bad">']);
+		const style = styleOf(IMPORT);
+		expect(style).not.toContain('nth-child');
+		expect(style).not.toMatch(/text-align\s*:\s*center/);
+		expect(rule(styleOf('./ListTable.svelte'), 'table.fit')).toEqual({ width: 'auto' });
+	});
+
+	/** Every selector of `style`'s rules, in order. */
+	const selectors = (style: string) =>
+		[...style.matchAll(/([^{}]+)\{[^{}]*\}/g)].map((m) => m[1].trim().replace(/\s+/g, ' '));
+
+	it('draws the bad rows’ table by ListTable’s own values, with nothing more on either side', () => {
+		// Its bar and its cross are scoped rules, which reach only a table the page draws, so the page
+		// repeats the rules its two columns need, and they MUST NOT drift from ListTable's. Whole sets of
+		// declarations are compared, so that one added to either side fails.
+		const bad = styleOf(IMPORT);
+		const list = styleOf('./ListTable.svelte');
+		const pairs: [ours: string, theirs: string, extra?: Record<string, string>][] = [
+			['table.bad caption', 'table :global(caption)'],
+			['table.bad :is(th, td)', 'table :global(:is(th, td))'],
+			[
+				'table.bad thead th',
+				'table :global(thead th)',
+				// The header of rows that are refused is in the danger colour.
+				{ background: 'var(--mdt-danger)', color: 'var(--mdt-on-danger)' }
+			],
+			['table.bad tbody th', 'table :global(tbody th)'],
+			['table.bad :is(th, td).num', 'table :global(:is(th, td).num)']
+		];
+		for (const [ours, theirs, extra] of pairs) {
+			const wanted = rule(list, theirs);
+			expect(Object.keys(wanted).length, theirs).toBeGreaterThan(0);
+			expect(rule(bad, ours), ours).toEqual({ ...wanted, ...extra });
+		}
+		// The table itself is as wide as its columns, as a ListTable with `fit` is.
+		expect(rule(bad, 'table.bad')).toEqual({ ...rule(list, 'table'), ...rule(list, 'table.fit') });
+		// A rule added to ListTable is either repeated above or named here as one that reaches no cell
+		// of the bad rows: they have no centred, plain right-aligned, route, filling or year cell, and
+		// one body.
+		expect(selectors(list).toSorted()).toEqual(
+			[
+				'table',
+				'table.fit',
+				...pairs.map(([, theirs]) => theirs),
+				'table :global(:is(th, td).mid)',
+				'table :global(:is(th, td).end)',
+				'table :global(.route .from), table :global(.route .dest)',
+				'table :global(.route .from)',
+				'table :global(.route .dest)',
+				'table :global(th.fill)',
+				'table :global(th.year)',
+				'table :global(tbody + tbody)'
+			].toSorted()
+		);
+		// The page's rules for this table are those, the sentence's wrap, the bar and the cross.
+		expect(
+			selectors(bad)
+				.filter((selector) => selector.includes('.bad'))
+				.toSorted()
+		).toEqual(
+			[
+				'table.bad',
+				...pairs.map(([ours]) => ours),
+				'td.prose, table.bad td.prose',
+				'table.bad th.mark',
+				'table.bad th.mark::before'
+			].toSorted()
+		);
+	});
+
+	it('centres a route on its “to” in ListTable, in boxes as wide as “WWW”, for both pages', () => {
+		// 3.1em holds "WWW" in WebKit and in Chromium at 150% zoom (the measurements are beside the
+		// rule). The preview's test airports are narrower, so only this and the flight list's e2e see
+		// a narrower box.
+		const list = styleOf('./ListTable.svelte');
+		expect(rule(list, 'table :global(.route .from), table :global(.route .dest)')).toEqual({
+			display: 'inline-block',
+			width: '3.1em'
+		});
+		expect(rule(list, 'table :global(.route .from)')).toEqual({ 'text-align': 'end' });
+		expect(rule(list, 'table :global(.route .dest)')).toEqual({ 'text-align': 'start' });
+		// Neither page has a rule of its own for a route.
+		for (const file of ['../../routes/flights/+page.svelte', IMPORT]) {
+			expect(styleOf(file), file).not.toMatch(/\.(?:route|from|dest)\b/);
+		}
+	});
 });
