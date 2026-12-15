@@ -60,8 +60,9 @@ jobs:
   ci:
     name: CI
     runs-on: ubuntu-latest
-    # Installing WebKit for the phone guard alone has taken 7 minutes, and deploy.yml calls this
-    # workflow, so a limit that a slow download can reach would cancel a deploy as well.
+    # The whole job usually takes 5 to 9 minutes. deploy.yml calls this workflow, so a job that
+    # reaches this limit cancels a deploy as well. The WebKit install, which a slow mirror used to
+    # stretch to this limit, has its own limit below.
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
@@ -79,14 +80,21 @@ jobs:
       # WebKit is installed before the tests, because the contrast check's spec
       # (scripts/check-contrast.spec.js) runs its fixtures in it, as well as for the phone guard and
       # the contrast check below. The browser download is cached on the lock file, which names the
-      # Playwright version; "playwright install" still runs, to put back the system libraries.
+      # Playwright version. The system libraries are not cached, so the install step downloads them
+      # from an Ubuntu mirror on every run.
       - name: Cache Playwright's WebKit
         uses: actions/cache@v6
         with:
           path: ~/.cache/ms-playwright
           key: playwright-webkit-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+      # In about one run in seven the connection to the runner's Ubuntu mirror is slow, at worst slow
+      # enough to take the whole job's time, so scripts/install-webkit.sh downloads the libraries in short
+      # attempts, each over a new connection and every second one from another mirror (card #133).
+      # It usually takes about half a minute. It gives up by itself, with an error that says why,
+      # within 6 minutes, so this limit is for anything else that hangs, and MUST stay above that.
       - name: Install WebKit
-        run: npx playwright install --with-deps webkit
+        timeout-minutes: 7
+        run: scripts/install-webkit.sh
       - run: npm test
       # One process runs every spec file, with no isolation between them, so a spec that replaces
       # the platform object or loads a route before test-support/platform.ts fails here.
