@@ -11,18 +11,17 @@ RFC 2119 keywords; the capitals are load-bearing.
 
 ## Where things stand
 
-- **v1.02 Visual design (#111) is in Ready For Review and waits for Terry's approval.** All its
-  stories, #112 to #132, are merged, deployed and in Ready For Review. Only Terry moves them to
-  Completed.
-- **His demo (#121) passed on the design as first deployed, before the eleven changes he asked for
-  during it (#122 to #132).** He was asked to look over the changed pages before he approves, and to
-  try one Create Export on his iPhone, because only a real iPhone can prove that the download starts
-  after the status read that comes before it. Neither had been reported when this was written.
+- **v1.02 Visual design (#111) is approved.** Terry moved it and its stories, #112 to #132, to
+  Completed on 2026-12-15 ("all RFR tickets are now approved and in completed"). Every story is
+  merged and deployed.
+- **His approval did not say whether he tried Create Export on his iPhone.** Only a real iPhone can
+  prove that the download starts after the status read that comes before it, so a report from him
+  that it fails SHOULD be looked for there first.
 - **The last two stories landed on 2026-12-15:** #129, the activity list, as PR #101, `1a11381`,
   deploy run 49588210307; and #130, the import preview and the minus sign, as PR #102, `d93a5d6`,
   deploy run 49605635788.
 - **`scripts/milestones.json` lists no milestone.** The architect MUST add `v1.03` when its epic card
-  enters In Progress and tell the keeper, which may have stopped the reporter on an empty list.
+  enters In Progress and tell the keeper, which stopped the reporter on 2026-12-15.
 - **Nothing is in progress.** Work MUST NOT start on v1.03, or on any other card, until Terry says go.
 - **The v1.02 dev lead, "MDT v1.02 dev lead (EC2)", is finished.** Its final epic
   report, with all 31 leftovers in one list, is a comment on #111. It was
@@ -82,8 +81,7 @@ agent:
 
 ## Prompt for the next architect session
 
-Terry MAY paste this into a fresh or cleared architect session on the host, once he has approved
-v1.02:
+Terry MAY paste this into a fresh or cleared architect session on the host:
 
 > You are "MDT Architect (EC2)" on the Mileage Dollar Tracker agentspace host, in
 > `~/MileageDollarTracker`. Pull main, then read AGENTS.md, README.md and docs/handoff-v1.03.md in
