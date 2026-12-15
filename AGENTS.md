@@ -131,8 +131,9 @@ either.
   turn. All stories in a turn can run independent and all stories must start in the earliest possible
   turn").
 - **Turns MUST NOT overlap**: a turn starts only when every story of the turn before it is in Ready
-  For Review (architect's reading of the same words). v1.03's T01 and T02 overlapped before Terry
-  said this, and he let them run on.
+  For Review, so the longest story in a turn holds up every later turn (Terry, 2026-12-15: "longest
+  story in a turn is long pole for every story in subsequent turns"). v1.03's T01 and T02 overlapped
+  before Terry said this, and he let them run on.
 - **A story MUST be placed in the first turn in which all of its entry requirements are met**, that
   is, the turn after the last story it depends on. Its card MUST list those entry requirements, and
   each one SHOULD also be a `blocks` relationship on the board.
