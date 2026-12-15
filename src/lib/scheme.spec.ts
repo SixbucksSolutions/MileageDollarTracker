@@ -248,8 +248,8 @@ describe('routeClicksDuring (card #127)', () => {
 		};
 		const { fake, end } = transition();
 		const activate = vi.fn();
-		routeClicksDuring(fake, events, () => box, activate);
-		return { listeners, click, end, activate };
+		const remove = routeClicksDuring(fake, events, () => box, activate);
+		return { listeners, events, click, end, activate, remove };
 	}
 
 	it('acts once on a click inside the box, and stops it so that the button does not act again', () => {
@@ -263,7 +263,7 @@ describe('routeClicksDuring (card #127)', () => {
 		expect(activate).toHaveBeenCalledTimes(1);
 	});
 
-	it('acts on no click outside the box, such as a keyboard click at 0, 0', () => {
+	it('acts on no click outside the box, such as a scripted click() at 0, 0', () => {
 		const { listeners, click, activate } = setUp();
 		for (const [x, y] of [
 			[0, 0],
@@ -278,7 +278,7 @@ describe('routeClicksDuring (card #127)', () => {
 		expect(listeners.size).toBe(1);
 	});
 
-	it('is removed when the transition ends or is skipped', async () => {
+	it('is removed when the transition ends', async () => {
 		const { listeners, click, end, activate } = setUp();
 		end();
 		await Promise.resolve();
@@ -286,6 +286,19 @@ describe('routeClicksDuring (card #127)', () => {
 		expect(listeners.size).toBe(0);
 		click(322, 32);
 		expect(activate).not.toHaveBeenCalled();
+	});
+
+	it('is removed at once by the function it gives, before a skipped transition has ended (#135)', async () => {
+		const { listeners, events, click, end, activate, remove } = setUp();
+		remove();
+		expect(listeners.size).toBe(0);
+		click(322, 32);
+		expect(activate).not.toHaveBeenCalled();
+		// The end that comes later removes nothing again.
+		end();
+		await Promise.resolve();
+		await Promise.resolve();
+		expect(events.removeEventListener).toHaveBeenCalledTimes(1);
 	});
 });
 
