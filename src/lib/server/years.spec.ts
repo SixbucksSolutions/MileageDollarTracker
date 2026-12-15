@@ -283,6 +283,10 @@ describe('yearReportJson', () => {
 					name: 'Silver',
 					state: 'met',
 					path: 'pqp',
+					// The rows before September 1 add up to 812.5, and that day’s flight of 700 meets it. It
+					// is booked, so the date is after today.
+					metDate: '2099-09-01',
+					marginPercent: 51,
 					pqp: 1517.5,
 					threshold: 1000,
 					unitedFlights: { count: 3, required: 2, needed: 0 },
@@ -293,6 +297,8 @@ describe('yearReportJson', () => {
 					name: 'Gold',
 					state: 'projected',
 					path: null,
+					metDate: null,
+					marginPercent: 13,
 					pqp: 1517.5,
 					threshold: 2000,
 					unitedFlights: { count: 3, required: 3, needed: 0 },

@@ -88,7 +88,7 @@ describe('the shell check', () => {
 	});
 
 	it('lists only values that the seed has, except the totals that its rows add up to', () => {
-		const computed = new Set(['10,700.6', '10700.6', '10,700 PQP']);
+		const computed = new Set(['10,700.6', '10700.6', 'Safety margin: 78%']);
 		for (const value of SEED_ONLY) {
 			if (!computed.has(value)) expect(seed, value).toContain(value);
 		}

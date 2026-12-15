@@ -64,6 +64,7 @@ const TEXT_PAIRS: [string, string][] = [
 	['--mdt-on-tab', '--mdt-tab'],
 	['--mdt-on-signal', '--mdt-signal'],
 	['--mdt-on-ok', '--mdt-ok'],
+	['--mdt-on-impossible', '--mdt-impossible'],
 	['--mdt-on-danger', '--mdt-danger'],
 	['--mdt-on-danger', '--mdt-danger-hover'],
 	['--mdt-on-primary', '--mdt-primary'],
@@ -173,6 +174,16 @@ describe('the palette', () => {
 			}
 		});
 	}
+
+	it('draws Impossible in the light gray on dark gray Terry saw, in both schemes (#141)', () => {
+		for (const palette of [dark, light]) {
+			expect(palette).toMatchObject({
+				'--mdt-impossible': '#363d48',
+				'--mdt-on-impossible': '#d3d8e0'
+			});
+		}
+		expect(contrast(dark['--mdt-on-impossible'], dark['--mdt-impossible'])).toBeCloseTo(7.65, 2);
+	});
 
 	it('never draws signal yellow as text', () => {
 		expect(withoutComments).not.toMatch(/(?:^|[;{\s])color:\s*var\(--mdt-signal\)/);

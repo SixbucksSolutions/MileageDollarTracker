@@ -11,6 +11,17 @@
 // - The API gives a tier's burndown rate as a JSON number with at most two decimal places, and it is
 //   converted back here to the exact hundredths of `src/lib/pace.ts`. Code that compares a rate MUST
 //   compare the hundredths, because a product such as 0.29 * 100 is not exact.
+// - A pace tier's `metDate` MUST be a real date for a met tier and null for any other (card #141).
+// - A pace tier's `marginPercent` MUST be, by its state, as `src/lib/pace.ts` gives it (card #141):
+//   - For a projected tier, a whole number equal to its rate in hundredths less 100.
+//   - For a tier with no PQP, null.
+//   - For a met tier or one with its PQP reached, a whole number of 0 or more. It MAY be null only
+//     when the tier's PQP-only `threshold` is zero, or when the combined path met the tier. That
+//     path's PQP threshold, which can be zero too, is not in the pace but in the year's `tiers`, so
+//     null is accepted there without a check that it is zero.
+// - Any other date or margin throws, so that no page draws a badge with its date missing, or with a
+//   margin missing that the pace's own threshold says it has. The margin is checked against the rate
+//   and given back as it came; it is never worked out here.
 // - `yearReportFromJson` and `parseYearReports` MUST check the shape and throw a `TypeError` for
 //   anything that is not the API's JSON, so that the read fails with SvelteKit's error page and
 //   not with a page of undefined values. They MUST NOT work out a share, a projection or a date:
@@ -19,6 +30,7 @@
 //   time zone difference does not change what a page says.
 // - This file MUST stay usable from both the client and the server, so it MUST NOT import anything
 //   from `src/lib/server/`, and it MUST NOT import `airports.ts`.
+import { isRealDate } from './calendar-date.ts';
 import type { PaceBasis, PaceProjection, PaceState, PaceTier, YearPace } from './pace.ts';
 import { TIERS, type TierId } from './qualification-years.ts';
 import type {
@@ -192,24 +204,75 @@ function paceProjection(value: unknown, where: string): PaceProjection {
 	};
 }
 
+/** The date a tier is met from: a real date for a met tier, and null for any other state. */
+function metDate(value: unknown, state: PaceState, where: string): string | null {
+	if (state !== 'met') {
+		if (value !== null) fail(where, 'null for a tier that is not met');
+		return null;
+	}
+	if (typeof value !== 'string' || !isRealDate(value)) fail(where, 'date of a met tier');
+	return value;
+}
+
+/**
+ * A tier's margin, a whole number of percents, or null where the note at the top of this file
+ * accepts it. `tier` is the rest of the tier, already read, which the margin has to agree with.
+ */
+function marginPercent(
+	value: unknown,
+	tier: Pick<PaceTier, 'state' | 'path' | 'thresholdTenths' | 'projection'>,
+	where: string
+): number | null {
+	if (tier.state === 'noPqp') {
+		if (value !== null) fail(where, 'null for a tier with no PQP');
+		return null;
+	}
+	if (tier.state === 'projected') {
+		const margin = whole(value, where);
+		if (tier.projection === null || margin !== tier.projection.rateHundredths - 100) {
+			fail(where, 'margin equal to the rate in hundredths less 100');
+		}
+		return margin;
+	}
+	if (value === null) {
+		// The combined path's own PQP threshold is not in the pace, so its zero is not checked.
+		const combined = tier.state === 'met' && tier.path === 'combined';
+		if (!combined && tier.thresholdTenths !== 0) fail(where, 'margin over a threshold above zero');
+		return null;
+	}
+	const margin = whole(value, where);
+	if (margin < 0) fail(where, 'margin of 0 or more for a threshold that is reached');
+	return margin;
+}
+
 function paceTier(value: unknown, where: string): PaceTier {
 	const tier = record(value, where);
 	const united = record(tier.unitedFlights, `${where}.unitedFlights`);
+	const state = oneOf(tier.state, STATES, `${where}.state`);
+	const path = nullable(tier.path, (each) => oneOf(each, PATHS, `${where}.path`));
+	const thresholdTenths = tenths(tier.threshold, `${where}.threshold`);
+	const projection = nullable(tier.projection, (each) =>
+		paceProjection(each, `${where}.projection`)
+	);
 	return {
 		tier: oneOf(tier.tier, TIER_IDS, `${where}.tier`),
 		name: text(tier.name, `${where}.name`),
-		state: oneOf(tier.state, STATES, `${where}.state`),
-		path: nullable(tier.path, (path) => oneOf(path, PATHS, `${where}.path`)),
+		state,
+		path,
+		metDate: metDate(tier.metDate, state, `${where}.metDate`),
+		marginPercent: marginPercent(
+			tier.marginPercent,
+			{ state, path, thresholdTenths, projection },
+			`${where}.marginPercent`
+		),
 		pqpTenths: tenths(tier.pqp, `${where}.pqp`),
-		thresholdTenths: tenths(tier.threshold, `${where}.threshold`),
+		thresholdTenths,
 		unitedFlights: {
 			count: whole(united.count, `${where}.unitedFlights.count`),
 			required: whole(united.required, `${where}.unitedFlights.required`),
 			needed: whole(united.needed, `${where}.unitedFlights.needed`)
 		},
-		projection: nullable(tier.projection, (projection) =>
-			paceProjection(projection, `${where}.projection`)
-		)
+		projection
 	};
 }
 

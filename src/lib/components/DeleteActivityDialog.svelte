@@ -160,7 +160,7 @@
 	}
 
 	/* A rule under the dialog's heading, in the rule colour. Signal yellow is for the header rule, the
-	   logo and Behind pace only. */
+	   logo and the Fly more badge only. */
 	h2 {
 		margin-block-start: 0;
 		padding-block-end: var(--mdt-space-2);

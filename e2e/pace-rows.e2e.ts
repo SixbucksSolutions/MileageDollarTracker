@@ -3,22 +3,21 @@
 // RFC 2119 keywords; the capitals are load-bearing.
 //
 // - Where years sit side by side, 1024 CSS pixels and wider, each part of a year MUST start at the
-//   same height as the same part of the year beside it: the heading, the date line, each tier's
-//   burndown rate and line by its tier (card #137), and the United-operated flights rows (Terry,
-//   2026-12-14: "Silver should start at same y for all years"). A tier's line is found by the
-//   tier's name in bold, and its rate by the tier it names, never by its place in the year.
-// - A year whose tier has no rate MUST leave that rate's row empty, so that the tier's line still
-//   starts where the line of the year beside it does, under that year's rate.
+//   same height as the same part of the year beside it: the heading, and each tier's badge and the
+//   line under it by its tier (card #141; Terry, 2026-12-14: "Silver should start at same y for all
+//   years"). A tier is found by its name in bold, never by its place in the year.
+// - A year whose tier has no line MUST leave that line's row empty, so that the next tier's badge
+//   still starts where the badge of the year beside it does.
 // - The years come from fictional reports, served in place of the years API's answer, so that the
-//   test chooses years whose lines wrap differently. Every flight and threshold here is made up,
-//   on dates far in the future. Each test requires the difference it rests on, such as a Silver
-//   line that is taller in one year than in the other, so that a test whose data stopped wrapping
-//   fails instead of passing.
+//   test chooses years whose tiers differ. Every flight and threshold here is made up, on dates far
+//   in the future. Each test requires the difference it rests on, such as a line that one year has
+//   and the other lacks, or a badge's row that is taller in one year, so that a test whose data
+//   stopped differing fails instead of passing.
 // - The test MUST also serve a year whose tiers come in another order than `TIERS`, beside one in
 //   that order, because a part placed by its position in the year lands in the right row whenever
 //   the tiers come in `TIERS` order.
 // - With more than two years, they MUST wrap two to a row, and below 1024 pixels the years MUST
-//   stay one above the next.
+//   stay one above the next, with no row left empty for a line that a tier lacks.
 // - Each test waits for the footer's `Latest backup:` line, as `e2e/phone.e2e.ts` does, so it
 //   needs the local database migrated and seeded, and it runs with the phone guard.
 import { expect, test, type Page } from '@playwright/test';
@@ -28,33 +27,28 @@ import { yearReport, type YearReport } from '../src/lib/year-standing.ts';
 
 const FOOTER_LINE = /^Latest backup:/;
 
-// Fictional thresholds: Silver is 6,000 PQP and Gold 12,000, each with four United-operated
-// flights, except that Gold in 2100 needs five, so that 2100 has a row of flights for each tier.
-function entry(activityYear: number, goldFlights = 4) {
-	return {
+// Fictional thresholds: Silver is 6,000 PQP and Gold 12,000, each with four United-operated flights.
+const check = validateQualificationYears({
+	years: [2097, 2098, 2100, 2101].map((activityYear) => ({
 		activityYear,
 		statusYear: activityYear + 1,
 		source: 'https://example.com/fictional-thresholds',
 		checked: '2096-01-01',
 		tiers: {
 			silver: { pqp: 6000, unitedFlights: 4 },
-			gold: { pqp: 12000, unitedFlights: goldFlights }
+			gold: { pqp: 12000, unitedFlights: 4 }
 		}
-	};
-}
-
-const check = validateQualificationYears({
-	years: [entry(2097), entry(2098), entry(2099), entry(2100, 5), entry(2101, 5)]
+	}))
 });
 if (!check.ok) throw new Error(check.errors.join('\n'));
 const thresholds = (year: number) => check.years.find((each) => each.activityYear === year) ?? null;
 
 const flight = (departureDate: string, pqp: number) => ({ departureDate, pqp, pqf: false });
 
-// 2097 has no PQP yet, so it says `No PQP yet this year.` once, in place of a line for each tier.
+// 2097 has no PQP yet, so neither tier has a line: Fly more and Impossible.
 const noPqp = yearReport(2097, [], [], thresholds(2097), '2097-02-01');
 
-// 2098 is behind on both tiers, so each has a rate with its badge, and each line runs long.
+// 2098 is behind: Silver is Fly more with a line, and Gold Impossible.
 const behind = yearReport(
 	2098,
 	[flight('2098-02-01', 1000), flight('2098-08-14', 3000)],
@@ -63,41 +57,16 @@ const behind = yearReport(
 	'2098-03-03'
 );
 
-// 2099 is on pace for Silver and behind for Gold.
-const mixed = yearReport(2099, [flight('2099-01-20', 2000)], [], thresholds(2099), '2099-03-03');
+/** Four flights of so many PQP each, the last on April 5. */
+const four = (year: number, pqp: number) =>
+	['01', '02', '03', '04'].map((month) => flight(`${year}-${month}-05`, pqp));
 
-// 2100 has met Silver, and has the PQP for Gold but one flight short: short lines, and a row of
-// flights for each tier.
-const met = yearReport(
-	2100,
-	[
-		flight('2100-01-05', 3000),
-		flight('2100-02-05', 3000),
-		flight('2100-03-05', 3000),
-		flight('2100-04-05', 3000)
-	],
-	[],
-	thresholds(2100),
-	'2100-06-15'
-);
+// 2100 has met both tiers, so each has a date beside its badge and a line.
+const met = yearReport(2100, four(2100, 3000), [], thresholds(2100), '2100-06-15');
 
-// 2101 has met Silver and is short of Gold's PQP, with a row of flights for each tier. It is served
-// with its tiers in the reverse of `TIERS`, Gold first.
-const reversed = yearReport(
-	2101,
-	[
-		flight('2101-01-05', 1750),
-		flight('2101-02-05', 1750),
-		flight('2101-03-05', 1750),
-		flight('2101-04-05', 1750)
-	],
-	[],
-	thresholds(2101),
-	'2101-06-15'
-);
-
-/** The same year with its tiers in order. */
-const silverMet = reversed;
+// 2101 has met Silver, and Gold is on pace. Some tests serve it with its tiers in the reverse of
+// `TIERS`, Gold first.
+const silverMet = yearReport(2101, four(2101, 1750), [], thresholds(2101), '2101-06-15');
 
 /**
  * Serves the reports in place of the years API's answer, newest first as the API lists them, with
@@ -121,21 +90,23 @@ interface Box {
 	left: number;
 }
 
-/** Where each part of one year sits. A part the year does not show is null. */
+/** Where a tier's badge and its line sit. A line the tier does not have is null. */
+interface TierBoxes {
+	name: Box;
+	badge: Box;
+	/** The paragraph of the badge, with the tier's name and the date it was met. */
+	status: Box;
+	line: Box | null;
+}
+
+/** Where each part of one year sits. */
 interface Parts {
 	section: Box;
 	heading: Box;
-	date: Box;
-	/** The burndown rate of each tier, found by the tier it names, such as `Silver`. */
-	rates: Record<string, Box | null>;
-	/** The line that names each tier, found by the tier's name, such as `Silver`. */
-	tiers: Record<string, Box | null>;
-	/** The line that names no tier: `No PQP yet this year.` */
-	noTier: Box | null;
-	/** The label of each row of United-operated flights, in the order of the page. */
-	flights: Box[];
-	/** The same labels by the tier they name, such as `Silver`, or `all` for a row every tier shares. */
-	flightsBy: Record<string, Box>;
+	/** Each tier, found by its name, such as `Silver`. */
+	tiers: Record<'Silver' | 'Gold', TierBoxes>;
+	/** The tiers' names in the order of the page. */
+	order: string[];
 }
 
 async function parts(page: Page, year: number): Promise<Parts> {
@@ -146,38 +117,28 @@ async function parts(page: Page, year: number): Promise<Parts> {
 			return { top: round(rect.top), bottom: round(rect.bottom), left: Math.round(rect.left) };
 		};
 		const section = document.querySelector(`section[aria-labelledby="year-${year}"]`);
-		if (section === null) throw new Error(`The ${year} section is missing.`);
-		const heading = section.querySelector('h2');
-		const date = section.querySelector('h2 + p');
-		if (heading === null || date === null) throw new Error(`The ${year} section lacks a part.`);
-		const drawn = [...section.querySelectorAll('.burndown')];
-		const lines = [...section.querySelectorAll('p')].filter(
-			(line) => line !== date && !drawn.includes(line)
-		);
-		const tiers: Record<string, ReturnType<typeof box> | null> = {};
-		const rates: Record<string, ReturnType<typeof box> | null> = {};
-		for (const name of ['Silver', 'Gold']) {
-			const line = lines.find((each) => each.querySelector('strong')?.textContent === `${name}:`);
-			tiers[name] = line === undefined ? null : box(line);
-			const rate = drawn.find((each) => each.textContent?.startsWith(`${name} burndown rate `));
-			rates[name] = rate === undefined ? null : box(rate);
-		}
-		const noTier = lines.find((each) => each.querySelector('strong') === null);
-		const labels = [...section.querySelectorAll('.label')];
-		const flightsBy: Record<string, ReturnType<typeof box>> = {};
-		for (const label of labels) {
-			const tier = /, (\w+):$/.exec(label.textContent ?? '')?.[1] ?? 'all';
-			flightsBy[tier] = box(label);
-		}
+		const heading = section?.querySelector('h2');
+		if (!section || !heading) throw new Error(`The ${year} section lacks a part.`);
+		const all = [...section.querySelectorAll('p.status')];
+		const nameOf = (status: Element) => status.querySelector('strong')?.textContent ?? '';
+		const tier = (name: string) => {
+			const status = all.find((each) => nameOf(each) === `${name}:`);
+			const strong = status?.querySelector('strong');
+			const badge = status?.querySelector('.badge');
+			if (!status || !strong || !badge) throw new Error(`${year} lacks ${name}'s badge.`);
+			const next = status.nextElementSibling;
+			return {
+				name: box(strong),
+				badge: box(badge),
+				status: box(status),
+				line: next?.matches('p.line') ? box(next) : null
+			};
+		};
 		return {
 			section: box(section),
 			heading: box(heading),
-			date: box(date),
-			rates,
-			tiers,
-			noTier: noTier === undefined ? null : box(noTier),
-			flights: labels.map(box),
-			flightsBy
+			tiers: { Silver: tier('Silver'), Gold: tier('Gold') },
+			order: all.map(nameOf)
 		};
 	}, year);
 }
@@ -208,30 +169,33 @@ function sameTop(part: string, a: Box | null | undefined, b: Box | null | undefi
 	).toBeLessThanOrEqual(0.5);
 }
 
-/** Requires two years side by side, the first on the left, each with its parts in order. */
+/**
+ * Requires two years side by side, the first on the left, each with its parts in order, and their
+ * headings, their badges and the lines that both have each at one height.
+ */
 function sideBySide(a: Parts, b: Parts): void {
 	expect(b.section.left, 'The years do not sit side by side').toBeGreaterThan(a.section.left);
 	inOrder(a);
 	inOrder(b);
+	sameTop('The heading', a.heading, b.heading);
+	for (const tier of ['Silver', 'Gold'] as const) {
+		sameTop(`${tier}'s name`, a.tiers[tier].name, b.tiers[tier].name);
+		sameTop(`${tier}'s badge`, a.tiers[tier].badge, b.tiers[tier].badge);
+		if (a.tiers[tier].line !== null && b.tiers[tier].line !== null) {
+			sameTop(`${tier}'s line`, a.tiers[tier].line, b.tiers[tier].line);
+		}
+	}
 }
 
 /**
- * Requires a year's parts one below the other, in reading order, with none over another, so that
+ * Requires a year's parts one below the other, in `TIERS` order, with none over another, so that
  * parts piled on one line cannot pass for parts in their rows.
  */
 function inOrder(year: Parts): void {
-	const boxes = [
-		year.heading,
-		year.date,
-		year.noTier,
-		year.rates.Silver,
-		year.tiers.Silver,
-		year.rates.Gold,
-		year.tiers.Gold,
-		year.flightsBy.all ?? null,
-		year.flightsBy.Silver ?? null,
-		year.flightsBy.Gold ?? null
-	].filter((box) => box !== null);
+	const { Silver, Gold } = year.tiers;
+	const boxes = [year.heading, Silver.status, Silver.line, Gold.status, Gold.line].filter(
+		(box) => box !== null
+	);
 	for (let index = 1; index < boxes.length; index += 1) {
 		expect(
 			boxes[index].top,
@@ -252,116 +216,76 @@ test.beforeAll(async ({ browser }) => {
 });
 
 for (const width of [1280, 1024]) {
-	test(`keeps each tier's line and the flights in their rows at ${width} pixels`, async ({
-		page
-	}) => {
+	test(`keeps each tier's badge and line in their rows at ${width} pixels`, async ({ page }) => {
 		await open(page, [behind, met], width);
 		const [a, b] = [await parts(page, 2098), await parts(page, 2100)];
+		// What the test rests on: Silver has a line in both, and Gold only in 2100.
+		expect([a.tiers.Silver.line, b.tiers.Silver.line, b.tiers.Gold.line]).not.toContain(null);
+		expect(a.tiers.Gold.line, '2098 has a line for Gold').toBeNull();
 		sideBySide(a, b);
-		const height = (box: Box | null) => (box === null ? 0 : box.bottom - box.top);
-		// What the test rests on: 2098's Silver line wraps onto more lines than 2100's.
-		expect(
-			height(a.tiers.Silver),
-			"2098's Silver line is no taller than 2100's, so the test shows nothing"
-		).toBeGreaterThan(height(b.tiers.Silver) * 1.5);
-		sameTop('The heading', a.heading, b.heading);
-		sameTop('The date line', a.date, b.date);
-		// 2100 has no rate, so its rows for them are empty beside 2098's.
-		expect([a.rates.Silver, a.rates.Gold], '2098 lacks a rate').not.toContain(null);
-		expect([b.rates.Silver, b.rates.Gold], '2100 has a rate').toEqual([null, null]);
-		sameTop("Silver's line", a.tiers.Silver, b.tiers.Silver);
-		sameTop("Gold's line", a.tiers.Gold, b.tiers.Gold);
-		// 2098 has one row of flights for both tiers, and 2100 a row for each.
-		expect([a.flights.length, b.flights.length]).toEqual([1, 2]);
-		sameTop('The flights label', a.flights[0], b.flights[0]);
 	});
 }
 
-test('leaves the rows of a year with no PQP empty and keeps the flights in line', async ({
-	page
-}) => {
+test('leaves the row of a line that a tier lacks empty', async ({ page }) => {
 	await open(page, [noPqp, met], 1280);
 	const [a, b] = [await parts(page, 2097), await parts(page, 2100)];
+	expect([a.tiers.Silver.line, a.tiers.Gold.line], '2097 has a line').toEqual([null, null]);
 	sideBySide(a, b);
-	expect(a.tiers.Silver, '2097 names a tier').toBeNull();
-	expect(a.tiers.Gold, '2097 names a tier').toBeNull();
-	// The line that stands for every tier starts in the first tier's row.
-	sameTop("The no-PQP line and Silver's line", a.noTier, b.tiers.Silver);
-	sameTop('The flights label', a.flights[0], b.flights[0]);
-	// Gold's row is empty in 2097, so its flights start below where 2100's Gold line ends.
-	expect(a.flights[0].top).toBeGreaterThan(b.tiers.Gold?.bottom ?? Infinity);
+	// Gold's badge starts below where 2100's Silver line ends, though 2097 has nothing there.
+	expect(a.tiers.Gold.badge.top).toBeGreaterThan(b.tiers.Silver.line?.bottom ?? Infinity);
+	// Both years end at one height, below 2100's Gold line.
+	expect(Math.abs(a.section.bottom - b.section.bottom)).toBeLessThanOrEqual(0.5);
 });
 
-test('starts each tier’s rate and line at one height, beside a year with no Silver rate', async ({
-	page
-}) => {
-	await open(page, [behind, mixed, silverMet], 1280);
-	const [a, b] = [await parts(page, 2098), await parts(page, 2099)];
+test('keeps the rows when one year’s badge row is taller', async ({ page }) => {
+	await open(page, [behind, silverMet], 1024);
+	// Text at twice its size leaves no room beside 2101's Silver badge for its date, which drops
+	// under, so that year's row is taller. Media queries do not follow this size, so the years stay
+	// side by side.
+	await page.addStyleTag({ content: 'html { font-size: 200%; }' });
+	const [a, b] = [await parts(page, 2098), await parts(page, 2101)];
+	const height = (box: Box) => box.bottom - box.top;
+	expect(
+		height(b.tiers.Silver.status),
+		"2101's Silver badge row is no taller than 2098's, so the test shows nothing"
+	).toBeGreaterThan(height(a.tiers.Silver.status) * 1.5);
+	expect([a.tiers.Silver.line, b.tiers.Silver.line]).not.toContain(null);
 	sideBySide(a, b);
-	for (const tier of ['Silver', 'Gold']) {
-		sameTop(`${tier}'s rate`, a.rates[tier], b.rates[tier]);
-		sameTop(`${tier}'s line`, a.tiers[tier], b.tiers[tier]);
-	}
-
-	await open(page, [behind, silverMet], 1280);
-	const [c, d] = [await parts(page, 2098), await parts(page, 2101)];
-	sideBySide(c, d);
-	expect(d.rates.Silver, '2101 has a Silver rate, so the test shows nothing').toBeNull();
-	sameTop("Silver's line", c.tiers.Silver, d.tiers.Silver);
-	sameTop("Gold's rate", c.rates.Gold, d.rates.Gold);
-	sameTop("Gold's line", c.tiers.Gold, d.tiers.Gold);
-	sameTop('The flights label', c.flights[0], d.flights[0]);
-	// What the test rests on: 2101's Silver row is empty, so its line starts under 2098's rate.
-	expect(d.tiers.Silver?.top ?? 0).toBeGreaterThanOrEqual(c.rates.Silver?.bottom ?? Infinity);
-});
-
-test('starts the no-PQP line where Silver’s line starts beside a year with rates', async ({
-	page
-}) => {
-	await open(page, [noPqp, behind], 1280);
-	const [a, b] = [await parts(page, 2097), await parts(page, 2098)];
-	sideBySide(a, b);
-	expect([a.rates.Silver, a.rates.Gold], '2097 has a rate').toEqual([null, null]);
-	sameTop("The no-PQP line and Silver's line", a.noTier, b.tiers.Silver);
-	sameTop('The flights label', a.flights[0], b.flights[0]);
 });
 
 test('wraps three years two to a row, and keeps each pair in its rows', async ({ page }) => {
-	await open(page, [behind, mixed, met], 1280);
-	const [a, b, c] = [await parts(page, 2098), await parts(page, 2099), await parts(page, 2100)];
+	await open(page, [noPqp, behind, met], 1280);
+	const [a, b, c] = [await parts(page, 2097), await parts(page, 2098), await parts(page, 2100)];
 	sideBySide(a, b);
-	sameTop("Silver's line", a.tiers.Silver, b.tiers.Silver);
-	sameTop("Gold's line", a.tiers.Gold, b.tiers.Gold);
-	sameTop('The flights label', a.flights[0], b.flights[0]);
+	inOrder(c);
 	expect(c.section.left, 'The third year is not under the first').toBe(a.section.left);
 	expect(c.heading.top, 'The third year starts before the first pair ends').toBeGreaterThanOrEqual(
 		Math.max(a.section.bottom, b.section.bottom)
 	);
 });
 
-test('keeps one year above the next below 1024 pixels', async ({ page }) => {
-	await open(page, [behind, met], 1000);
-	const [a, b] = [await parts(page, 2098), await parts(page, 2100)];
+test('keeps one year above the next below 1024 pixels, with no row left empty', async ({
+	page
+}) => {
+	await open(page, [noPqp, met], 1023);
+	const [a, b] = [await parts(page, 2097), await parts(page, 2100)];
 	expect(b.section.left).toBe(a.section.left);
 	expect(b.section.top).toBeGreaterThanOrEqual(a.section.bottom);
+	inOrder(a);
+	inOrder(b);
+	// The space from one tier to the next is the same after a line as after a badge with no line.
+	const after = ({ tiers: { Silver, Gold } }: Parts) =>
+		Gold.status.top - (Silver.line ?? Silver.status).bottom;
+	expect(Math.abs(after(a) - after(b))).toBeLessThanOrEqual(0.5);
 });
 
 test('places each tier by its tier when the tiers come in another order', async ({ page }) => {
-	await open(page, [met, reversed], 1280, [2101]);
-	const [a, b] = [await parts(page, 2100), await parts(page, 2101)];
-	// What the test rests on: 2101 draws Gold's line and Gold's flights before Silver's.
-	const order = await page.evaluate(() =>
-		[...document.querySelectorAll('section[aria-labelledby="year-2101"] strong')].map(
-			(name) => name.textContent
-		)
-	);
-	expect(order, '2101 does not come with Gold first, so the test shows nothing').toEqual([
+	await open(page, [behind, silverMet], 1280, [2101]);
+	const [a, b] = [await parts(page, 2098), await parts(page, 2101)];
+	// What the test rests on: 2101 has Gold before Silver in the page.
+	expect(b.order, '2101 does not come with Gold first, so the test shows nothing').toEqual([
 		'Gold:',
 		'Silver:'
 	]);
-	sameTop("Silver's line", a.tiers.Silver, b.tiers.Silver);
-	sameTop("Gold's line", a.tiers.Gold, b.tiers.Gold);
-	sameTop("Silver's flights", a.flightsBy.Silver, b.flightsBy.Silver);
-	sameTop("Gold's flights", a.flightsBy.Gold, b.flightsBy.Gold);
 	sideBySide(a, b);
 });

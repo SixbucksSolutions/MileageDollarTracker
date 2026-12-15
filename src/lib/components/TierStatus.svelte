@@ -1,0 +1,99 @@
+<script lang="ts">
+	// A tier of a paced year as /pace and /years both draw it (v1.03, card #141): its badge, a met
+	// tier's date beside the badge, and at most one short line under it.
+	//
+	// RFC 2119 keywords; the capitals are load-bearing.
+	//
+	// - The text MUST be plain, with each space written out, `Silver: Met as of 2097-09-14` and then
+	//   `Safety margin: 25%`, so that a screen reader is given the tier, the badge and the line in that
+	//   order, once, with no label beside the text to say it again.
+	// - `named` puts the tier's name in front of the badge, as /pace needs. /years leaves it out,
+	//   because its heading names the tier just above.
+	// - The badge's words MUST be in normal case here, and only CSS puts them in capitals, so that a
+	//   screen reader is given words.
+	// - The badge and the line come from `tierStatus` in src/lib/pace-display.ts, which decides them.
+	//   This component MUST NOT decide them again, and MUST NOT work out any figure.
+	// - A tier with no line MUST have nothing in its place: no zero, dash or placeholder.
+	// - The date is not a table cell, so it MUST NOT be in tabular figures (card #122).
+	import { BADGE_TEXT, type TierBadge, type TierStatus } from '../pace-display.ts';
+
+	let { status, named = false }: { status: TierStatus; named?: boolean } = $props();
+
+	/** The class of each badge. */
+	const CLASS: Record<TierBadge, string> = {
+		met: 'met',
+		onPace: 'on-pace',
+		flyMore: 'fly-more',
+		impossible: 'impossible'
+	};
+
+	/** Written out as a value, because Svelte drops a space at the start or the end of a block. */
+	const SPACE = ' ';
+</script>
+
+<!-- prettier-ignore -->
+<p class="status">{#if named}<strong class="name">{status.name}:</strong>{SPACE}{/if}<span class="badge {CLASS[status.badge]}">{BADGE_TEXT[status.badge]}</span>{#if status.asOf !== null}{SPACE}<span class="as-of">{status.asOf}</span>{/if}</p>
+{#if status.line !== null}
+	<p class="line">{status.line}</p>
+{/if}
+
+<style>
+	/*
+		The name, the badge and the date sit on one line, on one baseline, and the name is as wide for
+		every tier, so that the badges of a year start at the same place. The line wraps only where its
+		parts do not fit, on a narrow window or with enlarged text: the date drops under the name, then
+		the badge, and a badge wider than the window breaks rather than scroll the page sideways.
+	*/
+	.status {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: baseline;
+		gap: var(--mdt-space-1) var(--mdt-space-3);
+		margin: 0;
+	}
+
+	.name {
+		min-inline-size: 3.45em;
+		font-size: var(--mdt-text-lg);
+		font-weight: 700;
+	}
+
+	.badge {
+		min-inline-size: 0;
+		max-inline-size: 100%;
+		padding: 0.1rem 0.55rem;
+		border-radius: var(--mdt-radius);
+		font-weight: 700;
+		text-transform: uppercase;
+		overflow-wrap: anywhere;
+	}
+
+	.badge.met,
+	.badge.on-pace {
+		background: var(--mdt-ok);
+		color: var(--mdt-on-ok);
+	}
+
+	.badge.fly-more {
+		background: var(--mdt-signal);
+		color: var(--mdt-on-signal);
+	}
+
+	.badge.impossible {
+		background: var(--mdt-impossible);
+		color: var(--mdt-on-impossible);
+		font-weight: 600;
+	}
+
+	.line {
+		margin-block: var(--mdt-space-1) 0;
+		overflow-wrap: anywhere;
+	}
+
+	/* Under forced colours the fills go, so an outline keeps each badge a shape of its own. */
+	@media (forced-colors: active) {
+		.badge {
+			outline: 1px solid CanvasText;
+		}
+	}
+</style>

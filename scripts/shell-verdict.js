@@ -12,17 +12,15 @@
 //   the airport table do not, so that finding one in a page is a leak and never a coincidence. Each
 //   one MUST appear in `e2e/seed.sql`, which scripts/shell-verdict.spec.js checks, so that a change
 //   to the seed cannot leave this list checking for a value that no longer exists. The exceptions
-//   are `10,700.6`, `10700.6` and `10,700 PQP`, which pages and the API compute from the seed's
-//   rows, so the file does not contain them: the spec checks that the seed's PQP adds up to
+//   are `10,700.6`, `10700.6` and `Safety margin: 78%`, which pages and the API compute from the
+//   seed's rows, so the file does not contain them: the spec checks that the seed's PQP adds up to
 //   10,700.6.
-// - `/pace` shows no seeded id, description or flight number, so it carries `10,700 PQP`, the
-//   whole-PQP year-end projection that its date line, December 31, makes equal to the seed's total
-//   (`yearEndTenths` in `src/lib/pace.ts` floors the total over the days gone of 365 or 366, and
-//   the seed's latest flight pins the pace's date to December 31 on every day of the year, so it
-//   does not move with the date the check runs). It appears only while a tier is not reached, which
-//   holds while the seed year's Gold threshold is above it. When none is, the value is absent and
-//   this check passes, so the phone guard (`e2e/phone.e2e.ts`) requires `10,700 PQP` on `/pace` and
-//   fails loudly on that day.
+// - `/pace` shows no seeded id, description, flight number or PQP, so what it carries is Silver's
+//   `Safety margin: 78%`, the seed's total over Silver's 6,000 PQP (`marginPercent` in
+//   `src/lib/pace.ts`), which does not move with the date the check runs. It appears only while the
+//   seed year's Silver threshold is 6,000. With another threshold the value is absent and this
+//   check passes, so the phone guard (`e2e/phone.e2e.ts`) requires it on `/pace` and fails loudly
+//   on that day.
 // - A reason names the page and the check that failed, and for a seeded value, only its index in
 //   `SEED_ONLY`, never the value or any other text of the page.
 import { PAGE_MARKS } from './deploy-access-verdict.js';
@@ -32,8 +30,8 @@ export const SEED_ONLY = [
 	// The phone guard's PQP total, as /years writes it, and as the API's JSON gives it.
 	'10,700.6',
 	'10700.6',
-	// What /pace writes for the same total, which it shows as a whole number.
-	'10,700 PQP',
+	// What /pace writes for the same total: Silver's margin.
+	'Safety margin: 78%',
 	// The flights' unique ids, the first of which is the seeded flight's edit page.
 	'00000000-0000-4000-8000-000000009990',
 	'00000000-0000-4000-8000-000000009999',

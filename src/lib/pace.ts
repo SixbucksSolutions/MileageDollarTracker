@@ -2,9 +2,10 @@
 //
 // RFC 2119 keywords; the capitals are load-bearing.
 //
-// - `yearPace` is pure: it takes one year's report from `year-standing.ts` and the latest
-//   departure date of a flight in that year, and reads no database, no clock and no file, so that
-//   a test can check it against any year, a past one included. Today is the report's `asOf`.
+// - `yearPace` is pure: it takes one year's report from `year-standing.ts`, the latest departure
+//   date of a flight in that year and the year's standing at the end of each date that has a row,
+//   and reads no database, no clock and no file, so that a test can check it against any year, a
+//   past one included. Today is the report's `asOf`.
 // - PQP is in whole tenths throughout, as `year-standing.ts` keeps it, in fields whose names end in
 //   `Tenths`. Every comparison and rounding is done in integers, so that a projection exactly at
 //   120% of a threshold, or reaching it exactly on December 31, comes out the same every time.
@@ -30,9 +31,24 @@
 //   #40). It MUST be worked out from the unrounded figures and rounded down, so that it is 1.00 or
 //   more exactly when the threshold is reached by December 31, and 1.20 or more exactly when the
 //   tier is on pace. A tier with no projection has no rate.
+// - A met tier's `metDate` is the first date from which the year's flights and activity up to and
+//   including that date meet the tier by any path, its United-operated flights included, and go on
+//   meeting it on every later date (card #141). Every row of one date counts together. A negative
+//   activity row can undo a tier, so the date is the first of the last unbroken run and not the
+//   first date that ever met it. It is a flight's or an activity row's date, and is after today when
+//   a booked flight meets the tier. The standing of each date is worked out by the same function as
+//   the headline standing, which is the standing of the last of them, so a met tier always has a
+//   date, and no other state ever has one.
+// - `marginPercent` is the PQP over a threshold, less 100%, in whole percents (card #141). A met
+//   tier takes the PQP threshold of the path in its `path`, so the combined path's lower one when
+//   that path met it, and a tier with its PQP reached the PQP-only one. A projected tier's is its
+//   rate in hundredths less 100, and MUST NOT be worked out a second way, so that the two never
+//   disagree. A tier with no PQP has none, and a threshold of zero, which the thresholds file
+//   allows, has none either, because no share of it can be taken.
 // - Every rounding leans toward "behind": the share of the threshold rounds down to a whole
 //   percent, the share of the year up, the rate down to a whole hundredth, and the year-end total
 //   down to a whole PQP, so that the shortfall rounds up. The day the threshold is reached rounds up.
+//   The margin rounds down, so a negative one rounds away from zero: 84.9% of a threshold is -16.
 // - The combined PQP and PQF path is never projected; it counts only toward `met`. United-operated
 //   flights are counted, not paced.
 // - This file MUST stay usable from both the client and the server, so it MUST NOT import anything
@@ -42,6 +58,13 @@ import type { TierId } from './qualification-years.ts';
 
 /** What `yearPace` reads from a year's report. */
 export type PaceReport = Pick<YearReport, 'year' | 'asOf' | 'thresholds' | 'totals' | 'tiers'>;
+
+/** The standing in each tier at the end of one date, every row up to and including it counted. */
+export interface DayStanding {
+	/** `YYYY-MM-DD`. */
+	date: string;
+	tiers: readonly TierStanding[];
+}
 
 /** Why the pace has the date it has: today, or the latest flight in the year, which is later. */
 export type PaceBasis = 'today' | 'latestFlight';
@@ -82,6 +105,19 @@ export interface PaceTier {
 	state: PaceState;
 	/** The path that met the tier, as the headline standing gives it, or null when it is not met. */
 	path: TierPath | null;
+	/**
+	 * For `met`, the first date, `YYYY-MM-DD`, from which the year's rows up to that date meet the
+	 * tier and go on meeting it on every later date, and null for every other state. It can be after
+	 * today.
+	 */
+	metDate: string | null;
+	/**
+	 * The PQP over a threshold, less 100%, in whole percents, rounded down: for `met` over the PQP
+	 * threshold of the path in `path`, for `pqpReached` over the PQP-only threshold, and for
+	 * `projected` the projection's `rateHundredths` less 100. Null for `noPqp`, and where the
+	 * threshold is zero.
+	 */
+	marginPercent: number | null;
 	/** The headline PQP: flown and booked flights and activity together. */
 	pqpTenths: number;
 	/** The tier's PQP-only threshold. */
@@ -193,9 +229,32 @@ function projection(
 	};
 }
 
+/**
+ * The first date of the last unbroken run of dates on which the tier is met, `days` being every date
+ * of the year that has a row, in order. The last of them has the year's whole standing, so a tier
+ * that the year meets is met on it, and this throws when it is not. A year with no row meets only a
+ * tier whose thresholds are all zero, and meets it from January 1.
+ */
+function metDate(year: number, tier: TierId, days: readonly DayStanding[]): string {
+	if (days.length === 0) return dateOfDay(year, 1);
+	const short = days.findLastIndex(
+		(day) => !day.tiers.some((standing) => standing.tier === tier && standing.met)
+	);
+	if (short === days.length - 1) {
+		throw new RangeError(`The last date of ${year} does not meet ${tier}, which the year meets.`);
+	}
+	return days[short + 1].date;
+}
+
+/** `pqpTenths` over a threshold it is at or over, less 100%, rounded down, or null over zero. */
+function marginOver(pqpTenths: number, thresholdTenths: number): number | null {
+	return thresholdTenths === 0 ? null : floorDiv(pqpTenths * 100, thresholdTenths) - 100;
+}
+
 function paceTier(
 	report: PaceReport,
 	standing: TierStanding,
+	dayStandings: readonly DayStanding[],
 	daysGone: number,
 	days: number
 ): PaceTier {
@@ -210,28 +269,46 @@ function paceTier(
 			: pqpTenths <= 0
 				? 'noPqp'
 				: 'projected';
+	const projected =
+		state === 'projected'
+			? projection(report.year, pqpTenths, thresholdTenths, daysGone, days)
+			: null;
+	const metTenths =
+		standing.path === 'combined' && standing.combined !== null
+			? standing.combined.pqp.requiredTenths
+			: thresholdTenths;
 	return {
 		tier: standing.tier,
 		name: standing.name,
 		state,
 		path: standing.path,
+		metDate: state === 'met' ? metDate(report.year, standing.tier, dayStandings) : null,
+		marginPercent:
+			projected !== null
+				? projected.rateHundredths - 100
+				: state === 'noPqp'
+					? null
+					: marginOver(pqpTenths, metTenths),
 		pqpTenths,
 		thresholdTenths,
 		unitedFlights: { count, required, needed: Math.max(0, required - count) },
-		projection:
-			state === 'projected'
-				? projection(report.year, pqpTenths, thresholdTenths, daysGone, days)
-				: null
+		projection: projected
 	};
 }
 
 /**
  * The pace of one year's report as of its `asOf`, given the latest departure date of a flight in the
- * year, flown or booked, or null when the year has none. It is null for a year with no thresholds,
- * one whose December 31 is before `asOf`, and one that has not started with no flight in it. It
- * throws when `latestFlight` does not fall in the report's year.
+ * year, flown or booked, or null when the year has none, and the standing at the end of each date
+ * that has a flight or an activity row, in order. It is null for a year with no thresholds, one whose
+ * December 31 is before `asOf`, and one that has not started with no flight in it. It throws when
+ * `latestFlight` does not fall in the report's year, and when the report meets a tier that the last
+ * of `dayStandings` does not.
  */
-export function yearPace(report: PaceReport, latestFlight: string | null): YearPace | null {
+export function yearPace(
+	report: PaceReport,
+	latestFlight: string | null,
+	dayStandings: readonly DayStanding[]
+): YearPace | null {
 	const [todayYear] = parts(report.asOf);
 	if (latestFlight !== null && parts(latestFlight)[0] !== report.year) {
 		throw new RangeError(`A flight of ${latestFlight} does not fall in ${report.year}.`);
@@ -251,6 +328,6 @@ export function yearPace(report: PaceReport, latestFlight: string | null): YearP
 		dayOfYear: daysGone,
 		daysInYear: days,
 		percentOfYear: ceilDiv(daysGone * 100, days),
-		tiers: report.tiers.map((standing) => paceTier(report, standing, daysGone, days))
+		tiers: report.tiers.map((standing) => paceTier(report, standing, dayStandings, daysGone, days))
 	};
 }

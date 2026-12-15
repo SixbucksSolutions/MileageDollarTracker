@@ -3,9 +3,9 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { APP_NAME } from '#lib/app-name.ts';
-	import BurndownRate from '#lib/components/BurndownRate.svelte';
 	import FlightChecks from '#lib/components/FlightChecks.svelte';
-	import { hasRate, RATE_NOTE, reportFlightRows, reportRate } from '#lib/pace-display.ts';
+	import TierStatus from '#lib/components/TierStatus.svelte';
+	import { reportFlightRows, reportTierStatus } from '#lib/pace-display.ts';
 	import {
 		asOfText,
 		flownSection,
@@ -58,7 +58,10 @@
 {:else}
 	{@const flown = flownSection(report)}
 	{@const flights = reportFlightRows(report)}
-	<p>{asOfText(report.asOf)}</p>
+	{@const asOf = asOfText(report.asOf)}
+	<!-- One line with no space between its parts, so that it reads as a sentence without the middle. -->
+	<!-- prettier-ignore -->
+	<p>{asOf.text}<span class="computer-only">{asOf.computerOnly}</span>{asOf.end}</p>
 
 	<div class="choice">
 		<label for="year-choice">Year</label>
@@ -96,8 +99,8 @@
 
 		<dl>
 			{#each totalRows(report) as row (row.label)}
-				<dt>{row.label}</dt>
-				<dd>{row.value}</dd>
+				<dt class={{ 'computer-only': row.computerOnly }}>{row.label}</dt>
+				<dd class={{ 'computer-only': row.computerOnly }}>{row.value}</dd>
 			{/each}
 		</dl>
 
@@ -105,10 +108,10 @@
 			<p>This year has no thresholds in the thresholds file, so it has no standing.</p>
 		{:else}
 			{#each report.tiers as tier (tier.tier)}
-				{@const rate = reportRate(report, tier.tier)}
+				{@const status = reportTierStatus(report, tier.tier)}
 				<h3>{tierHeadline(tier)}</h3>
-				{#if rate !== null}
-					<div class="rate"><BurndownRate {rate} /></div>
+				{#if status !== null}
+					<div class="status"><TierStatus {status} /></div>
 				{/if}
 				<ul>
 					{#each tierLines(tier) as line (line)}
@@ -116,24 +119,22 @@
 					{/each}
 				</ul>
 			{/each}
-			{#if hasRate(report)}
-				<!-- After the rates, because they and their verdicts lead (AGENTS.md, Look and feel). -->
-				<p class="note">{RATE_NOTE}</p>
-			{/if}
 			{#if flights.length > 0}
-				<div class="flights">
+				<div class="flights computer-only">
 					{#each flights as row, index (index)}
 						<FlightChecks {row} />
 					{/each}
 				</div>
 			{/if}
 			{#if flown !== null}
-				<h3>{flown.heading}</h3>
-				<ul>
-					{#each flown.lines as line (line)}
-						<li>{line}</li>
-					{/each}
-				</ul>
+				<div class="computer-only">
+					<h3>{flown.heading}</h3>
+					<ul>
+						{#each flown.lines as line (line)}
+							<li>{line}</li>
+						{/each}
+					</ul>
+				</div>
 			{/if}
 		{/if}
 	</section>
@@ -264,18 +265,9 @@
 		font-weight: 700;
 	}
 
-	/* A tier's burndown rate with its verdict, between its heading and its lines. */
-	.rate {
+	/* A tier's badge and its line, between its heading and its detail lines. */
+	.status {
 		margin-block: var(--mdt-space-2);
-	}
-
-	/* What the rates mean, once for the year, under a rule as a tier is. */
-	.note {
-		margin-block: var(--mdt-space-4) 0;
-		padding-block-start: var(--mdt-space-2);
-		border-block-start: 1px solid var(--mdt-rule);
-		color: var(--mdt-muted);
-		font-size: var(--mdt-text-sm);
 	}
 
 	/* The United-operated flights' checks, once for the year, under a rule as a tier is. */
@@ -293,5 +285,19 @@
 	li {
 		margin-block: var(--mdt-space-1);
 		overflow-wrap: anywhere;
+	}
+
+	/*
+		Detail for planning, which shows only on a computer (AGENTS.md, Look and feel; card #141): the
+		United-operated flights' row of the totals and their checks, the standing without the booked
+		flights, and the words of the first line that name that standing. This is the one rule that
+		hides them, at the breakpoint where /pace puts its years side by side, and each MUST carry the
+		class. `display: none` hides them from a screen reader too, and takes their rules and their
+		space with them.
+	*/
+	@media (width < 64rem) {
+		.computer-only {
+			display: none;
+		}
 	}
 </style>
