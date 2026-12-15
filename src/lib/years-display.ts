@@ -147,8 +147,8 @@ function countPart(margin: CountMargin, unit: string): string {
 /**
  * The lines under a tier's verdict, one for each path, each with what the year has on it, its
  * threshold, and the difference with its share. The line for the combined path is left out when
- * the year has none. The United-operated flights are not a line but a row of checks, as on the
- * pace page; see `reportFlightRows` in `pace-display.ts`.
+ * the year has none. The United-operated flights are not a line but a row of checks; see
+ * `reportFlightRows` in `pace-display.ts`.
  */
 export function tierLines(tier: TierStanding): string[] {
 	const lines = [`PQP alone: ${pqpPart(tier.pqp)}`];
