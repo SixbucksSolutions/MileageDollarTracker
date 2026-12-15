@@ -1103,8 +1103,14 @@ test('a key press during the cross-fade changes the scheme at once, so the last 
 	await page.keyboard.press('Enter');
 	expect((await now(page)).stored).toBe('light');
 	expect((await watched(page)).transitions).toEqual(['/pace', '/pace']);
-	await page.evaluate(() => document.activeViewTransition?.skipTransition());
-	await settled(page);
+	// The last cross-fade may not have redrawn the page yet. Skipping it then ends it at once, so the
+	// page counts as settled, but the browser runs its update callback, which sets the scheme, only in
+	// a later task (card #135). So this waits for the cross-fade's own end, which follows the callback.
+	await page.evaluate(async () => {
+		const crossFade = document.activeViewTransition;
+		crossFade?.skipTransition();
+		await crossFade?.finished;
+	});
 	expect(await now(page)).toEqual({ theme: 'light', stored: 'light', active: false });
 	expect((await watched(page)).listeners).toBe(base);
 });
