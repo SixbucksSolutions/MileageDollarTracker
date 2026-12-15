@@ -27,6 +27,7 @@
 //   `e2e/phone.e2e.ts` and `e2e/schemes.e2e.ts` allow.
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
+import { seededAddress } from '../scripts/page-paths.js';
 
 /** How long a page's first visit may take while `npm run dev` builds it, in milliseconds. */
 const FIRST_VISIT_MS = 60_000;
@@ -257,10 +258,19 @@ async function previewImport(page: Page): Promise<void> {
 	await expect(page.locator('#new-caption')).toBeVisible({ timeout: FIRST_VISIT_MS });
 }
 
-test('the /pace flights label draws Inter’s normal hyphen', async ({ page }) => {
+test('a tier’s date beside its badge draws Inter’s normal hyphen', async ({ page }) => {
 	await open(page, '/pace');
+	await expectNormalHyphen('A /pace met date', page.locator('.as-of').first());
+	await open(page, seededAddress('/years'));
+	await expectNormalHyphen('A /years met date', page.locator('.as-of').first());
+});
+
+test('the /years flights label draws Inter’s normal hyphen', async ({ page }) => {
+	// The flights are shown only from 1024 CSS pixels (card #141).
+	await page.setViewportSize({ width: 1280, height: 900 });
+	await open(page, seededAddress('/years'));
 	await expectNormalHyphen(
-		'The /pace flights label',
+		'The /years flights label',
 		page.locator('.label', { hasText: 'United-operated flights' }).first()
 	);
 });

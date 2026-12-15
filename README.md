@@ -338,9 +338,9 @@ met }`, where `difference` is the total less the threshold. PQP is a JSON number
 activity resource gives it, converted from exact tenths. `src/lib/server/years.ts` reads the rows
 and calls `yearReport` and `yearReports` in `src/lib/year-standing.ts`, and the years page below reads the API that serves it.
 
-The pace (card #65) is `yearPace` in `src/lib/pace.ts`, a pure function of one year's report and the
-latest departure date of a flight in that year, flown or booked, which `yearReport` gives as the
-report's `pace`. Its date is the later of today, the report's `asOf`, and that flight's date, and
+The pace (card #65) is `yearPace` in `src/lib/pace.ts`, a pure function of one year's report, the
+latest departure date of a flight in that year, flown or booked, and the year's standing at the end
+of each date that has a row, which `yearReport` gives as the report's `pace`. Its date is the later of today, the report's `asOf`, and that flight's date, and
 the share of the year gone is that date's day of the year, January 1 being day 1, over 365 or 366.
 It is null for a year with no thresholds, a year whose December 31 is before today, and a year not
 yet started with no flight in it. Silver and Gold are each paced against their PQP-only threshold
@@ -352,23 +352,32 @@ December 31, or else the shortfall then, and is on pace only at 120% of the thre
 (Terry, 2026-12-10). It also gives the burndown rate (card #136), the year-end total over the
 threshold before either is rounded, as `rateHundredths`, a whole number of hundredths. A rate of
 1.00 lands exactly on the threshold on December 31, so the rate is 1.00 or more exactly when the
-threshold is reached by then, and 1.20 or more exactly when the tier is on pace. The combined PQP
+threshold is reached by then, and 1.20 or more exactly when the tier is on pace. A met tier has the
+date it was met, `metDate` (card #141): the first date from which the year's rows up to and including
+that date meet the tier by any path, its United-operated flights included, and go on meeting it on
+every later date, so that a negative activity row that undoes a tier moves the date. Rows of one date
+count together, and the date is after today when a booked flight meets the tier. Each tier with PQP
+has a margin in whole percents, `marginPercent`: the PQP over the threshold of the path that met it,
+or over the PQP-only threshold when its PQP is reached, less 100%, and for a projected tier the rate's
+hundredths less 100. The combined PQP
 and PQF path counts only toward `met`, and United-operated flights are counted, not paced. Each
 rounding leans toward behind: the share of the threshold rounds down to a whole percent, the share
-of the year up, the rate down to a whole hundredth, the year-end total down to a whole PQP, so that
-the shortfall rounds up, and the day the threshold is reached up. All of it is integer arithmetic on
+of the year up, the rate down to a whole hundredth, the margin down, so that 84.9% of a threshold is
+−16, the year-end total down to a whole PQP, so that the shortfall rounds up, and the day the threshold is reached up. All of it is integer arithmetic on
 tenths, so a projection exactly at 120%, or reaching the threshold exactly on December 31, is exact.
 In the years API, `pace` is null or
 `{ "date", "basis", "dayOfYear", "daysInYear", "percentOfYear", "tiers" }`, where `basis` is `today`
 or `latestFlight` (`today` when the two dates are the same) and `percentOfYear` is rounded up. Each
 tier, Silver then Gold, is
-`{ "tier", "name", "state", "path", "pqp", "threshold", "unitedFlights", "projection" }`: `state`
-is one of the four above, `path` the headline standing's path, `pqp` the headline PQP, `threshold`
+`{ "tier", "name", "state", "path", "metDate", "marginPercent", "pqp", "threshold",
+"unitedFlights", "projection" }`: `state` is one of the four above, `path` the headline standing's
+path, `metDate` is `YYYY-MM-DD` for a met tier and null for any other, `marginPercent` is an integer,
+null for `noPqp` and over a threshold of zero, which has no share, `pqp` the headline PQP, `threshold`
 the PQP-only threshold, `unitedFlights` is `{ "count", "required", "needed" }`, and `projection` is
 null unless `state` is `projected`, when it is
 `{ "rate", "percentOfThreshold", "yearEnd", "onPace", "reachDate", "reachMonth", "shortfall" }`.
 `rate` is the burndown rate, a JSON number with at most two decimal places, such as `1.1` or `0.55`,
-which `src/lib/years-reads.ts` turns back into exact hundredths.
+which `src/lib/years-reads.ts` turns back into exact hundredths. No page shows it as a number.
 `reachDate` is `YYYY-MM-DD` and `reachMonth` 1 to 12, both null when the threshold is not reached
 by December 31, and `shortfall` is null when it is. A page SHOULD show these as they are rather than
 recompute them; the exact shares, where one is wanted, are `pqp` over `threshold` and `dayOfYear`
@@ -401,20 +410,34 @@ parts, `PQP with PQF: 9,100 earned / 8,000 PQP needed (delta: +1,100, +13.8%); 1
 needed (delta: −2, −11.1%)` (Terry, 2026-12-14). A negative value carries the minus sign U+2212,
 and zero reads `0` and `0.0%` with no sign. The share has one decimal place, rounded half away from
 zero, and its sign is the difference's, so a share that rounds to zero reads `+0.0%` or `−0.0%`.
-A tier that is projected also shows its burndown rate and its verdict, as the pace page draws them
-below, between its heading and its lines, and the line that says what the rate means follows the
-tiers. They come from the year's pace by `reportRate` in `src/lib/pace-display.ts`, so a finished
-year and any other year with no pace show neither. After them, the United-operated flights are the
-pace page's row of checks, below, from `reportFlightRows` in `src/lib/pace-display.ts`, the same rows
-that `/pace` draws for a year with a pace: one check for each flight the minimum asks for, every
-check met once the minimum is, and nothing said of any flights past it. A year with no entry in the
+In a year with a pace, each tier also has the pace page's badge and line, below, between its heading
+and its lines, without the tier's name, which the heading gives. They come from the year's pace by
+`reportTierStatus` in `src/lib/pace-display.ts`, so a finished year and any other year with no pace
+show neither. After the tiers, the United-operated flights are a row of check marks after the label
+`United-operated flights:` (Terry, 2026-12-10: "four gray checks marks that turn green as they get
+hit"), from `reportFlightRows` in `src/lib/pace-display.ts`, one for each flight the minimum asks for, so four
+for Silver and Gold today, every check met once the minimum is, and nothing said of any flights past
+it. A met check is a white check on a filled dark green square (`#1b5e20`, 7.87:1 against the white
+check and the white page) and a check not yet met is a gray check in a gray outlined square
+(`#595959`, 7.00:1 against the white page), so that the two differ in shape and not only in colour.
+Under forced colours (`forced-colors: active`) they are drawn in the system colours `CanvasText` and
+`Canvas`, still filled against outlined. They are inline SVG and not an emoji, because an emoji's
+colours cannot be checked for contrast, and the row is one image to a screen reader, `United-operated
+flights: 3 of 4` or, with every check met, `United-operated flights: 4 of 4, met`, which says `4 of
+4` even for a count over four. A row for each tier follows when their minimums or counts differ,
+labelled `United-operated flights, Silver`. The rows are `FlightChecks.svelte` in
+`src/lib/components/`. A year with no entry in the
 thresholds file shows its totals and says that it has no thresholds and no standing.
 PQP has thousands separators and a decimal place only when it has one. The headline counts booked
 flights, as Terry counts them; a year with a booked flight says how much of its PQP and PQF and how
 many of its United-operated flights are booked, and gives the standing without them as one
 more heading, `Without booked flights: 812.5 PQP`, with a line for each tier, such as
 `Silver: not met (PQP alone short by 187.5)`. The page
-says which day it counted as today, in UTC, once at the top, above the select. It is plain definition lists with no
+says which day it counted as today, in UTC, once at the top, above the select. Below 1024 CSS pixels
+the page leaves out what is for planning on a computer (Terry, 2026-12-15, card #141): the
+United-operated flights' checks, their row in the totals, the whole part without the booked flights,
+and the words at the top that name that part. Each has the class `computer-only`, which one media
+query hides from the eye and from a screen reader. It is plain definition lists with no
 table, so that it does not scroll sideways on a phone, and it does not load the airport table, which
 `src/lib/airport-table-loading.spec.ts` checks. The wording is in `src/lib/years-display.ts`.
 
@@ -422,37 +445,28 @@ The pace page (card #67) is `/pace`, linked as Pace first in the main navigation
 address opens it with a 307 redirect. It shows each year's pace, from the year report's `pace`
 described above, as it is and not worked out again, one section for each year that has one, the
 earliest year first, under the years page's heading, such as `2028 Status (2027 Activity)`; with
-no year to pace it says so. Each section has a date line, `As of your latest flight, August 14:` or
-`As of today, March 3:`, then each of Silver and Gold, then the United-operated flights.
-A projected tier leads with its burndown rate and its verdict (card #137): `Silver burndown rate
-1.10`, with the badge `Behind pace: book more travel.` or `On pace.` beside the number, or under it
-on a phone. `BurndownRate.svelte` in `src/lib/components/` draws them on both pages, as one paragraph
-of text, so that a screen reader says the name, the number and the verdict once. The number is
-the API's `rate`, always with two decimals; Silver's is the large one, which `LARGE_RATE_TIER` in
-`src/lib/pace-display.ts` decides by the tier. A tier with no projection, because it is met, its PQP
-is reached or the year has no PQP, shows no rate and nothing in its place. Once on each page, after
-the rates and only when it shows one, a line says `1.00 lands exactly on the target on December 31.
-On pace starts at 1.20, to land with margin to spare.`, and `pace-display.spec.ts` fails if those
-figures and the ones in `pace.ts` ever disagree. Under its rate, the tier reads `Silver: 75% of 6,000
-PQP at 62% of the year. At this rate, Silver in October.`, or, when it does not reach the threshold
-by December 31, `Gold: 25% of 12,000 PQP at 62% of the year. At this rate, 4,845 PQP by December 31,
-7,155 short.` A met tier reads `Silver: met.`, and one with its PQP reached and flights short reads
-`Silver: 6,000 PQP reached; 1 more United-operated flight needed.` A year with no PQP at all says
-`No PQP yet this year.` once, and not for each tier. The flights are a row of check marks after the label
-`United-operated flights:` (Terry, 2026-12-10: "four gray checks marks that turn green as they get
-hit"), one for each flight the minimum asks for, so four for Silver and Gold today, and the first
-`count` of them are met; a count over the minimum shows every check met and no number past it. A met
-check is a white check on a filled dark green square (`#1b5e20`, 7.87:1 against the white check and
-the white page) and a check not yet met is a gray check in a gray outlined square (`#595959`, 7.00:1
-against the white page), so that the two differ in shape and not only in colour. Under forced
-colours (`forced-colors: active`) they are drawn in the system colours `CanvasText` and `Canvas`,
-still filled against outlined. They are inline SVG and not an emoji, because an emoji's colours
-cannot be checked for contrast, and the row is one image to a screen reader, `United-operated
-flights: 3 of 4` or, with every check met, `United-operated flights: 4 of 4, met`, which says `4 of
-4` even for a count over four. A row for each tier follows when their minimums or counts differ,
-labelled `United-operated flights, Silver`. The "1 more United-operated flight needed" in a tier's
-line is still text. The rows are `FlightChecks.svelte` in `src/lib/components/`, from `flightRows`
-in `src/lib/pace-display.ts`. PQP is written as the years page writes it. The page is drawn in the
+no year to pace it says so. Each section is its heading and two tiers, Silver and
+Gold, and nothing else, at every width (card #141). A tier is its name, a badge, and at most one
+short line under them:
+
+| Case | Badge | Beside the badge, or under it |
+|---|---|---|
+| Met, by any path | `MET` | `as of 2097-09-14` beside the badge, and `Safety margin: 25%` under it |
+| Projected, at a rate of 1.20 or more | `ON PACE` | `Projected safety margin: 25%` |
+| Projected, under 1.20 | `FLY MORE` | `Projected: +10% of PQP`, or `Projected: −15% of PQP` with the minus sign U+2212 |
+| PQP reached, United-operated flights short | `ON PACE` | `Projected safety margin: 25%`, from the PQP it has |
+| No PQP yet | `FLY MORE` | Nothing |
+| Gold, unless it is met, its PQP is reached or its rate is 1.00 or more | `IMPOSSIBLE` | Nothing |
+
+Only Gold is ever `IMPOSSIBLE`, by `IMPOSSIBLE_TIER` in `src/lib/pace-display.ts`, and it replaces
+whatever Gold would otherwise show. The page does not say that flights are short, and shows no rate,
+no date line and no flights. The date and the margin are the API's `metDate` and `marginPercent`, and
+where a tier has no line nothing stands in its place. `TierStatus.svelte` in `src/lib/components/`
+draws the badge and the line on both pages, as text, with the badge's words in normal case for a
+screen reader and capitals by CSS. `MET` and `ON PACE` are white on green, `FLY MORE` navy on signal
+yellow and `IMPOSSIBLE` light gray on dark gray (`#d3d8e0` on `#363d48`, 7.65:1), the same in both
+schemes. From 1024 pixels the years sit two to a row, with each tier's badge and its line in rows
+that both years share, so that a tier with no line leaves its row empty. The page is drawn in the
 browser from the same `GET /api/2026-12-14/years`: its universal load, `src/routes/pace/+page.ts`,
 reads the list as the years page does and keeps the years with a pace, earliest first, with
 `pacedYears` in `src/lib/pace-display.ts`. The page is not prerendered, exports no `actions` and so answers a `POST` with
@@ -812,13 +826,16 @@ waits for the footer's `Latest backup:` line, which arrives by its own read of t
 fails when `document.documentElement.scrollWidth` is greater than the viewport's width, naming the
 page and the widest element. It checks each page in both schemes, dark and light, set by the stored
 choice `mdt-theme` before the page loads, and requires the html element's `data-theme` to match. On
-both pages it also requires at least one burndown rate, and that each has one verdict badge, on its
-own line under the number and above the tier's words, at the body's size or larger, without wrapping
-(cards #117 and #137). It then serves fictional years whose rates are usual, 12.34 and 0.00, and
-checks them on both pages at 402 and at 1280 pixels: no sideways scroll, no number or badge that
-wraps, Silver's number larger than Gold's, and one paragraph for a screen reader. With text
-enlarged to 150% at 402 pixels and to 125% at 320, neither page scrolls sideways, and a badge too
-wide for its column wraps. Before the tests, a
+both pages it also requires that each tier has exactly one badge, which does not wrap, is at the
+body's size or larger, and is in its place: beside the tier's name on `/pace`, between the tier's
+heading and its lines on `/years`, with a date beside it and a line under it (cards #117 and #141).
+It then serves fictional years that show all four badges and every kind of line, and checks on both
+pages, at 402 and at 1280 pixels, what each tier says, to the eye and to a screen reader, and that
+neither page scrolls sideways. It checks that `/years` shows the United-operated flights and the part
+without the booked flights at 1024 and 1280 pixels, and at 402 and 1023 hides them with no rule, gap
+or words left behind. With text
+enlarged to 150% at 402 pixels and to 125% at 320, neither page scrolls sideways, and a date too
+wide for its place drops under its badge. Before the tests, a
 warm-up visits each page once and waits up to a minute for its footer, because `npm run dev` builds
 a page's modules on its first visit, and on a slow runner that build outlasted the 5-second wait of
 a test's first check (card #117). It runs against `npm run dev`, which needs no Access token, and
@@ -840,15 +857,14 @@ today and drops the pace of a year that has ended, so on December 31 the seed is
 which the server paces on both sides of midnight because it has a flight. Nothing sets the server's
 today, so there is nothing to keep out of a build. The test requires that year's section on each page. On `/years` it also
 requires `10,700.6`, a figure only the seed produces, and it opens `/years` at the seed's year,
-`/years?year=<seed year>`, because the page shows today's year first. On `/pace` it requires the date line `As of
-your latest flight, December 31:` (or `As of today, December 31:` on that day, when the seed is in
-the year that is ending, which an unseeded year says too) and that the section does not say `No PQP yet this year.`, which an unseeded paced
-year always says and the seeded one never does, so a database the seed did not reach fails. It does not count an overflow
+`/years?year=<seed year>`, because the page shows today's year first. On `/pace` it requires Silver's
+date, `as of <seed year>-04-17`, and its margin, `Safety margin: 78%`, which only the seed's rows
+give, so a database the seed did not reach fails. It does not count an overflow
 that `overflow-x: clip` or an inner scroller hides, because only the page's own sideways scroll is
 the guard's test. The date makes the guard fail only when no year from today on has thresholds, which means
 `/pace` would show nothing, and its message names the activity year to add to
 `src/lib/qualification-years.json`. CI runs the guard before the build, and its `CI` check fails with it.
-`e2e/pace-rows.e2e.ts` runs with the phone guard under `npm run e2e`, in WebKit against `npm run dev`, and fails when the years on `/pace` come out of their rows at 1024 pixels and wider (card #124), each tier's burndown rate included, with a year that has no rate beside one that has (card #137).
+`e2e/pace-rows.e2e.ts` runs with the phone guard under `npm run e2e`, in WebKit against `npm run dev`, and fails when the years on `/pace` come out of their rows at 1024 pixels and wider (card #124), each tier's badge and line included, with a year that has no line for a tier beside one that has (card #141).
 
 **The contrast check** (card #114) fails when any text on any page is below WCAG 2.x AAA contrast,
 in either scheme (AGENTS.md, Look and feel).
@@ -1411,7 +1427,7 @@ which MUST stay the only global stylesheet. It holds:
 the field colours and the flight checks' colours. A fill that
   carries text has an `--mdt-on-*` partner for it, such as `--mdt-on-signal`. Every colour variable
   MUST be set in both schemes.
-- **The type scale** (`--mdt-text-xs` to `--mdt-text-3xl`), the line heights and the spacing
+- **The type scale** (`--mdt-text-xs` to `--mdt-text-2xl`), the line heights and the spacing
   (`--mdt-space-1` to `--mdt-space-6`).
 - **Base styles** for the body, headings, paragraphs, the footer, links (normal, visited and hover),
   a focus ring on everything the keyboard reaches, buttons (secondary unless they have the class

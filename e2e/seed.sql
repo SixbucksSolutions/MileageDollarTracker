@@ -16,9 +16,10 @@
 --   same whichever day CI runs.
 -- - Neither page shows a flight's number, airport or carrier, or an activity's description, so
 --   those columns only make the rows valid. What the rows exercise is a paced year with a PQP total
---   of 10,700.6, over 10,000, so that the pace's and the years page's longest lines are shown. The
---   test requires `10,700.6` on /years, so a change to the PQP here MUST change
---   `e2e/phone.e2e.ts` too.
+--   of 10,700.6, over 10,000, so that the years page's longest lines are shown, in which Silver is
+--   met and Gold is not possible, so that both pages show both badges. The test requires `10,700.6`
+--   on /years, and on /pace Silver's date, April 17, which is the fourth flight's, and its margin of
+--   78%, so a change to the PQP or the flights here MUST change `e2e/phone.e2e.ts` too.
 -- - The script can run again: it removes these rows by their ids before it inserts them.
 DELETE FROM flights WHERE uuid LIKE '00000000-0000-4000-8000-0000000099%';
 DELETE FROM pqp_activity WHERE uuid LIKE '00000000-0000-4000-8000-0000000098%';
