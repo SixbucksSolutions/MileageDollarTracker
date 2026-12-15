@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { render } from 'svelte/server';
 import Page from './+page.svelte';
+import { RATE_NOTE } from '#lib/pace-display.ts';
 import { validateQualificationYears } from '#lib/qualification-years.ts';
 import { yearReport, type YearReport } from '#lib/year-standing.ts';
 
@@ -96,13 +97,13 @@ function sectionOf(body: string, year: number): string {
 
 /**
  * The text of each paragraph of one year's section, in order, exactly as its text nodes read: the
- * tags inside it, such as a tier's name in bold and its verdict's badge (card #117), and Svelte's
- * comments removed, and nothing else changed, so that a stray space fails.
+ * tags inside it, such as a tier's name in bold (card #117) and the parts of its burndown rate
+ * (card #137), and Svelte's comments removed, and nothing else changed, so that a stray space fails.
  */
 function paragraphs(body: string, year: number): string[] {
-	return [...sectionOf(body, year).matchAll(/<p(?: style="[^"]*")?>([\s\S]*?)<\/p>/g)].map(
-		(match) => match[1].replace(/<!--[\s\S]*?-->/g, '').replace(/<[^>]*>/g, '')
-	);
+	return [
+		...sectionOf(body, year).matchAll(/<p(?: (?:style|class)="[^"]*")?>([\s\S]*?)<\/p>/g)
+	].map((match) => match[1].replace(/<!--[\s\S]*?-->/g, '').replace(/<[^>]*>/g, ''));
 }
 
 /** The verdict badges of one year's section, in order, as `class: text`. */
@@ -110,6 +111,13 @@ function badges(body: string, year: number): string[] {
 	return [
 		...sectionOf(body, year).matchAll(/<span class="verdict ([a-z-]+)">([^<]*)<\/span>/g)
 	].map((match) => `${match[1]}: ${match[2]}`);
+}
+
+/** The numbers of one year's burndown rates, in order, as `class: text`. */
+function numbers(body: string, year: number): string[] {
+	return [...sectionOf(body, year).matchAll(/<span class="(number[a-z ]*)">([^<]*)<\/span>/g)].map(
+		(match) => `${match[1]}: ${match[2]}`
+	);
 }
 
 /** The accessible text of each row of United-operated flights in one year's section, in order. */
@@ -136,10 +144,11 @@ describe('the pace page', () => {
 		const body = html([booked]);
 		expect(paragraphs(body, 2098)).toEqual([
 			'As of your latest flight, August 14:',
-			'Silver: 66% of 6,000 PQP at 62% of the year. At this rate, Silver in December. ' +
-				'Behind pace: book more travel.',
+			'Silver burndown rate 1.07 Behind pace: book more travel.',
+			'Silver: 66% of 6,000 PQP at 62% of the year. At this rate, Silver in December.',
+			'Gold burndown rate 0.53 Behind pace: book more travel.',
 			'Gold: 33% of 12,000 PQP at 62% of the year. At this rate, 6,460 PQP by December 31, ' +
-				'5,540 short. Behind pace: book more travel.'
+				'5,540 short.'
 		]);
 		expect(rows(body, 2098)).toEqual(['United-operated flights: 2 of 4']);
 	});
@@ -148,9 +157,11 @@ describe('the pace page', () => {
 		const body = html([dated]);
 		expect(paragraphs(body, 2099)).toEqual([
 			'As of today, March 3:',
-			'Silver: 33% of 6,000 PQP at 17% of the year. At this rate, Silver in July. On pace.',
+			'Silver burndown rate 1.96 On pace.',
+			'Silver: 33% of 6,000 PQP at 17% of the year. At this rate, Silver in July.',
+			'Gold burndown rate 0.98 Behind pace: book more travel.',
 			'Gold: 16% of 12,000 PQP at 17% of the year. At this rate, 11,774 PQP by December 31, ' +
-				'226 short. Behind pace: book more travel.'
+				'226 short.'
 		]);
 		expect(rows(body, 2099)).toEqual(['United-operated flights: 1 of 4']);
 	});
@@ -205,6 +216,29 @@ describe('the pace page', () => {
 		).toEqual(['Silver:', 'Gold:']);
 	});
 
+	it('draws Silver’s number large and Gold’s not, and no number for a tier with no rate', () => {
+		const body = html([noPqp, booked, dated, met]);
+		expect(numbers(body, 2097)).toEqual([]);
+		expect(numbers(body, 2098)).toEqual(['number large: 1.07', 'number: 0.53']);
+		expect(numbers(body, 2099)).toEqual(['number large: 1.96', 'number: 0.98']);
+		expect(numbers(body, 2100)).toEqual([]);
+		for (const year of [2097, 2100]) {
+			expect(sectionOf(body, year)).not.toContain('burndown');
+			expect(sectionOf(body, year)).not.toContain('class="rate"');
+		}
+	});
+
+	it('says once, after the years, what the rate means, and only when a year shows one', () => {
+		const body = html([noPqp, booked, dated, met]);
+		expect(body.split(RATE_NOTE)).toHaveLength(2);
+		expect(body.indexOf(RATE_NOTE)).toBeGreaterThan(body.lastIndexOf('</section>'));
+		for (const years of [[], [noPqp], [met], [noPqp, met], [over, none]]) {
+			const without = html(years);
+			expect(without).not.toContain(RATE_NOTE);
+			expect(without).not.toContain('class="note"');
+		}
+	});
+
 	it('gives every paragraph no space at either end and no doubled space', () => {
 		const body = html([noPqp, booked, dated, met]);
 		for (const year of [2097, 2098, 2099, 2100]) {
@@ -215,14 +249,21 @@ describe('the pace page', () => {
 		}
 	});
 
-	it('puts each line and each row of flights in its tier’s row of the grid', () => {
-		const body = html([noPqp, met]);
+	it('puts each rate, each line and each row of flights in its tier’s row of the grid', () => {
+		const body = html([noPqp, booked, met]);
 		const placed = (year: number) =>
 			[...sectionOf(body, year).matchAll(/style="--pace-row: ([a-z-]+);"/g)].map((m) => m[1]);
 		expect(placed(2097)).toEqual(['tiers', 'flights']);
+		expect(placed(2098)).toEqual([
+			'rate-silver',
+			'tier-silver',
+			'rate-gold',
+			'tier-gold',
+			'flights'
+		]);
 		expect(placed(2100)).toEqual(['tier-silver', 'tier-gold', 'flights-silver', 'flights-gold']);
 		expect(body).toMatch(
-			/<div class="years" style="--pace-rows: \[heading-start\] [^"]*; --pace-span: 6;">/
+			/<div class="years" style="--pace-rows: \[heading-start\] [^"]*; --pace-span: 8;">/
 		);
 	});
 

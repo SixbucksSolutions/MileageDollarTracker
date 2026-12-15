@@ -3,8 +3,9 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { APP_NAME } from '#lib/app-name.ts';
+	import BurndownRate from '#lib/components/BurndownRate.svelte';
 	import FlightChecks from '#lib/components/FlightChecks.svelte';
-	import { reportFlightRows } from '#lib/pace-display.ts';
+	import { hasRate, RATE_NOTE, reportFlightRows, reportRate } from '#lib/pace-display.ts';
 	import {
 		asOfText,
 		flownSection,
@@ -104,13 +105,21 @@
 			<p>This year has no thresholds in the thresholds file, so it has no standing.</p>
 		{:else}
 			{#each report.tiers as tier (tier.tier)}
+				{@const rate = reportRate(report, tier.tier)}
 				<h3>{tierHeadline(tier)}</h3>
+				{#if rate !== null}
+					<div class="rate"><BurndownRate {rate} /></div>
+				{/if}
 				<ul>
 					{#each tierLines(tier) as line (line)}
 						<li>{line}</li>
 					{/each}
 				</ul>
 			{/each}
+			{#if hasRate(report)}
+				<!-- After the rates, because they and their verdicts lead (AGENTS.md, Look and feel). -->
+				<p class="note">{RATE_NOTE}</p>
+			{/if}
 			{#if flights.length > 0}
 				<div class="flights">
 					{#each flights as row, index (index)}
@@ -253,6 +262,20 @@
 		border-block-start: 1px solid var(--mdt-rule);
 		font-size: var(--mdt-text-base);
 		font-weight: 700;
+	}
+
+	/* A tier's burndown rate with its verdict, between its heading and its lines. */
+	.rate {
+		margin-block: var(--mdt-space-2);
+	}
+
+	/* What the rates mean, once for the year, under a rule as a tier is. */
+	.note {
+		margin-block: var(--mdt-space-4) 0;
+		padding-block-start: var(--mdt-space-2);
+		border-block-start: 1px solid var(--mdt-rule);
+		color: var(--mdt-muted);
+		font-size: var(--mdt-text-sm);
 	}
 
 	/* The United-operated flights' checks, once for the year, under a rule as a tier is. */
