@@ -1109,9 +1109,9 @@ The app has a dark and a light scheme, dark by default (card #113, epic v1.02).
   the transition's update callback, which the browser runs at its next frame, once it has taken its
   picture of the old page and before the fade's first frame. A click or key press during the
   cross-fade changes the scheme at once and ends the cross-fade, so the last one wins, except for a
-  held press, as `src/lib/scheme.ts` states (card #140). WebKit sends
-  a click during a view transition to the html element, so while the toggle's cross-fade runs a
-  capture-phase listener on the window passes a click inside the toggle's box to it. In a browser
+  held press, as `src/lib/scheme.ts` states (card #140). WebKit sends a click during a view
+  transition to the html element, so while the toggle's cross-fade runs a capture-phase listener on
+  the window passes a click inside the toggle's box to it. In a browser
   without the API, under `prefers-reduced-motion: reduce`, and while the page is still hidden by
   `mdt-loading` or fading in, the scheme changes at once. Nothing else starts a transition: not a page load,
   a navigation, or a check that sets `data-theme` itself.

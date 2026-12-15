@@ -157,7 +157,8 @@ export type CrossFade = (update: () => void) => SchemeTransition;
  * throw, such as when the browser blocks storage; a storage that throws still switches the page for
  * this visit, and nothing throws. The html element's attribute is set, and `draw` called, at once
  * with no `crossFade`, or else inside its update callback, each time with the choice that `chosen`
- * gives at that moment, so that the last click it is called for wins. It gives the transition it started, if any.
+ * gives at that moment, so that the last click it is called for wins. It gives the transition it
+ * started, if any.
  */
 export function switchScheme(
 	root: SchemeRoot,
