@@ -170,6 +170,14 @@ RFC 2119 keywords; the capitals are load-bearing.
   2026-12-14: "let's do a fade-in animation to make the load less jarring", with the time left to
   the architect, who chose 200 ms from his range of 200 to 300). It MUST NOT fade on a navigation
   inside the app, and MUST NOT fade under `prefers-reduced-motion: reduce`.
+- **A page that shows Terry's status MUST lead with the call to action**, such as a tier's rate and
+  its verdict before the words that explain them (Terry, 2026-12-15: "this site needs to focus on
+  CTA").
+- **A page MUST NOT show a projected figure that has nothing behind it.** Where there is nothing to
+  project, the figure is left out, with no zero, dash or placeholder in its place (Terry,
+  2026-12-15: "If there's nothing to show, don't make it up").
+- **A projected figure MUST round toward behind**, so that it never looks better than the data
+  (Terry, 2026-12-15: "round down is correct -- always be conservative").
 - **The scheme toggle MUST be a sun or moon icon, and a change of scheme MUST cross-fade over the
   same 200 ms** (Terry, 2026-12-14: "let's use a widely-recognizable glyph for it and do a
   200-300ms transition animation"; the architect chose the icons and the time). An animation in the
