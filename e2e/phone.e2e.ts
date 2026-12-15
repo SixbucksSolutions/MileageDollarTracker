@@ -13,18 +13,20 @@
 //   an activity's description, so what the rows exercise is a paced year with PQP totals over
 //   10,000. Each test requires the seed year's section and a figure that only the seed produces and
 //   that does not move with the date, so that a database the seed missed fails instead of passing.
-//   The seed year is the activity year that contains today in UTC if it has thresholds, and
-//   otherwise the earliest later one (`scripts/seed-year.js`). The seed script writes the year it used to
-//   `.cloudflare/e2e-seed-year.txt` and this file reads it, by `seededYear` of
-//   scripts/page-paths.js, rather than work it out again, so a
-//   job that crosses midnight UTC on December 31 does not seed one year and test the next. The
-//   date makes the guard fail only when no year from today on has thresholds. The seed's latest
-//   flight is December 31, which pins the pace's date there on every day of the year. `/pace`
-//   says `As of your latest flight, December 31:`, or `As of today, December 31:` on that day
-//   itself, and an unseeded paced year says the latter that day too, so `/pace` also requires that
+//   The seed year is the activity year that contains the time a day from now in UTC if it has
+//   thresholds, and otherwise the earliest later one (`scripts/seed-year.js`). The seed script
+//   writes the year it used to `.cloudflare/e2e-seed-year.txt` and this file reads it, by
+//   `seededYear` of scripts/page-paths.js, rather than work it out again. So a job that crosses
+//   midnight UTC on December 31 does not seed one year and test the next, and the year it seeded,
+//   the next one, has a pace on the server on both sides of midnight (card #134). The date makes
+//   the guard fail only when no year from today on has thresholds. The seed's latest flight is
+//   December 31, which pins the pace's date there on every day of the year. `/pace` says `As of
+//   your latest flight, December 31:`, or `As of today, December 31:` on that day when the seed
+//   is in the year that is ending, because it was put in on December 30 or no later year has
+//   thresholds. An unseeded paced year says the latter that day too, so `/pace` also requires that
 //   the section does not say `No PQP yet this year.`, which an unseeded year always says and the
-//   seeded one never does. `/years` shows one year at a time, the year of today first (card
-//   #128), so the test opens it at the seed year, `/years?year=<seed year>`, by `seededAddress` of
+//   seeded one never does. `/years` shows one year at a time, the year of today first (card #128),
+//   so the test opens it at the seed year, `/years?year=<seed year>`, by `seededAddress` of
 //   scripts/page-paths.js, and does not depend on today's date. There it says `10,700.6` for the
 //   PQP in all. The thresholds alone give the seed year's section, so a heading proves nothing.
 //   Each test also waits for the footer's `Latest backup:` line before it measures, because the
