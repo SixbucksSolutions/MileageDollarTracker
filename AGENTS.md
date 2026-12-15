@@ -126,7 +126,13 @@ either.
   `E0.01-T01-S03`: epic v0.01, turn 1, story 3. Turn and story numbers are two digits, and story
   numbers run through the whole epic, not per turn. A story card's parent is its epic's card.
 - **Every story in a turn MUST be able to run in parallel with every other story in that turn.**
-  Stories that cannot run in parallel are in different turns, by definition.
+  Stories that cannot run in parallel are in different turns, by definition, and stories that can
+  MUST be in the same turn (Terry, 2026-12-15: "if stories can overlap, they are stories in the same
+  turn. All stories in a turn can run independent and all stories must start in the earliest possible
+  turn").
+- **Turns MUST NOT overlap**: a turn starts only when every story of the turn before it is in Ready
+  For Review (architect's reading of the same words). v1.03's T01 and T02 overlapped before Terry
+  said this, and he let them run on.
 - **A story MUST be placed in the first turn in which all of its entry requirements are met**, that
   is, the turn after the last story it depends on. Its card MUST list those entry requirements, and
   each one SHOULD also be a `blocks` relationship on the board.
