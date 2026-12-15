@@ -240,8 +240,9 @@ export function paceTierParts(tier: PaceTier, pace: YearPace): PaceLine {
 /**
  * One tier's line, such as `Silver: 75% of 6,000 PQP at 62% of the year. At this rate, Silver in
  * October.`, `Silver: met.` or `Silver: 6,000 PQP reached; 1 more United-operated flight needed.`
- * A projected tier's verdict is not in its line but beside its rate; see `paceRate`. A tier with no PQP reads `Silver: no PQP yet this year.`, though a year whose every tier
- * has none says it once; see `paceLines`.
+ * A projected tier's verdict is not in its line but beside its rate; see `paceRate`. A tier with no
+ * PQP reads `Silver: no PQP yet this year.`, though a year whose every tier has none says it once;
+ * see `paceLines`.
  */
 export function paceTierLine(tier: PaceTier, pace: YearPace): string {
 	return paceLineText(paceTierParts(tier, pace));

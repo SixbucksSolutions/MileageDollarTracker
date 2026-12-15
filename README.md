@@ -405,10 +405,10 @@ A tier that is projected also shows its burndown rate and its verdict, as the pa
 below, between its heading and its lines, and the line that says what the rate means follows the
 tiers. They come from the year's pace by `reportRate` in `src/lib/pace-display.ts`, so a finished
 year and any other year with no pace show neither. After them, the United-operated flights are the
-pace page's row of checks, below, from `reportFlightRows` in `src/lib/pace-display.ts`, the same rows that `/pace` draws for a year with a
-pace: one check for each flight the minimum asks for, every check met once the minimum is, and
-nothing said of any flights past it. A year with no entry in the thresholds file shows its totals
-and says that it has no thresholds and no standing.
+pace page's row of checks, below, from `reportFlightRows` in `src/lib/pace-display.ts`, the same rows
+that `/pace` draws for a year with a pace: one check for each flight the minimum asks for, every
+check met once the minimum is, and nothing said of any flights past it. A year with no entry in the
+thresholds file shows its totals and says that it has no thresholds and no standing.
 PQP has thousands separators and a decimal place only when it has one. The headline counts booked
 flights, as Terry counts them; a year with a booked flight says how much of its PQP and PQF and how
 many of its United-operated flights are booked, and gives the standing without them as one
@@ -436,10 +436,9 @@ On pace starts at 1.20, to land with margin to spare.`, and `pace-display.spec.t
 figures and the ones in `pace.ts` ever disagree. Under its rate, the tier reads `Silver: 75% of 6,000
 PQP at 62% of the year. At this rate, Silver in October.`, or, when it does not reach the threshold
 by December 31, `Gold: 25% of 12,000 PQP at 62% of the year. At this rate, 4,845 PQP by December 31,
-7,155 short.` A met tier
-reads `Silver: met.`, and one with its PQP reached and flights short reads `Silver: 6,000 PQP
-reached; 1 more United-operated flight needed.` A year with no PQP at all says `No PQP yet this
-year.` once, and not for each tier. The flights are a row of check marks after the label
+7,155 short.` A met tier reads `Silver: met.`, and one with its PQP reached and flights short reads
+`Silver: 6,000 PQP reached; 1 more United-operated flight needed.` A year with no PQP at all says
+`No PQP yet this year.` once, and not for each tier. The flights are a row of check marks after the label
 `United-operated flights:` (Terry, 2026-12-10: "four gray checks marks that turn green as they get
 hit"), one for each flight the minimum asks for, so four for Silver and Gold today, and the first
 `count` of them are met; a count over the minimum shows every check met and no number past it. A met
@@ -817,7 +816,9 @@ both pages it also requires at least one burndown rate, and that each has one ve
 own line under the number and above the tier's words, at the body's size or larger, without wrapping
 (cards #117 and #137). It then serves fictional years whose rates are usual, 12.34 and 0.00, and
 checks them on both pages at 402 and at 1280 pixels: no sideways scroll, no number or badge that
-wraps, Silver's number larger than Gold's, and one paragraph for a screen reader. Before the tests, a
+wraps, Silver's number larger than Gold's, and one paragraph for a screen reader. With text
+enlarged to 150% at 402 pixels and to 125% at 320, neither page scrolls sideways, and a badge too
+wide for its column wraps. Before the tests, a
 warm-up visits each page once and waits up to a minute for its footer, because `npm run dev` builds
 a page's modules on its first visit, and on a slow runner that build outlasted the 5-second wait of
 a test's first check (card #117). It runs against `npm run dev`, which needs no Access token, and

@@ -4,9 +4,9 @@
 //
 // - Where years sit side by side, 1024 CSS pixels and wider, each part of a year MUST start at the
 //   same height as the same part of the year beside it: the heading, the date line, each tier's
-//   burndown rate and line by its tier (card #137), and the United-operated flights rows (Terry, 2026-12-14: "Silver should start
-//   at same y for all years"). A tier's line is found by the tier's name in bold, and its rate by
-//   the tier it names, never by its place in the year.
+//   burndown rate and line by its tier (card #137), and the United-operated flights rows (Terry,
+//   2026-12-14: "Silver should start at same y for all years"). A tier's line is found by the
+//   tier's name in bold, and its rate by the tier it names, never by its place in the year.
 // - A year whose tier has no rate MUST leave that rate's row empty, so that the tier's line still
 //   starts where the line of the year beside it does, under that year's rate.
 // - The years come from fictional reports, served in place of the years API's answer, so that the

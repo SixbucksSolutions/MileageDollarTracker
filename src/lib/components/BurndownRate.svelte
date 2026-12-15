@@ -28,12 +28,15 @@
 	/*
 		On a phone the name, the number and the badge sit one under the other, so that the badge has a
 		line of its own whatever the number's width. It is as wide as its words, which fit on one line
-		at 402 pixels, so it does not wrap; only on a window too narrow for them does it wrap rather
-		than scroll sideways. On a wider window the badge sits beside the number, and drops under it
-		only when a long number leaves it no room.
+		at 402 pixels, so it does not wrap; only where they do not fit, on a narrower window or with
+		enlarged text, does it wrap rather than scroll sideways. The column MUST have a least width of
+		0, because a grid's automatic column grows to the badge's words instead, past the window. On a
+		wider window the badge sits beside the number, and drops under it only when a long number
+		leaves it no room.
 	*/
 	.burndown {
 		display: grid;
+		grid-template-columns: minmax(0, 1fr);
 		justify-items: start;
 		row-gap: var(--mdt-space-1);
 		margin: 0;

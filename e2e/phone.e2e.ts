@@ -40,8 +40,9 @@
 //   test requires the html element to carry that scheme before it measures.
 // - On both pages, each burndown rate MUST have exactly one verdict badge, which MUST sit on its own
 //   line under the rate's number, above the words that follow, at the body's size or larger, and
-//   MUST NOT wrap (cards #117 and #137). The seed year falls short of a tier, so the section MUST
-//   show at least one rate and its badge, and a section with none fails.
+//   MUST NOT wrap (cards #117 and #137). Every badge in the year's section is read, not only those
+//   in a rate, and one outside a rate fails. The seed year falls short of a tier, so the section
+//   MUST show at least one rate and its badge, and a section with none fails.
 // - The seed gives only Gold a rate, so a second set of tests serves fictional years, on dates far in
 //   the future, in place of the years API's answer: usual rates, and rates of 12.34 and 0.00, far
 //   from the usual. At 402 and at 1280 CSS pixels, on both pages, no rate MAY make the page scroll
@@ -49,6 +50,9 @@
 //   MUST be in the text colour and in Inter's own figures, not tabular ones. A screen reader MUST be
 //   given each rate as one paragraph that says its name, number and verdict once. At 1280 the badge
 //   MUST sit beside the number.
+// - With enlarged text, neither page MAY scroll sideways: 150% of the usual size at 402 pixels, and
+//   125% at 320. A badge is then wider than its column, so it wraps instead, and the test requires
+//   one that does, so that text that did not grow fails instead of passing.
 // - Before the tests, a warm-up visits each page once and waits up to a minute for its footer, as
 //   `e2e/schemes.e2e.ts` does, because `npm run dev` builds a page's modules on its first visit.
 //   On a slow runner that first build outlasted the 5-second wait of a test's first check, which
@@ -118,6 +122,8 @@ const FOOTER_LINE = /^Latest backup:/;
 /** A verdict badge of a burndown rate: whether it wraps, where it sits, and its text's size. */
 interface Badge {
 	text: string;
+	/** The place in the section of the rate it belongs to, from 0, or -1 when it is in none. */
+	rate: number;
 	/** The number of lines its text is drawn on. */
 	lines: number;
 	/** True when it is a block at the left edge of its rate, under the number. */
@@ -135,11 +141,16 @@ interface Rate {
 	/** Its whole text: its name, number and verdict. */
 	text: string;
 	number: { lines: number; fontSize: number; inkColour: boolean; figures: string };
+}
+
+/** What a year's section draws, in the page's order. */
+interface Drawn {
+	rates: Rate[];
+	/** Every verdict badge in the section, whether or not a rate holds it. */
 	badges: Badge[];
 }
 
-/** Each burndown rate in a year's section, in the page's order. */
-async function rates(page: Page, year: number): Promise<Rate[]> {
+async function drawn(page: Page, year: number): Promise<Drawn> {
 	return page.evaluate((year) => {
 		const section = document.querySelector(`section[aria-labelledby="year-${year}"]`);
 		const body = getComputedStyle(document.body);
@@ -148,64 +159,87 @@ async function rates(page: Page, year: number): Promise<Rate[]> {
 			range.selectNodeContents(element);
 			return new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size;
 		};
-		return [...(section?.querySelectorAll('.burndown') ?? [])].map((rate) => {
+		const numberOf = (rate: Element) => {
 			const number = rate.querySelector('.number');
 			if (number === null) throw new Error(`A rate of ${year} has no number.`);
-			const numberStyle = getComputedStyle(number);
-			const digits = number.getBoundingClientRect();
-			const left = rate.getBoundingClientRect().left;
-			// The sentence on /pace, and the list of lines on /years.
-			const words = rate.parentElement?.nextElementSibling?.getBoundingClientRect();
-			return {
-				text: rate.textContent ?? '',
-				number: {
-					lines: lines(number),
-					fontSize: parseFloat(numberStyle.fontSize),
-					inkColour: numberStyle.color === body.color,
-					figures: numberStyle.fontVariantNumeric
-				},
-				badges: [...rate.querySelectorAll('.verdict')].map((badge) => {
-					const own = badge.getBoundingClientRect();
-					return {
-						text: (badge.textContent ?? '').trim(),
-						lines: lines(badge),
-						// A block of its own, at the rate's left edge, below the whole number.
-						ownLine:
-							getComputedStyle(badge).display === 'block' &&
-							Math.abs(own.left - left) < 1 &&
-							own.top >= digits.bottom,
-						beside: own.left > digits.right && own.top >= digits.top && own.bottom <= digits.bottom,
-						aboveWords: words !== undefined && own.bottom <= words.top,
-						fontSize: parseFloat(getComputedStyle(badge).fontSize),
-						bodyFontSize: parseFloat(body.fontSize)
-					};
-				})
-			};
-		});
+			return number;
+		};
+		const all = [...(section?.querySelectorAll('.burndown') ?? [])];
+		return {
+			rates: all.map((rate) => {
+				const number = numberOf(rate);
+				const style = getComputedStyle(number);
+				return {
+					text: rate.textContent ?? '',
+					number: {
+						lines: lines(number),
+						fontSize: parseFloat(style.fontSize),
+						inkColour: style.color === body.color,
+						figures: style.fontVariantNumeric
+					}
+				};
+			}),
+			badges: [...(section?.querySelectorAll('.verdict') ?? [])].map((badge) => {
+				const rate = badge.closest('.burndown');
+				const own = badge.getBoundingClientRect();
+				const left = rate?.getBoundingClientRect().left;
+				const digits = rate === null ? undefined : numberOf(rate).getBoundingClientRect();
+				// The sentence on /pace, and the list of lines on /years.
+				const words = rate?.parentElement?.nextElementSibling?.getBoundingClientRect();
+				return {
+					text: (badge.textContent ?? '').trim(),
+					rate: rate === null ? -1 : all.indexOf(rate),
+					lines: lines(badge),
+					// A block of its own, at the rate's left edge, below the whole number.
+					ownLine:
+						getComputedStyle(badge).display === 'block' &&
+						left !== undefined &&
+						digits !== undefined &&
+						Math.abs(own.left - left) < 1 &&
+						own.top >= digits.bottom,
+					beside:
+						digits !== undefined &&
+						own.left > digits.right &&
+						own.top >= digits.top &&
+						own.bottom <= digits.bottom,
+					aboveWords: words !== undefined && own.bottom <= words.top,
+					fontSize: parseFloat(getComputedStyle(badge).fontSize),
+					bodyFontSize: parseFloat(body.fontSize)
+				};
+			})
+		};
 	}, year);
 }
 
-/** Requires each rate to have one badge, on one line, in its place and no smaller than the body. */
-function expectBadges(shown: Rate[], place: 'ownLine' | 'beside'): void {
-	for (const rate of shown) {
-		expect(rate.badges.length, `"${rate.text}" does not have exactly one verdict badge`).toBe(1);
-		for (const badge of rate.badges) {
-			expect(Object.values(VERDICT_TEXT), 'A badge does not say a verdict').toContain(badge.text);
-			expect(badge.lines, `The badge "${badge.text}" wraps`).toBe(1);
-			expect(
-				badge[place],
-				place === 'ownLine'
-					? `The badge "${badge.text}" does not sit on its own line under its number`
-					: `The badge "${badge.text}" does not sit beside its number`
-			).toBe(true);
-			expect(badge.aboveWords, `The badge "${badge.text}" is not above the tier's words`).toBe(
-				true
-			);
-			expect(
-				badge.fontSize,
-				`The badge "${badge.text}" is smaller than the body's text`
-			).toBeGreaterThanOrEqual(badge.bodyFontSize);
-		}
+/**
+ * Requires every badge in the section to be on one line, in its place by a rate's number and no
+ * smaller than the body's text, and each rate to have exactly one.
+ */
+function expectBadges({ rates, badges }: Drawn, place: 'ownLine' | 'beside'): void {
+	for (const badge of badges) {
+		expect(Object.values(VERDICT_TEXT), 'A badge does not say a verdict').toContain(badge.text);
+		expect(badge.lines, `The badge "${badge.text}" wraps`).toBe(1);
+		expect(
+			badge.rate,
+			`A badge "${badge.text}" is outside every burndown rate`
+		).toBeGreaterThanOrEqual(0);
+		expect(
+			badge[place],
+			place === 'ownLine'
+				? `The badge "${badge.text}" does not sit on its own line under its number`
+				: `The badge "${badge.text}" does not sit beside its number`
+		).toBe(true);
+		expect(badge.aboveWords, `The badge "${badge.text}" is not above the tier's words`).toBe(true);
+		expect(
+			badge.fontSize,
+			`The badge "${badge.text}" is smaller than the body's text`
+		).toBeGreaterThanOrEqual(badge.bodyFontSize);
+	}
+	for (const [index, rate] of rates.entries()) {
+		expect(
+			badges.filter((badge) => badge.rate === index),
+			`"${rate.text}" does not have exactly one verdict badge`
+		).toHaveLength(1);
 	}
 }
 
@@ -274,9 +308,9 @@ for (const scheme of SCHEMES) {
 				`${path} scrolls sideways in the ${scheme} scheme: the page is ${scrollWidth}px wide in a ${viewportWidth}px viewport; the widest element is ${widest}`
 			).toBeLessThanOrEqual(viewportWidth);
 
-			const shown = await rates(page, year);
+			const shown = await drawn(page, year);
 			expect(
-				shown.length,
+				shown.rates.length,
 				`The ${year} section shows no burndown rate, so the seed no longer falls short of a tier`
 			).toBeGreaterThan(0);
 			expectBadges(shown, 'ownLine');
@@ -326,6 +360,26 @@ const SAYS: Readonly<Record<number, string[]>> = {
 	]
 };
 
+/** Opens a page on the fictional years and waits until it is settled, with its footer drawn. */
+async function openFictional(page: Page, address: string): Promise<void> {
+	const body = [...REPORTS].reverse().map(yearReportJson);
+	await page.route('**/api/*/years', (route) => route.fulfill({ json: body }));
+	await page.goto(address);
+	await expect(page.getByText(RATE_NOTE)).toBeVisible();
+	await expect(page.getByText(FOOTER_LINE)).toBeVisible();
+	await page.waitForFunction(pageIsSettled, SETTLED_NAMES);
+}
+
+/** Requires the page not to scroll sideways in its viewport. */
+async function expectNoSidewaysScroll(page: Page, address: string): Promise<void> {
+	const { scrollWidth, viewportWidth, widest } = await measure(page);
+	expect(viewportWidth).toBe(page.viewportSize()?.width);
+	expect(
+		scrollWidth,
+		`${address} scrolls sideways: the page is ${scrollWidth}px wide in a ${viewportWidth}px viewport; the widest element is ${widest}`
+	).toBeLessThanOrEqual(viewportWidth);
+}
+
 /** Opens a page on the fictional years and requires every rate of `years` as it should be drawn. */
 async function expectRates(
 	page: Page,
@@ -333,38 +387,27 @@ async function expectRates(
 	years: number[],
 	place: 'ownLine' | 'beside'
 ): Promise<void> {
-	const body = [...REPORTS].reverse().map(yearReportJson);
-	await page.route('**/api/*/years', (route) => route.fulfill({ json: body }));
-	await page.goto(address);
-	await expect(page.getByText(RATE_NOTE)).toBeVisible();
-	await expect(page.getByText(FOOTER_LINE)).toBeVisible();
-	await page.waitForFunction(pageIsSettled, SETTLED_NAMES);
-
-	const { scrollWidth, viewportWidth, widest } = await measure(page);
-	expect(viewportWidth).toBe(page.viewportSize()?.width);
-	expect(
-		scrollWidth,
-		`${address} scrolls sideways: the widest element is ${widest}`
-	).toBeLessThanOrEqual(viewportWidth);
+	await openFictional(page, address);
+	await expectNoSidewaysScroll(page, address);
 
 	for (const year of years) {
-		const shown = await rates(page, year);
-		expect(shown.map((rate) => rate.text)).toEqual(SAYS[year]);
+		const shown = await drawn(page, year);
+		expect(shown.rates.map((rate) => rate.text)).toEqual(SAYS[year]);
 		expectBadges(shown, place);
-		for (const { text, number } of shown) {
+		for (const { text, number } of shown.rates) {
 			expect(number.lines, `The number of "${text}" wraps`).toBe(1);
 			expect(number.inkColour, `The number of "${text}" is not in the text colour`).toBe(true);
 			expect(number.figures, `The number of "${text}" is in tabular figures`).toBe('normal');
 		}
-		const [silver, gold] = shown;
+		const [silver, gold] = shown.rates;
 		expect(
 			silver.number.fontSize,
 			`${year}'s Silver number is not larger than its Gold one`
 		).toBeGreaterThan(gold.number.fontSize);
 		// What a screen reader is given: one paragraph, with each part once and no other name.
-		const drawn = page.locator(`section[aria-labelledby="year-${year}"] .burndown`);
+		const paragraphs = page.locator(`section[aria-labelledby="year-${year}"] .burndown`);
 		for (const [index, says] of SAYS[year].entries()) {
-			expect(await drawn.nth(index).ariaSnapshot()).toBe(
+			expect(await paragraphs.nth(index).ariaSnapshot()).toBe(
 				`- paragraph: ${says.includes(': ') ? JSON.stringify(says) : says}`
 			);
 		}
@@ -384,6 +427,31 @@ function rateTests(width: number, place: 'ownLine' | 'beside'): void {
 }
 
 rateTests(402, 'ownLine');
+
+// Text enlarged by the reader, as a share of the root's usual size, at the phone's width and at the
+// narrowest a page is checked at.
+for (const { width, percent } of [
+	{ width: 402, percent: 150 },
+	{ width: 320, percent: 125 }
+]) {
+	for (const path of PATHS) {
+		test(`${path} does not scroll sideways at ${width} pixels with ${percent}% text`, async ({
+			page
+		}) => {
+			await page.setViewportSize({ width, height: 874 });
+			const address = path === '/years' ? '/years?year=2099' : path;
+			await openFictional(page, address);
+			await page.addStyleTag({ content: `html { font-size: ${percent}%; }` });
+			await expectNoSidewaysScroll(page, address);
+			// What the test rests on: a badge too wide for its column, which wraps rather than widen it.
+			const { badges } = await drawn(page, 2099);
+			expect(
+				badges.map((badge) => badge.lines > 1 && badge.bodyFontSize === (16 * percent) / 100),
+				'No badge is too wide for its column, so the test shows nothing'
+			).toEqual([true, true]);
+		});
+	}
+}
 
 test.describe('on a computer', () => {
 	test.use({ viewport: { width: 1280, height: 900 }, isMobile: false, hasTouch: false });
