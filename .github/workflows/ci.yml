@@ -90,10 +90,11 @@ jobs:
       # In about one run in seven the runner's Ubuntu mirror is slow, at worst slow enough to take the
       # whole job's time, so scripts/install-webkit.sh downloads the libraries in short attempts, each
       # over a new connection and every second one from another mirror (card #133). It usually takes
-      # 30 to 55 seconds, and gives up by itself, with an error that says why, within 6 minutes. This
-      # limit is for anything else that hangs, and MUST stay above that.
+      # 30 to 55 seconds, and gives up by itself, with an error that says why, within 6 minutes. An
+      # install after its last attempt can end at about 6 minutes 50 seconds, so this limit, the
+      # backstop for anything else that hangs, MUST stay well above that.
       - name: Install WebKit
-        timeout-minutes: 7
+        timeout-minutes: 8
         run: scripts/install-webkit.sh
       - run: npm test
       # One process runs every spec file, with no isolation between them, so a spec that replaces

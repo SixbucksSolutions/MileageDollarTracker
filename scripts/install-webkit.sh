@@ -27,8 +27,9 @@ set -euo pipefail
 
 # The seconds each attempt's download may take. A fast connection usually needs 3 to 13. With
 # UPDATE_SECONDS for each attempt's package lists, and the 12 seconds that Playwright has needed at
-# most to name the packages, the attempts end within 6 minutes. An install after the last one can
-# take most of another minute, and ci.yml's time limit for the step MUST stay above both.
+# most to name the packages, the script gives up by itself within 6 minutes. An install after the
+# last attempt can end at about 6 minutes 50 seconds. The step's limit in ci.yml, 8 minutes, is the
+# backstop, and MUST stay well above both.
 DOWNLOAD_SECONDS=(30 60 60 60)
 UPDATE_SECONDS=20
 
