@@ -9,12 +9,13 @@
 # "playwright install --with-deps webkit" downloads about 190 MB of packages over one connection to
 # the runner's mirror, usually azure.archive.ubuntu.com. In about one run in seven that connection
 # was slow, always on Azure's mirror and at worst about 200 kB/s, which is 15 minutes or more. Apt
-# does not give up on it, because its own timeout is for a connection that sends nothing, while a
-# new connection from the same runner is usually fast. So this script downloads the packages in
-# short attempts and installs them only once all of them are there:
+# does not give up on it, because its own timeout is for a connection that sends nothing. So this
+# script downloads the packages in short attempts and installs them only once all of them are there:
 #   - Each attempt is a new connection with a time limit. Apt keeps every package that has arrived
 #     whole, so an attempt goes on from where the last one stopped.
-#   - Every second attempt uses only archive.ubuntu.com, in case the runner's mirror is down.
+#   - Every second attempt uses only archive.ubuntu.com. Every slow run on record that this script
+#     saved was saved by that change of mirror. That a new connection to the same mirror can be
+#     fast was seen once.
 #   - The time limits MUST NOT cover the install itself, because a killed dpkg leaves packages half
 #     installed. It reads only local files, so a mirror cannot slow it.
 #
