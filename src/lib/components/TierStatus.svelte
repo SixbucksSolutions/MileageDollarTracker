@@ -26,10 +26,13 @@
 		flyMore: 'fly-more',
 		impossible: 'impossible'
 	};
+
+	/** Written out as a value, because Svelte drops a space at the start or the end of a block. */
+	const SPACE = ' ';
 </script>
 
 <!-- prettier-ignore -->
-<p class="status">{#if named}<strong class="name">{status.name}:</strong>{' '}{/if}<span class="badge {CLASS[status.badge]}">{BADGE_TEXT[status.badge]}</span>{#if status.asOf !== null}{' '}<span class="as-of">{status.asOf}</span>{/if}</p>
+<p class="status">{#if named}<strong class="name">{status.name}:</strong>{SPACE}{/if}<span class="badge {CLASS[status.badge]}">{BADGE_TEXT[status.badge]}</span>{#if status.asOf !== null}{SPACE}<span class="as-of">{status.asOf}</span>{/if}</p>
 {#if status.line !== null}
 	<p class="line">{status.line}</p>
 {/if}
