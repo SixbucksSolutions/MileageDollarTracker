@@ -63,15 +63,13 @@ RFC 2119 keywords; the capitals are load-bearing.
 
 ## Open questions for Terry
 
-- **Three CI items outside v1.02**, which the architect asked him about three times on 2026-12-14
-  with no answer: whether to add cards to v1.09 for them.
-  - CI's "Install WebKit" step hung five times in v1.02 and came within seconds of a sixth. Runs
-    49330370321 and 49361793088 were cancelled at the job's 20 minutes. The cure is to cache the
-    browser and give the step its own time limit.
-  - A run that crosses midnight UTC on 31 December fails the `/pace` phone tests, because the seed
-    script's year and the server's today differ. This predates v1.02.
-  - `e2e/schemes.e2e.ts`'s "last press wins" test failed 1 of 16 local runs on `a2b4e4f`. It has not
-    failed in CI.
+- **Settled on 2026-12-15: the three CI items outside v1.02 are cards under v1.03 (#40).** Terry said
+  "add cards to epic that is best fit", and the architect chose v1.03 because risk is pulled into the
+  earliest epic that can take it. They are #133, the "Install WebKit" step; #134, a run that crosses
+  midnight UTC on December 31; and #135, the toggle test that failed 1 of 16 local runs. An earlier
+  version of this note said that the cure for #133 is to cache the browser. That was wrong: it is
+  already cached, and in the slow run that was read the time went on downloading system libraries
+  from a slow Ubuntu mirror.
 - **CI's warning "Missing required secrets: ACCESS_EXPORT_CLIENT_ID"**, noted earlier in the epic,
   may want a v1.09 card too.
 
