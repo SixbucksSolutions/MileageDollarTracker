@@ -8,12 +8,13 @@
 	import { onMount, tick } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import { formatPqpCell } from '#lib/activity-display.ts';
 	import { APP_NAME } from '#lib/app-name.ts';
+	import ListTable from '#lib/components/ListTable.svelte';
 	import { AIRLINE } from '#lib/deployment.ts';
 	import { parseActivityCsv } from '#lib/activity-csv.ts';
 	import { formatCount, formatFlightNumber } from '#lib/flight-display.ts';
 	import { MAX_IMPORT_ITEMS } from '#lib/flight-import.ts';
-	import { pqpFromTenths } from '#lib/pqp-activity-rules.ts';
 	import {
 		buildImportPreview,
 		fileSizeMessage,
@@ -163,7 +164,16 @@
 		return parts.length === 0 ? `Save ${last}` : `Save ${parts.join(', ')} and ${last}`;
 	}
 
-	const pqpFormat = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 });
+	// The word between a route's two codes, with its spaces, which Svelte would trim from a literal.
+	const TO = ' to ';
+
+	/**
+	 * Whether a cell's sentence wraps, in a box of at least 12rem. A shorter text, which would leave that
+	 * box part empty and widen the gap after its column, stays on one line (card #130).
+	 */
+	function wraps(text: string): boolean {
+		return text.length > 30;
+	}
 
 	let expressCount = $derived(
 		preview === null
@@ -244,19 +254,19 @@
 			</p>
 			<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 			<div class="scroller" role="region" aria-labelledby="changed-caption" tabindex="0">
-				<table>
+				<ListTable fit>
 					<caption id="changed-caption">The saved flights Save corrects</caption>
 					<thead>
 						<tr>
 							<th scope="col" class="num">Line</th>
-							<th scope="col">Date</th>
-							<th scope="col">Flight</th>
-							<th scope="col">Route</th>
+							<th scope="col" class="mid">Date</th>
+							<th scope="col" class="end">Flight</th>
+							<th scope="col" class="mid">Route</th>
 							<th scope="col" class="num">Saved PQP</th>
 							<th scope="col" class="num">Posted PQP</th>
-							<th scope="col">Saved PQF</th>
-							<th scope="col">Posted PQF</th>
-							<th scope="col">Carrier in file</th>
+							<th scope="col" class="mid">Saved PQF</th>
+							<th scope="col" class="mid">Posted PQF</th>
+							<th scope="col" class="mid">Carrier in file</th>
 							<th scope="col">Saved flight</th>
 						</tr>
 					</thead>
@@ -265,7 +275,7 @@
 							{@render changedRow(entry)}
 						{/each}
 					</tbody>
-				</table>
+				</ListTable>
 			</div>
 		{/if}
 	</section>
@@ -407,17 +417,17 @@
 )}
 	<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 	<div class="scroller" role="region" aria-labelledby={captionId} tabindex="0">
-		<table>
+		<ListTable fit>
 			<caption id={captionId}>{caption}</caption>
 			<thead>
 				<tr>
 					<th scope="col" class="num">Line</th>
-					<th scope="col">Date</th>
-					<th scope="col">Flight</th>
-					<th scope="col">Route</th>
+					<th scope="col" class="mid">Date</th>
+					<th scope="col" class="end">Flight</th>
+					<th scope="col" class="mid">Route</th>
 					<th scope="col" class="num">PQP</th>
-					<th scope="col">PQF</th>
-					<th scope="col">Carrier in file</th>
+					<th scope="col" class="mid">PQF</th>
+					<th scope="col" class="mid">Carrier in file</th>
 					{#if duplicate}
 						<th scope="col">Matches</th>
 					{/if}
@@ -427,12 +437,12 @@
 				{#each entries as entry (entry.line)}
 					<tr>
 						<th scope="row" class="num">{entry.line}</th>
-						<td>{entry.flight.departureDate}</td>
-						<td>{flightName(entry)}</td>
-						<td>{entry.flight.origin} to {entry.flight.destination}</td>
+						<td class="mid">{entry.flight.departureDate}</td>
+						<td class="end">{flightName(entry)}</td>
+						{@render route(entry)}
 						<td class="num">{formatCount(entry.flight.pqp)}</td>
-						<td>{entry.flight.pqf ? 'Yes' : 'No'}</td>
-						<td>{carrierNote(entry)}</td>
+						<td class="mid">{entry.flight.pqf ? 'Yes' : 'No'}</td>
+						<td class="mid">{carrierNote(entry)}</td>
 						{#if duplicate}
 							{@const matched = matchOf(entry)}
 							<td>
@@ -448,21 +458,27 @@
 					</tr>
 				{/each}
 			</tbody>
-		</table>
+		</ListTable>
 	</div>
+{/snippet}
+
+{#snippet route(entry: PreviewFlight)}
+	<!-- One line with no space between the boxes, so that the cell reads "AAA to BBB". -->
+	<!-- prettier-ignore -->
+	<td class="mid route"><span class="from">{entry.flight.origin}</span><span>{TO}</span><span class="dest">{entry.flight.destination}</span></td>
 {/snippet}
 
 {#snippet changedRow(entry: ChangedFlight)}
 	<tr>
 		<th scope="row" class="num">{entry.line}</th>
-		<td>{entry.flight.departureDate}</td>
-		<td>{flightName(entry)}</td>
-		<td>{entry.flight.origin} to {entry.flight.destination}</td>
+		<td class="mid">{entry.flight.departureDate}</td>
+		<td class="end">{flightName(entry)}</td>
+		{@render route(entry)}
 		<td class="num">{formatCount(entry.savedPqp)}</td>
 		<td class="num">{formatCount(entry.flight.pqp)}</td>
-		<td>{entry.savedPqf ? 'Yes' : 'No'}</td>
-		<td>{entry.flight.pqf ? 'Yes' : 'No'}</td>
-		<td>{carrierNote(entry)}</td>
+		<td class="mid">{entry.savedPqf ? 'Yes' : 'No'}</td>
+		<td class="mid">{entry.flight.pqf ? 'Yes' : 'No'}</td>
+		<td class="mid">{carrierNote(entry)}</td>
 		<td><a href={resolve('/flights/[id]', { id: entry.savedId })}>The saved flight</a></td>
 	</tr>
 {/snippet}
@@ -487,15 +503,15 @@
 )}
 	<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 	<div class="scroller" role="region" aria-labelledby={captionId} tabindex="0">
-		<table>
+		<ListTable fit>
 			<caption id={captionId}>{caption}</caption>
 			<thead>
 				<tr>
 					<th scope="col" class="num">Line</th>
-					<th scope="col">Date</th>
+					<th scope="col" class="mid">Date</th>
 					<th scope="col">Description</th>
 					<th scope="col" class="num">PQP</th>
-					<th scope="col">PQF</th>
+					<th scope="col" class="mid">PQF</th>
 					<th scope="col">Read as</th>
 					{#if duplicate}
 						<th scope="col">Matches</th>
@@ -506,18 +522,18 @@
 				{#each entries as entry (entry.line)}
 					<tr>
 						<th scope="row" class="num">{entry.line}</th>
-						<td>{entry.activity.activityDate}</td>
-						<td class="wrap">{entry.activity.description}</td>
-						<td class="num">{pqpFormat.format(pqpFromTenths(entry.activity.pqpTenths))}</td>
-						<td>{entry.activity.pqf ? 'Yes' : 'No'}</td>
-						<td class="wrap">{readAs(entry)}</td>
+						<td class="mid">{entry.activity.activityDate}</td>
+						<td class:wrap={wraps(entry.activity.description)}>{entry.activity.description}</td>
+						<td class="num">{formatPqpCell(entry.activity.pqpTenths)}</td>
+						<td class="mid">{entry.activity.pqf ? 'Yes' : 'No'}</td>
+						<td class:wrap={wraps(readAs(entry))}>{readAs(entry)}</td>
 						{#if duplicate}
 							<td>{activityMatch(entry)}</td>
 						{/if}
 					</tr>
 				{/each}
 			</tbody>
-		</table>
+		</ListTable>
 	</div>
 {/snippet}
 
@@ -581,18 +597,9 @@
 		overflow-x: auto;
 	}
 
-	th,
-	td {
-		white-space: nowrap;
-	}
-
-	/* RFC 2119 keywords; the capitals are load-bearing. Tabular figures MUST be set only on the
-	   number columns, the line numbers and the PQP, and their headers, which carry the class num, so
-	   that their digits line up. A table MUST NOT have them, because Inter's tabular hyphen would
-	   widen each date (card #122). */
-	:is(th, td).num {
-		font-variant-numeric: tabular-nums;
-	}
+	/* The tables are ListTable's, with `fit`, so that each column is aligned by its class (mid, end or
+	   num), as the same column is on the flight and activity lists, and the gaps between columns are
+	   equal (card #130). The table of bad rows is the page's own, below. */
 
 	/* A reason or a description is a sentence, so it wraps, and the row stays readable on a phone. */
 	td.wrap {
@@ -608,6 +615,38 @@
 	table.bad thead th {
 		background: var(--mdt-danger);
 		color: var(--mdt-on-danger);
+		font-size: var(--mdt-text-xs);
+		letter-spacing: 0.04em;
+		text-transform: uppercase;
+	}
+
+	/* This table is the page's own element, because a scoped rule, such as the bar's, reaches only a
+	   table that the page draws. So its type, padding and number column repeat ListTable's rules, and
+	   list-colours.spec.ts requires the two to be the same (card #130). */
+	table.bad {
+		font-size: var(--mdt-text-sm);
+	}
+
+	table.bad caption {
+		font-size: var(--mdt-text-xs);
+		letter-spacing: 0.06em;
+		text-transform: uppercase;
+	}
+
+	table.bad :is(th, td) {
+		padding: var(--mdt-space-1) var(--mdt-space-2);
+	}
+
+	table.bad tbody th {
+		font-weight: 400;
+	}
+
+	/* RFC 2119 keywords; the capitals are load-bearing. Tabular figures MUST be set only on the line
+	   numbers and their header, which carry the class num, so that their digits line up. A table MUST
+	   NOT have them, because Inter's tabular hyphen would widen a date (card #122). */
+	table.bad :is(th, td).num {
+		text-align: end;
+		font-variant-numeric: tabular-nums;
 	}
 
 	table.bad th.mark {

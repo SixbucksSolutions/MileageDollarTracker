@@ -462,4 +462,92 @@ describe('the lists’ numbers', () => {
 			.map((m) => m[1].trim());
 		expect(padded).toEqual(['table :global(:is(th, td))']);
 	});
+
+	/*
+		Card #130. RFC 2119 keywords; the capitals are load-bearing. The import preview's columns MUST be
+		aligned as the same kind of column is on the two lists: Line and each PQP are numbers, Flight is a
+		label at the right, Date, Route, each PQF and Carrier in file are centred, and prose is
+		left-aligned. The preview is drawn only in a browser, from a file, so this reads the header cells
+		in the source; e2e/import-tables.e2e.ts measures every header and cell as WebKit draws it.
+	*/
+	const PREVIEW_COLUMNS: Record<string, 'mid' | 'end' | 'num' | 'start'> = {
+		Line: 'num',
+		Date: 'mid',
+		Flight: 'end',
+		Route: 'mid',
+		PQP: 'num',
+		'Saved PQP': 'num',
+		'Posted PQP': 'num',
+		PQF: 'mid',
+		'Saved PQF': 'mid',
+		'Posted PQF': 'mid',
+		'Carrier in file': 'mid',
+		'Saved flight': 'start',
+		Matches: 'start',
+		Description: 'start',
+		'Read as': 'start',
+		Reason: 'start'
+	};
+	const IMPORT = '../../routes/flights/import/+page.svelte';
+
+	it('aligns the import preview’s headers as the lists align the same kind of column', () => {
+		const page = readFileSync(new URL(IMPORT, import.meta.url), 'utf8');
+		const heads = [...page.matchAll(/<thead>([\s\S]*?)<\/thead>/g)].map((m) =>
+			headerCells(m[0].replace(/\{[#/][^}]*\}/g, ''))
+		);
+		// The corrected flights, the bad rows, the flights and the activity, the last two drawn twice.
+		expect(heads.map((cells) => cells.length)).toEqual([10, 2, 8, 7]);
+		const cells = heads.flat();
+		expect(new Set(cells.map((cell) => cell.text))).toEqual(new Set(Object.keys(PREVIEW_COLUMNS)));
+		for (const { text, classes } of cells) {
+			const wanted = PREVIEW_COLUMNS[text];
+			expect(alignment(classes), `the ${text} header`).toEqual(wanted === 'start' ? [] : [wanted]);
+			// Each table is as wide as its columns, so no column takes spare width.
+			expect(classes.split(/\s+/), `the ${text} header`).not.toContain('fill');
+		}
+	});
+
+	it('draws the preview’s tables with ListTable, as wide as their columns, all but the bad rows', () => {
+		const page = readFileSync(new URL(IMPORT, import.meta.url), 'utf8');
+		expect(page.match(/<ListTable\b[^>]*>/g)).toEqual(Array(3).fill('<ListTable fit>'));
+		expect(page.match(/<table\b[^>]*>/g)).toEqual(['<table class="bad">']);
+		const style = styleOf(IMPORT);
+		expect(style).not.toContain('nth-child');
+		expect(style).not.toMatch(/text-align\s*:\s*center/);
+		expect(rule(styleOf('./ListTable.svelte'), 'table.fit')).toEqual({ width: 'auto' });
+	});
+
+	it('draws the bad rows’ table by ListTable’s own values', () => {
+		// Its bar and its cross are scoped rules, which reach only a table the page draws, so the page
+		// repeats the rules its two columns need, and they MUST NOT drift from ListTable's.
+		const bad = styleOf(IMPORT);
+		const list = styleOf('./ListTable.svelte');
+		const num = rule(list, 'table :global(:is(th, td).num)');
+		expect(Object.keys(num)).toHaveLength(2);
+		expect(rule(bad, 'table.bad :is(th, td).num')).toEqual(num);
+		const caption = rule(list, 'table :global(caption)');
+		expect(Object.keys(caption)).toHaveLength(3);
+		expect(rule(bad, 'table.bad caption')).toEqual(caption);
+		const head = rule(list, 'table :global(thead th)');
+		expect(Object.keys(head)).toHaveLength(3);
+		expect(rule(bad, 'table.bad thead th')).toMatchObject(head);
+		expect(rule(bad, 'table.bad tbody th')).toEqual(rule(list, 'table :global(tbody th)'));
+		const { padding } = rule(list, 'table :global(:is(th, td))');
+		expect(rule(bad, 'table.bad :is(th, td)')).toEqual({ padding });
+		expect(rule(bad, 'table.bad')).toEqual({ 'font-size': rule(list, 'table')['font-size'] });
+	});
+
+	it('centres a route on its “to” in the preview as the flight list does', () => {
+		// The flight list's page has its own copy of these rules, from card #126.
+		const flights = styleOf('../../routes/flights/+page.svelte');
+		const list = styleOf('./ListTable.svelte');
+		for (const [ours, theirs] of [
+			['table :global(.route .from), table :global(.route .dest)', '.route .from, .route .dest'],
+			['table :global(.route .from)', '.route .from'],
+			['table :global(.route .dest)', '.route .dest']
+		]) {
+			expect(Object.keys(rule(flights, theirs)).length, theirs).toBeGreaterThan(0);
+			expect(rule(list, ours), ours).toEqual(rule(flights, theirs));
+		}
+	});
 });

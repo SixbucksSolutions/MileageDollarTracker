@@ -104,7 +104,13 @@ describe('the activity list', () => {
 			{ ...row, id: 'c1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d', pqpTenths: -125 },
 			{ ...row, id: 'd1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d', pqpTenths: -12000000 }
 		]);
-		expect(rows(body).map((cells) => cells[2])).toEqual(['1,250.5', '250', '-12.5', '-1,200,000']);
+		// A negative value has the minus sign U+2212 in this number column (card #130).
+		expect(rows(body).map((cells) => cells[2])).toEqual([
+			'1,250.5',
+			'250',
+			'\u221212.5',
+			'\u22121,200,000'
+		]);
 	});
 
 	it('shows the PQF as Yes or No, as the flight list does', () => {

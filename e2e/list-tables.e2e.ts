@@ -593,7 +593,7 @@ test('every activity column is aligned as its header says, found by header text'
 		);
 	}
 	const text = (name: string) => columns.find((c) => c.name === name)!.cells.map((c) => c.text);
-	expect(text('PQP')).toEqual(['PQP', '12,345.5', '7', '-250', '1,000', '42.5']);
+	expect(text('PQP')).toEqual(['PQP', '12,345.5', '7', '\u2212250', '1,000', '42.5']);
 	expect(text('PQF')).toEqual(['PQF', 'No', 'Yes', 'No', 'Yes', 'No']);
 });
 

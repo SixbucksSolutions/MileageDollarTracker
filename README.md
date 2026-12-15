@@ -288,6 +288,20 @@ between the new and the duplicate flights. The rule, which `src/lib/import-previ
   that names its line and saves nothing. An edit after the preview that leaves the PQP and PQF as
   they were does not stop the correction.
 
+The preview's tables line up as the flight and activity lists do (card #130). RFC 2119 keywords; the
+capitals are load-bearing. `src/lib/components/ListTable.svelte`, described with the activity list
+below, draws five of the six, with its `fit`, so that each table is as wide as its columns and the
+gaps between columns are equal. Date, Route, each PQF and Carrier in file are centred, a route on its
+` to `; Line and each PQP are right-aligned in tabular figures, and Flight is right-aligned without
+them; Description, Read as, Matches, Saved flight and Reason are left-aligned. There is no Year
+column, because the rows are in the file's order. The table of bad rows is the page's own element,
+because the scoped rules for its bar and its cross reach only a table the page draws, so it repeats
+ListTable's values, which `src/lib/components/list-colours.spec.ts` MUST find the same. A
+description, reason or Read as of more than 30 characters wraps in a column of at least 12rem when
+the table is wider than its box, and the gap after that column can then be wider.
+`e2e/import-tables.e2e.ts` previews the fictional `e2e/import-tables.csv` in WebKit, measures every
+table at 402 and 1,280 pixels, and saves nothing.
+
 The qualification-year thresholds (card #51) are in `src/lib/qualification-years.json`, with one
 entry per activity year, as "The qualification-year thresholds" below says. It holds 2026 activity,
 for status in 2027, and 2027 activity, for status in 2028, each from United's own page (card #53).
@@ -461,25 +475,29 @@ unexpected answer shows a message; and the submit button and the dialog's button
 flight. The PQP is typed in PQP, such as `250`, `1,250.5` or `-12.5`, with at most one decimal
 place and not 0, and the form turns the PQF checkbox into 0 or 1. The list shows PQP with thousands
 separators, a decimal place only when it has one and a minus sign for a negative value, and the PQF
-as Yes or No.
+as Yes or No. In a number column, on this list, the flight list and the import preview, that sign
+MUST be U+2212, written by `formatPqpCell` and the flight list's `formatCount` through
+`withMinusSign` in `src/lib/components/list-table.ts` (card #130), because tabular figures widen a
+hyphen until it reads as a dash and a gap. A form field, the API and an export MUST keep the hyphen.
 
 The list's table is drawn as the flight list's is (card #129), by the shared component
-`src/lib/components/ListTable.svelte`, which both lists use. RFC 2119 keywords; the capitals are
-load-bearing. Its first column, Year, shows each calendar year once, in a cell that spans that
-year's rows, centred, on the page colour and off the stripes, with a heavier rule between one
-year's rows and the next, and the Date column keeps the full date. Year, Date and PQF are centred,
-PQP is right-aligned in tabular figures, and Description and Actions are left-aligned, each header
-as its cells. Each column's alignment MUST be set by a class on its header and its cells, never by
-position, because the Year cell spans its rows. Every cell MUST have the same padding at each side,
-`--mdt-space-2`, and every column MUST be as wide as its content except one, which takes the rest of
-the table's width: Description on `/activity` and Actions on `/flights`. So the gaps between
-columns are equal on both lists, and the flight list, with a price in another currency, fits a
-1,280-pixel window. `e2e/list-tables.e2e.ts` measures this in WebKit. ListTable's rules reach the
-page's cells through `:global` under its own table only, so it is not a global stylesheet. Both
-lists group their rows by year with `groupByYear` in `src/lib/components/list-table.ts`. The first
-Edit icon of each row starts where the Actions header's text starts, so the gap before Actions
-matches the others. Each icon keeps its 32-pixel target, and the last one ends at the cell's content
-edge, so that its focus ring is not clipped by the scrolling box.
+`src/lib/components/ListTable.svelte`, which both lists and the import preview use. RFC 2119
+keywords; the capitals are load-bearing. Its first column, Year, shows each calendar year once, in a
+cell that spans that year's rows, centred, on the page colour and off the stripes, with a heavier
+rule between one year's rows and the next, and the Date column keeps the full date. Year, Date and
+PQF are centred, PQP is right-aligned in tabular figures, and Description and Actions are
+left-aligned, each header as its cells. Each column's alignment MUST be set by a class on its header
+and its cells, never by position, because the Year cell spans its rows. Every cell MUST have the
+same padding at each side, `--mdt-space-2`, and every column MUST be as wide as its content except
+one, which takes the rest of the table's width: Description on `/activity` and Actions on
+`/flights`. So the gaps between columns are equal on both lists, and the flight list, with a price
+in another currency, fits a 1,280-pixel window. `e2e/list-tables.e2e.ts` measures this in WebKit.
+ListTable's rules reach the page's cells through `:global` under its own table only, so it is not a
+global stylesheet. Both lists group their rows by year with `groupByYear` in
+`src/lib/components/list-table.ts`. The first Edit icon of each row starts where the Actions
+header's text starts, so the gap before Actions matches the others. Each icon keeps its 32-pixel
+target, and the last one ends at the cell's content edge, so that its focus ring is not clipped by
+the scrolling box.
 
 The pages do not load the airport table, which `src/lib/airport-table-loading.spec.ts`
 checks. Each page's `load` is universal, a `+page.ts` that runs in the browser (E1.1-T02-S06, card
