@@ -88,9 +88,11 @@
 		font-variant-numeric: tabular-nums;
 	}
 
-	/* A route is centred on its " to ": each code sits in a box as wide as "WWW", as the flight list's
-	   own rules say, which these repeat for the import preview (card #130). list-colours.spec.ts
-	   requires the two to be the same. */
+	/* A route is centred on its " to ": the origin ends, and the destination starts, at the same place
+	   in every row, because each sits in a box as wide as "WWW", three of Inter's widest capital, W
+	   (about 1.0em). WebKit draws "WWW" 3.005em wide at the cell's size, and Chromium at 150% zoom up
+	   to 3.09em, so the box is 3.1em. The boxes are inline, so that the cell reads and copies as
+	   "AAA to BBB" (card #126). */
 	table :global(.route .from),
 	table :global(.route .dest) {
 		display: inline-block;

@@ -296,9 +296,12 @@ gaps between columns are equal. Date, Route, each PQF and Carrier in file are ce
 them; Description, Read as, Matches, Saved flight and Reason are left-aligned. There is no Year
 column, because the rows are in the file's order. The table of bad rows is the page's own element,
 because the scoped rules for its bar and its cross reach only a table the page draws, so it repeats
-ListTable's values, which `src/lib/components/list-colours.spec.ts` MUST find the same. A
-description, reason or Read as of more than 30 characters wraps in a column of at least 12rem when
-the table is wider than its box, and the gap after that column can then be wider.
+ListTable's rules, and `src/lib/components/list-colours.spec.ts` MUST fail when a declaration is added
+to, changed in or lost from either side. When a table is wider than its box, a description, reason
+or Read as wraps only if it is wider on one line than 11rem (176 pixels), and its column then keeps
+at least that width; a shorter text stays on one line in a column of its own width. The gap after a
+column whose text wraps can be wider, because a wrapped line ends short of the column. CSS alone
+decides this, from the text's drawn width, and the page MUST NOT decide it by counting characters.
 `e2e/import-tables.e2e.ts` previews the fictional `e2e/import-tables.csv` in WebKit, measures every
 table at 402 and 1,280 pixels, and saves nothing.
 

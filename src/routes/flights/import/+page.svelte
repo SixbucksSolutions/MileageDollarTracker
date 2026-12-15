@@ -167,14 +167,6 @@
 	// The word between a route's two codes, with its spaces, which Svelte would trim from a literal.
 	const TO = ' to ';
 
-	/**
-	 * Whether a cell's sentence wraps, in a box of at least 12rem. A shorter text, which would leave that
-	 * box part empty and widen the gap after its column, stays on one line (card #130).
-	 */
-	function wraps(text: string): boolean {
-		return text.length > 30;
-	}
-
 	let expressCount = $derived(
 		preview === null
 			? 0
@@ -359,7 +351,7 @@
 						{#each preview.bad as row (row.line)}
 							<tr>
 								<th scope="row" class="mark num">{row.line}</th>
-								<td class="wrap">{row.reason}</td>
+								{@render prose(row.reason)}
 							</tr>
 						{/each}
 					</tbody>
@@ -462,6 +454,10 @@
 	</div>
 {/snippet}
 
+{#snippet prose(text: string)}
+	<td class="prose" data-text={text}>{text}</td>
+{/snippet}
+
 {#snippet route(entry: PreviewFlight)}
 	<!-- One line with no space between the boxes, so that the cell reads "AAA to BBB". -->
 	<!-- prettier-ignore -->
@@ -523,10 +519,10 @@
 					<tr>
 						<th scope="row" class="num">{entry.line}</th>
 						<td class="mid">{entry.activity.activityDate}</td>
-						<td class:wrap={wraps(entry.activity.description)}>{entry.activity.description}</td>
+						{@render prose(entry.activity.description)}
 						<td class="num">{formatPqpCell(entry.activity.pqpTenths)}</td>
 						<td class="mid">{entry.activity.pqf ? 'Yes' : 'No'}</td>
-						<td class:wrap={wraps(readAs(entry))}>{readAs(entry)}</td>
+						{@render prose(readAs(entry))}
 						{#if duplicate}
 							<td>{activityMatch(entry)}</td>
 						{/if}
@@ -601,10 +597,27 @@
 	   num), as the same column is on the flight and activity lists, and the gaps between columns are
 	   equal (card #130). The table of bad rows is the page's own, below. */
 
-	/* A reason or a description is a sentence, so it wraps, and the row stays readable on a phone. */
-	td.wrap {
+	/* A sentence, a description, a reason or a Read as, wraps when its table is wider than the window,
+	   and keeps a line of 11rem, so that the row stays readable on a phone. A text shorter than that
+	   MUST NOT be given the 11rem, because the part it leaves empty would widen the gap after its column
+	   (card #130). No CSS length says "11rem, or the text's own width if that is less" for a cell that
+	   can also grow, so the generated copy of the text does: it is as wide as the text on one line, up
+	   to 11rem, and a column is never narrower than the widest thing in it. The copy takes no height, is
+	   not drawn, selected or copied, and has an empty alternative text. */
+	td.prose,
+	table.bad td.prose {
 		white-space: normal;
-		min-width: 12rem;
+	}
+
+	td.prose::after {
+		content: attr(data-text);
+		content: attr(data-text) / '';
+		display: block;
+		width: max-content;
+		max-width: 11rem;
+		height: 0;
+		overflow: hidden;
+		visibility: hidden;
 	}
 
 	/*
@@ -624,6 +637,7 @@
 	   table that the page draws. So its type, padding and number column repeat ListTable's rules, and
 	   list-colours.spec.ts requires the two to be the same (card #130). */
 	table.bad {
+		width: auto;
 		font-size: var(--mdt-text-sm);
 	}
 
@@ -634,7 +648,9 @@
 	}
 
 	table.bad :is(th, td) {
+		white-space: nowrap;
 		padding: var(--mdt-space-1) var(--mdt-space-2);
+		text-align: start;
 	}
 
 	table.bad tbody th {

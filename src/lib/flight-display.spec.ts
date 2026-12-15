@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
 	cabinLabel,
-	departureYear,
 	describeFlight,
 	flightToFormValues,
 	formatCount,
@@ -55,13 +54,6 @@ describe('splitPrice', () => {
 
 	it('keeps a text with no figures whole, as the figures', () => {
 		expect(splitPrice('—')).toEqual({ before: '', figures: '—', after: '' });
-	});
-});
-
-describe('departureYear', () => {
-	it('takes the calendar year of the date', () => {
-		expect(departureYear('2199-12-31')).toBe('2199');
-		expect(departureYear('2198-01-01')).toBe('2198');
 	});
 });
 

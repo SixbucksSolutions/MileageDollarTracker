@@ -94,11 +94,6 @@ export function splitPrice(text: string): { before: string; figures: string; aft
 	return { before: match[1], figures: match[2], after: match[3] };
 }
 
-/** The calendar year of a departure date stored as `YYYY-MM-DD`, such as `2199`. */
-export function departureYear(departureDate: string): string {
-	return departureDate.slice(0, 4);
-}
-
 /** Flown miles with thousands commas, or a dash when they are not known. */
 export function formatFlownMiles(flownMiles: number | null): string {
 	return flownMiles === null ? '—' : formatCount(flownMiles);

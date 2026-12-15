@@ -22,6 +22,9 @@
 //   MUST be as wide as its drawn extent within a pixel. The one exception is a column of prose some
 //   cell of which has wrapped onto a second line: a wrapped line ends short of its box, so the gap
 //   after that column MAY be wider, and MUST NOT be narrower.
+// - A text wraps only when it is wider on one line than `PROSE_PX`. Two descriptions of the file are
+//   in narrow letters, `FITS` a little narrower than that and `WRAPS` a little wider, because a rule
+//   that counts characters takes both for long texts and leaves the first one's box part empty.
 // - A negative number's sign and first digit are measured in the pixels WebKit draws, because a
 //   glyph's box hides the space inside it.
 // - A page's first visit can wait a minute for `npm run dev` to build its modules, as
@@ -34,6 +37,13 @@ const FIRST_VISIT_MS = 60_000;
 
 /** How far apart two gaps, or a column and what it draws, may be, in CSS pixels. */
 const GAP_PX = 1;
+
+/** The least width a description, a reason or a Read as keeps when it wraps, 11rem, in CSS pixels. */
+const PROSE_PX = 176;
+
+/** Two descriptions of the file, in narrow letters: 31 characters in 148px, and 38 in 179px. */
+const FITS = 'Fictional title bill, till fill';
+const WRAPS = 'Fictional title bill, till it fills it';
 
 /** How far a cell's content may be from where its alignment puts it, in CSS pixels. */
 const PLACED_PX = 0.5;
@@ -92,7 +102,8 @@ const SAVED_FLIGHTS = [
 
 const SAVED_ACTIVITY = [
 	savedActivity(0, '2199-01-11', 'YY 9997 GRU - SYD', 1000),
-	savedActivity(1, '2199-01-10', 'Fictional reversal', -60)
+	savedActivity(1, '2199-01-10', 'Fictional reversal', -60),
+	savedActivity(2, '2199-01-14', WRAPS, 20)
 ];
 
 /** The fictional import file. */
@@ -357,6 +368,24 @@ function expectAligned(tables: Table[], what: string): void {
 	}
 }
 
+/** The cells of `tables` whose text is drawn on more than one line, by table and column. */
+const wrappedCells = (tables: Table[]) =>
+	tables.flatMap((table) =>
+		table.columns.flatMap((column) =>
+			column.cells
+				.filter((cell) => cell.wrapped)
+				.map((cell) => `${table.id}, ${column.name}: ${cell.text}`)
+		)
+	);
+
+/** The cells that wrap on the phone. */
+const WRAPPED = [
+	'new-activity-caption, Read as: Partner flight of ZZ, not a flight operated by UA or United Express',
+	`duplicate-activity-caption, Description: ${WRAPS}`,
+	'duplicate-activity-caption, Read as: Partner flight of YY, not a flight operated by UA or United Express',
+	'bad-caption, Reason: PQP: Enter PQP as a whole number of zero or more, such as 1250.'
+];
+
 const wrappedIn = (column: Column) => column.cells.some((cell) => cell.wrapped);
 
 /** Requires the gaps between every table's columns to be equal, and gives the gaps compared. */
@@ -416,6 +445,18 @@ test('every column of every preview table is aligned, with equal gaps, at 402 an
 	expectAligned(phone, 'At 402 pixels');
 	expectEqualGaps(phone, 'At 402 pixels');
 	await expectNoSidewaysScroll(page, 'At 402 pixels');
+	// Only a text wider than its line wraps, and in a table that scrolls the column is that line's
+	// width. The bad rows' table is as wide as the window, and its reasons have more.
+	expect(wrappedCells(phone)).toEqual(WRAPPED);
+	for (const column of phone
+		.filter((t) => t.scroll > t.box)
+		.flatMap((t) => t.columns)
+		.filter(wrappedIn)) {
+		expect(
+			Math.abs(column.right - column.left - PROSE_PX),
+			`At 402 pixels: ${column.name} wraps at ${(column.right - column.left).toFixed(2)}px`
+		).toBeLessThanOrEqual(GAP_PX);
+	}
 	// Each table wider than the window scrolls in its own box.
 	for (const table of phone.filter((t) => t.id !== 'bad-caption')) {
 		expect(table.scroll, `${table.id} does not scroll in its box`).toBeGreaterThan(table.box);
@@ -425,7 +466,7 @@ test('every column of every preview table is aligned, with equal gaps, at 402 an
 	const desktop = await measure(page);
 	expectAligned(desktop, 'At 1280 pixels');
 	// Nothing wraps at this width, so every gap of every table is compared.
-	expect(desktop.flatMap((t) => t.columns).filter(wrappedIn)).toEqual([]);
+	expect(wrappedCells(desktop)).toEqual([]);
 	const gaps = expectEqualGaps(desktop, 'At 1280 pixels');
 	expect(gaps).toHaveLength(Object.values(TABLES).reduce((sum, c) => sum + c.length - 1, 0));
 	await expectNoSidewaysScroll(page, 'At 1280 pixels');
@@ -440,7 +481,7 @@ test('a long description wraps in its own column, and the other gaps stay equal'
 	const long = `Fictional ${'purchase with a long description '.repeat(5)}for the import preview`;
 	await preview(
 		page,
-		`${FILE}"2199-01-14","Non-Air","${long}","0.0","1.0","0.0","0.0","0.0","0.0"\n`
+		`${FILE}"2199-01-15","Non-Air","${long}","0.0","1.0","0.0","0.0","0.0","0.0"\n`
 	);
 	for (const width of [402, 1280]) {
 		await page.setViewportSize({ width, height: 900 });
@@ -450,6 +491,35 @@ test('a long description wraps in its own column, and the other gaps stay equal'
 		const activity = tables.find((t) => t.id === 'new-activity-caption')!;
 		expect(wrappedIn(activity.columns.find((c) => c.name === 'Description')!)).toBe(true);
 		await expectNoSidewaysScroll(page, `With a long description at ${width} pixels`);
+	}
+});
+
+test('a description is read and copied once, and adds no height to its row', async ({ page }) => {
+	// The page sizes the column by a second copy of the text, which MUST reach no reader. At this
+	// width the column is as wide without it, so that a row's height can be compared.
+	await page.setViewportSize({ width: 1280, height: 900 });
+	await preview(page);
+	for (const text of [FITS, WRAPS]) {
+		const cell = page.getByRole('cell', { name: text, exact: true });
+		await expect(cell).toHaveCount(1);
+		const seen = await cell.evaluate((element) => {
+			const selection = getSelection()!;
+			selection.selectAllChildren(element);
+			const copied = selection.toString();
+			selection.removeAllRanges();
+			const size = () => {
+				const { width, height } = element.getBoundingClientRect();
+				return [width, height];
+			};
+			const before = size();
+			const read = (element as HTMLElement).innerText;
+			const style = getComputedStyle(element, '::after');
+			const copy = [style.visibility, style.height];
+			element.removeAttribute('data-text');
+			return { read, copied, copy, before, after: size() };
+		});
+		expect(seen).toMatchObject({ read: text, copied: text, copy: ['hidden', '0px'] });
+		expect(seen.before).toEqual(seen.after);
 	}
 });
 
