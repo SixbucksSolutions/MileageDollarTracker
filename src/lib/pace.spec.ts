@@ -4,18 +4,23 @@ import { validateQualificationYears, type QualificationYear } from './qualificat
 import { yearReport, type StandingActivity, type StandingFlight } from './year-standing.ts';
 
 // Every row and threshold here is fictional: dates far in the future and made-up values. 2096 is a
-// leap year, and 2099, 2100 and 2101 are common years. 2100 has no thresholds.
+// leap year, and 2098 to 2101 are common years. 2100 has no thresholds. Those of 2098 are not whole
+// hundreds of PQP, so that a rate worked out from a rounded year-end total differs there.
 
 function fictionalYears(): QualificationYear[] {
 	const check = validateQualificationYears({
-		years: [2096, 2099, 2101].map((activityYear) => ({
+		years: [2096, 2098, 2099, 2101].map((activityYear) => ({
 			activityYear,
 			statusYear: activityYear + 1,
 			source: 'https://example.com/fictional-thresholds',
 			checked: '2099-01-01',
 			tiers: {
-				silver: { pqp: 1000, combined: { pqp: 800, pqf: 10 }, unitedFlights: 2 },
-				gold: { pqp: 2000, unitedFlights: 3 }
+				silver: {
+					pqp: activityYear === 2098 ? 1001 : 1000,
+					combined: { pqp: 800, pqf: 10 },
+					unitedFlights: 2
+				},
+				gold: { pqp: activityYear === 2098 ? 2003 : 2000, unitedFlights: 3 }
 			}
 		}))
 	});
@@ -133,6 +138,7 @@ describe('yearPace: which years have one', () => {
 		]);
 		// Silver: 1,000 x 61 / 300 = day 203.3, rounded up to 204, which is July 22 in a leap year.
 		expect(pace?.tiers[0].projection).toEqual({
+			rateHundredths: 180,
 			percentOfThreshold: 30,
 			yearEndTenths: 18000,
 			onPace: true,
@@ -141,6 +147,7 @@ describe('yearPace: which years have one', () => {
 			shortfallTenths: null
 		});
 		expect(pace?.tiers[1].projection).toEqual({
+			rateHundredths: 90,
 			percentOfThreshold: 15,
 			yearEndTenths: 18000,
 			onPace: false,
@@ -240,6 +247,7 @@ describe('yearPace: each tier', () => {
 		// 240 PQP at a fifth of the year is 1,200 at December 31: exactly 120% of Silver.
 		const [silver, gold] = tiersOf(2099, MARCH_14, [flight('2099-02-01', 240, true)]);
 		expect(silver.projection).toEqual({
+			rateHundredths: 120,
 			percentOfThreshold: 24,
 			yearEndTenths: 12000,
 			onPace: true,
@@ -249,6 +257,7 @@ describe('yearPace: each tier', () => {
 			shortfallTenths: null
 		});
 		expect(gold.projection).toEqual({
+			rateHundredths: 60,
 			percentOfThreshold: 12,
 			yearEndTenths: 12000,
 			onPace: false,
@@ -267,6 +276,7 @@ describe('yearPace: each tier', () => {
 			[activity('2099-02-02', 9)]
 		);
 		expect(silver.projection).toEqual({
+			rateHundredths: 119,
 			percentOfThreshold: 23,
 			yearEndTenths: 11990,
 			onPace: false,
@@ -282,6 +292,7 @@ describe('yearPace: each tier', () => {
 		// 200 PQP at a fifth of the year is 1,000 at December 31.
 		const [silver] = tiersOf(2099, MARCH_14, [flight('2099-02-01', 200, true)]);
 		expect(silver.projection).toEqual({
+			rateHundredths: 100,
 			percentOfThreshold: 20,
 			yearEndTenths: 10000,
 			onPace: false,
@@ -320,5 +331,125 @@ describe('yearPace: each tier', () => {
 		const [silver] = tiersOf(2099, MARCH_14, flights);
 		expect(silver.pqpTenths).toBe(2000);
 		expect(silver.unitedFlights).toEqual({ count: 2, required: 2, needed: 0 });
+	});
+});
+
+describe('yearPace: the burndown rate', () => {
+	/** Silver's and Gold's projections on `today`, from activity alone, in tenths of a PQP. */
+	function projectionsOf(year: number, today: string, pqpTenths: number) {
+		return tiersOf(year, today, [], [activity(today, pqpTenths)]).map((tier) => tier.projection);
+	}
+
+	it.each([
+		// 2099-03-14 is a fifth of a common year, and 2096-07-01, day 183, half of a leap year.
+		['a common year', 2099, MARCH_14, 2000, 2400],
+		['a leap year', 2096, '2096-07-01', 5000, 6000]
+	])('is 1.00 and 1.20 exactly on the edges in %s', (_name, year, today, reaches, onPace) => {
+		const silver = (pqpTenths: number) => projectionsOf(year, today, pqpTenths)[0];
+		expect(silver(reaches)).toMatchObject({
+			rateHundredths: 100,
+			reachDate: `${year}-12-31`,
+			onPace: false
+		});
+		expect(silver(reaches - 1)).toMatchObject({ rateHundredths: 99, reachDate: null });
+		expect(silver(onPace)).toMatchObject({ rateHundredths: 120, onPace: true });
+		expect(silver(onPace - 1)).toMatchObject({ rateHundredths: 119, onPace: false });
+	});
+
+	it.each([
+		[2099, [10000, 20000]],
+		[2098, [10010, 20030]],
+		[2096, [10000, 20000]]
+	])(
+		'agrees with the day reached and the verdict at every edge of every day of %i',
+		(year, thresholds) => {
+			const days = daysInYear(year);
+			const checked = { reached: 0, short: 0, onPace: 0, behind: 0 };
+			for (let day = 1; day <= days; day += 1) {
+				const today = dateOfDay(year, day);
+				thresholds.forEach((threshold, index) => {
+					for (const percent of [100, 120]) {
+						// The fewest tenths whose year-end total is at least this percent of the threshold.
+						const edge = Math.ceil((threshold * percent * day) / (100 * days));
+						for (const pqpTenths of [edge, edge - 1]) {
+							const projection = projectionsOf(year, today, pqpTenths)[index];
+							// Late in the year the edge is at or over the threshold, so nothing is projected.
+							if (projection === null) continue;
+							const { rateHundredths, reachDate, onPace } = projection;
+							const at = `${pqpTenths} tenths of ${threshold} on ${today}`;
+							expect(rateHundredths >= 100, at).toBe(reachDate !== null);
+							expect(rateHundredths >= 120, at).toBe(onPace);
+							expect(rateHundredths >= percent, at).toBe(pqpTenths === edge);
+							checked[reachDate === null ? 'short' : 'reached'] += 1;
+							checked[onPace ? 'onPace' : 'behind'] += 1;
+						}
+					}
+				});
+			}
+			for (const count of Object.values(checked)) expect(count).toBeGreaterThan(500);
+		}
+	);
+
+	it('is worked out from the exact year-end total, not the one rounded to a whole PQP', () => {
+		// Silver is 1,001 PQP in 2098. On January 1, 3.1 PQP is 1,131.5 at December 31, a rate of
+		// 1.1303, where the rounded 1,131 would give 1.1299.
+		expect(projectionsOf(2098, '2098-01-01', 31)[0]).toMatchObject({
+			rateHundredths: 113,
+			yearEndTenths: 11310
+		});
+		// At a fifth of the year, 240.3 PQP is 1,201.5 at December 31, over the 1,201.2 that is 120%,
+		// where the rounded 1,201 is under it. A tenth less is 1,201, which is behind pace.
+		expect(projectionsOf(2098, '2098-03-14', 2403)[0]).toMatchObject({
+			rateHundredths: 120,
+			yearEndTenths: 12010,
+			onPace: true
+		});
+		expect(projectionsOf(2098, '2098-03-14', 2402)[0]).toMatchObject({
+			rateHundredths: 119,
+			yearEndTenths: 12010,
+			onPace: false
+		});
+	});
+
+	it('rounds down a rate just short of a hundredth', () => {
+		// At a fifth of the year, 100 PQP is 500 of Gold's 2,000, and 99.9 PQP is 499.5: 0.24975.
+		expect(projectionsOf(2099, MARCH_14, 1000)[1]?.rateHundredths).toBe(25);
+		expect(projectionsOf(2099, MARCH_14, 999)[1]?.rateHundredths).toBe(24);
+	});
+
+	it('is the share of the threshold on December 31', () => {
+		for (const pqpTenths of [1, 5000, 7777, 9999]) {
+			for (const projection of projectionsOf(2099, '2099-12-31', pqpTenths)) {
+				expect(projection).not.toBeNull();
+				expect(projection?.rateHundredths).toBe(projection?.percentOfThreshold);
+			}
+		}
+		expect(projectionsOf(2099, '2099-12-31', 9999)[0]?.rateHundredths).toBe(99);
+	});
+
+	it('is given for a year not yet started that a booked flight paces', () => {
+		// 2101-04-10 is day 100 of 365, so 100 PQP is 365 at December 31.
+		const tiers = tiersOf(2101, '2099-06-15', [flight('2101-04-10', 100)]);
+		expect(tiers.map((tier) => tier.projection?.rateHundredths)).toEqual([36, 18]);
+	});
+
+	it('is absent for a tier that is met, whose PQP is reached or that has no PQP', () => {
+		const rates = (flights: StandingFlight[]) =>
+			tiersOf(2099, MARCH_14, flights).map((tier) => [
+				tier.state,
+				tier.projection?.rateHundredths ?? null
+			]);
+		expect(rates([flight('2099-01-10', 600, true), flight('2099-02-10', 400, true)])).toEqual([
+			['met', null],
+			['projected', 250]
+		]);
+		expect(rates([flight('2099-01-10', 1000, true)])).toEqual([
+			['pqpReached', null],
+			['projected', 250]
+		]);
+		expect(rates([])).toEqual([
+			['noPqp', null],
+			['noPqp', null]
+		]);
 	});
 });

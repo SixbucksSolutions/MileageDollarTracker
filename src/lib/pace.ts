@@ -25,9 +25,14 @@
 // - A tier is on pace only when the projected year-end total is at least 120% of the threshold
 //   (Terry, 2026-12-10: err toward "book more travel"). Anything less is behind pace, even when it
 //   would reach the threshold.
+// - The burndown rate is the exact year-end total over the threshold, in whole hundredths, where
+//   1.00 is the straight line that lands on the threshold on December 31 (Terry, 2026-12-15, card
+//   #40). It MUST be worked out from the unrounded figures and rounded down, so that it is 1.00 or
+//   more exactly when the threshold is reached by December 31, and 1.20 or more exactly when the
+//   tier is on pace. A tier with no projection has no rate.
 // - Every rounding leans toward "behind": the share of the threshold rounds down to a whole
-//   percent, the share of the year up, and the year-end total down to a whole PQP, so that the
-//   shortfall rounds up. The day the threshold is reached rounds up.
+//   percent, the share of the year up, the rate down to a whole hundredth, and the year-end total
+//   down to a whole PQP, so that the shortfall rounds up. The day the threshold is reached rounds up.
 // - The combined PQP and PQF path is never projected; it counts only toward `met`. United-operated
 //   flights are counted, not paced.
 // - This file MUST stay usable from both the client and the server, so it MUST NOT import anything
@@ -46,6 +51,12 @@ export type PaceState = 'met' | 'pqpReached' | 'noPqp' | 'projected';
 
 /** A tier's straight-line projection to December 31. */
 export interface PaceProjection {
+	/**
+	 * The burndown rate in whole hundredths, rounded down: the projected year-end total over the
+	 * threshold, such as 110 for a rate of 1.10. It is at least 100 exactly when `reachDate` is not
+	 * null, and at least 120 exactly when `onPace` is true.
+	 */
+	rateHundredths: number;
 	/** The share of the threshold reached, in whole percents, rounded down. */
 	percentOfThreshold: number;
 	/** The projected PQP at December 31, in tenths, rounded down to a whole PQP. */
@@ -172,6 +183,7 @@ function projection(
 		? dateOfDay(year, ceilDiv(thresholdTenths * daysGone, pqpTenths))
 		: null;
 	return {
+		rateHundredths: floorDiv(yearEndScaled * 100, thresholdTenths * daysGone),
 		percentOfThreshold: floorDiv(pqpTenths * 100, thresholdTenths),
 		yearEndTenths,
 		onPace: yearEndScaled * 10 >= thresholdTenths * 12 * daysGone,

@@ -297,8 +297,10 @@ describe('yearReportJson', () => {
 					threshold: 2000,
 					unitedFlights: { count: 3, required: 3, needed: 0 },
 					// 1,517.5 x 365 / 244 is 2,270.03, behind 120% of 2,000. It reaches 2,000 on day
-					// 2,000 x 244 / 1,517.5 = 321.6, rounded up to 322: November 18.
+					// 2,000 x 244 / 1,517.5 = 321.6, rounded up to 322: November 18. The rate is
+					// 2,270.03 / 2,000 = 1.135, rounded down.
 					projection: {
+						rate: 1.13,
 						percentOfThreshold: 75,
 						yearEnd: 2270,
 						onPace: false,
@@ -311,13 +313,15 @@ describe('yearReportJson', () => {
 		});
 	});
 
-	it('gives a shortfall as a number of PQP', async () => {
+	it('gives a shortfall as a number of PQP, and the rate of a year not yet started', async () => {
 		await createFlight(db, flight('2101-04-10', 100, true));
 		const report = await getYearReport(db, 2101, { today: TODAY, years: YEARS });
 		if (report === null) throw new Error('2101 has no report.');
-		// 2101-04-10 is day 100 of 365, so 100 PQP is 365 at December 31.
+		// 2101-04-10 is day 100 of 365, so 100 PQP is 365 at December 31: a rate of 0.365 for
+		// Silver and 0.1825 for Gold, each rounded down.
 		expect(yearReportJson(report).pace?.tiers.map((tier) => tier.projection)).toEqual([
 			{
+				rate: 0.36,
 				percentOfThreshold: 10,
 				yearEnd: 365,
 				onPace: false,
@@ -326,6 +330,7 @@ describe('yearReportJson', () => {
 				shortfall: 635
 			},
 			{
+				rate: 0.18,
 				percentOfThreshold: 5,
 				yearEnd: 365,
 				onPace: false,
