@@ -6,6 +6,7 @@
 		NO_PACE_TEXT,
 		PACE_ROWS,
 		RATE_NOTE,
+		hasRate,
 		paceFlightsRow,
 		paceLineRow,
 		paceRateRow,
@@ -16,9 +17,7 @@
 	let { data }: PageProps = $props();
 
 	let sections = $derived(paceSections(data.years));
-	let showsRate = $derived(
-		sections.some((section) => section.parts.some((line) => line.rate !== null))
-	);
+	let showsRate = $derived(data.years.some(hasRate));
 </script>
 
 <svelte:head>

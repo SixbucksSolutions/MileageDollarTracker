@@ -22,7 +22,7 @@
 </script>
 
 <!-- prettier-ignore -->
-<p class="burndown"><span class="name">{rate.label}</span>{' '}<span class={['number', rate.large && 'large']}>{rate.value}</span>{' '}<span class="verdict {BADGE[rate.verdict]}">{VERDICT_TEXT[rate.verdict]}</span></p>
+<p class="burndown"><span class="name">{rate.label}</span> <span class={['number', rate.large && 'large']}>{rate.value}</span> <span class="verdict {BADGE[rate.verdict]}">{VERDICT_TEXT[rate.verdict]}</span></p>
 
 <style>
 	/*
