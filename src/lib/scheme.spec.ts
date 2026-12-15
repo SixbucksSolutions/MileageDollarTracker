@@ -263,7 +263,7 @@ describe('routeClicksDuring (card #127)', () => {
 		expect(activate).toHaveBeenCalledTimes(1);
 	});
 
-	it('acts on no click outside the box, such as a keyboard click at 0, 0', () => {
+	it('acts on no click outside the box, such as a scripted click() at 0, 0', () => {
 		const { listeners, click, activate } = setUp();
 		for (const [x, y] of [
 			[0, 0],

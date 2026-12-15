@@ -1170,8 +1170,9 @@ test('four presses before the browser redraws each act once, so none is lost (#1
 	await openPace(page);
 	const base = (await watched(page)).listeners;
 	// All in one task, so that the first cross-fade, which the second press skips, has not ended when
-	// the third press starts another. The first three are at 0, 0, as a key press is, and the last is
-	// at the toggle's centre, where a cross-fade's listener takes it.
+	// the third press starts another. The first three are at 0, 0, as a scripted click() is, so no
+	// cross-fade's listener takes them, and the last is at the toggle's centre, where one does. A real
+	// key press on the toggle is at its centre too, so this order of events needs scripted clicks.
 	const centre = await toggleCentre(page);
 	const stored = await page.locator('.theme-toggle').evaluate((button: HTMLElement, { x, y }) => {
 		const press = (clientX: number, clientY: number) => {

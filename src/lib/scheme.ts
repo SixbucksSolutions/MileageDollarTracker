@@ -67,7 +67,10 @@
 // - A press that skips a transition MUST remove that transition's listener itself, in the same task.
 //   When the update callback has not run yet, the browser runs it, and settles `finished`, only in a
 //   later task, and a press before that starts a new transition with a listener of its own. One click
-//   would then reach both, and the second would undo the first (card #135).
+//   would then reach both, and the second would undo the first. A listener that acted has already
+//   removed itself, so this matters only when the skipping press is outside the toggle's box, as a
+//   scripted `click()` at 0, 0 is. WebKit puts a real key press at the toggle's centre, and no real
+//   input was found that leaves the listener behind (card #135).
 // - The scheme MUST change at once, with no transition, in a browser without the API, under
 //   `prefers-reduced-motion: reduce`, and while the html element has the loading class or the
 //   page's fade-in still runs, so that the two never combine.

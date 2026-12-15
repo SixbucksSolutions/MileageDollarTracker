@@ -68,7 +68,8 @@
 				: undefined
 		);
 		running?.skipTransition();
-		// The skipped cross-fade may end only in a later task, so its listener is removed here.
+		// The skipped cross-fade may end only in a later task, so its listener is removed here, if it
+		// did not remove itself by acting on this press.
 		stopRouting?.();
 		stopRouting = undefined;
 		if (transition === undefined) return;
