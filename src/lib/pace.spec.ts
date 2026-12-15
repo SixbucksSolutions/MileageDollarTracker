@@ -4,18 +4,23 @@ import { validateQualificationYears, type QualificationYear } from './qualificat
 import { yearReport, type StandingActivity, type StandingFlight } from './year-standing.ts';
 
 // Every row and threshold here is fictional: dates far in the future and made-up values. 2096 is a
-// leap year, and 2099, 2100 and 2101 are common years. 2100 has no thresholds.
+// leap year, and 2098 to 2101 are common years. 2100 has no thresholds. Those of 2098 are not whole
+// hundreds of PQP, so that a rate worked out from a rounded year-end total differs there.
 
 function fictionalYears(): QualificationYear[] {
 	const check = validateQualificationYears({
-		years: [2096, 2099, 2101].map((activityYear) => ({
+		years: [2096, 2098, 2099, 2101].map((activityYear) => ({
 			activityYear,
 			statusYear: activityYear + 1,
 			source: 'https://example.com/fictional-thresholds',
 			checked: '2099-01-01',
 			tiers: {
-				silver: { pqp: 1000, combined: { pqp: 800, pqf: 10 }, unitedFlights: 2 },
-				gold: { pqp: 2000, unitedFlights: 3 }
+				silver: {
+					pqp: activityYear === 2098 ? 1001 : 1000,
+					combined: { pqp: 800, pqf: 10 },
+					unitedFlights: 2
+				},
+				gold: { pqp: activityYear === 2098 ? 2003 : 2000, unitedFlights: 3 }
 			}
 		}))
 	});
@@ -351,11 +356,14 @@ describe('yearPace: the burndown rate', () => {
 		expect(silver(onPace - 1)).toMatchObject({ rateHundredths: 119, onPace: false });
 	});
 
-	it.each([2099, 2096])(
+	it.each([
+		[2099, [10000, 20000]],
+		[2098, [10010, 20030]],
+		[2096, [10000, 20000]]
+	])(
 		'agrees with the day reached and the verdict at every edge of every day of %i',
-		(year) => {
+		(year, thresholds) => {
 			const days = daysInYear(year);
-			const thresholds = [10000, 20000];
 			const checked = { reached: 0, short: 0, onPace: 0, behind: 0 };
 			for (let day = 1; day <= days; day += 1) {
 				const today = dateOfDay(year, day);
@@ -381,6 +389,27 @@ describe('yearPace: the burndown rate', () => {
 			for (const count of Object.values(checked)) expect(count).toBeGreaterThan(500);
 		}
 	);
+
+	it('is worked out from the exact year-end total, not the one rounded to a whole PQP', () => {
+		// Silver is 1,001 PQP in 2098. On January 1, 3.1 PQP is 1,131.5 at December 31, a rate of
+		// 1.1303, where the rounded 1,131 would give 1.1299.
+		expect(projectionsOf(2098, '2098-01-01', 31)[0]).toMatchObject({
+			rateHundredths: 113,
+			yearEndTenths: 11310
+		});
+		// At a fifth of the year, 240.3 PQP is 1,201.5 at December 31, over the 1,201.2 that is 120%,
+		// where the rounded 1,201 is under it. A tenth less is 1,201, which is behind pace.
+		expect(projectionsOf(2098, '2098-03-14', 2403)[0]).toMatchObject({
+			rateHundredths: 120,
+			yearEndTenths: 12010,
+			onPace: true
+		});
+		expect(projectionsOf(2098, '2098-03-14', 2402)[0]).toMatchObject({
+			rateHundredths: 119,
+			yearEndTenths: 12010,
+			onPace: false
+		});
+	});
 
 	it('rounds down a rate just short of a hundredth', () => {
 		// At a fifth of the year, 100 PQP is 500 of Gold's 2,000, and 99.9 PQP is 499.5: 0.24975.

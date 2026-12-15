@@ -26,18 +26,29 @@ import { yearReport, type YearReport } from './year-standing.ts';
 // is checked without the arithmetic of `pace.ts`, which `pace.spec.ts` checks; the reports at the
 // end come through `yearReport` with fictional thresholds, to check the two files agree.
 
+// Each projection's rate agrees with its year-end total, its verdict and its day reached, as
+// `PaceProjection` says they always do. This one is exactly on pace, at 1.20.
 function projection(fields: Partial<PaceProjection> = {}): PaceProjection {
 	return {
-		rateHundredths: 150,
+		rateHundredths: 120,
 		percentOfThreshold: 40,
-		yearEndTenths: 90000,
+		yearEndTenths: 72000,
 		onPace: true,
-		reachDate: '2099-11-10',
+		reachDate: '2099-11-01',
 		reachMonth: 11,
 		shortfallTenths: null,
 		...fields
 	};
 }
+
+/** Reaches the threshold on December 14, at a rate of 1.05, so it is behind pace. */
+const BEHIND = projection({
+	rateHundredths: 105,
+	yearEndTenths: 63000,
+	onPace: false,
+	reachDate: '2099-12-14',
+	reachMonth: 12
+});
 
 function tier(fields: Partial<PaceTier> = {}): PaceTier {
 	return {
@@ -56,7 +67,16 @@ function tier(fields: Partial<PaceTier> = {}): PaceTier {
 const GOLD = {
 	tier: 'gold' as const,
 	name: 'Gold',
-	thresholdTenths: 120000
+	thresholdTenths: 120000,
+	// The same PQP and year-end total as Silver's, against twice the threshold.
+	projection: projection({
+		rateHundredths: 60,
+		percentOfThreshold: 20,
+		onPace: false,
+		reachDate: null,
+		reachMonth: null,
+		shortfallTenths: 48000
+	})
 };
 
 function pace(tiers: PaceTier[], fields: Partial<YearPace> = {}): YearPace {
@@ -140,7 +160,7 @@ describe('paceTierLine', () => {
 	});
 
 	it('says a projected tier that reaches its threshold in time, and is behind pace', () => {
-		const behind = tier({ projection: projection({ onPace: false, reachMonth: 12 }) });
+		const behind = tier({ projection: BEHIND });
 		expect(paceTierLine(behind, at)).toBe(
 			'Silver: 40% of 6,000 PQP at 62% of the year. At this rate, Silver in December. ' +
 				'Behind pace: book more travel.'
@@ -171,6 +191,7 @@ describe('paceTierLine', () => {
 		const short = tier({
 			thresholdTenths: 60005,
 			projection: projection({
+				rateHundredths: 20,
 				yearEndTenths: 12345,
 				onPace: false,
 				reachDate: null,
@@ -364,7 +385,7 @@ describe('paceTierParts and paceLineParts', () => {
 	});
 
 	it('gives a behind-pace verdict as its own part', () => {
-		const behind = tier({ projection: projection({ onPace: false, reachMonth: 12 }) });
+		const behind = tier({ projection: BEHIND });
 		expect(paceTierParts(behind, at)).toEqual({
 			name: 'Silver:',
 			text: '40% of 6,000 PQP at 62% of the year. At this rate, Silver in December.',
@@ -408,7 +429,7 @@ describe('paceTierParts and paceLineParts', () => {
 	it('joins the parts into exactly the line, with single spaces', () => {
 		const reached = tier({ ...GOLD, state: 'pqpReached', projection: null });
 		const noPqp = tier({ state: 'noPqp', pqpTenths: 0, projection: null });
-		const behind = tier({ projection: projection({ onPace: false, reachMonth: 12 }) });
+		const behind = tier({ projection: BEHIND });
 		const cases: [PaceTier, string][] = [
 			[tier({ state: 'met', projection: null }), 'Silver: met.'],
 			[reached, 'Gold: 12,000 PQP reached; 1 more United-operated flight needed.'],
