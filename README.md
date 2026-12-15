@@ -349,9 +349,13 @@ path, `pqpReached` when its PQP is reached but its United-operated flights are s
 PQP or less, and otherwise `projected`, on the straight line from January 1, to a year-end total of
 PQP x days in the year / days gone. A projection gives the day the threshold is reached, if it is by
 December 31, or else the shortfall then, and is on pace only at 120% of the threshold or more
-(Terry, 2026-12-10). The combined PQP and PQF path counts only toward `met`, and United-operated
-flights are counted, not paced. Each rounding leans toward behind: the share of the threshold rounds
-down to a whole percent, the share of the year up, the year-end total down to a whole PQP, so that
+(Terry, 2026-12-10). It also gives the burndown rate (card #136), the year-end total over the
+threshold before either is rounded, as `rateHundredths`, a whole number of hundredths. A rate of
+1.00 lands exactly on the threshold on December 31, so the rate is 1.00 or more exactly when the
+threshold is reached by then, and 1.20 or more exactly when the tier is on pace. The combined PQP
+and PQF path counts only toward `met`, and United-operated flights are counted, not paced. Each
+rounding leans toward behind: the share of the threshold rounds down to a whole percent, the share
+of the year up, the rate down to a whole hundredth, the year-end total down to a whole PQP, so that
 the shortfall rounds up, and the day the threshold is reached up. All of it is integer arithmetic on
 tenths, so a projection exactly at 120%, or reaching the threshold exactly on December 31, is exact.
 In the years API, `pace` is null or
@@ -362,7 +366,9 @@ tier, Silver then Gold, is
 is one of the four above, `path` the headline standing's path, `pqp` the headline PQP, `threshold`
 the PQP-only threshold, `unitedFlights` is `{ "count", "required", "needed" }`, and `projection` is
 null unless `state` is `projected`, when it is
-`{ "percentOfThreshold", "yearEnd", "onPace", "reachDate", "reachMonth", "shortfall" }`.
+`{ "rate", "percentOfThreshold", "yearEnd", "onPace", "reachDate", "reachMonth", "shortfall" }`.
+`rate` is the burndown rate, a JSON number with at most two decimal places, such as `1.1` or `0.55`,
+which `src/lib/years-reads.ts` turns back into exact hundredths.
 `reachDate` is `YYYY-MM-DD` and `reachMonth` 1 to 12, both null when the threshold is not reached
 by December 31, and `shortfall` is null when it is. A page SHOULD show these as they are rather than
 recompute them; the exact shares, where one is wanted, are `pqp` over `threshold` and `dayOfYear`

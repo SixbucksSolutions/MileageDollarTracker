@@ -28,6 +28,7 @@ import { yearReport, type YearReport } from './year-standing.ts';
 
 function projection(fields: Partial<PaceProjection> = {}): PaceProjection {
 	return {
+		rateHundredths: 150,
 		percentOfThreshold: 40,
 		yearEndTenths: 90000,
 		onPace: true,
@@ -151,6 +152,7 @@ describe('paceTierLine', () => {
 			...GOLD,
 			pqpTenths: 30000,
 			projection: projection({
+				rateHundredths: 40,
 				percentOfThreshold: 25,
 				yearEndTenths: 48000,
 				onPace: false,
