@@ -477,9 +477,9 @@ columns are equal on both lists, and the flight list, with a price in another cu
 1,280-pixel window. `e2e/list-tables.e2e.ts` measures this in WebKit. ListTable's rules reach the
 page's cells through `:global` under its own table only, so it is not a global stylesheet. Both
 lists group their rows by year with `groupByYear` in `src/lib/components/list-table.ts`. The first
-Edit icon of each row starts where the Actions header's text starts, and the last Delete icon ends at
-the cell's content edge, so the gaps on either side of Actions match the others; each icon keeps its
-32-pixel target.
+Edit icon of each row starts where the Actions header's text starts, so the gap before Actions
+matches the others. Each icon keeps its 32-pixel target, and the last one ends at the cell's content
+edge, so that its focus ring is not clipped by the scrolling box.
 
 The pages do not load the airport table, which `src/lib/airport-table-loading.spec.ts`
 checks. Each page's `load` is universal, a `+page.ts` that runs in the browser (E1.1-T02-S06, card

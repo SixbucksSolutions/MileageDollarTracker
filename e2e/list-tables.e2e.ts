@@ -20,6 +20,12 @@
 //   left of the next one's. Every gap MUST be the same within a pixel, except after the column that
 //   takes the rest of the width when it has some to spare. Every column but that one MUST be as wide
 //   as its drawn extent within a pixel, so that the spare width is not shared out among the columns.
+// - A text is trimmed of white space, no-break spaces included, before it is measured, so that a
+//   space at a cell's end cannot pass for content.
+// - In every row, the first Edit icon MUST start at the Actions header's text, the Edit and Delete
+//   targets MUST be 32px square and MUST NOT overlap, and they MUST stand apart by `--mdt-space-1`
+//   and one word space. Every target's focus ring, its box grown by its outline's width and offset,
+//   MUST sit inside the scrolling box's clip, at 402 pixels scrolled to the end and at 1280.
 // - A page's first visit can wait a minute for `npm run dev` to build its modules, as
 //   `e2e/phone.e2e.ts` and `e2e/flights-alignment.e2e.ts` allow.
 import { expect, test, type Page } from '@playwright/test';
@@ -177,20 +183,44 @@ interface Column {
 function measure(page: Page): Promise<Column[]> {
 	return page.evaluate(() => {
 		/**
-		 * What `cell` draws: each visible text's Range rectangles, each icon's svg and each inline-block
-		 * box, the boxes a price's marks and a route's codes sit in. A text hidden from the eye, in a
-		 * box 1px wide, is left out.
+		 * The Range rectangles of `node`'s text from its first character that is not white space to its
+		 * last, a no-break space being white space. The text is split for the measurement, so that the
+		 * Range holds a whole text node, which WebKit does not snap to whole pixels, and joined again.
+		 */
+		const textRects = (node: Text) => {
+			const first = node.data.search(/\S/);
+			if (first < 0) return [];
+			const last = node.data.length - node.data.split('').reverse().join('').search(/\S/);
+			const original = node.data;
+			const tail = node.splitText(last);
+			const core = first > 0 ? node.splitText(first) : node;
+			const range = document.createRange();
+			range.selectNodeContents(core);
+			const rects = [...range.getClientRects()];
+			if (core !== node) core.remove();
+			tail.remove();
+			node.data = original;
+			return rects;
+		};
+		/**
+		 * What `cell` draws: each visible text's Range rectangles, trimmed of white space, each icon's
+		 * svg and each inline-block box, the boxes a price's marks and a route's codes sit in. A text
+		 * hidden from the eye, in a box 1px wide, is left out. In an Actions cell the last target's box
+		 * counts too, because its glyph is centred in it and it ends at the cell's content edge.
 		 */
 		const drawnRects = (cell: HTMLElement) => {
 			const rects: DOMRect[] = [];
+			const texts: Text[] = [];
 			const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
 			for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
-				if ((node.textContent ?? '').trim() === '') continue;
-				if (node.parentElement!.getBoundingClientRect().width <= 1) continue;
-				const range = document.createRange();
-				range.selectNodeContents(node);
-				rects.push(...range.getClientRects());
+				texts.push(node as Text);
 			}
+			for (const node of texts) {
+				if (node.parentElement!.getBoundingClientRect().width <= 1) continue;
+				rects.push(...textRects(node));
+			}
+			const targets = cell.querySelectorAll('.action');
+			if (targets.length > 0) rects.push(targets[targets.length - 1].getBoundingClientRect());
 			for (const element of cell.querySelectorAll('*')) {
 				const shown = element.tagName.toLowerCase() === 'svg';
 				if (shown || getComputedStyle(element).display === 'inline-block') {
@@ -334,6 +364,136 @@ async function expectIconsUnderHeader(page: Page, what: string): Promise<number>
 	return Math.max(...offsets.map((offset) => Math.abs(offset!)));
 }
 
+/**
+ * Requires every row's Edit and Delete targets to be 32px square, not to overlap, and to stand apart
+ * by `--mdt-space-1`, which the page's `.action + .action` sets, and the word space of the markup
+ * between them, so that the glyphs centred in them are that and twice each target's slack around
+ * its 20px glyph apart, and prints the spaces.
+ */
+async function expectIconSpacing(page: Page, what: string): Promise<void> {
+	const rows = await page.evaluate(() => {
+		const probe = document.createElement('div');
+		probe.style.width = 'var(--mdt-space-1)';
+		document.body.appendChild(probe);
+		const space = probe.getBoundingClientRect().width;
+		probe.remove();
+		return [...document.querySelectorAll('tbody tr')].map((row) => {
+			// One word space in the Actions cell's font: "x x" less "xx", each in a span in the cell.
+			const cell = row.querySelector('.action')!.parentElement!;
+			const widthOf = (text: string) => {
+				const span = document.createElement('span');
+				span.textContent = text;
+				cell.appendChild(span);
+				const width = span.getBoundingClientRect().width;
+				span.remove();
+				return width;
+			};
+			const word = widthOf('x x') - widthOf('xx');
+			const targets = [...row.querySelectorAll('.action')].map((target) => ({
+				box: target.getBoundingClientRect().toJSON() as DOMRect,
+				glyph: target.querySelector('svg')!.getBoundingClientRect().toJSON() as DOMRect
+			}));
+			return { space: space + word, targets };
+		});
+	});
+	expect(rows.length, `${what}: No rows`).toBeGreaterThan(0);
+	const glyphGaps: number[] = [];
+	for (const { space, targets } of rows) {
+		expect(targets.length, `${what}: A row has not two targets`).toBe(2);
+		for (const { box, glyph } of targets) {
+			expect([box.width, box.height], `${what}: A target is not 32px square`).toEqual([32, 32]);
+			expect([glyph.width, glyph.height], `${what}: A glyph is not 20px square`).toEqual([20, 20]);
+		}
+		const [edit, del] = targets;
+		const between = del.box.left - edit.box.right;
+		expect(between, `${what}: The Edit and Delete targets overlap`).toBeGreaterThanOrEqual(0);
+		expect(
+			Math.abs(between - space),
+			`${what}: The targets are ${between.toFixed(2)}px apart, not ${space.toFixed(2)}px`
+		).toBeLessThanOrEqual(PLACED_PX);
+		const glyphs = del.glyph.left - edit.glyph.right;
+		glyphGaps.push(glyphs);
+		expect(
+			Math.abs(glyphs - (space + 32 - 20)),
+			`${what}: The glyphs are ${glyphs.toFixed(2)}px apart, not ${(space + 32 - 20).toFixed(2)}px`
+		).toBeLessThanOrEqual(PLACED_PX);
+	}
+	console.log(
+		`${what}: Glyphs apart ${[...new Set(glyphGaps.map((g) => g.toFixed(2)))].join(', ')}`
+	);
+}
+
+/**
+ * Focuses every row's first and last action from the keyboard's modality, and requires the whole of
+ * its focus ring, the target grown by its outline's width and offset, to sit inside the scrolling
+ * box's clip, the box less its borders and scroll bar. With `toEnd`, the box is scrolled to its end
+ * first. Gives the smallest clearance, in CSS pixels.
+ */
+async function expectRingsInside(page: Page, what: string, toEnd: boolean): Promise<number> {
+	// A key press makes a focus from script show its ring, as a Tab would.
+	await page.keyboard.press('Shift');
+	const rings = await page.evaluate((toEnd) => {
+		const scroller = document.querySelector('.scroller') as HTMLElement;
+		const result: {
+			row: number;
+			which: string;
+			visible: boolean;
+			clearance: number;
+			across: number;
+		}[] = [];
+		[...document.querySelectorAll('tbody tr')].forEach((row, index) => {
+			const targets = [...row.querySelectorAll('.action')] as HTMLElement[];
+			for (const [which, target] of [
+				['first', targets[0]],
+				['last', targets.at(-1)!]
+			] as const) {
+				if (toEnd) scroller.scrollLeft = scroller.scrollWidth;
+				target.focus();
+				const style = getComputedStyle(target);
+				const grow = parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset);
+				const box = target.getBoundingClientRect();
+				const frame = scroller.getBoundingClientRect();
+				const clip = {
+					left: frame.left + scroller.clientLeft,
+					top: frame.top + scroller.clientTop,
+					right: frame.left + scroller.clientLeft + scroller.clientWidth,
+					bottom: frame.top + scroller.clientTop + scroller.clientHeight
+				};
+				result.push({
+					row: index + 1,
+					which,
+					visible: target.matches(':focus-visible') && style.outlineStyle === 'solid',
+					clearance: Math.min(
+						box.left - grow - clip.left,
+						box.top - grow - clip.top,
+						clip.right - (box.right + grow),
+						clip.bottom - (box.bottom + grow)
+					),
+					across: Math.min(box.left - grow - clip.left, clip.right - (box.right + grow))
+				});
+			}
+		});
+		(document.activeElement as HTMLElement | null)?.blur();
+		return result;
+	}, toEnd);
+	expect(rings.length, `${what}: No rows`).toBeGreaterThan(0);
+	for (const ring of rings) {
+		expect(ring.visible, `${what}: Row ${ring.row}'s ${ring.which} action shows no ring`).toBe(
+			true
+		);
+		expect(
+			ring.clearance,
+			`${what}: Row ${ring.row}'s ${ring.which} ring is clipped by ${(-ring.clearance).toFixed(2)}px`
+		).toBeGreaterThanOrEqual(0);
+	}
+	const least = Math.min(...rings.map((ring) => ring.clearance));
+	const across = Math.min(...rings.map((ring) => ring.across));
+	console.log(
+		`${what}: Least ring clearance ${least.toFixed(2)}px, ${across.toFixed(2)}px at the sides`
+	);
+	return least;
+}
+
 /** The table's width, its box's, the page's and the window's, in CSS pixels. */
 function widths(page: Page) {
 	return page.evaluate(() => {
@@ -444,6 +604,7 @@ test('the gaps between columns are equal on /activity and /flights, on a phone',
 		await open(page, path);
 		await expectEqualGaps(page, `${path} at 402 pixels`, FILL[path]);
 		await expectIconsUnderHeader(page, `${path} at 402 pixels`);
+		await expectIconSpacing(page, `${path} at 402 pixels`);
 	}
 	await open(page, '/activity', { seed: true });
 	await expectEqualGaps(page, '/activity seeded at 402 pixels', FILL['/activity']);
@@ -457,6 +618,7 @@ test('at 1280 pixels the gaps are equal, and the spare width goes to one column'
 		await open(page, path);
 		await expectEqualGaps(page, `${path} at 1280 pixels`, FILL[path]);
 		await expectIconsUnderHeader(page, `${path} at 1280 pixels`);
+		await expectIconSpacing(page, `${path} at 1280 pixels`);
 		// The short fictional rows leave spare width, which the table fills, so the test sees it go to
 		// the one column.
 		const size = await widths(page);
@@ -481,6 +643,7 @@ test('at 1280 pixels the seeded flights with a price in euros fit, with Actions 
 	await expect(page.getByRole('cell', { name: / EUR$/ })).toHaveCount(1);
 	await expectEqualGaps(page, '/flights seeded with euros at 1280 pixels', FILL['/flights']);
 	await expectIconsUnderHeader(page, '/flights seeded with euros at 1280 pixels');
+	await expectIconSpacing(page, '/flights seeded with euros at 1280 pixels');
 	const fit = await page.evaluate(() => {
 		const scroller = document.querySelector('.scroller')!;
 		const box = scroller.getBoundingClientRect();
@@ -517,4 +680,20 @@ test('at 1280 pixels the seeded flights with a price in euros fit, with Actions 
 	expect(fit.page, 'The page scrolls sideways').toBeLessThanOrEqual(fit.window);
 	expect(fit.table, 'The table scrolls in its box').toBeLessThanOrEqual(fit.box);
 	expect(fit.outside, 'Actions cells or icons outside the box').toBe(0);
+});
+
+test('every Edit and Delete focus ring sits inside the scrolling box, on both lists', async ({
+	page
+}) => {
+	for (const path of ['/activity', '/flights'] as const) {
+		await open(page, path);
+		await expectRingsInside(page, `${path} at 402 pixels, scrolled to the end`, true);
+	}
+	await page.setViewportSize({ width: 1280, height: 900 });
+	for (const path of ['/activity', '/flights'] as const) {
+		await open(page, path);
+		await expectRingsInside(page, `${path} at 1280 pixels`, false);
+	}
+	await open(page, '/flights', { seed: true, euros: true });
+	await expectRingsInside(page, '/flights seeded with euros at 1280 pixels', false);
 });

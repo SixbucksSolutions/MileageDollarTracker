@@ -186,17 +186,14 @@
 		margin-inline-start: var(--mdt-space-1);
 	}
 
-	/* Each 20px glyph is centred in its 32px target, so the first glyph would start, and the last
-	   end, 6px inside the cell's content. These margins move the targets out by that much, so that
-	   the glyphs start at the Actions header's text and end at the cell's content edge, and the gaps
-	   on either side of the column match the others (card #129). The targets keep their 32px, inside
-	   the cell's padding. */
+	/* Each 20px glyph is centred in its 32px target, so the first glyph would start 6px inside the
+	   cell's content. This margin moves the first target out by that much, into the cell's padding,
+	   so that its glyph starts at the Actions header's text and the gap before the column matches the
+	   others (card #129). The target keeps its 32px. The last target ends at the cell's content edge,
+	   with no such margin, so that its focus ring stays inside the cell's padding and is not clipped
+	   by the scrolling box when Actions is the table's last column. */
 	.action:first-child {
 		margin-inline-start: calc((20px - 32px) / 2);
-	}
-
-	.action:last-child {
-		margin-inline-end: calc((20px - 32px) / 2);
 	}
 
 	/* A button starts with a border, a background, padding and its own font. Reset them, so that it
