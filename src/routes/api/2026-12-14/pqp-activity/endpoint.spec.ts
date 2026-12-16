@@ -24,15 +24,17 @@ const stored: PqpActivityInput = {
 	activityDate: '2099-01-01',
 	description: 'Fictional seat purchase',
 	pqpTenths: 125,
-	pqf: false
+	pqf: false,
+	annualRecurring: false
 };
 
-/** A valid body, as a caller sends it: PQP as a number of PQP, PQF as 0 or 1. */
+/** A valid body, as a caller sends it: PQP as a number of PQP, PQF as 0 or 1, the mark a boolean. */
 const body = {
 	activityDate: '2099-03-04',
 	description: 'Fictional partner flight CDG-JNB',
 	pqp: 400.5,
-	pqf: 1
+	pqf: 1,
+	annualRecurring: true
 };
 
 const uuidV4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -106,7 +108,8 @@ describe(`GET ${pqpActivityPath()}`, () => {
 			activityDate: '2098-12-31',
 			description: 'Fictional partner flight NRT-SYD',
 			pqpTenths: -40,
-			pqf: true
+			pqf: true,
+			annualRecurring: true
 		});
 		const rows = await (await get()).json<Record<string, unknown>[]>();
 		expect(rows).toEqual([
@@ -115,17 +118,26 @@ describe(`GET ${pqpActivityPath()}`, () => {
 				activityDate: '2099-01-01',
 				description: 'Fictional seat purchase',
 				pqp: 12.5,
-				pqf: 0
+				pqf: 0,
+				annualRecurring: false
 			},
 			{
 				id: partner,
 				activityDate: '2098-12-31',
 				description: 'Fictional partner flight NRT-SYD',
 				pqp: -4,
-				pqf: 1
+				pqf: 1,
+				annualRecurring: true
 			}
 		]);
-		expect(Object.keys(rows[0])).toEqual(['id', 'activityDate', 'description', 'pqp', 'pqf']);
+		expect(Object.keys(rows[0])).toEqual([
+			'id',
+			'activityDate',
+			'description',
+			'pqp',
+			'pqf',
+			'annualRecurring'
+		]);
 	});
 
 	it('sends no CORS header', async () => {
@@ -149,7 +161,8 @@ describe(`POST ${pqpActivityPath()}`, () => {
 			activityDate: '2099-03-04',
 			description: 'Fictional partner flight CDG-JNB',
 			pqpTenths: 4005,
-			pqf: true
+			pqf: true,
+			annualRecurring: true
 		});
 	});
 
@@ -158,6 +171,20 @@ describe(`POST ${pqpActivityPath()}`, () => {
 			const row = await (await post({ json })).json<{ id: string; pqf: unknown }>();
 			expect(row.pqf).toBe(0);
 			expect((await getPqpActivity(db, row.id))?.pqf).toBe(false);
+		}
+	});
+
+	it('stores a missing, null or false annualRecurring as false', async () => {
+		for (const json of [
+			omit(body, 'annualRecurring'),
+			{ ...body, annualRecurring: null },
+			{ ...body, annualRecurring: false }
+		]) {
+			const response = await post({ json });
+			expect(response.status).toBe(201);
+			const row = await response.json<{ id: string; annualRecurring: unknown }>();
+			expect(row.annualRecurring).toBe(false);
+			expect((await getPqpActivity(db, row.id))?.annualRecurring).toBe(false);
 		}
 	});
 
@@ -280,6 +307,17 @@ describe(`POST ${pqpActivityPath()}`, () => {
 		expect(problem.errors).toEqual({ [field]: message });
 		expect(await listPqpActivity(db)).toEqual([]);
 	});
+
+	it.each([1, 0, 'true', 'on', [true], {}])(
+		'answers 400 for an annualRecurring of %j, which is not a boolean, and writes nothing',
+		async (annualRecurring) => {
+			const problem = await expectProblem(await post({ json: { ...body, annualRecurring } }), 400);
+			expect(problem.errors).toEqual({
+				annualRecurring: 'Enter true or false: true only for PQP that comes once a year.'
+			});
+			expect(await listPqpActivity(db)).toEqual([]);
+		}
+	);
 
 	it('refuses an unknown field with 400, keyed by its name', async () => {
 		const problem = await expectProblem(

@@ -129,12 +129,7 @@ type SavedActivity = { id: string } & Record<string, unknown>;
 
 /** The saved activity rows, as their fields without ids, newest first. */
 async function activityFields() {
-	return (await listPqpActivity(db)).map(({ activityDate, description, pqpTenths, pqf }) => ({
-		activityDate,
-		description,
-		pqpTenths,
-		pqf
-	}));
+	return (await listPqpActivity(db)).map((row) => omit(row, 'id'));
 }
 
 const UNKNOWN_AIRPORT =
@@ -315,21 +310,31 @@ describe(`POST ${importsPath()}`, () => {
 			expect(body.flights).toEqual([{ ...asSaved(flight), id: body.flights[0].id }]);
 			expect(body.activity).toHaveLength(2);
 			for (const row of body.activity) expect(row.id).toMatch(uuidV4);
-			expect(body.activity[0]).toEqual({ ...purchase, id: body.activity[0].id });
-			expect(body.activity[1]).toEqual({ ...partner, id: body.activity[1].id });
+			expect(body.activity[0]).toEqual({
+				...purchase,
+				annualRecurring: false,
+				id: body.activity[0].id
+			});
+			expect(body.activity[1]).toEqual({
+				...partner,
+				annualRecurring: false,
+				id: body.activity[1].id
+			});
 			expect(await listFlights(db)).toHaveLength(1);
 			expect(await activityFields()).toEqual([
 				{
 					activityDate: '2099-01-04',
 					description: 'ZZ 9990 NRT - CDG',
 					pqpTenths: 2500,
-					pqf: true
+					pqf: true,
+					annualRecurring: false
 				},
 				{
 					activityDate: '2099-01-03',
 					description: 'Fictional seat purchase',
 					pqpTenths: 605,
-					pqf: false
+					pqf: false,
+					annualRecurring: false
 				}
 			]);
 		});
@@ -368,7 +373,8 @@ describe(`POST ${importsPath()}`, () => {
 					activityDate: '2099-01-03',
 					description: 'Fictional seat purchase',
 					pqpTenths: 605,
-					pqf: false
+					pqf: false,
+					annualRecurring: false
 				}
 			]);
 		});
@@ -417,8 +423,9 @@ describe(`POST ${importsPath()}`, () => {
 				activityDate: '2099-01-03',
 				description: 'Fictional seat purchase',
 				pqpTenths: 605,
-				// The PQF is not compared.
-				pqf: true
+				// The PQF and the annual recurring mark are not compared.
+				pqf: true,
+				annualRecurring: true
 			});
 			const response = await post({ json: { flights: [flight], activity: [partner, purchase] } });
 			const problem = (await expectProblem(response, 409)) as ImportProblem;
@@ -429,6 +436,66 @@ describe(`POST ${importsPath()}`, () => {
 			expect(problem.activityDuplicates).toEqual([{ index: 1, savedId }]);
 			expect(await listFlights(db)).toEqual([]);
 			expect((await listPqpActivity(db)).map((row) => row.id)).toEqual([savedId]);
+		});
+
+		it('saves a row as annual recurring only when the body says so', async () => {
+			const response = await post({
+				json: {
+					flights: [],
+					activity: [
+						{ ...purchase, annualRecurring: true },
+						{ ...purchase, annualRecurring: false },
+						{ ...purchase, annualRecurring: null },
+						purchase
+					]
+				}
+			});
+			expect(response.status).toBe(201);
+			const { activity } = await response.json<{ activity: Record<string, unknown>[] }>();
+			expect(activity.map((row) => row.annualRecurring)).toEqual([true, false, false, false]);
+			// The list is newest first, the reverse of the order sent.
+			const saved = await listPqpActivity(db);
+			expect(saved.map((row) => row.annualRecurring)).toEqual([false, false, false, true]);
+		});
+
+		it('refuses a mark of another type, naming the field, and saves nothing', async () => {
+			const response = await post({
+				json: { flights: [flight], activity: [purchase, { ...purchase, annualRecurring: 1 }] }
+			});
+			const problem = (await expectProblem(response, 400)) as ImportProblem;
+			expect(problem.invalidActivity).toEqual([
+				{
+					index: 1,
+					detail: 'The PQP activity has fields that are not valid.',
+					errors: { annualRecurring: PQP_ACTIVITY_MESSAGES.annualRecurring }
+				}
+			]);
+			expect(await listFlights(db)).toEqual([]);
+			expect(await listPqpActivity(db)).toEqual([]);
+		});
+
+		it('never changes the mark of a saved row, whether it refuses a copy of it or saves another', async () => {
+			const marked = {
+				activityDate: purchase.activityDate,
+				description: purchase.description,
+				pqpTenths: 605,
+				pqf: false,
+				annualRecurring: true
+			};
+			const id = await createPqpActivity(db, marked);
+			const refusedCopy = await post({
+				json: { flights: [], activity: [{ ...purchase, annualRecurring: false }] }
+			});
+			await expectProblem(refusedCopy, 409);
+			expect(await listPqpActivity(db)).toEqual([{ ...marked, id }]);
+
+			const added = await post({
+				json: { flights: [], activity: [{ ...purchase, savedCopies: 1 }] }
+			});
+			expect(added.status).toBe(201);
+			const saved = await listPqpActivity(db);
+			expect(saved.find((row) => row.id === id)).toEqual({ ...marked, id });
+			expect(saved.filter((row) => row.id !== id)).toMatchObject([{ annualRecurring: false }]);
 		});
 
 		it('does not take a row that repeats an earlier one of the body for a duplicate', async () => {
@@ -450,7 +517,8 @@ describe(`POST ${importsPath()}`, () => {
 				activityDate: '2099-01-03',
 				description: 'Fictional seat purchase',
 				pqpTenths: 605,
-				pqf: false
+				pqf: false,
+				annualRecurring: false
 			});
 			const response = await post({
 				json: {
@@ -475,7 +543,8 @@ describe(`POST ${importsPath()}`, () => {
 				activityDate: purchase.activityDate,
 				description: purchase.description,
 				pqpTenths: 605,
-				pqf: false
+				pqf: false,
+				annualRecurring: false
 			};
 			let savedId: string | undefined;
 			const racing = new Proxy(db, {
@@ -510,7 +579,8 @@ describe(`POST ${importsPath()}`, () => {
 			activityDate: purchase.activityDate,
 			description: purchase.description,
 			pqpTenths: 605,
-			pqf: false
+			pqf: false,
+			annualRecurring: false
 		};
 
 		/** Saves `count` copies of `purchase` one at a time, and returns their ids, oldest first. */

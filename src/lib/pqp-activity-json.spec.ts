@@ -19,7 +19,8 @@ const validFields = {
 	activityDate: '2099-01-01',
 	description: 'Fictional seat purchase',
 	pqpTenths: 125,
-	pqf: false
+	pqf: false,
+	annualRecurring: false
 };
 
 function errorsOf(body: unknown): Record<string, string> {
@@ -95,6 +96,26 @@ describe('parsePqpActivityJson', () => {
 		['an array', [1]]
 	])('refuses a PQF of %s', (_, pqf) => {
 		expect(errorsOf({ ...validJson, pqf })).toEqual({ pqf: PQP_ACTIVITY_MESSAGES.pqf });
+	});
+
+	it('accepts a boolean annualRecurring, and reads a missing or null one as false', () => {
+		expect(parsePqpActivityJson({ ...validJson, annualRecurring: true })).toEqual({
+			ok: true,
+			value: { ...validFields, annualRecurring: true }
+		});
+		for (const annualRecurring of [false, null, undefined]) {
+			expect(parsePqpActivityJson({ ...validJson, annualRecurring })).toEqual({
+				ok: true,
+				value: validFields
+			});
+		}
+		expect(Object.hasOwn(validJson, 'annualRecurring')).toBe(false);
+	});
+
+	it.each([1, 0, 'true', '', [true], {}])('refuses an annualRecurring of %j', (annualRecurring) => {
+		expect(errorsOf({ ...validJson, annualRecurring })).toEqual({
+			annualRecurring: PQP_ACTIVITY_MESSAGES.annualRecurring
+		});
 	});
 
 	it('refuses each missing or null required field, naming only that field', () => {

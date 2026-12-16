@@ -36,7 +36,14 @@ export const FLIGHT_CSV_FIELDS = [
 ] as const;
 
 /** The fields of a PQP activity row's CSV, in the key order of a row's JSON. */
-export const PQP_ACTIVITY_CSV_FIELDS = ['id', 'activityDate', 'description', 'pqp', 'pqf'] as const;
+export const PQP_ACTIVITY_CSV_FIELDS = [
+	'id',
+	'activityDate',
+	'description',
+	'pqp',
+	'pqf',
+	'annualRecurring'
+] as const;
 
 /** The media type of an exported CSV file. */
 export const CSV_CONTENT_TYPE = 'text/csv; charset=utf-8';

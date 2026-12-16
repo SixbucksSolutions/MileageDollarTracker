@@ -276,12 +276,13 @@ describe('the lists’ numbers', () => {
 		activityDate: '2099-01-01',
 		description: 'Fictional seat purchase',
 		pqpTenths: 125,
-		pqf: false
+		pqf: false,
+		annualRecurring: false
 	};
 	const flightsProps = {
 		data: {
 			flights: [flight],
-			schema: { ok: true as const, version: 7 },
+			schema: { ok: true as const, version: 8 },
 			backup: { status: 'none' as const }
 		},
 		params: {},
@@ -290,7 +291,7 @@ describe('the lists’ numbers', () => {
 	const activityProps = {
 		data: {
 			activity: [activity],
-			schema: { ok: true as const, version: 7 },
+			schema: { ok: true as const, version: 8 },
 			backup: { status: 'none' as const }
 		},
 		params: {},

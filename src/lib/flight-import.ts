@@ -23,8 +23,9 @@
 //   destination are equal, after each is read into its canonical form. The airline is the
 //   deployment's constant, so it is not compared.
 // - Two activity rows are copies of one key when their date, description and PQP are equal, after
-//   each is read into its canonical form: the description trimmed and the PQP in tenths. The PQF is
-//   not compared. Copies in one body MUST NOT be treated as duplicates of each other, because
+//   each is read into its canonical form: the description trimmed and the PQP in tenths. The PQF and
+//   `annualRecurring` are not compared, so a file's row is a copy of a saved row that Terry has
+//   marked, and the import leaves that row and its mark alone (card #149). Copies in one body MUST NOT be treated as duplicates of each other, because
 //   United's file can hold two real purchases that look alike (Terry, 2026-12-10: "Save every
 //   copy"). Each activity row MAY carry `savedCopies`, the number of saved rows of its key that the
 //   caller counted when it chose what to send, a whole number from 0 to `MAX_SAVED_COPIES`; a
@@ -352,7 +353,11 @@ export function parseImportJson(body: unknown): ImportJsonResult {
 	return { ok: true, flights: validFlights, activity: validActivity, updates: validUpdates };
 }
 
-/** An activity row as the import's body carries it: PQP as a number of PQP, and PQF as 0 or 1. */
+/**
+ * An activity row as the import page's body carries it: PQP as a number of PQP, and PQF as 0 or 1. It
+ * has no `annualRecurring`, because United's file says nothing of it, so the API saves the row as not
+ * annual recurring (card #149).
+ */
 export function importActivityJson(activity: PqpActivityFields) {
 	return {
 		activityDate: activity.activityDate,

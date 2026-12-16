@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
 	checkActivityDate,
 	checkDescription,
+	checkAnnualRecurring,
 	checkPqf,
 	checkPqp,
 	checkPqpActivity,
@@ -179,6 +180,21 @@ describe('checkPqf', () => {
 	});
 });
 
+describe('checkAnnualRecurring', () => {
+	it.each([
+		[null, false],
+		[undefined, false],
+		[false, false],
+		[true, true]
+	])('reads %j as %j', (raw, annualRecurring) => {
+		expect(checkAnnualRecurring(raw)).toEqual({ value: annualRecurring });
+	});
+
+	it.each([0, 1, '', 'true', 'on', [], {}])('refuses %j', (raw) => {
+		expect(checkAnnualRecurring(raw)).toEqual({ error: M.annualRecurring });
+	});
+});
+
 describe('checkPqpActivity', () => {
 	it('returns the canonical fields, with the PQP in tenths', () => {
 		expect(
@@ -186,7 +202,8 @@ describe('checkPqpActivity', () => {
 				activityDate: ' 2099-01-01',
 				description: ' Fictional partner flight SFO-NRT ',
 				pqp: 312.5,
-				pqf: 1
+				pqf: 1,
+				annualRecurring: true
 			})
 		).toEqual({
 			ok: true,
@@ -194,31 +211,42 @@ describe('checkPqpActivity', () => {
 				activityDate: '2099-01-01',
 				description: 'Fictional partner flight SFO-NRT',
 				pqpTenths: 3125,
-				pqf: true
+				pqf: true,
+				annualRecurring: true
 			}
 		});
 	});
 
-	it('defaults the PQF to none', () => {
+	it('defaults the PQF to none and the annual recurring mark to false', () => {
 		const checked = checkPqpActivity({
 			activityDate: '2099-01-01',
 			description: 'Fictional seat purchase',
 			pqp: -40,
 			pqf: null
 		});
-		expect(checked).toMatchObject({ ok: true, value: { pqpTenths: -400, pqf: false } });
+		expect(checked).toMatchObject({
+			ok: true,
+			value: { pqpTenths: -400, pqf: false, annualRecurring: false }
+		});
 	});
 
 	it('gives one message for every field that failed', () => {
 		expect(
-			checkPqpActivity({ activityDate: '2099-02-30', description: '', pqp: 0, pqf: 2 })
+			checkPqpActivity({
+				activityDate: '2099-02-30',
+				description: '',
+				pqp: 0,
+				pqf: 2,
+				annualRecurring: 1
+			})
 		).toEqual({
 			ok: false,
 			errors: {
 				activityDate: M.activityDate,
 				description: M.descriptionEmpty,
 				pqp: M.pqpZero,
-				pqf: M.pqf
+				pqf: M.pqf,
+				annualRecurring: M.annualRecurring
 			}
 		});
 	});

@@ -4,13 +4,16 @@
 //
 // - The values are typed in JSON: `activityDate` and `description` are JSON strings, `pqp` is a
 //   JSON number of PQP, not tenths, whose value has at most one decimal place (`12.50` is read as
-//   12.5, and `12.25` is refused), and `pqf` is the JSON number 0 or 1. A value of the wrong type is refused with a message for its field, and nothing is
-//   converted: `"12.5"` is not 12.5, and `true` is not 1.
-// - `pqf` is optional: a missing or `null` one is 0. The other three are required, and a missing or
-//   `null` one is refused.
+//   12.5, and `12.25` is refused), `pqf` is the JSON number 0 or 1, and `annualRecurring` is a JSON
+//   boolean. A value of the wrong type is refused with a message for its field, and nothing is
+//   converted: `"12.5"` is not 12.5, `true` is not 1 and 1 is not `true`.
+// - `pqf` and `annualRecurring` are optional: a missing or `null` one is 0 or `false`. A `PUT`
+//   replaces every field, so one that leaves `annualRecurring` out clears the mark. The other three
+//   are required, and a missing or `null` one is refused.
 // - Every rule that decides whether a value is acceptable is in `pqp-activity-rules.ts`, which the
-//   activity form uses as well. This file reads JSON types and nothing else, except `pqf`, whose
-//   rule already takes any value and accepts only 0, 1 and a missing one.
+//   activity form uses as well. This file reads JSON types and nothing else, except `pqf` and
+//   `annualRecurring`, whose rules already take any value and accept only their own type and a
+//   missing one.
 // - `id` is read-only. It MUST be ignored when a body carries it, whatever its value, because the
 //   server writes its own. Any other key that is not an editable field MUST be refused.
 // - This file MUST stay usable from both the client and the server, so it MUST NOT import anything
@@ -18,7 +21,13 @@
 import { checkPqpActivity, type PqpActivityFields } from './pqp-activity-rules.ts';
 
 /** The fields of a PQP activity row that a body MAY carry, besides the read-only ones. */
-export const PQP_ACTIVITY_EDITABLE_FIELDS = ['activityDate', 'description', 'pqp', 'pqf'] as const;
+export const PQP_ACTIVITY_EDITABLE_FIELDS = [
+	'activityDate',
+	'description',
+	'pqp',
+	'pqf',
+	'annualRecurring'
+] as const;
 
 /** The fields of a PQP activity row that the server writes, so a body's value for one is ignored. */
 export const PQP_ACTIVITY_READ_ONLY_FIELDS = ['id'] as const;
@@ -106,7 +115,8 @@ export function parsePqpActivityJson(body: unknown): PqpActivityJsonResult {
 		activityDate: text('activityDate') ?? '',
 		description: text('description'),
 		pqp: number('pqp'),
-		pqf: raw('pqf')
+		pqf: raw('pqf'),
+		annualRecurring: raw('annualRecurring')
 	});
 
 	// A field that could not be read was passed to `checkPqpActivity` as empty or missing, so the

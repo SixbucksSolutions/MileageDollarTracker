@@ -44,7 +44,13 @@ function flight(departureDate: string, pqp: number, pqf: boolean): FlightInput {
 }
 
 function activity(activityDate: string, pqpTenths: number): PqpActivityInput {
-	return { activityDate, description: 'Fictional seat purchase', pqpTenths, pqf: false };
+	return {
+		activityDate,
+		description: 'Fictional seat purchase',
+		pqpTenths,
+		pqf: false,
+		annualRecurring: false
+	};
 }
 
 let testDb: TestDb | undefined;
@@ -172,7 +178,8 @@ describe('getYearReport', () => {
 			activityDate: '2099-04-01',
 			description: 'Fictional partner flight GRU-JNB',
 			pqpTenths: 333,
-			pqf: true
+			pqf: true,
+			annualRecurring: false
 		});
 		const report = await getYearReport(db, 2099, { today: TODAY, years: YEARS });
 		expect(report?.totals.activity).toEqual({ pqpTenths: 333, pqf: 1, rows: 1 });
@@ -180,6 +187,17 @@ describe('getYearReport', () => {
 		expect(report?.totals.all.pqf).toBe(3);
 		expect(report?.flownTiers[0].combined?.pqf.difference).toBe(-8);
 		expect(report?.tiers[0].combined?.pqf.difference).toBe(-7);
+	});
+
+	it('gives the same totals, standings and pace whether or not a row is annual recurring', async () => {
+		await seed();
+		const options = { today: TODAY, years: YEARS };
+		const before = [await getYearReport(db, 2099, options), await listYearReports(db, options)];
+		const marked = await db.prepare('UPDATE pqp_activity SET annual_recurring = 1').run();
+		expect(marked.meta.changes).toBeGreaterThan(0);
+		expect([await getYearReport(db, 2099, options), await listYearReports(db, options)]).toEqual(
+			before
+		);
 	});
 
 	it('dates the pace by the latest flight of the year, a booked one included', async () => {

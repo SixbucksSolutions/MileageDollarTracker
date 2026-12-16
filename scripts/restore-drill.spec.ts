@@ -313,12 +313,12 @@ beforeAll(async () => {
 		),
 		db.prepare(
 			`INSERT INTO pqp_activity (uuid, activity_date, description, pqp_tenths, pqf, created_at,
-				updated_at)
+				updated_at, annual_recurring)
 			VALUES ('00000000-0000-4000-9000-000000000001', '2099-03-04',
 				'Fictional seat purchase, "quoted" and it''s fine', 3141592, 0, '2099-03-04 01:02:03',
-				'2099-03-04 01:02:03'),
+				'2099-03-04 01:02:03', 1),
 				('00000000-0000-4000-a000-000000000002', '2099-03-05', 'Fictional refund', -3141592, 0,
-				'2099-03-05 01:02:03', '2099-03-05 01:02:03')`
+				'2099-03-05 01:02:03', '2099-03-05 01:02:03', 0)`
 		),
 		db.prepare(
 			`INSERT INTO idempotency_keys (idempotency_key, resource, created_id, body_sha256,

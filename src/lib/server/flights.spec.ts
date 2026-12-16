@@ -54,7 +54,7 @@ describe('the migrations', () => {
 		const row = await db
 			.prepare('SELECT version FROM schema_version ORDER BY version DESC LIMIT 1')
 			.first<{ version: number }>();
-		expect(row?.version).toBe(7);
+		expect(row?.version).toBe(8);
 	});
 });
 

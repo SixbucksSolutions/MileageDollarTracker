@@ -83,7 +83,8 @@ async function seed() {
 		activityDate: '2098-05-01',
 		description: 'Fictional seat purchase',
 		pqpTenths: 125,
-		pqf: false
+		pqf: false,
+		annualRecurring: false
 	});
 }
 

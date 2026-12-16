@@ -249,7 +249,8 @@ describe('a repeat: the same key, resource and body, with the row still saved', 
 			activityDate: '2099-03-05',
 			description: 'Fictional edited row',
 			pqpTenths: 300,
-			pqf: false
+			pqf: false,
+			annualRecurring: false
 		});
 		const repeat = await postActivity({ json: activityBody, key: OTHER_KEY });
 		expect(await repeat.json()).toEqual({
@@ -257,7 +258,8 @@ describe('a repeat: the same key, resource and body, with the row still saved', 
 			activityDate: '2099-03-05',
 			description: 'Fictional edited row',
 			pqp: 30,
-			pqf: 0
+			pqf: 0,
+			annualRecurring: false
 		});
 	});
 
@@ -291,6 +293,18 @@ describe('a repeat: the same key, resource and body, with the row still saved', 
 		const first = await (await postFlight({ json: withNull, key: KEY })).json<{ id: string }>();
 		const again = await postFlight({ json: without, key: KEY });
 		expect((await again.json<{ id: string }>()).id).toBe(first.id);
+	});
+
+	it('counts a missing, null or false annualRecurring as the same body', async () => {
+		const first = await (
+			await postActivity({ json: activityBody, key: KEY })
+		).json<{ id: string }>();
+		for (const annualRecurring of [false, null]) {
+			const again = await postActivity({ json: { ...activityBody, annualRecurring }, key: KEY });
+			expect(again.status).toBe(201);
+			expect((await again.json<{ id: string }>()).id).toBe(first.id);
+		}
+		expect(await count('pqp_activity')).toBe(1);
 	});
 
 	it('counts a PQP of 12.50 as the 12.5 it is saved as, and a padded description as trimmed', async () => {
@@ -327,6 +341,9 @@ describe('the same key with a different body or resource', () => {
 		await postActivity({ json: activityBody, key: KEY });
 		const before = await snapshot();
 		await expectProblem(await postActivity({ json: { ...activityBody, pqf: 0 }, key: KEY }), 422);
+		// A body that differs only in the annual recurring mark is another body.
+		const marked = { ...activityBody, annualRecurring: true };
+		await expectProblem(await postActivity({ json: marked, key: KEY }), 422);
 		expect(await snapshot()).toEqual(before);
 	});
 

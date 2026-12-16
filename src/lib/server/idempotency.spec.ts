@@ -43,7 +43,8 @@ const activity: PqpActivityInput = {
 	activityDate: '2099-03-04',
 	description: 'Fictional seat purchase',
 	pqpTenths: 125,
-	pqf: false
+	pqf: false,
+	annualRecurring: false
 };
 
 const KEY = '00000000-0000-4000-8000-0000000000a1';
@@ -140,7 +141,17 @@ describe('bodySha256 and its canonical form', () => {
 		);
 	});
 
-	it('hashes a PQP activity row by its four input fields, PQP as whole tenths', async () => {
+	it('hashes a marked PQP activity row with annualRecurring, so it differs from an unmarked one', async () => {
+		const marked = await pqpActivityBodySha256({ ...activity, annualRecurring: true });
+		expect(marked).toBe(
+			await sha256Hex(
+				'{"activityDate":"2099-03-04","annualRecurring":true,"description":"Fictional seat purchase","pqf":false,"pqpTenths":125}'
+			)
+		);
+		expect(marked).not.toBe(await pqpActivityBodySha256(activity));
+	});
+
+	it('hashes an unmarked PQP activity row as before the mark existed: four fields, PQP as whole tenths', async () => {
 		expect(await pqpActivityBodySha256(activity)).toBe(
 			await sha256Hex(
 				'{"activityDate":"2099-03-04","description":"Fictional seat purchase","pqf":false,"pqpTenths":125}'

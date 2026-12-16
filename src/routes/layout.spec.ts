@@ -32,7 +32,7 @@ const json = (body: unknown, init: ResponseInit = {}) =>
 	});
 
 /** A status read's JSON, with fictional values. */
-const status = (latestBackup: unknown, schemaVersion: unknown = 7) => ({
+const status = (latestBackup: unknown, schemaVersion: unknown = 8) => ({
 	schemaVersion,
 	asOf: '2099-01-02T00:00:00.000Z',
 	latestBackup
@@ -76,14 +76,14 @@ describe('the root layout', () => {
 
 	it('gives the footer the schema version, and none when there is no backup', async () => {
 		expect(await footerOf(status({ state: 'none', takenAt: null }))).toEqual({
-			schema: { ok: true, version: 7 },
+			schema: { ok: true, version: 8 },
 			backup: { status: 'none' }
 		});
 	});
 
 	it('gives the footer unknown when the backups could not be read', async () => {
 		expect(await footerOf(status({ state: 'unknown', takenAt: null }))).toEqual({
-			schema: { ok: true, version: 7 },
+			schema: { ok: true, version: 8 },
 			backup: { status: 'unknown' }
 		});
 	});
@@ -91,7 +91,7 @@ describe('the root layout', () => {
 	it("gives the footer the backup's UTC date and time, from takenAt, for each state that has one", async () => {
 		for (const state of ['current', 'stale', 'future'] as const) {
 			expect(await footerOf(status({ state, takenAt: '2099-01-01T23:59:59Z' }))).toEqual({
-				schema: { ok: true, version: 7 },
+				schema: { ok: true, version: 8 },
 				backup: { status: 'found', date: '2099-01-01', time: '11:59pm', state }
 			});
 		}
