@@ -888,6 +888,11 @@ the guard's test. The date makes the guard fail only when no year from today on 
 `/pace` would show nothing, and its message names the activity year to add to
 `src/lib/qualification-years.json`. CI runs the guard before the build, and its `CI` check fails with it.
 `e2e/pace-rows.e2e.ts` runs with the phone guard under `npm run e2e`, in WebKit against `npm run dev`, and fails when the years on `/pace` come out of their rows at 1024 pixels and wider (card #124), each tier's badge and line included, with a year that has no line for a tier beside one that has (card #141).
+`e2e/pace-bar.e2e.ts` runs with them, on the pace bar, `src/lib/components/PaceBar.svelte` (v1.04), which
+no page uses yet, so it mounts the component itself, with fictional figures. At 320, 402 and 1280 pixels,
+with the text at 100% and at 200%, and at each scale of the bar, it fails when the labels of the bar's two
+marks overlap or leave the bar, when a fill or a mark is not where its share puts it, or when the page
+scrolls sideways.
 `e2e/years-sum.e2e.ts` runs with them, on fictional years of each kind at 402 and 1280 pixels (card
 #143). It fails when the numbers of a list on `/years` are not level at their right edges or are moved
 by the words after them, when a digit of one is not at the same place as the digit above it or any other
@@ -1457,7 +1462,8 @@ which MUST stay the only global stylesheet. It holds:
   `--mdt-navy` (the header bar), `--mdt-tab` (a table's header row and a year's label),
   `--mdt-signal`, `--mdt-ok`, `--mdt-danger`, `--mdt-error`, `--mdt-link`, `--mdt-link-visited`,
   `--mdt-focus`, `--mdt-primary`, `--mdt-option-highlight` (a suggestion list's highlighted option),
-the field colours and the flight checks' colours. A fill that
+the field colours, the flight checks' colours and the pace bar's (`--mdt-bar-flown`,
+  `--mdt-bar-projected`, `--mdt-bar-track`, the empty bar, and `--mdt-bar-mark`). A fill that
   carries text has an `--mdt-on-*` partner for it, such as `--mdt-on-signal`. Every colour variable
   MUST be set in both schemes.
 - **The type scale** (`--mdt-text-xs` to `--mdt-text-2xl`), the line heights and the spacing
@@ -1483,7 +1489,8 @@ on the header bar or a tab. A CSS framework or preprocessor MUST NOT be added.
 stylesheet and computes the WCAG 2.x contrast of every pair of a text colour and a background it is
 drawn on, in both schemes, and fails below 7:1. It also holds the focus ring (`--mdt-focus` on the
 page, a stripe, a surface and the hover colour, and `--mdt-focus-on-navy` on the header bar and a
-tab) and the field borders to 3:1, and the flight checks to 7:1 against the page. It fails if signal
+tab), the field borders, and the pace bar's fills and marks against the page and the empty bar to 3:1,
+and the flight checks to 7:1 against the page. It fails if signal
 yellow is drawn as text, or if a colour literal is written in the stylesheet outside the two palette
 blocks. A colour literal is a hex colour, a colour function (`rgb`, `rgba`, `hsl`, `hsla`, `hwb`,
 `lab`, `lch`, `oklab`, `oklch`, `color` or `color-mix`) or a CSS named colour such as `gray`, found
