@@ -192,8 +192,11 @@ RFC 2119 keywords; the capitals are load-bearing.
   and ON PACE in bold white on green, FLY MORE in navy on signal yellow, and IMPOSSIBLE in light gray
   on dark gray, because it asks for nothing ("don't stress it").
 - **The burndown rate MUST NOT be shown as a number on a page** unless Terry asks for it (Terry,
-  2026-12-15, at v1.03's demo: "Let's drop the rate as it's extra"). The safety margin, which is the
-  rate less 1.00 as a percentage, is shown instead.
+  2026-12-15, at v1.03's demo: "Let's drop the rate as it's extra"). MET and ON PACE show the safety
+  margin instead, which is the share of the required PQP over 100%, and FLY MORE the projected share
+  of the required PQP, such as 85%.
+- **A shortfall MUST NOT be shown as a negative percentage on a badge's line** (Terry, 2026-12-15:
+  it "is not helpful to my brain"). The share of the target that is projected is shown instead.
 - **United-operated flights MUST show only on `/years`, and only on a computer** (Terry, 2026-12-15:
   "that's an automatic every year, only show it on PC in years not even pace").
 - **A page MUST NOT show a projected figure that has nothing behind it.** Where there is nothing to
