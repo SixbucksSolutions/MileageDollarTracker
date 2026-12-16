@@ -355,7 +355,7 @@ describe('the lists’ numbers', () => {
 		Card #129. RFC 2119 keywords; the capitals are load-bearing. The activity list has a Year column
 		that spans its rows, as the flight list has, so it MUST be aligned by class in the same way. PQP
 		is the one number a reader compares; PQF is Yes or No, so it is centred, as on the flight list
-		(architect, on card #129). Description is prose, and is left-aligned.
+		(architect, on card #129), and so is Annual (card #153). Description is prose, and is left-aligned.
 	*/
 	const ACTIVITY_COLUMNS: Record<string, 'mid' | 'end' | 'num' | 'start'> = {
 		Year: 'mid',
@@ -363,6 +363,7 @@ describe('the lists’ numbers', () => {
 		Description: 'start',
 		PQP: 'num',
 		PQF: 'mid',
+		Annual: 'mid',
 		Actions: 'start'
 	};
 

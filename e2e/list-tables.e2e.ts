@@ -14,7 +14,10 @@
 // - A column is found by its header's text, and its cells by where they are drawn: in each row, the
 //   cell whose left edge is the header's, or the year's cell that spans the row. `ACTIVITY_COLUMNS`
 //   names every header with its alignment, so that a column added later fails the test instead of
-//   passing unchecked.
+//   passing unchecked. A column that the page does not draw at the window's width is not measured.
+// - The activity list's Annual column (card #153) MUST be drawn at 1,280 pixels and MUST NOT be drawn
+//   on a phone, where the list MUST scroll no further sideways than it does with the column's cells
+//   taken out of the page.
 // - What a cell draws is measured, never the cell's box: each visible text through a Range's
 //   rectangles, each icon through its svg, and each inline-block box the layout reserves, such as a
 //   price's mark boxes and a route's code boxes, through its own rectangle. A column's drawn extent
@@ -51,14 +54,21 @@ const MIDDLE_PX = 1.5;
 test.describe.configure({ timeout: 3 * FIRST_VISIT_MS });
 
 /** One fictional PQP activity row as the API sends it. */
-function activity(n: number, activityDate: string, description: string, pqp: number, pqf = 0) {
+function activity(
+	n: number,
+	activityDate: string,
+	description: string,
+	pqp: number,
+	pqf = 0,
+	annualRecurring = false
+) {
 	return {
 		id: `00000000-0000-4000-8000-0000000096${String(n).padStart(2, '0')}`,
 		activityDate,
 		description,
 		pqp,
 		pqf,
-		annualRecurring: false
+		annualRecurring
 	};
 }
 
@@ -66,7 +76,7 @@ function activity(n: number, activityDate: string, description: string, pqp: num
 const ACTIVITY = [
 	activity(0, '2199-12-30', 'Fictional card spend', 12345.5),
 	activity(1, '2199-06-15', 'Fictional seat purchase', 7, 1),
-	activity(2, '2199-01-02', 'Fictional starter PQP', -250),
+	activity(2, '2199-01-02', 'Fictional starter PQP', -250, 0, true),
 	activity(3, '2198-11-20', 'Fictional partner flight', 1000, 1),
 	activity(4, '2198-02-01', 'Fictional upgrade', 42.5)
 ];
@@ -116,8 +126,12 @@ const ACTIVITY_COLUMNS: Record<string, 'center' | 'end' | 'start'> = {
 	Description: 'start',
 	PQP: 'end',
 	PQF: 'center',
+	Annual: 'center',
 	Actions: 'start'
 };
+
+/** The headers of the activity list that a phone does not draw. */
+const COMPUTER_ONLY = ['Annual'];
 
 /** The header of the column that takes the rest of each list's width. */
 const FILL = { '/activity': 'Description', '/flights': 'Actions' } as const;
@@ -273,7 +287,9 @@ function measure(page: Page): Promise<Column[]> {
 				right
 			};
 		};
-		const headers = [...document.querySelectorAll('thead th')] as HTMLElement[];
+		const headers = ([...document.querySelectorAll('thead th')] as HTMLElement[]).filter(
+			(header) => getComputedStyle(header).display !== 'none'
+		);
 		const rows = [...document.querySelectorAll('tbody tr')];
 		return headers.map((header) => {
 			const edge = header.getBoundingClientRect().left;
@@ -582,16 +598,13 @@ test('each activity year is one cell that spans its rows, centred, off the strip
 	}
 });
 
-test('every activity column is aligned as its header says, found by header text', async ({
-	page
-}) => {
-	await open(page, '/activity');
-	// The table is wider than the phone's window and scrolls in its own box, and the page does not.
-	const size = await widths(page);
-	expect(size.page, 'The page scrolls sideways').toBeLessThanOrEqual(size.window);
-	expect(size.table, 'The table does not scroll in its box').toBeGreaterThan(size.box);
+/**
+ * Requires the activity list to draw the columns `names` and no other, each header and cell aligned
+ * as `ACTIVITY_COLUMNS` says, and gives the columns.
+ */
+async function expectActivityAligned(page: Page, names: string[]): Promise<Column[]> {
 	const columns = await measure(page);
-	expect(columns.map((c) => c.name).toSorted()).toEqual(Object.keys(ACTIVITY_COLUMNS).toSorted());
+	expect(columns.map((c) => c.name).toSorted()).toEqual(names.toSorted());
 	for (const column of columns) {
 		const align = ACTIVITY_COLUMNS[column.name];
 		expect(column.missing, `${column.name} has rows with no cell under it`).toBe(0);
@@ -614,6 +627,58 @@ test('every activity column is aligned as its header says, found by header text'
 	const text = (name: string) => columns.find((c) => c.name === name)!.cells.map((c) => c.text);
 	expect(text('PQP')).toEqual(['PQP', '12,345.5', '7', '\u2212250', '1,000', '42.5']);
 	expect(text('PQF')).toEqual(['PQF', 'No', 'Yes', 'No', 'Yes', 'No']);
+	return columns;
+}
+
+test('every activity column is aligned as its header says, found by header text', async ({
+	page
+}) => {
+	await open(page, '/activity');
+	// The table is wider than the phone's window and scrolls in its own box, and the page does not.
+	const size = await widths(page);
+	expect(size.page, 'The page scrolls sideways').toBeLessThanOrEqual(size.window);
+	expect(size.table, 'The table does not scroll in its box').toBeGreaterThan(size.box);
+	const phone = Object.keys(ACTIVITY_COLUMNS).filter((name) => !COMPUTER_ONLY.includes(name));
+	await expectActivityAligned(page, phone);
+	await page.setViewportSize({ width: 1280, height: 900 });
+	const columns = await expectActivityAligned(page, Object.keys(ACTIVITY_COLUMNS));
+	const annual = columns.find((c) => c.name === 'Annual')!.cells.map((c) => c.text);
+	expect(annual).toEqual(['Annual', 'No', 'No', 'Yes', 'No', 'No']);
+});
+
+test('the Annual column makes the list scroll no further on a phone, and fits at 1280 pixels', async ({
+	page
+}) => {
+	for (const long of [false, true]) {
+		const what = long ? 'The long list' : 'The list';
+		for (const [width, height] of [
+			[320, 568],
+			[402, 874]
+		]) {
+			await page.setViewportSize({ width, height });
+			await open(page, '/activity', { long });
+			const size = await widths(page);
+			// The cells are there, so that taking them out tests something.
+			const without = await page.evaluate(() => {
+				const header = [...document.querySelectorAll('thead th')].find(
+					(th) => th.textContent?.trim() === 'Annual'
+				)!;
+				const cells = document.querySelectorAll('tbody tr td:nth-last-child(2)');
+				for (const cell of [header, ...cells]) cell.remove();
+				return { removed: cells.length, table: document.querySelector('.scroller')!.scrollWidth };
+			});
+			expect(without.removed, `${what} has no Annual cells`).toBe(
+				(long ? LONG_ACTIVITY : ACTIVITY).length
+			);
+			expect(size.table, `${what} at ${width} pixels is wider for Annual`).toBe(without.table);
+			expect(size.page, `${what} at ${width} pixels scrolls the page`).toBeLessThanOrEqual(width);
+		}
+	}
+	await page.setViewportSize({ width: 1280, height: 900 });
+	await open(page, '/activity');
+	await expect(page.getByRole('columnheader', { name: 'Annual' })).toBeVisible();
+	const size = await widths(page);
+	expect(size.table, 'The list scrolls in its box').toBeLessThanOrEqual(size.box);
 });
 
 test('the gaps between columns are equal on /activity and /flights, on a phone', async ({
