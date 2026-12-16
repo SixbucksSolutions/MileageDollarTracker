@@ -826,7 +826,7 @@ interface Landmark {
 /**
  * The year from top to bottom by where it is drawn: the labels of its totals, its tiers' names, every
  * rule across it, and every text that names the United-operated flights, with how many checks are
- * drawn to the right of it on its line. A rule is the top or the bottom edge of any wide box.
+ * drawn to the right of it on its line, or its count. A rule is the top or the bottom edge of any wide box.
  */
 async function landmarks(page: Page): Promise<Landmark[]> {
 	return page.locator('section').evaluate((section) => {
@@ -863,7 +863,12 @@ async function landmarks(page: Page): Promise<Landmark[]> {
 			).length;
 			// A tier's heading is its name, and so is its line in the standing without the booked flights.
 			const what = /^(?:Silver|Gold|Without booked flights)/.exec(own)?.[0] ?? own;
-			found.push({ what: beside > 0 ? `${what} ${beside} checks` : what, left, top });
+			// The flights' count, so that their label with neither a count nor checks is not taken for it.
+			const count = own.startsWith('United')
+				? (element.nextElementSibling?.querySelector('.number')?.textContent ?? '')
+				: '';
+			const after = beside > 0 ? ` ${beside} checks` : count === '' ? '' : ` ${count}`;
+			found.push({ what: `${what}${after}`, left, top });
 		}
 		return found.sort((a, b) => a.top - b.top);
 	});
@@ -873,7 +878,7 @@ async function landmarks(page: Page): Promise<Landmark[]> {
 // flights is under its tiers, at a computer's width.
 const FLIGHTS = 'United-operated flights';
 const DRAWN = [
-	{ report: REPORTS[0], pqf: [], flights: [`${FLIGHTS}:`], flown: false },
+	{ report: REPORTS[0], pqf: [], flights: [`${FLIGHTS}: 1`], flown: false },
 	{ report: REPORTS[1], pqf: ['PQF:'], flights: [`${FLIGHTS}: 4 checks`], flown: false },
 	{ report: REPORTS[2], pqf: [], flights: [`${FLIGHTS}: 4 checks`], flown: false },
 	{ report: REPORTS[3], pqf: [], flights: [`${FLIGHTS}: 4 checks`], flown: true },
@@ -885,7 +890,7 @@ const DRAWN = [
 		flown: true
 	},
 	{ report: NO_FLIGHTS, pqf: [], flights: [`${FLIGHTS}: 4 checks`], flown: false },
-	{ report: NO_MINIMUMS, pqf: [], flights: [`${FLIGHTS}:`], flown: true },
+	{ report: NO_MINIMUMS, pqf: [], flights: [`${FLIGHTS}: 1`], flown: true },
 	{ report: GOLD_MINIMUM, pqf: [], flights: [`${FLIGHTS}, Gold: 2 checks`], flown: true }
 ];
 
