@@ -742,6 +742,37 @@ describe('yearPace: the margin', () => {
 		expect(silverOf(12500, 9, 1)).toMatchObject({ state: 'pqpReached', marginPercent: 25 });
 	});
 
+	it('is over Gold’s own lower threshold when Gold reaches both paths, met or a flight short', () => {
+		const check = validateQualificationYears({
+			years: [
+				{
+					activityYear: 2099,
+					statusYear: 2100,
+					source: 'https://example.com/fictional-thresholds',
+					checked: '2099-01-01',
+					tiers: {
+						silver: { pqp: 1000, combined: { pqp: 800, pqf: 10 }, unitedFlights: 2 },
+						gold: { pqp: 2000, combined: { pqp: 1600, pqf: 20 }, unitedFlights: 3 }
+					}
+				}
+			]
+		});
+		if (!check.ok) throw new Error(check.errors.join('\n'));
+		// 2,400 PQP is 120% of Gold's 2,000 alone, and 150% of its combined path's 1,600.
+		const goldOf = (pqf: number, flights: number) =>
+			yearReport(
+				2099,
+				Array.from({ length: flights }, () => flight('2099-01-02', 0, true)),
+				[activity('2099-01-03', 24000, pqf - flights)],
+				check.years[0],
+				MARCH_14
+			).pace?.tiers[1];
+		expect(goldOf(20, 3)).toMatchObject({ state: 'met', path: 'pqp', marginPercent: 50 });
+		expect(goldOf(19, 3)).toMatchObject({ state: 'met', path: 'pqp', marginPercent: 20 });
+		expect(goldOf(20, 2)).toMatchObject({ state: 'pqpReached', path: null, marginPercent: 50 });
+		expect(goldOf(19, 2)).toMatchObject({ state: 'pqpReached', path: null, marginPercent: 20 });
+	});
+
 	it('stays the rate less 1.00 where only the combined path and not its flights is reached', () => {
 		// 900 PQP and 10 PQF reach the combined path, with a flight short and the PQP under 1,000.
 		const silver = silverOf(9000, 10, 1);
