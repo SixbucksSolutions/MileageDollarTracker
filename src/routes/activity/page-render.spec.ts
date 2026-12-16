@@ -69,8 +69,16 @@ function years(body: string): { year: string; rowspan: number; rows: number }[] 
 }
 
 describe('the activity list', () => {
-	it('has the year, date, description, PQP, PQF and actions columns (card #129)', () => {
-		expect(headers(html([row]))).toEqual(['Year', 'Date', 'Description', 'PQP', 'PQF', 'Actions']);
+	it('has the year, date, description, PQP, PQF, annual and actions columns (cards #129, #153)', () => {
+		expect(headers(html([row]))).toEqual([
+			'Year',
+			'Date',
+			'Description',
+			'PQP',
+			'PQF',
+			'Annual',
+			'Actions'
+		]);
 	});
 
 	it('shows each year once, in a cell that spans its rows, newest first (card #129)', () => {
@@ -117,6 +125,17 @@ describe('the activity list', () => {
 	it('shows the PQF as Yes or No, as the flight list does', () => {
 		const body = html([row, { ...row, id: 'a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d', pqf: true }]);
 		expect(rows(body).map((cells) => cells[3])).toEqual(['No', 'Yes']);
+	});
+
+	it('shows the annual recurring mark as Yes or No, after the PQF and not from it', () => {
+		const body = html([
+			{ ...row, pqf: true },
+			{ ...row, id: 'a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d', annualRecurring: true }
+		]);
+		expect(rows(body).map((cells) => cells.slice(3, 5))).toEqual([
+			['Yes', 'No'],
+			['No', 'Yes']
+		]);
 	});
 
 	it('shows the rows in the order the load gave them', () => {

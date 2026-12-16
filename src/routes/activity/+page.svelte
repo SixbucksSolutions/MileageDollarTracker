@@ -1,7 +1,12 @@
 <script lang="ts">
 	import { tick } from 'svelte';
 	import { resolve } from '$app/paths';
-	import { describeActivity, formatActivityPqf, formatPqpCell } from '#lib/activity-display.ts';
+	import {
+		describeActivity,
+		formatActivityPqf,
+		formatAnnualRecurring,
+		formatPqpCell
+	} from '#lib/activity-display.ts';
 	import { APP_NAME } from '#lib/app-name.ts';
 	import DeleteActivityDialog from '#lib/components/DeleteActivityDialog.svelte';
 	import ListTable from '#lib/components/ListTable.svelte';
@@ -69,6 +74,8 @@
 					<th scope="col" class="fill">Description</th>
 					<th scope="col" class="num">PQP</th>
 					<th scope="col" class="mid">PQF</th>
+					<!-- The annual recurring mark (card #153), on a computer's width only. -->
+					<th scope="col" class="mid annual">Annual</th>
 					<th scope="col">Actions</th>
 				</tr>
 			</thead>
@@ -85,6 +92,7 @@
 							<td>{row.description}</td>
 							<td class="num">{formatPqpCell(row.pqpTenths)}</td>
 							<td class="mid">{formatActivityPqf(row.pqf)}</td>
+							<td class="mid annual">{formatAnnualRecurring(row.annualRecurring)}</td>
 							<td>
 								<a
 									class="action"
@@ -230,5 +238,15 @@
 
 	/* The table's cells, their alignment by the classes mid and num, the year's cell and the spacing
 	   between columns are ListTable's (card #129). PQP alone is a number a reader compares, so it
-	   alone has the class num. PQF is Yes or No, so it is centred, as on the flight list. */
+	   alone has the class num. PQF and Annual are Yes or No, so they are centred, as PQF is on the
+	   flight list. */
+
+	/* RFC 2119 keywords; the capitals are load-bearing. A phone MUST NOT scroll the list further
+	   sideways for the Annual column (card #153), so it is drawn from a computer's width up, the width
+	   at which /years adds its detail. The mark is on the row's edit page at every width. */
+	@media (width < 64rem) {
+		.annual {
+			display: none;
+		}
+	}
 </style>
