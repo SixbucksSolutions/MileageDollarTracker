@@ -581,8 +581,10 @@ function computerOnlyTest(width: number): void {
 				expect(text).toContain('Without booked flights: 5,700 PQP');
 				expect(text).toContain('United-operated flights short by 1');
 				expect(text).toContain('(125%, 1,500 PQP over)');
+				// The label of a tier's row, and not the heading `PQP Earned/Booked`, which a phone shows.
+				expect(text).toContain('Earned:');
 			} else {
-				expect(text).not.toMatch(/United|[Ww]ithout|is booked|Needed|Earned/);
+				expect(text).not.toMatch(/United|[Ww]ithout|is booked|Needed|Earned:/);
 			}
 		}
 		if (computer) expect(heard).toContain('img "United-operated flights: 4 of 4, met"');

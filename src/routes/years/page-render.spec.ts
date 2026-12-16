@@ -275,7 +275,7 @@ describe('the years page', () => {
 	it('shows a year’s PQP as a sum, and each tier’s PQP needed and earned in the same form', () => {
 		const year = section(html([met]), 2101);
 		expect(lists(year)).toEqual([
-			['PQP', 'Flights: 7,000', 'Activity: 1,234.5', 'Total: 8,234.5'],
+			['PQP Earned/Booked', 'Flights: 7,000', 'Activity: 1,234.5', 'Total: 8,234.5'],
 			['PQP', 'Needed: 6,000', 'Earned: 8,234.5 (137%, 2,234.5 PQP over)'],
 			['PQP', 'Needed: 12,000', 'Earned: 8,234.5 (68%, 3,765.5 PQP low)']
 		]);
@@ -294,7 +294,7 @@ describe('the years page', () => {
 			'Gold: not met'
 		]);
 		expect(lists(year)).toEqual([
-			['PQP', 'Flights: 7,000', 'Activity: \u2212400.5', 'Total: 6,599.5'],
+			['PQP Earned/Booked', 'Flights: 7,000', 'Activity: \u2212400.5', 'Total: 6,599.5'],
 			['PQP', 'Needed: 6,000', 'Earned: 6,599.5 (109%, 599.5 PQP over)'],
 			['PQP', 'Needed: 12,000', 'Earned: 6,599.5 (54%, 5,400.5 PQP low)']
 		]);
@@ -304,7 +304,7 @@ describe('the years page', () => {
 
 	it('shows a year with no PQP as zeros, with nothing said of booked flights', () => {
 		expect(lists(section(html([noPqp]), 2101))).toEqual([
-			['PQP', 'Flights: 0', 'Activity: 0', 'Total: 0'],
+			['PQP Earned/Booked', 'Flights: 0', 'Activity: 0', 'Total: 0'],
 			['PQP', 'Needed: 6,000', 'Earned: 0 (0%, 6,000 PQP low)'],
 			['PQP', 'Needed: 12,000', 'Earned: 0 (0%, 12,000 PQP low)']
 		]);
@@ -491,7 +491,7 @@ describe('the years page', () => {
 	it('shows a short year as not met, with both paths in its detail, and PQF', () => {
 		const year = section(html([short]), 2099);
 		expect(lists(year)).toEqual([
-			['PQP', 'Flights: 500', 'Activity: 0.5', 'Total: 500.5'],
+			['PQP Earned/Booked', 'Flights: 500', 'Activity: 0.5', 'Total: 500.5'],
 			['PQP alone', 'Needed: 1,000', 'Earned: 500.5 (50%, 499.5 PQP low)'],
 			[
 				'PQP with PQF',
@@ -510,7 +510,9 @@ describe('the years page', () => {
 		expect(text(year)).toContain(
 			'This year has no thresholds in the thresholds file, so it has no standing.'
 		);
-		expect(lists(year)).toEqual([['PQP', 'Flights: 1,234', 'Activity: 0', 'Total: 1,234']]);
+		expect(lists(year)).toEqual([
+			['PQP Earned/Booked', 'Flights: 1,234', 'Activity: 0', 'Total: 1,234']
+		]);
 		expect(year).not.toContain('<h3');
 		expect(year).not.toContain('Silver');
 		expect(year).not.toContain('Gold');
@@ -520,7 +522,7 @@ describe('the years page', () => {
 	it('gives a year with booked flights its booked amounts and a heading without them', () => {
 		const year = section(html([booked]), 2103);
 		expect(lists(year)[0]).toEqual([
-			'PQP',
+			'PQP Earned/Booked',
 			'Flights: 1,500 of which 700 is booked',
 			'Activity: 0',
 			'Total: 1,500'

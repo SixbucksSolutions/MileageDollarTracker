@@ -46,8 +46,8 @@
 //   shows the hidden heading, which the same measure MUST find.
 // - The year's `h2` MUST be in the accessibility tree, at level 2, with the label as its text, and
 //   MUST name the section. It MUST take no room: nothing MAY move when it is taken away.
-// - `PQP` and every tier's heading MUST start at the left edge of the dropdown's box, and `PQP`
-//   as far under the dropdown as a part's text is under its rule.
+// - `PQP Earned/Booked` and every tier's heading MUST start at the left edge of the dropdown's box,
+//   and `PQP Earned/Booked` as far under the dropdown as a part's text is under its rule.
 // - Each test waits for the footer's `Latest backup:` line and for the page to be settled, as
 //   `e2e/phone.e2e.ts` does, and a warm-up first builds the pages' modules, as it does too.
 import { expect, test, type Page } from '@playwright/test';
@@ -209,7 +209,7 @@ const DIGITS = [
 const HEARD: Readonly<Record<number, { phone: string[]; computer: string[] }>> = {
 	2095: {
 		phone: [
-			'term: PQP',
+			'term: PQP Earned/Booked',
 			'definition:',
 			'  term: Flights:',
 			'  definition: 1,234',
@@ -220,7 +220,7 @@ const HEARD: Readonly<Record<number, { phone: string[]; computer: string[] }>> =
 			'paragraph: This year has no thresholds in the thresholds file, so it has no standing.'
 		],
 		computer: [
-			'term: PQP',
+			'term: PQP Earned/Booked',
 			'definition:',
 			'  term: Flights:',
 			'  definition: 1,234',
@@ -235,7 +235,7 @@ const HEARD: Readonly<Record<number, { phone: string[]; computer: string[] }>> =
 	},
 	2096: {
 		phone: [
-			'term: PQP',
+			'term: PQP Earned/Booked',
 			'definition:',
 			'  term: Flights:',
 			'  definition: 7,300',
@@ -249,7 +249,7 @@ const HEARD: Readonly<Record<number, { phone: string[]; computer: string[] }>> =
 			'heading 3: Gold: not met'
 		],
 		computer: [
-			'term: PQP',
+			'term: PQP Earned/Booked',
 			'definition:',
 			'  term: Flights:',
 			'  definition: 7,300',
@@ -290,7 +290,7 @@ const HEARD: Readonly<Record<number, { phone: string[]; computer: string[] }>> =
 	},
 	2097: {
 		phone: [
-			'term: PQP',
+			'term: PQP Earned/Booked',
 			'definition:',
 			'  term: Flights:',
 			'  definition: 7,300',
@@ -302,7 +302,7 @@ const HEARD: Readonly<Record<number, { phone: string[]; computer: string[] }>> =
 			'heading 3: Gold: not met'
 		],
 		computer: [
-			'term: PQP',
+			'term: PQP Earned/Booked',
 			'definition:',
 			'  term: Flights:',
 			'  definition: 7,300',
@@ -329,7 +329,7 @@ const HEARD: Readonly<Record<number, { phone: string[]; computer: string[] }>> =
 	},
 	2098: {
 		phone: [
-			'term: PQP',
+			'term: PQP Earned/Booked',
 			'definition:',
 			'  term: Flights:',
 			'  definition: 7,000',
@@ -342,7 +342,7 @@ const HEARD: Readonly<Record<number, { phone: string[]; computer: string[] }>> =
 			'heading 3: Gold: Impossible'
 		],
 		computer: [
-			'term: PQP',
+			'term: PQP Earned/Booked',
 			'definition:',
 			'  term: Flights:',
 			'  definition: 7,000 of which 2,300 is booked',
@@ -374,7 +374,7 @@ const HEARD: Readonly<Record<number, { phone: string[]; computer: string[] }>> =
 	},
 	2099: {
 		phone: [
-			'term: PQP',
+			'term: PQP Earned/Booked',
 			'definition:',
 			'  term: Flights:',
 			'  definition: 12,000',
@@ -390,7 +390,7 @@ const HEARD: Readonly<Record<number, { phone: string[]; computer: string[] }>> =
 			'paragraph: Projected safety margin: 36%'
 		],
 		computer: [
-			'term: PQP',
+			'term: PQP Earned/Booked',
 			'definition:',
 			'  term: Flights:',
 			'  definition: 12,000 of which 12,000 is booked',
@@ -906,7 +906,7 @@ for (const width of [402, 1023, 1024, 1280]) {
 			const { year } = report;
 			await open(page, `/years?year=${year}`, reports);
 			const drawn = await landmarks(page);
-			const sum = ['PQP', 'Flights:', 'Activity:', 'Total:'];
+			const sum = ['PQP Earned/Booked', 'Flights:', 'Activity:', 'Total:'];
 			const totals = [...sum, ...pqf, ...(computer ? flights : [])];
 			expect(
 				drawn.map(({ what }) => what),
@@ -930,7 +930,7 @@ for (const width of [402, 1023, 1024, 1280]) {
 				).toBeLessThanOrEqual(1);
 				expect(
 					Math.abs(row.left - rows[0].left),
-					`"${row.what}" of ${year} does not start where PQP does`
+					`"${row.what}" of ${year} does not start where the sum's heading does`
 				).toBeLessThanOrEqual(1);
 			}
 		}
@@ -1029,7 +1029,9 @@ async function expectLinedUp(page: Page, tiers: number): Promise<void> {
 		};
 	});
 	const shown = starts.filter((start) => start.text !== 'Without booked flights');
-	expect(shown.map((start) => start.text)).toEqual(['PQP', 'Silver', 'Gold'].slice(0, tiers + 1));
+	expect(shown.map((start) => start.text)).toEqual(
+		['PQP Earned/Booked', 'Silver', 'Gold'].slice(0, tiers + 1)
+	);
 	for (const { text, left } of shown) {
 		expect(Math.abs(left - select), `"${text}" does not start at the dropdown`).toBeLessThan(1);
 	}
