@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+	CLICK_WAIT_MS,
 	currentScheme,
 	FADE_ANIMATION,
 	FADE_MS,
@@ -228,43 +229,68 @@ describe('schemeCrossFade (card #127)', () => {
 describe('routeClicksDuring (card #127)', () => {
 	const box = { left: 300, right: 344, top: 10, bottom: 54 };
 
-	/** A stand-in window that keeps its click listeners, and a click at a point. */
+	const TYPES = ['click', 'pointerdown', 'pointerup', 'pointercancel'];
+	const ON = [322, 32] as const;
+	const OFF = [100, 32] as const;
+
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+
+	/** A stand-in window that keeps its listeners, and sends them an event at a point. */
 	function setUp() {
-		const listeners = new Set<EventListener>();
+		const listeners = new Map<string, Set<EventListener>>();
 		const events = {
 			addEventListener: vi.fn((type: string, listener: EventListener, capture?: boolean) => {
-				expect([type, capture]).toEqual(['click', true]);
-				listeners.add(listener);
+				expect(TYPES).toContain(type);
+				expect(capture).toBe(true);
+				listeners.set(type, (listeners.get(type) ?? new Set()).add(listener));
 			}),
 			removeEventListener: vi.fn((type: string, listener: EventListener, capture?: boolean) => {
-				expect([type, capture]).toEqual(['click', true]);
-				listeners.delete(listener);
+				expect(capture).toBe(true);
+				listeners.get(type)?.delete(listener);
 			})
 		};
-		const click = (clientX: number, clientY: number) => {
-			const event = { clientX, clientY, stopPropagation: vi.fn() };
-			for (const listener of [...listeners]) listener(event as unknown as Event);
+		/** How many listeners of any type there are. */
+		const count = () => [...listeners.values()].reduce((sum, set) => sum + set.size, 0);
+		const send = (type: string, [clientX, clientY]: readonly [number, number], more = {}) => {
+			const event = {
+				clientX,
+				clientY,
+				isPrimary: true,
+				button: 0,
+				pointerId: 1,
+				...more,
+				stopPropagation: vi.fn()
+			};
+			for (const listener of [...(listeners.get(type) ?? [])]) listener(event as unknown as Event);
 			return event;
 		};
-		const { fake, end } = transition();
+		const click = (clientX: number, clientY: number) => send('click', [clientX, clientY]);
+		const { fake, end: settle } = transition();
 		const activate = vi.fn();
 		const remove = routeClicksDuring(fake, events, () => box, activate);
-		return { listeners, events, click, end, activate, remove };
+		const end = async () => {
+			settle();
+			await Promise.resolve();
+			await Promise.resolve();
+		};
+		return { count, events, send, click, end, activate, remove };
 	}
 
 	it('acts once on a click inside the box, and stops it so that the button does not act again', () => {
-		const { listeners, click, activate } = setUp();
-		expect(listeners.size).toBe(1);
+		const { count, click, activate } = setUp();
+		expect(count()).toBe(TYPES.length);
 		const event = click(322, 32);
 		expect(activate).toHaveBeenCalledTimes(1);
 		expect(event.stopPropagation).toHaveBeenCalled();
-		expect(listeners.size).toBe(0);
+		expect(count()).toBe(0);
 		click(322, 32);
 		expect(activate).toHaveBeenCalledTimes(1);
 	});
 
 	it('acts on no click outside the box, such as a scripted click() at 0, 0', () => {
-		const { listeners, click, activate } = setUp();
+		const { count, click, activate } = setUp();
 		for (const [x, y] of [
 			[0, 0],
 			[299, 32],
@@ -275,30 +301,114 @@ describe('routeClicksDuring (card #127)', () => {
 			expect(click(x, y).stopPropagation).not.toHaveBeenCalled();
 		}
 		expect(activate).not.toHaveBeenCalled();
-		expect(listeners.size).toBe(1);
+		expect(count()).toBe(TYPES.length);
 	});
 
 	it('is removed when the transition ends', async () => {
-		const { listeners, click, end, activate } = setUp();
-		end();
-		await Promise.resolve();
-		await Promise.resolve();
-		expect(listeners.size).toBe(0);
-		click(322, 32);
+		const { count, click, end, activate } = setUp();
+		await end();
+		expect(count()).toBe(0);
+		click(...ON);
 		expect(activate).not.toHaveBeenCalled();
 	});
 
-	it('is removed at once by the function it gives, before a skipped transition has ended (#135)', async () => {
-		const { listeners, events, click, end, activate, remove } = setUp();
+	it('is removed at once by the function it gives, before a skipped transition has ended (#135)', () => {
+		const { count, click, activate, remove } = setUp();
 		remove();
-		expect(listeners.size).toBe(0);
-		click(322, 32);
+		expect(count()).toBe(0);
+		click(...ON);
 		expect(activate).not.toHaveBeenCalled();
-		// The end that comes later removes nothing again.
-		end();
-		await Promise.resolve();
-		await Promise.resolve();
-		expect(events.removeEventListener).toHaveBeenCalledTimes(1);
+	});
+
+	it('keeps a press held past the end, or past a skip, until its click, and acts once (#140)', async () => {
+		for (const way of ['end', 'remove'] as const) {
+			const { count, send, activate, ...ways } = setUp();
+			send('pointerdown', ON);
+			await ways[way]();
+			expect(count(), way).toBe(TYPES.length);
+			send('pointerup', ON);
+			expect(activate).not.toHaveBeenCalled();
+			send('click', ON);
+			expect(activate, way).toHaveBeenCalledTimes(1);
+			expect(count(), way).toBe(0);
+		}
+	});
+
+	it('keeps a press released before the end whose click comes after it (#140)', async () => {
+		const { count, send, end, activate } = setUp();
+		send('pointerdown', ON, { pointerId: 7 });
+		send('pointerup', ON, { pointerId: 7 });
+		await end();
+		// A touch's click carries another pointer's id.
+		send('click', ON);
+		expect(activate).toHaveBeenCalledTimes(1);
+		expect(count()).toBe(0);
+	});
+
+	it('is removed when a held press is dragged off, cancelled or followed by another (#140)', async () => {
+		for (const [type, at] of [
+			['pointerup', OFF],
+			['pointercancel', ON],
+			['pointerdown', ON]
+		] as const) {
+			const { count, send, end, activate } = setUp();
+			send('pointerdown', ON);
+			await end();
+			expect(count(), type).toBe(TYPES.length);
+			send(type, at);
+			expect(count(), type).toBe(0);
+			send('click', at);
+			expect(activate, type).not.toHaveBeenCalled();
+		}
+	});
+
+	it('is removed when the click of a released press never comes (#140)', async () => {
+		vi.useFakeTimers();
+		const { count, send, end, activate } = setUp();
+		send('pointerdown', ON);
+		await end();
+		// However long the press is held, its release starts the wait.
+		vi.advanceTimersByTime(10 * CLICK_WAIT_MS);
+		expect(count()).toBe(TYPES.length);
+		send('pointerup', ON);
+		vi.advanceTimersByTime(CLICK_WAIT_MS - 1);
+		expect(count()).toBe(TYPES.length);
+		vi.advanceTimersByTime(1);
+		expect(count()).toBe(0);
+		expect(activate).not.toHaveBeenCalled();
+	});
+
+	it('is kept by no press that cannot click the toggle (#140)', async () => {
+		for (const [at, more] of [
+			[OFF, {}],
+			[ON, { button: 2 }],
+			[ON, { isPrimary: false }]
+		] as const) {
+			const { count, send, end } = setUp();
+			send('pointerdown', at, more);
+			await end();
+			expect(count(), JSON.stringify([at, more])).toBe(0);
+		}
+	});
+
+	it("is not ended by another pointer's release or cancel (#140)", async () => {
+		const { count, send, end } = setUp();
+		send('pointerdown', ON);
+		await end();
+		send('pointerup', OFF, { pointerId: 2 });
+		send('pointercancel', OFF, { pointerId: 2 });
+		expect(count()).toBe(TYPES.length);
+	});
+
+	it("acts on a key's click while a press is held, and then on the press's own (#140)", () => {
+		const { count, send, click, activate } = setUp();
+		send('pointerdown', ON);
+		click(...ON);
+		expect(activate).toHaveBeenCalledTimes(1);
+		send('pointerup', ON);
+		click(...ON);
+		expect(activate).toHaveBeenCalledTimes(2);
+		expect(count()).toBe(0);
 	});
 });
 

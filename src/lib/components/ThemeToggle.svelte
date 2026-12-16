@@ -16,9 +16,12 @@
 	  of the whole page, or at once where there is none (src/lib/scheme.ts, card #127). It never
 	  reloads the page. A storage that throws still switches the page for this visit.
 	- A click or key press while its cross-fade is active MUST change the scheme at once and skip the
-	  cross-fade. Because WebKit hit-tests the html element during the cross-fade, a click inside the
-	  button's box then reaches it only through `routeClicksDuring` in src/lib/scheme.ts. That file
-	  states the exception, a held press (card #140).
+	  cross-fade. So MUST a press that starts during the cross-fade and is released after it, once.
+	  WebKit hit-tests the html element during the cross-fade, so such a click or press reaches the
+	  button only through `routeClicksDuring` in src/lib/scheme.ts. Desktop Chromium loses a held press
+	  without it too.
+	- Its icon MUST have `pointer-events: none`, so that a press is on the button and survives the
+	  redraw that replaces the icon, in WebKit and in Chromium (src/lib/scheme.ts, card #140).
 	- Its colours MUST come from the global stylesheet's `--mdt-*` variables.
 -->
 <script lang="ts">
@@ -47,13 +50,12 @@
 	let button: HTMLButtonElement;
 	/** The cross-fade this button started, while it is active. */
 	let active: SchemeTransition | undefined;
-	/** Removes the click listener of the latest cross-fade, if it is still there. */
+	/** Ends the click routing of the latest cross-fade, but for a press that is still held. */
 	let stopRouting: (() => void) | undefined;
 
 	function toggle() {
 		chosen = otherScheme(chosen);
-		// A press during the cross-fade changes the scheme at once, and then ends the cross-fade. A held
-		// press may never get here (card #140, src/lib/scheme.ts).
+		// A press during the cross-fade changes the scheme at once, and then ends the cross-fade.
 		const running = active;
 		active = undefined;
 		const transition = switchScheme(
@@ -70,8 +72,8 @@
 				: undefined
 		);
 		running?.skipTransition();
-		// The skipped cross-fade may end only in a later task, so its listener is removed here, if it
-		// did not remove itself by acting on this press.
+		// The skipped cross-fade may end only in a later task, so its routing ends here, if it did not
+		// end by acting on this press.
 		stopRouting?.();
 		stopRouting = undefined;
 		if (transition === undefined) return;
@@ -134,6 +136,7 @@
 	.icon {
 		width: 1.5rem;
 		height: 1.5rem;
+		pointer-events: none;
 	}
 
 	.disc {

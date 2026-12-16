@@ -1198,10 +1198,14 @@ The app has a dark and a light scheme, dark by default (card #113, epic v1.02).
   `::view-transition-new(root)` in the global stylesheet), with no reload. `data-theme` changes in
   the transition's update callback, which the browser runs at its next frame, once it has taken its
   picture of the old page and before the fade's first frame. A click or key press during the
-  cross-fade changes the scheme at once and ends the cross-fade, so the last one wins, except for a
-  held press, as `src/lib/scheme.ts` states (card #140). WebKit sends a click during a view
-  transition to the html element, so while the toggle's cross-fade runs a capture-phase listener on
-  the window passes a click inside the toggle's box to it. In a browser
+  cross-fade changes the scheme at once and ends the cross-fade, so the last one wins. WebKit sends
+  a press or a click during a view transition to the html element, so while the toggle's cross-fade
+  runs, capture-phase listeners on the window pass a click inside the toggle's box to it. A press on
+  the toggle that starts during the cross-fade and is released after it keeps them until its click,
+  so that it changes the scheme once too, and one that is released off the toggle or cancelled
+  changes nothing and removes them (card #140). The icon has `pointer-events: none`, because a press
+  on an icon that the redraw has since replaced is lost. Without these two measures desktop Chromium
+  loses such presses as WebKit does. In a browser
   without the API, under `prefers-reduced-motion: reduce`, and while the page is still hidden by
   `mdt-loading` or fading in, the scheme changes at once. Nothing else starts a transition: not a page load,
   a navigation, or a check that sets `data-theme` itself.
@@ -1253,7 +1257,8 @@ on until Inter has loaded; and with the years read held back, it requires a late
 hide the page again. It also checks the error page, the 3-second fallback with every script blocked, measured in
 the page, the toggle (its icon, name, size and contrast in each scheme, the choice stored at once,
 the cross-fade under way just after a click and settled after it, a real mouse click and a key
-press during it, a click elsewhere left alone, the listener removed, and no transition under
+press during it, a press held past its end, dragged off the toggle or cancelled, a touch, a click
+elsewhere left alone, the listeners removed, and no transition under
 reduced motion, without the API, during the fade-in, on load, on a navigation or when a check sets
 the scheme), a refused browser and a browser with JavaScript off, and requires every
 page's raw HTML, fetched with no JavaScript, to carry the no-JavaScript notice inside `<noscript>`.

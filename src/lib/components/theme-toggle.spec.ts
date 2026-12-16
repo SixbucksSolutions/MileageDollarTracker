@@ -93,6 +93,10 @@ describe('the scheme toggle', () => {
 		expect(style).not.toMatch(/#[0-9a-f]{3,8}\b|rgb|hsl|oklch|\b(white|black|currentcolor)\b/i);
 	});
 
+	it('takes no press on the icon itself, which the redraw replaces (#140)', () => {
+		expect(value(rule('.icon'), 'pointer-events')).toBe('none');
+	});
+
 	it('is 44 by 44 CSS pixels, with a border', () => {
 		const button = rule('.theme-toggle');
 		expect(value(button, 'width')).toBe('2.75rem');
