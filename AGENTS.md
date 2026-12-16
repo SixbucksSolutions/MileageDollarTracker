@@ -222,9 +222,11 @@ RFC 2119 keywords; the capitals are load-bearing.
   be right-aligned**, so that their order of magnitude shows (Terry, 2026-12-14: "numbers that will
   be compared, like price or miles, are right aligned to see order of magnitude"). A number that is
   a label, such as a flight number or a year, is not compared and follows its own column's rule.
-- **Tabular figures MUST apply only to a table cell that holds a number**, never to `body`, prose, a
-  label or a date, because Inter draws its hyphen at a figure's width with them (architect,
-  2026-12-14, at Terry's request; card #122).
+- **Numbers that a reader compares down a column or a list MUST be in tabular figures, so that their
+  digits line up** (Terry, 2026-12-16, of the PQP sum on `/years`: "Can we line up all digits?"; card
+  #146). They MUST apply only to the number itself, never to `body`, prose, a label or a date, because
+  Inter draws its hyphen at a figure's width with them (architect, 2026-12-14, at Terry's request;
+  card #122).
 - **Every text MUST meet WCAG 2.x AAA contrast** in both schemes: 7:1, or 4.5:1 for large text
   (Terry: "definitely keep WCAG AAA contrast"). CI checks it on every page.
 - **Text MUST sit on a solid fill.** A page MUST NOT put an image, a gradient, a filter, a blend
