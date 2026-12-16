@@ -36,7 +36,8 @@
 // - From 1024 pixels the United-operated flights MUST be drawn once among the totals: under the PQP,
 //   and the PQF where the year has one, and above the rule over Silver, as close to the row above
 //   them as the rows of the sum are to each other. They are checks, a row for each tier where the
-//   minimums differ, and a count in a year with no thresholds. Nothing MAY stand between Gold and
+//   minimums differ and none for a minimum of zero, and a count in a year with no checks, which has
+//   no thresholds or no minimum over zero. Nothing MAY stand between Gold and
 //   the next rule, and only the standing without the booked flights MAY name the flights again. The
 //   order is read from where the texts, the checks and the rules are drawn, not from the markup.
 // - The year's label, such as `2099 Status (2098 Activity)`, MUST be painted once, in the dropdown,
@@ -60,10 +61,17 @@ const FOOTER_LINE = /^Latest backup:/;
 const TODAY = '2098-06-01';
 
 // Fictional thresholds: Silver is 6,000 PQP and Gold 12,000, and in 2096, 2099, 2100 and 2101 each
-// has a combined path too. Each needs four United-operated flights, but Gold in 2101 needs five.
+// has a combined path too. Each needs four United-operated flights, but for the years of `MINIMUMS`,
+// which gives Silver's and then Gold's.
+const MINIMUMS: Readonly<Record<number, [number, number]>> = {
+	2101: [4, 5],
+	2103: [0, 0],
+	2104: [0, 2]
+};
 const check = validateQualificationYears({
-	years: [2096, 2097, 2098, 2099, 2100, 2101].map((activityYear) => {
+	years: [2096, 2097, 2098, 2099, 2100, 2101, 2102, 2103, 2104].map((activityYear) => {
 		const combined = [2096, 2099, 2100, 2101].includes(activityYear);
+		const [silverFlights, goldFlights] = MINIMUMS[activityYear] ?? [4, 4];
 		return {
 			activityYear,
 			statusYear: activityYear + 1,
@@ -73,12 +81,12 @@ const check = validateQualificationYears({
 				silver: {
 					pqp: 6000,
 					...(combined ? { combined: { pqp: 5000, pqf: 15 } } : {}),
-					unitedFlights: 4
+					unitedFlights: silverFlights
 				},
 				gold: {
 					pqp: 12000,
 					...(combined ? { combined: { pqp: 10000, pqf: 30 } } : {}),
-					unitedFlights: activityYear === 2101 ? 5 : 4
+					unitedFlights: goldFlights
 				}
 			}
 		};
@@ -127,6 +135,11 @@ const TWO_MINIMUMS = report(
 	['04-05', 1500],
 	['09-14', 2300]
 );
+
+// A year with no flight at all, one in which every minimum is zero, and one in which Silver's is.
+const NO_FLIGHTS = report(2102, 0);
+const NO_MINIMUMS = report(2103, 0, ['01-12', 1700]);
+const GOLD_MINIMUM = report(2104, 0, ['01-12', 1700]);
 
 // Years with longer numbers, for enlarged text: totals of 3,999.9 and of 100,000.5.
 const LONG_REPORTS = [
@@ -870,7 +883,10 @@ const DRAWN = [
 		pqf: ['PQF:'],
 		flights: [`${FLIGHTS}, Silver: 4 checks`, `${FLIGHTS}, Gold: 5 checks`],
 		flown: true
-	}
+	},
+	{ report: NO_FLIGHTS, pqf: [], flights: [`${FLIGHTS}: 4 checks`], flown: false },
+	{ report: NO_MINIMUMS, pqf: [], flights: [`${FLIGHTS}:`], flown: true },
+	{ report: GOLD_MINIMUM, pqf: [], flights: [`${FLIGHTS}, Gold: 2 checks`], flown: true }
 ];
 
 for (const width of [402, 1023, 1024, 1280]) {
@@ -880,9 +896,10 @@ for (const width of [402, 1023, 1024, 1280]) {
 		: 'draws nothing of the United-operated flights';
 	test(`${title} at ${width} pixels`, async ({ page }) => {
 		await page.setViewportSize({ width, height: 900 });
+		const reports = DRAWN.map((each) => each.report);
 		for (const { report, pqf, flights, flown } of DRAWN) {
 			const { year } = report;
-			await open(page, `/years?year=${year}`, [...REPORTS, TWO_MINIMUMS]);
+			await open(page, `/years?year=${year}`, reports);
 			const drawn = await landmarks(page);
 			const sum = ['PQP', 'Flights:', 'Activity:', 'Total:'];
 			const totals = [...sum, ...pqf, ...(computer ? flights : [])];

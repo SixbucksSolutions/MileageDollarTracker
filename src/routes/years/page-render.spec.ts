@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'svelte/server';
 import Page from './+page.svelte';
-import { validateQualificationYears } from '#lib/qualification-years.ts';
+import { validateQualificationYears, type QualificationYear } from '#lib/qualification-years.ts';
 import { yearReport, type YearReport } from '#lib/year-standing.ts';
 
 // Every row and threshold is fictional: made-up flights on dates far in the future.
@@ -65,6 +65,18 @@ const check = validateQualificationYears({
 });
 if (!check.ok) throw new Error(check.errors.join('\n'));
 const [Y2099, Y2101, Y2103] = check.years;
+
+/** 2101's thresholds with other minimums of United-operated flights. */
+function minimums(silver: number, gold: number): QualificationYear {
+	const { tiers } = Y2101;
+	return {
+		...Y2101,
+		tiers: {
+			silver: { ...tiers.silver, unitedFlights: silver },
+			gold: { ...tiers.gold, unitedFlights: gold }
+		}
+	};
+}
 
 const TODAY = '2101-06-15';
 
@@ -440,6 +452,34 @@ describe('the years page', () => {
 		const year = section(html([noThresholds]), 2100);
 		expect(counts(year)).toEqual(['United-operated flights:']);
 		expect(text(year)).toContain('United-operated flights: 1');
+		expect(text(year).match(/United-operated/g)).toHaveLength(1);
+	});
+
+	it('draws every check unmet, and no count, in a year with thresholds and no flight at all', () => {
+		const year = section(html([noPqp]), 2101);
+		expect(noPqp.totals.all.unitedFlights).toBe(0);
+		expect(counts(year)).toEqual([]);
+		expect(year).toContain('aria-label="United-operated flights: 0 of 4"');
+		expect(year.match(/<rect class="box outlined"/g)).toHaveLength(4);
+		expect(year).not.toContain('class="box filled"');
+		expect(text(year).match(/United-operated/g)).toHaveLength(1);
+	});
+
+	it('counts the flights, with no checks, in a year in which every minimum is zero', () => {
+		const flown = [{ departureDate: '2101-02-05', pqp: 2750, pqf: false }];
+		const year = section(html([yearReport(2101, flown, [], minimums(0, 0), TODAY)]), 2101);
+		expect(counts(year)).toEqual(['United-operated flights:']);
+		expect(text(year)).toContain('United-operated flights: 1');
+		expect(text(year).match(/United-operated/g)).toHaveLength(1);
+		expect(year).not.toContain('role="img"');
+	});
+
+	it('gives Gold’s checks alone, under its own label, when only Silver’s minimum is zero', () => {
+		const year = section(html([yearReport(2101, [], [], minimums(0, 2), TODAY)]), 2101);
+		expect(counts(year)).toEqual([]);
+		expect(year.match(/role="img" aria-label="[^"]*"/g)).toEqual([
+			'role="img" aria-label="United-operated flights, Gold: 0 of 2"'
+		]);
 		expect(text(year).match(/United-operated/g)).toHaveLength(1);
 	});
 

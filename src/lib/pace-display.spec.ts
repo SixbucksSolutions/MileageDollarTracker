@@ -418,8 +418,9 @@ describe('reportFlightRows, which the years page shows (card #128)', () => {
 		expect(rows[0].text).not.toContain('9');
 	});
 
-	it('gives a row for each tier when their minimums differ, never more checks than each needs', () => {
-		const differ = validateQualificationYears({
+	/** The rows of a finished year with so many flights, against a minimum for Silver and for Gold. */
+	const rowsFor = (silver: number, gold: number, count: number) => {
+		const minimums = validateQualificationYears({
 			years: [
 				{
 					activityYear: 2102,
@@ -427,15 +428,20 @@ describe('reportFlightRows, which the years page shows (card #128)', () => {
 					source: 'https://example.com/fictional-thresholds',
 					checked: '2097-01-01',
 					tiers: {
-						silver: { pqp: 6000, unitedFlights: 2 },
-						gold: { pqp: 12000, unitedFlights: 5 }
+						silver: { pqp: 6000, unitedFlights: silver },
+						gold: { pqp: 12000, unitedFlights: gold }
 					}
 				}
 			]
 		});
-		if (!differ.ok) throw new Error(differ.errors.join('\n'));
-		const report = yearReport(2102, flights(2102, 3), [], differ.years[0], '2103-02-01');
-		expect(reportFlightRows(report)).toEqual([
+		if (!minimums.ok) throw new Error(minimums.errors.join('\n'));
+		return reportFlightRows(
+			yearReport(2102, flights(2102, count), [], minimums.years[0], '2103-02-01')
+		);
+	};
+
+	it('gives a row for each tier when their minimums differ, never more checks than each needs', () => {
+		expect(rowsFor(2, 5, 3)).toEqual([
 			{
 				label: 'United-operated flights, Silver',
 				met: 2,
@@ -449,6 +455,21 @@ describe('reportFlightRows, which the years page shows (card #128)', () => {
 				text: 'United-operated flights, Gold: 3 of 5'
 			}
 		]);
+	});
+
+	it('gives no row to a tier whose minimum is zero, and the other tier its own', () => {
+		expect(rowsFor(0, 2, 1)).toEqual([
+			{
+				label: 'United-operated flights, Gold',
+				met: 1,
+				required: 2,
+				text: 'United-operated flights, Gold: 1 of 2'
+			}
+		]);
+	});
+
+	it('gives no row to a year in which every minimum is zero, with flights and without', () => {
+		expect([rowsFor(0, 0, 0), rowsFor(0, 0, 3)]).toEqual([[], []]);
 	});
 
 	it('gives no row to a year with no thresholds, which has no tiers', () => {

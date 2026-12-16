@@ -33,8 +33,9 @@
 //   draws them (Terry, 2026-12-10), one check for each flight the minimum asks for and the first
 //   `count` of them met. `reportFlightRows` gives each row's label, met count, minimum and the text
 //   a screen reader says. It is one row when every tier has the same minimum, and a row for each
-//   tier otherwise, so that tiers with different minimums are never merged. A count over the minimum
-//   fills the row and shows no number past it.
+//   tier otherwise, so that tiers with different minimums are never merged. A tier whose minimum is
+//   zero has no check to draw and so no row. A count over the minimum fills the row and shows no
+//   number past it.
 // - Where years sit side by side, each part of a year starts at the same height as the same part of
 //   the year beside it (Terry, 2026-12-14: "Silver should start at same y for all years"). The page
 //   lays each year on the rows of one grid, and `PACE_ROWS` names those rows: the heading, then for
@@ -159,17 +160,18 @@ function flightRow(label: string, count: number, minimum: number): FlightRow {
  * The United-operated flights of a year as rows of checks, whether or not the year has a pace: one
  * row, `United-operated flights`, when every tier has the same minimum, and a row for each tier
  * otherwise, `United-operated flights, Silver`. Each tier counts the year's flights, flown and
- * booked, against its minimum, as `pace.ts` counts them. A year with no thresholds has no row.
+ * booked, against its minimum, as `pace.ts` counts them. A tier whose minimum is zero has no check to
+ * draw and so no row, so a year has no row when every minimum is zero, as when it has no thresholds.
  */
 export function reportFlightRows(report: YearReport): FlightRow[] {
 	const count = report.totals.all.unitedFlights;
-	const [first, ...rest] = report.tiers;
-	if (first === undefined) return [];
-	const minimum = first.unitedFlights.required;
-	if (rest.every((tier) => tier.unitedFlights.required === minimum)) {
+	const counted = report.tiers.filter((tier) => tier.unitedFlights.required > 0);
+	if (counted.length === 0) return [];
+	const minimum = counted[0].unitedFlights.required;
+	if (report.tiers.every((tier) => tier.unitedFlights.required === minimum)) {
 		return [flightRow(FLIGHTS_LABEL, count, minimum)];
 	}
-	return report.tiers.map((tier) =>
+	return counted.map((tier) =>
 		flightRow(`${FLIGHTS_LABEL}, ${tier.name}`, count, tier.unitedFlights.required)
 	);
 }

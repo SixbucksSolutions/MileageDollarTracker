@@ -39,7 +39,8 @@
 //     alone as one more line.
 //   - The United-operated flights are said once among the year's totals (Terry, 2026-12-16: "Move
 //     united operated flights above silver"; card #147): as rows of checks, from `reportFlightRows`
-//     in `pace-display.ts`, or, in a year with no such row, as a count, with how many are booked.
+//     in `pace-display.ts`, or, in a year with no such row, because it has no thresholds or every
+//     minimum is zero, as a count, with how many are booked.
 //     `countRows` takes those rows, so that the page MUST NOT show both or neither.
 //   - The page shows one year at a time, chosen by a select (Terry, 2026-12-14: "Have year be a
 //     dropdown, never need to show more than one a time"). `yearOptions` lists the years newest

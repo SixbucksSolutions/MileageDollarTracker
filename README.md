@@ -442,10 +442,10 @@ Under forced colours (`forced-colors: active`) they are drawn in the system colo
 colours cannot be checked for contrast, and the row is one image to a screen reader, `United-operated
 flights: 3 of 4` or, with every check met, `United-operated flights: 4 of 4, met`, which says `4 of
 4` even for a count over four. A row for each tier follows when their minimums or counts differ,
-labelled `United-operated flights, Silver`. The rows are `FlightChecks.svelte` in
-`src/lib/components/`. A year with no entry in the
-thresholds file has no minimum and so no checks, and shows the flights as a count in the same place,
-`United-operated flights: 3`. It shows its totals and says that it has no thresholds and no standing.
+labelled `United-operated flights, Silver`, and a tier whose minimum is zero has no row. The rows are
+`FlightChecks.svelte` in `src/lib/components/`. A year with no checks, because it has no entry in the thresholds file or every
+minimum in it is zero, shows the flights as a count in the same place, `United-operated flights: 3`.
+A year with no entry shows its totals and says that it has no thresholds and no standing.
 PQP has thousands separators and a decimal place only when it has one. The headline counts booked
 flights, as Terry counts them; a year with a booked flight says after the number how much of its
 flights' PQP, how much of its PQF and, where the flights are a count, how many of them are booked,
