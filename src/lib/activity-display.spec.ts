@@ -3,6 +3,7 @@ import {
 	activityToFormValues,
 	describeActivity,
 	formatActivityPqf,
+	formatAnnualRecurring,
 	formatPqp,
 	formatPqpCell,
 	pqpToInputText
@@ -72,6 +73,13 @@ describe('formatActivityPqf', () => {
 	it('is Yes or No, as the flight list shows it', () => {
 		expect(formatActivityPqf(true)).toBe('Yes');
 		expect(formatActivityPqf(false)).toBe('No');
+	});
+});
+
+describe('formatAnnualRecurring', () => {
+	it('is Yes for a marked row and No for any other', () => {
+		expect(formatAnnualRecurring(true)).toBe('Yes');
+		expect(formatAnnualRecurring(false)).toBe('No');
 	});
 });
 

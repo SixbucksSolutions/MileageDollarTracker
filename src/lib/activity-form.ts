@@ -13,9 +13,8 @@
 // - The PQP is typed in PQP, such as `250`, `1,250.5` or `-12.5`, with at most one decimal place.
 //   A sign is a minus only. The request body carries the PQP as a number of PQP and the PQF as
 //   the number 0 or 1, as the API's contract says, and a checkbox is turned into 0 or 1 here.
-// - `annualRecurring` is read as a checkbox is, `'on'` or absent, and the body carries it as a
-//   boolean. The form has no control for it yet (E1.04-T02-S07 adds one) and MUST carry a saved
-//   row's mark through unchanged, because the API reads a `PUT` without the field as false.
+// - `annualRecurring` is a checkbox too, `'on'` or absent, and the body carries it as a boolean. The
+//   body MUST always carry it, so that an unchecked box clears a saved row's mark.
 import {
 	PQP_ACTIVITY_MESSAGES,
 	checkPqpActivity,

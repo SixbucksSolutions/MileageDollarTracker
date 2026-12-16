@@ -66,6 +66,11 @@ export function formatActivityPqf(pqf: boolean): string {
 	return pqf ? 'Yes' : 'No';
 }
 
+/** The annual recurring mark as the list shows it, in the PQF's words. */
+export function formatAnnualRecurring(annualRecurring: boolean): string {
+	return annualRecurring ? 'Yes' : 'No';
+}
+
 /** The text to show for a saved row, for the edit form. */
 export function activityToFormValues(activity: SavedActivityFields): ActivityFormValues {
 	return {

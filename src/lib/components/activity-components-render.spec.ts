@@ -34,7 +34,10 @@ function formHtml(
 }
 
 function labels(body: string): string[] {
-	return [...body.matchAll(/<label\b[^>]*>([^<]*)<\/label>/g)].map((match) => match[1]);
+	// A checkbox sits inside its label, so each label's tags and Svelte's markers are dropped.
+	return [...body.matchAll(/<label\b[^>]*>([\s\S]*?)<\/label>/g)].map((match) =>
+		match[1].replace(/<[^>]*>/g, '').trim()
+	);
 }
 
 function input(body: string, name: string): string {
@@ -42,13 +45,14 @@ function input(body: string, name: string): string {
 }
 
 describe('the activity form', () => {
-	it('has the date, description, PQP and PQF fields, in that order, and no flight field', () => {
+	it('has the date, description, PQP, PQF and mark fields, in that order, and no flight field', () => {
 		const body = formHtml();
 		expect(labels(body)).toEqual([
 			'Activity date',
 			'Description',
 			'PQP',
-			'Counted as a Premier qualifying flight (PQF)'
+			'Counted as a Premier qualifying flight (PQF)',
+			'Annual recurring'
 		]);
 		for (const name of ['origin', 'destination', 'flightNumber', 'cabin', 'priceCents']) {
 			expect(body).not.toContain(`name="${name}"`);
@@ -88,23 +92,36 @@ describe('the activity form', () => {
 		expect(input(formHtml(), 'pqf')).not.toContain('checked');
 	});
 
-	it('carries a saved annual recurring mark in a hidden field, with nothing to see', () => {
-		const values = {
-			activityDate: '2099-01-01',
-			description: 'Fictional seat purchase',
-			pqp: '250',
-			pqf: '',
-			annualRecurring: 'on'
-		};
-		const marked = formHtml({ values });
-		const field = input(marked, 'annualRecurring');
-		expect(field).toContain('type="hidden"');
-		expect(field).toContain('value="on"');
-		const unmarked = formHtml({ values: { ...values, annualRecurring: '' } });
-		expect(unmarked).not.toContain('annualRecurring');
-		// The hidden field is the only difference between the two forms, apart from Svelte's markers.
-		const markup = (html: string) => html.replaceAll(/<!--.*?-->/g, '').replaceAll(/\s+/g, ' ');
-		expect(markup(marked.replace(field, ''))).toBe(markup(unmarked));
+	it('has one control for the annual recurring mark, a checkbox that shows the saved value', () => {
+		const body = formHtml();
+		expect(body.match(/name="annualRecurring"/g)).toHaveLength(1);
+		expect(body).not.toContain('type="hidden"');
+		const box = input(body, 'annualRecurring');
+		expect(box).toContain('type="checkbox"');
+		expect(box).not.toContain('required');
+		// It is off for a new row, and on for a saved row that is marked.
+		expect(box).not.toContain('checked');
+		const marked = formHtml({ values: { ...emptyActivityFormValues(), annualRecurring: 'on' } });
+		expect(marked.match(/name="annualRecurring"/g)).toHaveLength(1);
+		expect(input(marked, 'annualRecurring')).toContain('checked');
+		expect(input(marked, 'pqf')).not.toContain('checked');
+	});
+
+	it('ties the mark’s help, and the server’s refusal of it, to its checkbox', () => {
+		const error = 'Enter true or false: true only for PQP that comes once a year.';
+		for (const errors of [{}, { annualRecurring: error }] as ActivityFormErrors[]) {
+			const body = formHtml({ errors });
+			const box = input(body, 'annualRecurring');
+			const described = (/aria-describedby="([^"]*)"/.exec(box)?.[1] ?? '').split(' ');
+			const notes = described.map(
+				(id) => new RegExp(`<small id="${id}"[^>]*>([^<]*)</small>`).exec(body)?.[1]
+			);
+			expect(notes).toEqual([
+				'Comes once a year, such as starter PQP. It counts in full, and is left out of the monthly rate.',
+				...Object.values(errors)
+			]);
+			expect(box.includes('aria-invalid="true"')).toBe('annualRecurring' in errors);
+		}
 	});
 
 	it('keeps the submit button disabled until the page’s JavaScript runs', () => {

@@ -111,7 +111,9 @@
 		activityDate: 'The date United posted the activity.',
 		description: `Up to ${MAX_DESCRIPTION_LENGTH} characters, such as Seat purchase.`,
 		pqp: 'A number other than 0, with at most one decimal place, such as 250 or -12.5.',
-		pqf: 'Check this only for a partner flight that earned one.'
+		pqf: 'Check this only for a partner flight that earned one.',
+		annualRecurring:
+			'Comes once a year, such as starter PQP. It counts in full, and is left out of the monthly rate.'
 	};
 
 	function describedBy(field: ActivityFormField): string | undefined {
@@ -129,6 +131,25 @@
 	{#if errors[field]}
 		<small id="{id}-{field}-error" class="error">{errors[field]}</small>
 	{/if}
+{/snippet}
+
+<!--
+	A checkbox inside its label, so that a press anywhere on the line changes it, and its notes below,
+	outside the label, so that they describe the box and are not part of its name.
+-->
+{#snippet checkbox(field: 'pqf' | 'annualRecurring', label: string)}
+	<label class="check">
+		<input
+			id="{id}-{field}"
+			name={field}
+			type="checkbox"
+			checked={values[field] !== ''}
+			aria-invalid={errors[field] ? 'true' : undefined}
+			aria-describedby={describedBy(field)}
+		/>
+		<span>{label}</span>
+	</label>
+	{@render notes(field)}
 {/snippet}
 
 <!--
@@ -188,26 +209,13 @@
 	</div>
 
 	<div class="field">
-		<input
-			id="{id}-pqf"
-			name="pqf"
-			type="checkbox"
-			checked={values.pqf !== ''}
-			aria-invalid={errors.pqf ? 'true' : undefined}
-			aria-describedby={describedBy('pqf')}
-		/>
-		<label for="{id}-pqf">Counted as a Premier qualifying flight (PQF)</label>
-		{@render notes('pqf')}
+		{@render checkbox('pqf', 'Counted as a Premier qualifying flight (PQF)')}
 	</div>
 
-	<!--
-		The saved row's annual recurring mark, carried through unchanged with no visible control until
-		E1.04-T02-S07 adds its checkbox: the API reads a body without it as false. It is sent as a checked
-		box is, and is absent when the row is not marked.
-	-->
-	{#if values.annualRecurring !== ''}
-		<input type="hidden" name="annualRecurring" value={values.annualRecurring} />
-	{/if}
+	<!-- The mark's one control (card #153). An unchecked box sends false, which clears a saved mark. -->
+	<div class="field">
+		{@render checkbox('annualRecurring', 'Annual recurring')}
+	</div>
 
 	<div class="actions">
 		<button type="submit" bind:this={submitButton} disabled={busy || !ready} class="primary">
@@ -238,11 +246,24 @@
 		font-weight: 600;
 	}
 
-	/* A checkbox's label sits beside it. */
-	input[type='checkbox'] + label {
-		display: inline;
+	/* A checkbox's label holds the box and its text on one line, as tall as a text field and no wider
+	   than what it holds. */
+	label.check {
+		display: flex;
+		align-items: center;
+		width: fit-content;
+		min-height: 2.75rem;
 		margin: 0;
 		font-weight: normal;
+	}
+
+	label.check input {
+		flex: none;
+	}
+
+	/* The label's height already leaves room below its text. */
+	label.check + small {
+		margin-block-start: 0;
 	}
 
 	.field > input:not([type='checkbox']) {
