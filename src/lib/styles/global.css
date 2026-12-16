@@ -98,6 +98,15 @@
 	--mdt-check-met-tick: #0b1424;
 	--mdt-check-unmet: #9aa5b8;
 
+	/*
+		The pace bar: what is flown or booked, the projection, the empty bar, and the marks at the tier's
+		PQP and at Safe. A mark crosses the fills, where it MUST have an edge of --mdt-page on each side.
+	*/
+	--mdt-bar-flown: #6ea8ff;
+	--mdt-bar-projected: #66bb6a;
+	--mdt-bar-track: #1b2a45;
+	--mdt-bar-mark: #ffffff;
+
 	/* Behind an open dialog. */
 	--mdt-backdrop: rgb(0 0 0 / 0.5);
 
@@ -171,6 +180,11 @@
 	--mdt-check-met: #1b5e20;
 	--mdt-check-met-tick: #ffffff;
 	--mdt-check-unmet: #595959;
+
+	--mdt-bar-flown: #0e1f38;
+	--mdt-bar-projected: #2e7d32;
+	--mdt-bar-track: #e1e6ed;
+	--mdt-bar-mark: #0e1f38;
 
 	--mdt-backdrop: rgb(0 0 0 / 0.5);
 }
