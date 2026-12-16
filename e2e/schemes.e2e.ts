@@ -32,10 +32,16 @@
 //   that clicks it waits for `pageIsSettled`, which is false while a view transition is under way,
 //   before it reads the page, so that nothing is read from the transition's pictures. A listener on
 //   the window, which runs after the toggle's own handler in the same task, notes what the click set
-//   at once. Their clicks during the cross-fade are pressed and released within it, so no test here
-//   covers the held press, the exception that src/lib/scheme.ts states (card #140).
+//   at once.
+// - The held press's tests (card #140) press the toggle during its cross-fade and release it later. The
+//   two presses that WebKit lost past the fade's end run at the real `FADE_MS`. On a busy host a press
+//   can come too late for the moment a test needs, so `holdPress` presses again until the page itself
+//   has noted one that came at that moment, and fails when none did. The other tests act in a
+//   cross-fade made longer and end it themselves, so that no time can spoil them. Playwright cannot
+//   hold a touch, so that test sends the events of one, in WebKit's order.
 import { expect, test, type Page } from '@playwright/test';
 import {
+	CLICK_WAIT_MS,
 	FADE_ANIMATION,
 	FADE_MS,
 	pageIsSettled,
@@ -983,8 +989,8 @@ test('no transition runs on page load, on a navigation, or when a check sets dat
 });
 
 /**
- * Notes, from before the page's scripts run, each view transition started and each click listener
- * added or removed in the capture phase on the window. Read them with `watched`.
+ * Notes, from before the page's scripts run, each view transition started and how many listeners of
+ * a click or a press the window has in the capture phase. Read them with `watched`.
  */
 function watchTransitions() {
 	const notes = { transitions: [] as string[], listeners: 0 };
@@ -1000,19 +1006,19 @@ function watchTransitions() {
 		(typeof options === 'object' && options !== null && 'capture' in options && !!options.capture);
 	const add = window.addEventListener.bind(window);
 	const remove = window.removeEventListener.bind(window);
-	const live = new Set<unknown>();
+	const types = ['click', 'pointerdown', 'pointerup', 'pointercancel'];
+	const live = new Map(types.map((type) => [type, new Set<unknown>()]));
+	const count = () => {
+		notes.listeners = [...live.values()].reduce((sum, listeners) => sum + listeners.size, 0);
+	};
 	window.addEventListener = ((type: string, listener: unknown, options?: unknown) => {
-		if (type === 'click' && capture(options) && !live.has(listener)) {
-			live.add(listener);
-			notes.listeners = live.size;
-		}
+		if (capture(options)) live.get(type)?.add(listener);
+		count();
 		add(type, listener as EventListener, options as AddEventListenerOptions);
 	}) as typeof window.addEventListener;
 	window.removeEventListener = ((type: string, listener: unknown, options?: unknown) => {
-		if (type === 'click' && capture(options)) {
-			live.delete(listener);
-			notes.listeners = live.size;
-		}
+		if (capture(options)) live.get(type)?.delete(listener);
+		count();
 		remove(type, listener as EventListener, options as EventListenerOptions);
 	}) as typeof window.removeEventListener;
 }
@@ -1130,7 +1136,7 @@ test('during the cross-fade a click outside the toggle changes nothing, and the 
 	// A skipped cross-fade removes the listener.
 	const restore = await lengthenCrossFade(page);
 	await clickIntoCrossFade(page, 'light');
-	expect((await watched(page)).listeners).toBe(base + 1);
+	expect((await watched(page)).listeners).toBeGreaterThan(base);
 	await clickBrand();
 	expect(await now(page)).toEqual({ theme: 'light', stored: 'light', active: true });
 	await page.evaluate(() => document.activeViewTransition?.skipTransition());
@@ -1175,19 +1181,340 @@ test('four presses before the browser redraws each act once, so none is lost (#1
 	// cross-fade's listener takes them, and the last is at the toggle's centre, where one does. A real
 	// key press on the toggle is at its centre too, so this order of events needs scripted clicks.
 	const centre = await toggleCentre(page);
-	const stored = await page.locator('.theme-toggle').evaluate((button: HTMLElement, { x, y }) => {
+	const presses = await page.locator('.theme-toggle').evaluate((button: HTMLElement, { x, y }) => {
+		const { __mdtWatched: notes } = window as unknown as { __mdtWatched: { listeners: number } };
 		const press = (clientX: number, clientY: number) => {
 			button.dispatchEvent(
 				new MouseEvent('click', { bubbles: true, cancelable: true, clientX, clientY })
 			);
-			return localStorage.getItem('mdt-theme');
+			return { stored: localStorage.getItem('mdt-theme'), listeners: notes.listeners };
 		};
 		return [press(0, 0), press(0, 0), press(0, 0), press(x, y)];
 	}, centre);
-	expect(stored).toEqual(['light', 'dark', 'light', 'dark']);
+	expect(presses.map((press) => press.stored)).toEqual(['light', 'dark', 'light', 'dark']);
+	// Each press that skips a cross-fade removes its listeners at once, before the cross-fade has ended.
+	expect(presses.map((press) => press.listeners > base)).toEqual([true, false, true, false]);
 	await frames(page, 2 * FADE_MS);
 	expect(await now(page)).toEqual({ theme: 'dark', stored: 'dark', active: false });
 	expect(await watched(page)).toEqual({ transitions: ['/pace', '/pace'], listeners: base });
+});
+
+/** What the page was doing at a pointer event, as `notePointer` keeps it. */
+interface PointerNote {
+	type: string;
+	theme: string | null;
+	/** True while a view transition is active. */
+	active: boolean;
+}
+
+/** Notes, from before the page's scripts run, each press and release. Read them with `lastNotes`. */
+function notePointer() {
+	const notes: PointerNote[] = [];
+	(window as unknown as { __mdtPointer: PointerNote[] }).__mdtPointer = notes;
+	for (const type of ['pointerdown', 'pointerup']) {
+		window.addEventListener(
+			type,
+			() =>
+				notes.push({
+					type,
+					theme: document.documentElement.getAttribute('data-theme'),
+					active: document.activeViewTransition !== null
+				}),
+			true
+		);
+	}
+}
+
+async function lastPointerNote(page: Page): Promise<PointerNote | undefined> {
+	return page.evaluate(() =>
+		(window as unknown as { __mdtPointer: PointerNote[] }).__mdtPointer.at(-1)
+	);
+}
+
+/** How many times a test presses the toggle again for a press that comes at the moment it wants. */
+const PRESS_ATTEMPTS = 20;
+
+/**
+ * Clicks the toggle with the mouse and presses it again, and gives the scheme from before the click
+ * once that second press, which is still held, came at the moment `when` names: `before the redraw`
+ * of the icon, or `in the fade` after it. The page itself notes the moment. A press that came at
+ * another moment is released and proves nothing, so it is tried again, after another delay.
+ */
+async function holdPress(page: Page, when: 'before the redraw' | 'in the fade'): Promise<string> {
+	const centre = await toggleCentre(page);
+	await page.mouse.move(centre.x, centre.y);
+	for (let attempt = 0; attempt < PRESS_ATTEMPTS; attempt += 1) {
+		await settled(page);
+		const before = (await now(page)).theme ?? '';
+		if (when === 'in the fade') {
+			await page.mouse.click(centre.x, centre.y);
+			// Nothing is read from the page here, because that can take longer than the fade.
+			await new Promise((resolve) => setTimeout(resolve, 40 + 30 * (attempt % 5)));
+			await page.mouse.down();
+		} else {
+			// Sent together, so that the second press comes before the browser's next frame.
+			await Promise.all([page.mouse.down(), page.mouse.up(), page.mouse.down()]);
+		}
+		const press = await lastPointerNote(page);
+		const redrawn = press?.theme !== before;
+		if (press?.active === true && redrawn === (when === 'in the fade')) return before;
+		await page.mouse.up();
+	}
+	throw new Error(`No press came ${when}, so the test proved nothing.`);
+}
+
+/** Ends the cross-fade as its own time would, by finishing its animations, and waits for its end. */
+async function endCrossFade(page: Page): Promise<void> {
+	await page.evaluate(async () => {
+		const crossFade = document.activeViewTransition;
+		await crossFade?.ready;
+		for (const animation of document.getAnimations()) {
+			const pseudo = (animation.effect as KeyframeEffect).pseudoElement ?? '';
+			if (pseudo.startsWith('::view-transition')) animation.finish();
+		}
+		await crossFade?.finished;
+	});
+	expect((await now(page)).active).toBe(false);
+}
+
+/** A point on the header's brand, which is off the toggle and does nothing on `/pace`. */
+async function brandCentre(page: Page): Promise<{ x: number; y: number }> {
+	const box = await page.locator('.brand').boundingBox();
+	if (box === null) throw new Error('The brand has no box.');
+	return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+}
+
+/** Opens `/pace` with every watcher on, and gives the window's count of listeners at rest. */
+async function openWatched(page: Page): Promise<number> {
+	await page.addInitScript(notePointer);
+	await page.addInitScript(watchTransitions);
+	await openPace(page);
+	return (await watched(page)).listeners;
+}
+
+for (const when of ['in the fade', 'before the redraw'] as const) {
+	test(`a press ${when} that is held past the end of the cross-fade changes the scheme once (#140)`, async ({
+		page
+	}) => {
+		const base = await openWatched(page);
+		const before = await holdPress(page, when);
+		const other = before === 'dark' ? 'light' : 'dark';
+		await settled(page);
+		// The press alone has changed nothing.
+		expect(await now(page)).toEqual({ theme: other, stored: other, active: false });
+		const started = (await watched(page)).transitions.length;
+		await page.mouse.up();
+		expect(await lastPointerNote(page)).toEqual({ type: 'pointerup', theme: other, active: false });
+		expect((await now(page)).stored, 'The held press was lost').toBe(before);
+		await settled(page);
+		expect(await now(page)).toEqual({ theme: before, stored: before, active: false });
+		const { transitions, listeners } = await watched(page);
+		expect(transitions).toHaveLength(started + 1);
+		expect(listeners).toBe(base);
+	});
+}
+
+test('a press before the icon is redrawn, released during the cross-fade, changes the scheme once (#140)', async ({
+	page
+}) => {
+	const base = await openWatched(page);
+	await lengthenCrossFade(page);
+	const before = await holdPress(page, 'before the redraw');
+	const other = before === 'dark' ? 'light' : 'dark';
+	await page.waitForFunction(
+		(wanted) => document.documentElement.getAttribute('data-theme') === wanted,
+		other
+	);
+	expect(await now(page)).toEqual({ theme: other, stored: other, active: true });
+	const started = (await watched(page)).transitions.length;
+	await page.mouse.up();
+	expect(await lastPointerNote(page)).toEqual({ type: 'pointerup', theme: other, active: true });
+	expect(await now(page)).toEqual({ theme: before, stored: before, active: false });
+	const { transitions, listeners } = await watched(page);
+	expect(transitions).toHaveLength(started);
+	expect(listeners).toBe(base);
+});
+
+for (const released of ['during', 'after'] as const) {
+	test(`a press dragged off the toggle and released ${released} the cross-fade changes nothing (#140)`, async ({
+		page
+	}) => {
+		const base = await openWatched(page);
+		await lengthenCrossFade(page);
+		await clickIntoCrossFade(page, 'light');
+		const brand = await brandCentre(page);
+		await page.mouse.down();
+		await page.mouse.move(brand.x, brand.y, { steps: 4 });
+		if (released === 'after') {
+			await endCrossFade(page);
+			expect((await watched(page)).listeners).toBeGreaterThan(base);
+		}
+		await page.mouse.up();
+		if (released === 'during') await endCrossFade(page);
+		expect(await now(page)).toEqual({ theme: 'light', stored: 'light', active: false });
+		expect(await watched(page)).toEqual({ transitions: ['/pace'], listeners: base });
+
+		// The next click on the toggle is an ordinary one.
+		const centre = await toggleCentre(page);
+		await page.mouse.click(centre.x, centre.y);
+		expect((await now(page)).stored).toBe('dark');
+	});
+}
+
+test('a press that starts off the toggle and ends on it after the cross-fade changes nothing (#140)', async ({
+	page
+}) => {
+	const base = await openWatched(page);
+	await lengthenCrossFade(page);
+	const centre = await toggleCentre(page);
+	const brand = await brandCentre(page);
+	await clickIntoCrossFade(page, 'light');
+	await page.mouse.move(brand.x, brand.y);
+	await page.mouse.down();
+	await endCrossFade(page);
+	expect((await watched(page)).listeners).toBe(base);
+	await page.mouse.move(centre.x, centre.y, { steps: 4 });
+	await page.mouse.up();
+	expect(await now(page)).toEqual({ theme: 'light', stored: 'light', active: false });
+});
+
+test('a held press that the browser cancels changes nothing and leaves no listener (#140)', async ({
+	page
+}) => {
+	const base = await openWatched(page);
+	await lengthenCrossFade(page);
+	await page.evaluate(() => {
+		window.addEventListener('pointerdown', (event) => {
+			(window as unknown as { __mdtPointerId: number }).__mdtPointerId = event.pointerId;
+		});
+	});
+	await clickIntoCrossFade(page, 'light');
+	await page.mouse.down();
+	await endCrossFade(page);
+	expect((await watched(page)).listeners).toBeGreaterThan(base);
+	await page.evaluate(() => {
+		const { __mdtPointerId: pointerId } = window as unknown as { __mdtPointerId: number };
+		document.documentElement.dispatchEvent(
+			new PointerEvent('pointercancel', { bubbles: true, pointerId, isPrimary: true })
+		);
+	});
+	expect((await watched(page)).listeners).toBe(base);
+	await page.mouse.up();
+	expect(await now(page)).toEqual({ theme: 'light', stored: 'light', active: false });
+});
+
+test('a key held past the end of the cross-fade, or pressed while the pointer is held, acts once (#140)', async ({
+	page
+}) => {
+	const base = await openWatched(page);
+	await lengthenCrossFade(page);
+	const toggle = page.locator('.theme-toggle');
+	await toggle.focus();
+	await page.keyboard.press('Enter');
+	await page.waitForFunction(() => document.documentElement.dataset.theme === 'light');
+	await page.keyboard.down('Space');
+	await endCrossFade(page);
+	expect((await now(page)).stored).toBe('light');
+	expect((await watched(page)).listeners).toBe(base);
+	await page.keyboard.up('Space');
+	expect((await now(page)).stored).toBe('dark');
+	await endCrossFade(page);
+	expect(await now(page)).toEqual({ theme: 'dark', stored: 'dark', active: false });
+
+	// Both the key and the pointer's click count, whichever cross-fade the release comes in or after.
+	for (const keys of [1, 2]) {
+		const before = (await now(page)).stored;
+		const other = before === 'dark' ? 'light' : 'dark';
+		await clickIntoCrossFade(page, other);
+		await page.mouse.down();
+		await toggle.focus();
+		let expected = other;
+		for (let key = 0; key < keys; key += 1) {
+			await page.keyboard.press('Enter');
+			expected = expected === 'dark' ? 'light' : 'dark';
+			expect((await now(page)).stored).toBe(expected);
+		}
+		// The first key skipped the cross-fade, and a second one starts another.
+		expect((await now(page)).active).toBe(keys === 2);
+		await page.mouse.up();
+		expected = expected === 'dark' ? 'light' : 'dark';
+		expect((await now(page)).stored).toBe(expected);
+		await endCrossFade(page);
+		expect(await now(page)).toEqual({ theme: expected, stored: expected, active: false });
+		expect((await watched(page)).listeners).toBe(base);
+	}
+});
+
+test('under reduced motion a held press changes the scheme once, with no listener (#140)', async ({
+	page
+}) => {
+	await page.emulateMedia({ reducedMotion: 'reduce' });
+	const base = await openWatched(page);
+	const centre = await toggleCentre(page);
+	await page.mouse.move(centre.x, centre.y);
+	await Promise.all([page.mouse.down(), page.mouse.up(), page.mouse.down()]);
+	expect(await now(page)).toEqual({ theme: 'light', stored: 'light', active: false });
+	await frames(page, 2 * FADE_MS);
+	expect(await now(page)).toEqual({ theme: 'light', stored: 'light', active: false });
+	await page.mouse.up();
+	expect(await now(page)).toEqual({ theme: 'dark', stored: 'dark', active: false });
+	expect(await watched(page)).toEqual({ transitions: [], listeners: base });
+});
+
+test('a touch during the cross-fade, or held past its end, changes the scheme once (#140)', async ({
+	page
+}) => {
+	const base = await openWatched(page);
+	await lengthenCrossFade(page);
+	const centre = await toggleCentre(page);
+	const redrawn = (scheme: string) =>
+		page.waitForFunction((wanted) => document.documentElement.dataset.theme === wanted, scheme);
+	// Real taps: one that starts a cross-fade, and one in the middle of it.
+	await page.touchscreen.tap(centre.x, centre.y);
+	await redrawn('light');
+	expect((await now(page)).active).toBe(true);
+	await page.touchscreen.tap(centre.x, centre.y);
+	expect(await now(page)).toEqual({ theme: 'dark', stored: 'dark', active: false });
+	expect((await watched(page)).listeners).toBe(base);
+
+	/**
+	 * Sends an event of a touch to the html element, as WebKit does for one that began during the
+	 * cross-fade. A touch's click comes after its release, as a mouse's click of another pointer id.
+	 */
+	const send = (type: string) =>
+		page.evaluate(
+			({ type, x, y }) => {
+				const at = { bubbles: true, cancelable: true, clientX: x, clientY: y, isPrimary: true };
+				document.documentElement.dispatchEvent(
+					type === 'click'
+						? new PointerEvent(type, { ...at, pointerId: 1, pointerType: 'mouse', detail: 1 })
+						: new PointerEvent(type, { ...at, pointerId: 7, pointerType: 'touch' })
+				);
+			},
+			{ type, ...centre }
+		);
+	await page.touchscreen.tap(centre.x, centre.y);
+	await redrawn('light');
+	await send('pointerdown');
+	await endCrossFade(page);
+	await send('pointerup');
+	expect((await now(page)).stored).toBe('light');
+	await send('click');
+	expect((await now(page)).stored).toBe('dark');
+	await redrawn('dark');
+	await endCrossFade(page);
+	expect((await watched(page)).listeners).toBe(base);
+
+	// A touch whose click never comes, such as a long press, leaves no listener behind.
+	await page.touchscreen.tap(centre.x, centre.y);
+	await redrawn('light');
+	await send('pointerdown');
+	await endCrossFade(page);
+	await send('pointerup');
+	expect((await watched(page)).listeners).toBeGreaterThan(base);
+	await frames(page, CLICK_WAIT_MS + 100);
+	expect((await watched(page)).listeners).toBe(base);
+	expect(await now(page)).toEqual({ theme: 'light', stored: 'light', active: false });
 });
 
 test('a click while the page is still fading in changes the scheme at once, with no cross-fade', async ({

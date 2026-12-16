@@ -55,28 +55,33 @@
 //   because a page already drawn in the new scheme would leave nothing to fade from. So the
 //   attribute changes within a frame of the click, before any frame of the fade, never after it.
 // - The callback MUST read the latest choice when it runs, not the one of its own click, so that a
-//   second click during the transition leaves the page in the scheme of the last click, with the
-//   held press below excepted.
+//   second click during the transition leaves the page in the scheme of the last click.
 // - A second click or key press on the toggle while a transition it started is active MUST change
 //   the scheme at once, stored choice first, then skip that transition, with no second fade.
-// - The held press is the known exception to that rule (card #140): in WebKit a pointer pressed on
-//   the toggle during the transition and released after it ends is lost, because WebKit sends its
-//   click to the html element once the listener below has gone. So is one pressed before the update
-//   callback has redrawn the icon and released after it has, because WebKit then sends no click to
-//   the toggle. Every other place that repeats the rule SHOULD point here and not restate this.
 // - While such a transition is active, WebKit hit-tests the html element, so a click on the toggle
-//   never reaches it. A capture-phase listener on the window MUST therefore treat a click whose
-//   point is inside the toggle's box as a click on the toggle, and stop it there, so that a click the
-//   browser does deliver to the button is not acted on twice. It MUST be added when the transition
-//   starts and removed when the transition ends, is skipped or the listener acts, and MUST act on no
-//   other click (card #127, architect's ruling).
-// - A press that skips a transition MUST remove that transition's listener itself, in the same task.
-//   When the update callback has not run yet, the browser runs it, and settles `finished`, only in a
-//   later task, and a press before that starts a new transition with a listener of its own. One click
-//   would then reach both, and the second would undo the first. A listener that acted has already
-//   removed itself, so this matters only when the skipping press is outside the toggle's box, as a
-//   scripted `click()` at 0, 0 is. WebKit puts a real key press at the toggle's centre, and no real
-//   input was found that leaves the listener behind (card #135).
+//   never reaches it. Capture-phase listeners on the window, `routeClicksDuring` below, MUST
+//   therefore treat a click whose point is inside the toggle's box as a click on the toggle, and stop
+//   it there, so that a click the browser does deliver to the button is not acted on twice. They MUST
+//   be added when the transition starts and removed when it ends, is skipped or a click is acted on,
+//   but for the held press below, and MUST act on no other click (card #127, architect's ruling).
+// - The held press (card #140): WebKit sends a click to the nearest element that holds both the
+//   press and the release, so a pointer pressed on the toggle during the transition, on the html
+//   element, and released after it, on the button, clicks the html element. A press on the toggle
+//   that starts during the transition MUST change the scheme once, whenever it is released, so it
+//   keeps the listeners past the transition's end, however that came, until its click. They MUST NOT
+//   stay when it ends in no click: a release outside the toggle's box, a cancel or the next press
+//   removes them at once, and a release inside the box whose click never comes, after
+//   `CLICK_WAIT_MS`. All this was seen in Playwright's WebKit, whose emulated touch cannot be held;
+//   a press held on a real iPhone is untested.
+// - The toggle's icon MUST have `pointer-events: none`, so that the button is what is pressed. The
+//   update callback replaces the icon, and WebKit sends no click at all for a press on an element
+//   that has left the page, such as the old icon's shape (card #140).
+// - A press that skips a transition MUST end that transition's routing itself, in the same task,
+//   because the browser settles `finished` only in a later task when the update callback has not run
+//   yet, and a press before that starts a new transition with listeners of its own, so that one click
+//   would reach both, and the second would undo the first (card #135). A press held across two key
+//   presses on the toggle does leave two transitions' listeners. The older ones then take the click,
+//   and the press they make ends the newer ones' routing before the click gets to them.
 // - The scheme MUST change at once, with no transition, in a browser without the API, under
 //   `prefers-reduced-motion: reduce`, and while the html element has the loading class or the
 //   page's fade-in still runs, so that the two never combine.
@@ -217,11 +222,22 @@ export function schemeCrossFade(
 	};
 }
 
-/** The part of the window that `routeClicksDuring` uses: its click listeners in the capture phase. */
+/** The events that `routeClicksDuring` listens to. */
+type RoutedEvent = 'click' | 'pointerdown' | 'pointerup' | 'pointercancel';
+
+/** The part of the window that `routeClicksDuring` uses: its listeners in the capture phase. */
 export interface ClickEvents {
-	addEventListener(type: 'click', listener: (event: Event) => void, capture: true): void;
-	removeEventListener(type: 'click', listener: (event: Event) => void, capture: true): void;
+	addEventListener(type: RoutedEvent, listener: (event: Event) => void, capture: true): void;
+	removeEventListener(type: RoutedEvent, listener: (event: Event) => void, capture: true): void;
 }
+
+/**
+ * How long `routeClicksDuring` waits for the click of a press that was released inside the box after
+ * the transition ended, in milliseconds. A mouse's click comes with its release, and a touch's can
+ * come later, after the browser has ruled out a double tap. The wait costs nothing when it is too
+ * long, because the next press ends it.
+ */
+export const CLICK_WAIT_MS = 1000;
 
 /** A box in the viewport's coordinates, such as `getBoundingClientRect` gives. */
 export type Box = Pick<DOMRect, 'left' | 'right' | 'top' | 'bottom'>;
@@ -229,8 +245,10 @@ export type Box = Pick<DOMRect, 'left' | 'right' | 'top' | 'bottom'>;
 /**
  * While `transition` is active, treats a click whose point is inside `box()` as a click on the
  * toggle: it stops the click in the capture phase, so that nothing else acts on it, and calls
- * `activate` once. The listener is removed when the transition's `finished` settles, or when it acts.
- * A click outside the box is left alone. It gives a function that removes the listener at once, for a
+ * `activate` once. A click outside the box is left alone. The listeners are removed when the
+ * transition's `finished` settles, or when a click is acted on, unless a press that began inside the
+ * box is still waiting for its click (card #140), which keeps them until that click, or until it is
+ * clear that none will come. It gives a function that ends the transition's part at once, for a
  * caller that skips the transition, whose `finished` can settle later.
  */
 export function routeClicksDuring(
@@ -239,23 +257,65 @@ export function routeClicksDuring(
 	box: () => Box,
 	activate: () => void
 ): () => void {
-	let armed = true;
-	const remove = () => {
-		if (!armed) return;
-		armed = false;
-		events.removeEventListener('click', listener, true);
-	};
-	function listener(event: Event) {
+	let active = true;
+	/** The press that began inside the box while the transition was active, until its click. */
+	let press: { pointerId: number; released: boolean } | undefined;
+	let wait: ReturnType<typeof setTimeout> | undefined;
+
+	const inside = (event: Event) => {
 		const { clientX, clientY } = event as MouseEvent;
 		const { left, right, top, bottom } = box();
-		if (clientX < left || clientX > right || clientY < top || clientY > bottom) return;
-		event.stopPropagation();
-		remove();
-		activate();
+		return clientX >= left && clientX <= right && clientY >= top && clientY <= bottom;
+	};
+	const listeners: Record<RoutedEvent, (event: Event) => void> = {
+		pointerdown(event) {
+			const { isPrimary, button, pointerId } = event as PointerEvent;
+			if (!isPrimary) return;
+			// Only the main button clicks. Any new press means that the one before it is over.
+			press = active && button === 0 && inside(event) ? { pointerId, released: false } : undefined;
+			removeIfDone();
+		},
+		pointerup(event) {
+			if ((event as PointerEvent).pointerId !== press?.pointerId) return;
+			press = inside(event) ? { ...press, released: true } : undefined;
+			removeIfDone();
+		},
+		pointercancel(event) {
+			if ((event as PointerEvent).pointerId !== press?.pointerId) return;
+			press = undefined;
+			removeIfDone();
+		},
+		click(event) {
+			if (!inside(event)) return;
+			event.stopPropagation();
+			// A press that is still down has its own click to come, so this one is a key's.
+			if (press?.released) press = undefined;
+			end();
+			activate();
+		}
+	};
+	const types = Object.keys(listeners) as RoutedEvent[];
+
+	/** Removes the listeners unless the transition or a press still needs them. */
+	function removeIfDone() {
+		clearTimeout(wait);
+		if (active) return;
+		if (press === undefined) {
+			for (const type of types) events.removeEventListener(type, listeners[type], true);
+		} else if (press.released) {
+			wait = setTimeout(() => {
+				press = undefined;
+				removeIfDone();
+			}, CLICK_WAIT_MS);
+		}
 	}
-	events.addEventListener('click', listener, true);
-	transition.finished.then(remove, remove);
-	return remove;
+	function end() {
+		active = false;
+		removeIfDone();
+	}
+	for (const type of types) events.addEventListener(type, listeners[type], true);
+	transition.finished.then(end, end);
+	return end;
 }
 
 /** The part of `document.fonts` that the reveal uses. */
