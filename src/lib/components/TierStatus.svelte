@@ -15,7 +15,7 @@
 	// - The badge and the line come from `tierStatus` in src/lib/pace-display.ts, which decides them.
 	//   This component MUST NOT decide them again, and MUST NOT work out any figure.
 	// - A tier with no line MUST have nothing in its place: no zero, dash or placeholder.
-	// - The date is not a table cell, so it MUST NOT be in tabular figures (card #122).
+	// - The date is not a number that a reader compares, so it MUST NOT be in tabular figures (card #122).
 	import { BADGE_TEXT, type TierBadge, type TierStatus } from '../pace-display.ts';
 
 	let { status, heading = false }: { status: TierStatus; heading?: boolean } = $props();

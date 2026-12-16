@@ -239,7 +239,8 @@ html {
 
 /* The body keeps Inter's proportional figures. Tabular figures MUST NOT be set on the body or on a
    whole table, because with them Inter draws its hyphen at a figure's width, which widens it in a
-   date or a label. A table sets them on its number columns only (card #122). */
+   date or a label. A table sets them on its number columns only (card #122), and /years on the numbers
+   that line up in its lists (card #146). */
 body {
 	/* The header bar runs to the window's edges. */
 	margin: 0;
