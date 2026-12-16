@@ -64,6 +64,8 @@ judge it, which is why the mockup labels the marks above the bar.
   an hour with its review and deploy, and a demo tends to add another. Terry had to ask for more on T06.
 - **Every push to `main` deploys, docs included,** and takes 6 to 15 minutes. A docs push just before a
   merge makes the merge wait.
+- **The app refuses to archive a session while its Remote Control is on,** saying that it still has live
+  work. Turning it off takes Terry's word, and the archive then works, as it did for v1.03's dev lead.
 - **A dev lead and the architect both survive the host's stop,** with their context whole.
 - **Terry's own figures come up in demo talk and on his screenshots.** They MUST NOT reach a card, a
   commit or a test.
