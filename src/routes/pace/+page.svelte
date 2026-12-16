@@ -25,7 +25,7 @@
 				<h2 id={`year-${section.year}`}>{section.heading}</h2>
 				{#each section.tiers as status (status.tier)}
 					<div class="tier" style:--pace-row={paceTierRows(status.tier)}>
-						<TierStatus {status} named />
+						<TierStatus {status} />
 					</div>
 				{/each}
 			</section>

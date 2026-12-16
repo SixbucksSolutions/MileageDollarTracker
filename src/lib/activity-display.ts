@@ -44,8 +44,9 @@ export function formatPqp(tenths: number): string {
 }
 
 /**
- * PQP in a number column, the activity list's and the import preview's: as `formatPqp` writes it, with
- * the minus sign U+2212 for a negative value, such as `−12.5` (card #130).
+ * PQP in a number column, the activity list's and the import preview's (card #130), and on the years
+ * page (card #143): as `formatPqp` writes it, with the minus sign U+2212 for a negative value, such as
+ * `−12.5`.
  */
 export function formatPqpCell(tenths: number): string {
 	return withMinusSign(formatPqp(tenths));

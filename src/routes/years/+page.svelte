@@ -8,13 +8,17 @@
 	import { reportFlightRows, reportTierStatus } from '#lib/pace-display.ts';
 	import {
 		asOfText,
+		combinedLine,
+		countRows,
 		flownSection,
+		pqpSum,
 		shownYear,
 		tierHeadline,
-		tierLines,
-		totalRows,
+		tierPqp,
 		yearHeading,
-		yearOptions
+		yearOptions,
+		type NumberList,
+		type NumberRow
 	} from '#lib/years-display.ts';
 	import type { PageProps } from './$types';
 
@@ -50,6 +54,31 @@
 <svelte:head>
 	<title>Years – {APP_NAME}</title>
 </svelte:head>
+
+<!-- A number and the words after it, which only a computer shows. -->
+{#snippet number({ value, note }: NumberRow)}
+	<span class="number">{value}</span>
+	{#if note !== null}<span class="computer-only">{note}</span>{/if}
+{/snippet}
+
+<!--
+	Numbers that a reader compares, as one term of a definition list: the heading, and under it a list
+	of its own with a row for each number, so that a screen reader is told that the rows belong to the
+	heading. The year's PQP and each tier's PQP MUST both be drawn by it.
+-->
+{#snippet numberList({ heading, rows }: NumberList)}
+	<div>
+		<dt>{heading}</dt>
+		<dd>
+			<dl class="numbers">
+				{#each rows as row (row.label)}
+					<dt>{row.label}:</dt>
+					<dd>{@render number(row)}</dd>
+				{/each}
+			</dl>
+		</dd>
+	</div>
+{/snippet}
 
 <h1>Years</h1>
 
@@ -98,9 +127,12 @@
 		<h2 id={`year-${report.year}`}>{yearHeading(report)}</h2>
 
 		<dl>
-			{#each totalRows(report) as row (row.label)}
-				<dt class={{ 'computer-only': row.computerOnly }}>{row.label}</dt>
-				<dd class={{ 'computer-only': row.computerOnly }}>{row.value}</dd>
+			{@render numberList(pqpSum(report))}
+			{#each countRows(report) as row (row.label)}
+				<div class={['count', { 'computer-only': row.computerOnly }]}>
+					<dt>{row.label}:</dt>
+					<dd>{@render number(row)}</dd>
+				</div>
 			{/each}
 		</dl>
 
@@ -109,25 +141,28 @@
 		{:else}
 			{#each report.tiers as tier (tier.tier)}
 				{@const status = reportTierStatus(report, tier.tier)}
-				<h3>{tierHeadline(tier)}</h3>
-				{#if status !== null}
-					<div class="status"><TierStatus {status} /></div>
-				{/if}
-				<ul>
-					{#each tierLines(tier) as line (line)}
-						<li>{line}</li>
-					{/each}
-				</ul>
+				{@const combined = combinedLine(tier)}
+				<div class="part">
+					{#if status === null}
+						<h3>{tierHeadline(report, tier)}</h3>
+					{:else}
+						<TierStatus {status} heading />
+					{/if}
+					<div class="detail computer-only">
+						<dl>{@render numberList(tierPqp(report, tier))}</dl>
+						{#if combined !== null}<p>{combined}</p>{/if}
+					</div>
+				</div>
 			{/each}
 			{#if flights.length > 0}
-				<div class="flights computer-only">
+				<div class="part flights computer-only">
 					{#each flights as row, index (index)}
 						<FlightChecks {row} />
 					{/each}
 				</div>
 			{/if}
 			{#if flown !== null}
-				<div class="computer-only">
+				<div class="part computer-only">
 					<h3>{flown.heading}</h3>
 					<ul>
 						{#each flown.lines as line (line)}
@@ -166,7 +201,7 @@
 
 	h2 {
 		display: inline-block;
-		margin-block: 0 var(--mdt-space-3);
+		margin-block: 0 var(--mdt-space-4);
 		margin-inline-start: calc(-1 * var(--mdt-space-4));
 		padding: 0.35rem 0.6rem;
 		background: var(--mdt-tab);
@@ -233,17 +268,18 @@
 		border: 0;
 	}
 
-	/* The label and its value sit side by side, and wrap inside their own columns, so that the
-	   page never scrolls sideways on a phone. The values are prose with numbers in it, not a table's
-	   number column, so they MUST NOT be in tabular figures (card #122). */
+	/* The year's totals, and a tier's PQP. Space between parts is above a part only. */
 	dl {
-		display: grid;
-		grid-template-columns: max-content 1fr;
-		gap: var(--mdt-space-1) var(--mdt-space-4);
-		margin: 0 0 var(--mdt-space-3);
+		margin: 0;
 	}
 
+	/* The heading of a number list, a little heavier than the labels under it. */
 	dt {
+		font-weight: 700;
+	}
+
+	.numbers dt,
+	.count dt {
 		font-weight: 600;
 	}
 
@@ -252,29 +288,90 @@
 		overflow-wrap: anywhere;
 	}
 
+	/*
+		Numbers that a reader compares (AGENTS.md, Look and feel; card #143): indented under their
+		heading, each label beside its number, and the numbers' right edges level. A value takes the
+		second and the third columns as a subgrid, its number in the second and the words after it in
+		the third, so that the words never move a number. Where a window has no room the labels and
+		the numbers wrap inside their columns rather than scroll the page sideways. They are not table
+		cells, so they MUST NOT be in tabular figures (card #122).
+	*/
+	.numbers {
+		display: grid;
+		grid-template-columns: auto auto minmax(0, 1fr);
+		gap: var(--mdt-space-1) var(--mdt-space-4);
+		margin-block-start: var(--mdt-space-1);
+		padding-inline-start: var(--mdt-space-5);
+	}
+
+	.numbers dt {
+		overflow-wrap: anywhere;
+	}
+
+	.numbers dd {
+		display: grid;
+		grid-column: 2 / -1;
+		grid-template-columns: subgrid;
+	}
+
+	.numbers .number {
+		text-align: end;
+	}
+
+	/*
+		A count, which is not part of the sum above it: its label, its number, and the words after it
+		as far from the number as a number list has them.
+	*/
+	.count,
+	.count dd {
+		display: flex;
+		flex-wrap: wrap;
+	}
+
+	.count {
+		column-gap: var(--mdt-space-2);
+		margin-block-start: var(--mdt-space-1);
+	}
+
+	.count dd {
+		column-gap: var(--mdt-space-4);
+	}
+
 	p {
 		overflow-wrap: anywhere;
 	}
 
-	/* Each tier's verdict, over its margins. */
-	h3 {
-		margin-block: var(--mdt-space-4) var(--mdt-space-1);
-		padding-block-start: var(--mdt-space-2);
+	/* The line of a year that has no thresholds, under its totals. */
+	section > p {
+		margin-block: var(--mdt-space-4) 0;
+	}
+
+	/* Each tier, the flights' checks and the standing without the booked flights, under a rule. */
+	.part {
+		margin-block-start: var(--mdt-space-4);
+		padding-block-start: var(--mdt-space-4);
 		border-block-start: 1px solid var(--mdt-rule);
+	}
+
+	/* A tier's verdict in words, and the heading of the standing without the booked flights. */
+	h3 {
+		margin: 0;
 		font-size: var(--mdt-text-base);
 		font-weight: 700;
 	}
 
-	/* A tier's badge and its line, between its heading and its detail lines. */
-	.status {
-		margin-block: var(--mdt-space-2);
+	/* A tier's PQP against its threshold, and its combined path. */
+	.detail {
+		margin-block-start: var(--mdt-space-2);
 	}
 
-	/* The United-operated flights' checks, once for the year, under a rule as a tier is. */
+	.detail p {
+		margin-block: var(--mdt-space-1) 0;
+	}
+
+	/* The checks' own row brings the space above it. */
 	.flights {
-		margin-block-start: var(--mdt-space-4);
 		padding-block-start: var(--mdt-space-1);
-		border-block-start: 1px solid var(--mdt-rule);
 	}
 
 	ul {
@@ -288,11 +385,12 @@
 	}
 
 	/*
-		Detail for planning, which shows only on a computer (AGENTS.md, Look and feel; card #141): the
-		United-operated flights' row of the totals and their checks, the standing without the booked
-		flights, and the words of the first line that name that standing. This is the one rule that
-		hides them, at the breakpoint where /pace puts its years side by side, and each MUST carry the
-		class. `display: none` hides them from a screen reader too, and takes their rules and their
+		Detail for planning, which shows only on a computer (AGENTS.md, Look and feel; cards #141 and
+		#143): the United-operated flights' row of the totals and their checks, the words after a
+		total that say how much of it is booked, each tier's PQP against its threshold, the standing
+		without the booked flights, and the words of the first line that name that standing. This is
+		the one rule that hides them, at the breakpoint where /pace puts its years side by side, and
+		each MUST carry the class. `display: none` hides them from a screen reader too, and takes their rules and their
 		space with them.
 	*/
 	@media (width < 64rem) {

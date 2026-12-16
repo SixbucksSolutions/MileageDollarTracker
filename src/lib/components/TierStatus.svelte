@@ -7,8 +7,9 @@
 	// - The text MUST be plain, with each space written out, `Silver: Met as of 2097-09-14` and then
 	//   `Safety margin: 25%`, so that a screen reader is given the tier, the badge and the line in that
 	//   order, once, with no label beside the text to say it again.
-	// - `named` puts the tier's name in front of the badge, as /pace needs. /years leaves it out,
-	//   because its heading names the tier just above.
+	// - `heading` makes the name, the badge and the date one h3, as /years needs, with the line a
+	//   paragraph under it and outside it. It MUST NOT change how anything is drawn, so `.status` sets
+	//   what a heading would otherwise bring (card #143).
 	// - The badge's words MUST be in normal case here, and only CSS puts them in capitals, so that a
 	//   screen reader is given words.
 	// - The badge and the line come from `tierStatus` in src/lib/pace-display.ts, which decides them.
@@ -17,7 +18,7 @@
 	// - The date is not a table cell, so it MUST NOT be in tabular figures (card #122).
 	import { BADGE_TEXT, type TierBadge, type TierStatus } from '../pace-display.ts';
 
-	let { status, named = false }: { status: TierStatus; named?: boolean } = $props();
+	let { status, heading = false }: { status: TierStatus; heading?: boolean } = $props();
 
 	/** The class of each badge. */
 	const CLASS: Record<TierBadge, string> = {
@@ -32,7 +33,7 @@
 </script>
 
 <!-- prettier-ignore -->
-<p class="status">{#if named}<strong class="name">{status.name}:</strong>{SPACE}{/if}<span class="badge {CLASS[status.badge]}">{BADGE_TEXT[status.badge]}</span>{#if status.asOf !== null}{SPACE}<span class="as-of">{status.asOf}</span>{/if}</p>
+<svelte:element this={heading ? 'h3' : 'p'} class="status"><strong class="name">{status.name}:</strong> <span class="badge {CLASS[status.badge]}">{BADGE_TEXT[status.badge]}</span>{#if status.asOf !== null}{SPACE}<span class="as-of">{status.asOf}</span>{/if}</svelte:element>
 {#if status.line !== null}
 	<p class="line">{status.line}</p>
 {/if}
@@ -50,6 +51,9 @@
 		align-items: baseline;
 		gap: var(--mdt-space-1) var(--mdt-space-3);
 		margin: 0;
+		font-size: var(--mdt-text-base);
+		font-weight: 400;
+		line-height: var(--mdt-leading);
 	}
 
 	.name {
