@@ -254,6 +254,28 @@ describe('a year that fell short', () => {
 	});
 });
 
+describe('a year that met both paths', () => {
+	it('still says met by PQP alone, with both paths in its lists (card #144)', () => {
+		const both = yearReport(
+			2099,
+			[flight('2099-01-05', 600, true), flight('2099-02-05', 650, true)],
+			[activity('2099-04-01', 0, 8)],
+			Y2099,
+			'2100-01-01'
+		);
+		const [silver] = both.tiers;
+		expect(tierHeadline(both, silver)).toBe('Silver: met by PQP alone');
+		expect(tierLists(both, silver).map(read)).toEqual([
+			['PQP alone', 'Needed: 1,000', 'Earned: 1,250 (125%, 250 PQP over)'],
+			[
+				'PQP with PQF',
+				'Needed: 800 PQP and 10 PQF',
+				'Earned: 1,250 PQP (156%, 450 PQP over) and 10 PQF (100%, exactly met)'
+			]
+		]);
+	});
+});
+
 describe('a year met by the combined path', () => {
 	it('says met by PQP and PQF', () => {
 		const combined = yearReport(

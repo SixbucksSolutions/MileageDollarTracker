@@ -137,7 +137,7 @@ Sign-in is part of v0.01 rather than an epic of its own, so that nothing is ever
 | v1.1 Single-page app | Every page drawn in the browser from the JSON API, so the API is the app's only path to its data, and an optional idempotency key on the flight `POST`. First after v1.0 because it changes how every page loads, and later epics add pages | Every page works as before, loaded through the API, and a retried add saves one flight |
 | v1.02 Visual design | Real typefaces, a colour palette and a considered look for every page, and a favicon. Terry pulled it ahead of the function epics on 2026-12-14, so that every later page is drawn in it from the start | On a computer and on his phone, Terry uses every page in the design he chose |
 | v1.03 Burndown rate | The burndown rate toward Silver and toward Gold for each paced year, shown on `/pace` and `/years` as a badge and a safety margin. First of the function epics because every later projection builds on it | On his phone and on a computer, Terry sees each paced year's badge, and its safety margin or shortfall |
-| v1.04 Pace graph | The year's progress against v1.03's ideal line, drawn as a graph that replaces the pace table on a phone | On his phone Terry sees the graph in place of the table; on a computer, the table, the rate and the graph |
+| v1.04 Pace graph | An estimate of the PQP at December 31 from the flown and booked total and Terry's own PQP a month, for flights and for activity, and a horizontal bar for each tier that is not impossible: flown or booked on the left, projected stacked on it, each as a share of the PQP the tier needs (Terry, 2026-12-15) | On his phone Terry sees the bar under each tier's badge on `/years`; on a computer, the bar and the projected PQP as a short sum |
 | v1.05 Pace insight | The recovery estimate and the recovery by cabin | On a computer, Terry sees what it would take to get back on target, in trips by cabin |
 | v1.06 Confidence and what-ifs | The confidence projection and the what-ifs, on v1.03's and v1.05's rates | Terry sees his chance of reaching Silver and Gold, and how one more trip would change it |
 | v1.07 Flight costs | Flown miles, a ticket record that splits one fare across its flights by PQP, and the flight ratios | Terry enters a ticket of two flights and sees each flight's ratios and his averages |
@@ -160,7 +160,7 @@ MUST NOT be laid out until Terry says so for that epic.
 | Burndown rate | v1.03 |
 | Pace graph | v1.04 |
 | Recovery estimate, recovery by cabin | v1.05 |
-| Confidence projection, what-ifs | v1.06 |
+| Confidence projection, what-ifs, a safety margin that shrinks | v1.06 |
 | Flown miles, flight ratios | v1.07 |
 | Phone layout for every page | v1.08 |
 
@@ -171,6 +171,7 @@ What each idea adds:
 | Visual design | Typefaces, colours and the look of every page (Terry, 2026-12-09), pulled ahead of the function epics to v1.02 (Terry, 2026-12-14: "I'm gonna want real fonts and a site that doesn't look like MySpace from 1995") |
 | Burndown rate | A projection rate where 1.00 is the ideal straight-line burndown that reaches the target, such as 6,000 PQP, exactly on December 31 (Terry, 2026-12-09). Settled with Terry on 2026-12-15 (card #40): "On pace" still starts at 120%, a rate of 1.20, because it means "land with margin to spare"; Silver and Gold each have a rate, with Silver's the prominent one; a tier with nothing to project, because it is met, its PQP is reached or the year has no PQP, shows no rate; it has two decimals and always rounds down; and it shows on `/pace` and `/years`, beside its verdict. At the demo the same day Terry dropped the number from both pages ("Let's drop the rate as it's extra"): the pages show a badge, MET, ON PACE, FLY MORE or IMPOSSIBLE, with the safety margin or the projected share of the required PQP (cards #141 and #142), and the rate stays in the API |
 | Confidence projection | A simulation of the rest of the year drawn from Terry's travel history, weighting recent years more, with flown flights, booked flights and expected bonuses counted as known, giving the chance of reaching each target, such as Silver and Gold, and a likely year-end range. The range narrows to nothing on December 31, roughly with the square root of the days left, and narrows in a step when a flight is booked (Terry, 2026-12-09, keeping it after v1.0 when offered v0.06) |
+| A safety margin that shrinks | The 120% that `ON PACE` and the `Safe` mark ask for could come down as more of the estimate is booked and less of it is projected, because booked PQP needs less padding (Terry, 2026-12-15, as a note for the far future). It belongs with the confidence projection, whose range narrows for the same reason. Until then the margin stays a fixed 20% |
 | Flown miles | Each flight's flown miles worked out from the airport table, which was epic v0.04. Moved after v1.0 because 2027's Silver and Gold are earned on PQP and United-operated flights, not miles, and the only use of flown miles is dollars per mile, a flight ratio (Terry, 2026-12-10, on the architect's recommendation) |
 | Flight ratios | PQP per dollar, dollars per flown mile and PQP per flight, for each flight and on average. Moved out of v0.04 (Terry, 2026-12-09: "We need MVP basic data in 1.0, cute stats and all is after it Works"). They bring a ticket record: one airfare with its flights linked to it, which the app splits across them by PQP, as "Data per flight" says, instead of Terry splitting it by hand (Terry, 2026-12-10). Splitting by PQP follows United's own split of the fare without knowing its rule, so every flight of a ticket has the same PQP per dollar. A cabin upgrade bought with money is a separate purchase, not part of a flight's price: its PQP, if United posts any, is PQP activity. Seats bought with miles carry no price and no PQP |
 | What-ifs | One more trip at the average rate, or a cabin upgrade, and how each would change the projection. Moved out of v0.07 on the same day |
@@ -179,7 +180,7 @@ What each idea adds:
 | Idempotent add | Done in v1.1 (card #103): an optional `Idempotency-Key` header on the API's flight and PQP activity `POST`, generated once per add form, so that retrying an add whose answer was lost cannot create a duplicate. Optional, so it keeps the API's date. The Status section describes it (review of PR #26, 2026-12-09; Terry, 2026-12-13, on #83) |
 | Single-page app | Done in v1.1 (epic #83, into which card #63 was folded): every page is drawn in the browser from the JSON API, so the API is the app's only way to its data. Server-side rendering is off, no page has a server load, the app shell carries no personal data, and every API route still checks the Access token. A check in CI keeps the shell free of data (Terry, 2026-12-10; Development describes it) |
 | Phone layout for every page | The flight and activity lists, the forms and the import page laid out for a phone, such as a stacked block per row instead of a table. Until then they are desktop pages, and only `/pace` and `/years` are built for the phone (Terry, 2026-12-11) |
-| Pace graph | A graph of the year's progress against that ideal line. On a phone it replaces the table for readability; a computer shows the table, the rate and the graph (Terry, 2026-12-09). An epic of its own, v1.04 (card #108), after the burndown rate it plots against, and drawn in v1.02's visual design (Terry, 2026-12-14) |
+| Pace graph | Settled with Terry from two mockups on 2026-12-15, at v1.03's demo (card #108): "as a visual learner that gives me really actionable data at a glance". `/years` heads its totals `PQP Earned/Booked`, then shows `Projected PQP`: the current total and its date, the projected flight PQP and the projected activity PQP, each with the months remaining, and the estimated PQP by December 31. Under each tier's badge a horizontal bar, for a tier that is not `IMPOSSIBLE`, has what is flown or booked on the left and what is projected stacked on it, with each one's share of the tier's PQP and two marks, the tier's threshold and 120% of it, `Safe`, which is what he strives for. The bar shows on a phone too, and the projected list on a computer only. The architect's choices, which Terry was shown with the mockups: the monthly rates come from his last 12 months; flights are projected from the last booked flight, so that booked months are not counted twice, and activity from today; and the badges use this estimate in place of the straight line, still `ON PACE` from 120%, so that a page never gives two answers. This replaces the plan of 2026-12-09, a graph in place of the pace table on a phone. An epic of its own, v1.04, after the burndown rate (Terry, 2026-12-14) |
 
 ## Status
 
@@ -357,10 +358,13 @@ date it was met, `metDate` (card #141): the first date from which the year's row
 that date meet the tier by any path, its United-operated flights included, and go on meeting it on
 every later date, so that a negative activity row that undoes a tier moves the date. Rows of one date
 count together, and the date is after today when a booked flight meets the tier. Each tier with PQP
-has a margin in whole percents, `marginPercent`: the PQP over the threshold of the path that met it,
-or over the PQP-only threshold when its PQP is reached, less 100%, and for a projected tier the rate's
-hundredths less 100. The combined PQP
-and PQF path counts only toward `met`, and United-operated flights are counted, not paced. Each
+has a margin in whole percents, `marginPercent`. For a tier that is met or has its PQP reached it is
+the PQP over the lowest PQP threshold above zero among the paths reached, less 100% (card #144). A
+path with a PQF is reached only with both its PQP and its PQF, and the United-operated flights take no
+part. So with thresholds of 6,000 PQP, or 5,000 PQP and 15 PQF, a year with 7,500 PQP and 15 PQF has a
+margin of 50, though its `path` is `pqp`, and one with 14 PQF has 25. For a projected tier it is the
+rate's hundredths less 100. The combined PQP and PQF path is never projected: it counts only toward
+`met` and that margin, and United-operated flights are counted, not paced. Each
 rounding leans toward behind: the share of the threshold rounds down to a whole percent, the share
 of the year up, the rate down to a whole hundredth, the margin down, so that 84.9% of a threshold is
 −16, the year-end total down to a whole PQP, so that the shortfall rounds up, and the day the threshold is reached up. All of it is integer arithmetic on
@@ -372,7 +376,7 @@ tier, Silver then Gold, is
 `{ "tier", "name", "state", "path", "metDate", "marginPercent", "pqp", "threshold",
 "unitedFlights", "projection" }`: `state` is one of the four above, `path` the headline standing's
 path, `metDate` is `YYYY-MM-DD` for a met tier and null for any other, `marginPercent` is an integer,
-null for `noPqp` and over a threshold of zero, which has no share, `pqp` the headline PQP, `threshold`
+null for `noPqp` and where every path reached has a threshold of zero, which has no share, `pqp` the headline PQP, `threshold`
 the PQP-only threshold, `unitedFlights` is `{ "count", "required", "needed" }`, and `projection` is
 null unless `state` is `projected`, when it is
 `{ "rate", "percentOfThreshold", "yearEnd", "onPace", "reachDate", "reachMonth", "shortfall" }`.
