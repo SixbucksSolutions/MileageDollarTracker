@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'svelte/server';
 import Page from './+page.svelte';
-import { validateQualificationYears } from '#lib/qualification-years.ts';
+import { validateQualificationYears, type QualificationYear } from '#lib/qualification-years.ts';
 import { yearReport, type YearReport } from '#lib/year-standing.ts';
 
 // Every row and threshold is fictional: made-up flights on dates far in the future.
@@ -65,6 +65,18 @@ const check = validateQualificationYears({
 });
 if (!check.ok) throw new Error(check.errors.join('\n'));
 const [Y2099, Y2101, Y2103] = check.years;
+
+/** 2101's thresholds with other minimums of United-operated flights. */
+function minimums(silver: number, gold: number): QualificationYear {
+	const { tiers } = Y2101;
+	return {
+		...Y2101,
+		tiers: {
+			silver: { ...tiers.silver, unitedFlights: silver },
+			gold: { ...tiers.gold, unitedFlights: gold }
+		}
+	};
+}
 
 const TODAY = '2101-06-15';
 
@@ -267,7 +279,6 @@ describe('the years page', () => {
 			['PQP', 'Needed: 6,000', 'Earned: 8,234.5 (137%, 2,234.5 PQP over)'],
 			['PQP', 'Needed: 12,000', 'Earned: 8,234.5 (68%, 3,765.5 PQP low)']
 		]);
-		expect(text(year)).toContain('United-operated flights: 4');
 	});
 
 	it('says nothing of alone, and gives no words for the standing, in a paced year with one path', () => {
@@ -355,13 +366,12 @@ describe('the years page', () => {
 			['span', ', except under the heading that says without them'],
 			['span', 'of which 700 is booked'],
 			['span', 'of which 1 is booked'],
-			['div', 'United-operated flights: 3 of which 1 is booked'],
-			['span', 'of which 1 is booked'],
+			['div', 'United-operated flights, Silver:'],
+			['div', 'United-operated flights, Gold:'],
 			['dl', 'PQP alone Needed: 1,000 Earned: 1,500 (150%, 500 PQP over)'],
 			['span', '(150%, 500 PQP over)'],
 			['dl', 'PQP alone Needed: 2,000 Earned: 1,500 (75%, 500 PQP low)'],
 			['span', '(75%, 500 PQP low)'],
-			['div', 'United-operated flights, Silver:'],
 			[
 				'div',
 				'Without booked flights: 800 PQP ' +
@@ -405,7 +415,7 @@ describe('the years page', () => {
 		expect(rows.map((m) => m[1])).toEqual(['United-operated flights: 4 of 4, met']);
 		expect(year.match(/<svg class="check"/g)).toHaveLength(4);
 		expect(year.match(/<rect class="box filled"/g)).toHaveLength(4);
-		expect(text(year)).not.toContain('United-operated flights: 4 needed');
+		expect(text(year).match(/United-operated/g)).toHaveLength(1);
 	});
 
 	it('draws a check for each flight needed, the first ones met, and none past the need', () => {
@@ -418,16 +428,64 @@ describe('the years page', () => {
 		]);
 		expect(year.match(/<svg class="check"/g)).toHaveLength(5);
 		expect(year.match(/<rect class="box outlined"/g)).toHaveLength(1);
+		expect(text(year).match(/United-operated/g)).toHaveLength(2);
+	});
+
+	it('puts the checks after the totals and before Silver, outside any definition list', () => {
+		for (const report of [met, projected, finished, short, booked]) {
+			const year = section(html([report]), report.year);
+			const first = year.indexOf('<div class="row" role="img"');
+			const before = year.slice(0, first);
+			expect(text(before), `${report.year}`).toContain('Total:');
+			expect(before).not.toContain('class="part');
+			// A definition list takes only terms, definitions and the groups of them.
+			expect(before.match(/<dl\b/g)?.length).toBe(before.match(/<\/dl>/g)?.length);
+			expect(year.slice(year.indexOf('class="part')), `${report.year}`).not.toContain('role="img"');
+		}
 	});
 
 	/** The labels of the year's counts, in their rows after its PQP. */
 	const counts = (part: string) =>
 		[...part.matchAll(/<div class="count[^"]*"><dt>([^<]*)<\/dt>/g)].map((m) => m[1]);
 
+	it('counts the United-operated flights, once, in a year with no thresholds and so no checks', () => {
+		const year = section(html([noThresholds]), 2100);
+		expect(counts(year)).toEqual(['United-operated flights:']);
+		expect(text(year)).toContain('United-operated flights: 1');
+		expect(text(year).match(/United-operated/g)).toHaveLength(1);
+	});
+
+	it('draws every check unmet, and no count, in a year with thresholds and no flight at all', () => {
+		const year = section(html([noPqp]), 2101);
+		expect(noPqp.totals.all.unitedFlights).toBe(0);
+		expect(counts(year)).toEqual([]);
+		expect(year).toContain('aria-label="United-operated flights: 0 of 4"');
+		expect(year.match(/<rect class="box outlined"/g)).toHaveLength(4);
+		expect(year).not.toContain('class="box filled"');
+		expect(text(year).match(/United-operated/g)).toHaveLength(1);
+	});
+
+	it('counts the flights, with no checks, in a year in which every minimum is zero', () => {
+		const flown = [{ departureDate: '2101-02-05', pqp: 2750, pqf: false }];
+		const year = section(html([yearReport(2101, flown, [], minimums(0, 0), TODAY)]), 2101);
+		expect(counts(year)).toEqual(['United-operated flights:']);
+		expect(text(year)).toContain('United-operated flights: 1');
+		expect(text(year).match(/United-operated/g)).toHaveLength(1);
+		expect(year).not.toContain('role="img"');
+	});
+
+	it('gives Gold’s checks alone, under its own label, when only Silver’s minimum is zero', () => {
+		const year = section(html([yearReport(2101, [], [], minimums(0, 2), TODAY)]), 2101);
+		expect(counts(year)).toEqual([]);
+		expect(year.match(/role="img" aria-label="[^"]*"/g)).toEqual([
+			'role="img" aria-label="United-operated flights, Gold: 0 of 2"'
+		]);
+		expect(text(year).match(/United-operated/g)).toHaveLength(1);
+	});
+
 	it('shows PQF only in a year with a combined path', () => {
-		expect(counts(section(html([met]), 2101))).toEqual(['United-operated flights:']);
-		expect(counts(section(html([short]), 2099))).toEqual(['PQF:', 'United-operated flights:']);
-		expect(counts(section(html([noThresholds]), 2100))).toEqual(['United-operated flights:']);
+		expect(counts(section(html([met]), 2101))).toEqual([]);
+		expect(counts(section(html([short]), 2099))).toEqual(['PQF:']);
 	});
 
 	it('shows a short year as not met, with both paths in its detail, and PQF', () => {
@@ -472,7 +530,6 @@ describe('the years page', () => {
 			/<span class="number">1,500<\/span>\s*<span class="computer-only">of which/
 		);
 		expect(text(year)).toContain('PQF: 2 of which 1 is booked');
-		expect(text(year)).toContain('United-operated flights: 3 of which 1 is booked');
 		expect(year).toContain('<h3>Without booked flights: 800 PQP</h3>');
 		expect(year.match(/Without booked flights/g)).toHaveLength(1);
 		const list = /<h3>Without booked flights[^]*?<ul>([^]*?)<\/ul>/.exec(year)?.[1] ?? '';

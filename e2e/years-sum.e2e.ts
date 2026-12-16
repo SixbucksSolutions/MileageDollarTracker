@@ -1,5 +1,6 @@
 // Checks how /years draws a year's numbers and its tiers, in WebKit at a phone's width and at a
-// computer's (card #143), and that the year is said once, in the dropdown (card #145).
+// computer's (card #143), that the year is said once, in the dropdown (card #145), and that the
+// United-operated flights are said once, with the year's totals (card #147).
 //
 // RFC 2119 keywords; the capitals are load-bearing.
 //
@@ -17,8 +18,9 @@
 //   test shows by taking them away. WebKit snaps the rectangle of a range to whole pixels, so an
 //   edge may be a pixel out, and the left edges of numbers that differ in length MUST differ by more
 //   than that. Numbers of one length are level at both edges in tabular figures, so each year's sum
-//   MUST have numbers of several lengths, or the test fails instead of showing nothing. A list of words, which is a combined
-//   path's, has no numbers to line up: its rows MUST start level, at the same indent.
+//   MUST have numbers of several lengths, or the test fails instead of showing nothing. A list of
+//   words, which is a combined path's, has no numbers to line up: its rows MUST start level, at the
+//   same indent.
 // - The numbers of such a list, and no other text on the page, MUST be in tabular figures, and each
 //   digit MUST be at the same place as the digit above it, also under a minus sign U+2212 (card #146).
 //   Each character's place is an inline span's left edge, because a range's is snapped, and the span
@@ -31,6 +33,13 @@
 //   the margin over the combined path's lower PQP (card #144).
 // - Below 1024 pixels the year MUST end at its last tier's heading or line, with one rule above each
 //   tier and no other, so that what is hidden leaves nothing behind.
+// - From 1024 pixels the United-operated flights MUST be drawn once among the totals: under the PQP,
+//   and the PQF where the year has one, and above the rule over Silver, as close to the row above
+//   them as the rows of the sum are to each other. They are checks, a row for each tier where the
+//   minimums differ and none for a minimum of zero, and a count in a year with no checks, which has
+//   no thresholds or no minimum over zero. Nothing MAY stand between Gold and
+//   the next rule, and only the standing without the booked flights MAY name the flights again. The
+//   order is read from where the texts, the checks and the rules are drawn, not from the markup.
 // - The year's label, such as `2099 Status (2098 Activity)`, MUST be painted once, in the dropdown,
 //   also with one year only, with no thresholds and after a choice. What is painted is judged by the
 //   pixels and not by a class: the page MUST change when the text's colour does. Each test then
@@ -51,11 +60,18 @@ const FOOTER_LINE = /^Latest backup:/;
 
 const TODAY = '2098-06-01';
 
-// Fictional thresholds: Silver is 6,000 PQP and Gold 12,000, and in 2096, 2099 and 2100 each has a
-// combined path too.
+// Fictional thresholds: Silver is 6,000 PQP and Gold 12,000, and in 2096, 2099, 2100 and 2101 each
+// has a combined path too. Each needs four United-operated flights, but for the years of `MINIMUMS`,
+// which gives Silver's and then Gold's.
+const MINIMUMS: Readonly<Record<number, [number, number]>> = {
+	2101: [4, 5],
+	2103: [0, 0],
+	2104: [0, 2]
+};
 const check = validateQualificationYears({
-	years: [2096, 2097, 2098, 2099, 2100].map((activityYear) => {
-		const combined = [2096, 2099, 2100].includes(activityYear);
+	years: [2096, 2097, 2098, 2099, 2100, 2101, 2102, 2103, 2104].map((activityYear) => {
+		const combined = [2096, 2099, 2100, 2101].includes(activityYear);
+		const [silverFlights, goldFlights] = MINIMUMS[activityYear] ?? [4, 4];
 		return {
 			activityYear,
 			statusYear: activityYear + 1,
@@ -65,12 +81,12 @@ const check = validateQualificationYears({
 				silver: {
 					pqp: 6000,
 					...(combined ? { combined: { pqp: 5000, pqf: 15 } } : {}),
-					unitedFlights: 4
+					unitedFlights: silverFlights
 				},
 				gold: {
 					pqp: 12000,
 					...(combined ? { combined: { pqp: 10000, pqf: 30 } } : {}),
-					unitedFlights: 4
+					unitedFlights: goldFlights
 				}
 			}
 		};
@@ -109,6 +125,21 @@ const BOTH_PATHS = report(
 	0,
 	...Array.from({ length: 15 }, (_, index): [string, number] => [`02-${index + 10}`, 500])
 );
+
+// A year whose tiers have different minimums of flights, with four flights, all booked.
+const TWO_MINIMUMS = report(
+	2101,
+	0,
+	['01-12', 1700],
+	['02-20', 1500],
+	['04-05', 1500],
+	['09-14', 2300]
+);
+
+// A year with no flight at all, one in which every minimum is zero, and one in which Silver's is.
+const NO_FLIGHTS = report(2102, 0);
+const NO_MINIMUMS = report(2103, 0, ['01-12', 1700]);
+const GOLD_MINIMUM = report(2104, 0, ['01-12', 1700]);
 
 // Years with longer numbers, for enlarged text: totals of 3,999.9 and of 100,000.5.
 const LONG_REPORTS = [
@@ -228,8 +259,7 @@ const HEARD: Readonly<Record<number, { phone: string[]; computer: string[] }>> =
 			'  definition: 6,065.5',
 			'term: PQF:',
 			'definition: 4',
-			'term: United-operated flights:',
-			'definition: 4',
+			'img: United-operated flights: 4 of 4, met',
 			'heading 3: Silver: met by PQP alone',
 			'term: PQP alone',
 			'definition:',
@@ -255,8 +285,7 @@ const HEARD: Readonly<Record<number, { phone: string[]; computer: string[] }>> =
 			'  term: Needed:',
 			'  definition: 10,000 PQP and 30 PQF',
 			'  term: Earned:',
-			'  definition: 6,065.5 PQP (60%, 3,934.5 PQP low) and 4 PQF (13%, 26 PQF low)',
-			'img: United-operated flights: 4 of 4, met'
+			'  definition: 6,065.5 PQP (60%, 3,934.5 PQP low) and 4 PQF (13%, 26 PQF low)'
 		]
 	},
 	2097: {
@@ -281,8 +310,7 @@ const HEARD: Readonly<Record<number, { phone: string[]; computer: string[] }>> =
 			'  definition: 0.5',
 			'  term: Total:',
 			'  definition: 7,300.5',
-			'term: United-operated flights:',
-			'definition: 4',
+			'img: United-operated flights: 4 of 4, met',
 			'heading 3: Silver: met',
 			'term: PQP',
 			'definition:',
@@ -296,8 +324,7 @@ const HEARD: Readonly<Record<number, { phone: string[]; computer: string[] }>> =
 			'  term: Needed:',
 			'  definition: 12,000',
 			'  term: Earned:',
-			'  definition: 7,300.5 (60%, 4,699.5 PQP low)',
-			'img: United-operated flights: 4 of 4, met'
+			'  definition: 7,300.5 (60%, 4,699.5 PQP low)'
 		]
 	},
 	2098: {
@@ -323,8 +350,7 @@ const HEARD: Readonly<Record<number, { phone: string[]; computer: string[] }>> =
 			'  definition: 500',
 			'  term: Total:',
 			'  definition: 7,500',
-			'term: United-operated flights:',
-			'definition: 4 of which 1 is booked',
+			'img: United-operated flights: 4 of 4, met',
 			'heading 3: Silver: Met as of 2098-09-14',
 			'paragraph: Safety margin: 25%',
 			'term: PQP',
@@ -340,7 +366,6 @@ const HEARD: Readonly<Record<number, { phone: string[]; computer: string[] }>> =
 			'  definition: 12,000',
 			'  term: Earned:',
 			'  definition: 7,500 (62%, 4,500 PQP low)',
-			'img: United-operated flights: 4 of 4, met',
 			'heading 3: Without booked flights: 5,200 PQP',
 			'list:',
 			'  listitem: Silver: not met (PQP short by 800; United-operated flights short by 1)',
@@ -375,8 +400,7 @@ const HEARD: Readonly<Record<number, { phone: string[]; computer: string[] }>> =
 			'  definition: 11,500',
 			'term: PQF:',
 			'definition: 4 of which 4 are booked',
-			'term: United-operated flights:',
-			'definition: 4 of which 4 are booked',
+			'img: United-operated flights: 4 of 4, met',
 			'heading 3: Silver: Met as of 2099-09-14',
 			'paragraph: Safety margin: 91%',
 			'term: PQP alone',
@@ -405,7 +429,6 @@ const HEARD: Readonly<Record<number, { phone: string[]; computer: string[] }>> =
 			'  definition: 10,000 PQP and 30 PQF',
 			'  term: Earned:',
 			'  definition: 11,500 PQP (115%, 1,500 PQP over) and 4 PQF (13%, 26 PQF low)',
-			'img: United-operated flights: 4 of 4, met',
 			'heading 3: Without booked flights: \u2212500 PQP',
 			'list:',
 			'  listitem: Silver: not met (PQP alone short by 6,500; PQP with PQF: PQP short by 5,500, ' +
@@ -792,6 +815,127 @@ test('leaves nothing behind on a phone of what only a computer shows', async ({ 
 		});
 	}
 });
+
+/** A part of the year as it is drawn: what it is, and where it starts. */
+interface Landmark {
+	what: string;
+	left: number;
+	top: number;
+}
+
+/**
+ * The year from top to bottom by where it is drawn: the labels of its totals, its tiers' names, every
+ * rule across it, and every text that names the United-operated flights, with how many checks are
+ * drawn to the right of it on its line, or its count. A rule is the top or the bottom edge of any wide box.
+ */
+async function landmarks(page: Page): Promise<Landmark[]> {
+	return page.locator('section').evaluate((section) => {
+		const found: Landmark[] = [];
+		const shown = [...section.querySelectorAll('*')].filter(
+			(element) => element.getClientRects().length > 0 && element.closest('h2, svg') === null
+		);
+		const checks = [...section.querySelectorAll('svg')]
+			.map((svg) => svg.getBoundingClientRect())
+			.filter((box) => box.width > 0 && box.height > 0);
+		for (const element of shown) {
+			const box = element.getBoundingClientRect();
+			const style = getComputedStyle(element);
+			if (box.width > 200) {
+				if (parseFloat(style.borderTopWidth) > 0) {
+					found.push({ what: 'rule', left: box.left, top: box.top });
+				}
+				if (parseFloat(style.borderBottomWidth) > 0) {
+					found.push({ what: 'rule', left: box.left, top: box.bottom });
+				}
+			}
+			const own = [...element.childNodes]
+				.filter((node) => node.nodeType === Node.TEXT_NODE)
+				.map((node) => node.textContent)
+				.join('')
+				.trim();
+			const total = element.matches('dt') && element.closest('.detail') === null;
+			if (!total && !/United|^(?:Silver|Gold|Without)/.test(own)) continue;
+			const range = document.createRange();
+			range.selectNodeContents(element);
+			const { left, right, top, bottom } = range.getBoundingClientRect();
+			const beside = checks.filter(
+				(check) => check.left > right && check.top < bottom && check.bottom > top
+			).length;
+			// A tier's heading is its name, and so is its line in the standing without the booked flights.
+			const what = /^(?:Silver|Gold|Without booked flights)/.exec(own)?.[0] ?? own;
+			// The flights' count, so that their label with neither a count nor checks is not taken for it.
+			const count = own.startsWith('United')
+				? (element.nextElementSibling?.querySelector('.number')?.textContent ?? '')
+				: '';
+			const after = beside > 0 ? ` ${beside} checks` : count === '' ? '' : ` ${count}`;
+			found.push({ what: `${what}${after}`, left, top });
+		}
+		return found.sort((a, b) => a.top - b.top);
+	});
+}
+
+// What each year's totals are drawn as under its PQP, and whether the standing without the booked
+// flights is under its tiers, at a computer's width.
+const FLIGHTS = 'United-operated flights';
+const DRAWN = [
+	{ report: REPORTS[0], pqf: [], flights: [`${FLIGHTS}: 1`], flown: false },
+	{ report: REPORTS[1], pqf: ['PQF:'], flights: [`${FLIGHTS}: 4 checks`], flown: false },
+	{ report: REPORTS[2], pqf: [], flights: [`${FLIGHTS}: 4 checks`], flown: false },
+	{ report: REPORTS[3], pqf: [], flights: [`${FLIGHTS}: 4 checks`], flown: true },
+	{ report: REPORTS[4], pqf: ['PQF:'], flights: [`${FLIGHTS}: 4 checks`], flown: true },
+	{
+		report: TWO_MINIMUMS,
+		pqf: ['PQF:'],
+		flights: [`${FLIGHTS}, Silver: 4 checks`, `${FLIGHTS}, Gold: 5 checks`],
+		flown: true
+	},
+	{ report: NO_FLIGHTS, pqf: [], flights: [`${FLIGHTS}: 4 checks`], flown: false },
+	{ report: NO_MINIMUMS, pqf: [], flights: [`${FLIGHTS}: 1`], flown: true },
+	{ report: GOLD_MINIMUM, pqf: [], flights: [`${FLIGHTS}, Gold: 2 checks`], flown: true }
+];
+
+for (const width of [402, 1023, 1024, 1280]) {
+	const computer = width >= 1024;
+	const title = computer
+		? 'draws the United-operated flights once, between the totals and Silver,'
+		: 'draws nothing of the United-operated flights';
+	test(`${title} at ${width} pixels`, async ({ page }) => {
+		await page.setViewportSize({ width, height: 900 });
+		const reports = DRAWN.map((each) => each.report);
+		for (const { report, pqf, flights, flown } of DRAWN) {
+			const { year } = report;
+			await open(page, `/years?year=${year}`, reports);
+			const drawn = await landmarks(page);
+			const sum = ['PQP', 'Flights:', 'Activity:', 'Total:'];
+			const totals = [...sum, ...pqf, ...(computer ? flights : [])];
+			expect(
+				drawn.map(({ what }) => what),
+				String(year)
+			).toEqual([
+				...totals,
+				...(year === 2095 ? [] : ['rule', 'Silver', 'rule', 'Gold']),
+				...(computer && flown ? ['rule', 'Without booked flights', 'Silver', 'Gold'] : [])
+			]);
+
+			// Every row after the sum is as far under the one above it as the sum's own rows are, and
+			// starts where the sum does. An edge may be a pixel out, because WebKit snaps a range to pixels.
+			const rows = drawn.slice(0, totals.length);
+			const step = rows[2].top - rows[1].top;
+			for (const [index, row] of rows.entries()) {
+				if (index < sum.length) continue;
+				const space = row.top - rows[index - 1].top;
+				expect(
+					Math.abs(space - step),
+					`"${row.what}" of ${year} is ${space} pixels under the row above it, not ${step}`
+				).toBeLessThanOrEqual(1);
+				expect(
+					Math.abs(row.left - rows[0].left),
+					`"${row.what}" of ${year} does not start where PQP does`
+				).toBeLessThanOrEqual(1);
+			}
+		}
+	});
+}
 
 /**
  * Where a text is painted on the page: the `select`, or the tag of the innermost element that holds

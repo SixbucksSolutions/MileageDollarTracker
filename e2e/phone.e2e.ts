@@ -514,8 +514,9 @@ async function computerParts(page: Page) {
 			element !== null && element !== undefined && element.getClientRects().length > 0;
 		const bottom = (element: Element) => element.getBoundingClientRect().bottom;
 		const all = [...section.querySelectorAll('*')].filter(shown);
-		const term = [...section.querySelectorAll('dt')].find((dt) =>
-			dt.textContent?.startsWith('United-operated')
+		// What names the United-operated flights among the totals and with the checks.
+		const flights = [...section.querySelectorAll('dt, .label')].filter(
+			(each) => shown(each) && each.textContent?.startsWith('United-operated')
 		);
 		const without = [...section.querySelectorAll('h3')].find((h3) =>
 			h3.textContent?.startsWith('Without booked flights')
@@ -525,7 +526,7 @@ async function computerParts(page: Page) {
 		if (list === null || values.length === 0) throw new Error('The totals are missing.');
 		return {
 			marked: section.ownerDocument.querySelectorAll('.computer-only').length,
-			totalsRow: shown(term) && shown(term?.nextElementSibling),
+			flights: flights.length,
 			booked: [...section.querySelectorAll('.number + span')].filter(
 				(each) => shown(each) && each.textContent?.startsWith('of which')
 			).length,
@@ -555,11 +556,11 @@ function computerOnlyTest(width: number): void {
 		await page.setViewportSize({ width, height: 900 });
 		await openFictional(page, '/years?year=2098');
 		expect(await computerParts(page)).toEqual({
-			// The words of the first line, the flights' total, the words after it and after the PQP from
-			// flights, each tier's detail and the words after its PQP earned, the checks and the standing.
-			marked: 10,
-			totalsRow: computer,
-			booked: computer ? 2 : 0,
+			// The words of the first line and after the PQP from flights, the checks, each tier's detail
+			// and the words after its PQP earned, and the standing.
+			marked: 8,
+			flights: computer ? 1 : 0,
+			booked: computer ? 1 : 0,
 			details: computer ? 2 : 0,
 			checks: computer,
 			without: computer,
@@ -567,8 +568,8 @@ function computerOnlyTest(width: number): void {
 				`Booked: flights dated after ${TODAY}, which is today in UTC. Booked flights count in ` +
 				'every total and standing below' +
 				(computer ? ', except under the heading that says without them.' : '.'),
-			// Silver and Gold have a rule each, and so do the checks and the standing.
-			rules: computer ? 4 : 2,
+			// Silver and Gold have a rule each, and so does the standing.
+			rules: computer ? 3 : 2,
 			underTotals: 0,
 			underYear: 0
 		});
