@@ -25,14 +25,15 @@
 // - Two activity rows are copies of one key when their date, description and PQP are equal, after
 //   each is read into its canonical form: the description trimmed and the PQP in tenths. The PQF and
 //   `annualRecurring` are not compared, so a file's row is a copy of a saved row that Terry has
-//   marked, and the import leaves that row and its mark alone (card #149). Copies in one body MUST NOT be treated as duplicates of each other, because
-//   United's file can hold two real purchases that look alike (Terry, 2026-12-10: "Save every
-//   copy"). Each activity row MAY carry `savedCopies`, the number of saved rows of its key that the
-//   caller counted when it chose what to send, a whole number from 0 to `MAX_SAVED_COPIES`; a
-//   missing or `null` one is 0. Every copy of a key in one body MUST carry the same `savedCopies`,
-//   and a copy that differs from the first copy's is invalid. `savedCopies` is read here and
-//   removed before the row is read by `parsePqpActivityJson`, which refuses any key that is not a
-//   field of a row. The rule that uses it is in `src/lib/server/pqp-activity.ts`.
+//   marked, and the import leaves that row and its mark alone (card #149). Copies in one body MUST
+//   NOT be treated as duplicates of each other, because United's file can hold two real purchases
+//   that look alike (Terry, 2026-12-10: "Save every copy"). Each activity row MAY carry
+//   `savedCopies`, the number of saved rows of its key that the caller counted when it chose what to
+//   send, a whole number from 0 to `MAX_SAVED_COPIES`; a missing or `null` one is 0. Every copy of a
+//   key in one body MUST carry the same `savedCopies`, and a copy that differs from the first copy's
+//   is invalid. `savedCopies` is read here and removed before the row is read by
+//   `parsePqpActivityJson`, which refuses any key that is not a field of a row. The rule that uses
+//   it is in `src/lib/server/pqp-activity.ts`.
 // - This file MUST stay usable from both the client and the server, so that the import page can
 //   apply the same limits and the same duplicate keys before it sends anything. It MUST NOT import
 //   anything from `src/lib/server/`.

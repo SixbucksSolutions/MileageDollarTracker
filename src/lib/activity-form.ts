@@ -86,8 +86,8 @@ function text(form: FormData, name: 'activityDate' | 'description' | 'pqp'): str
 
 /**
  * Validates the submitted activity form. On success it returns the API's fields, with the PQP in
- * PQP, the PQF as 0 or 1 and the annual recurring mark as a boolean. On failure it returns one message per bad field and the submitted
- * text, to fill the form again.
+ * PQP, the PQF as 0 or 1 and the annual recurring mark as a boolean. On failure it returns one
+ * message per bad field and the submitted text, to fill the form again.
  */
 export function parseActivityForm(form: FormData): ActivityFormResult {
 	const values: ActivityFormValues = {
