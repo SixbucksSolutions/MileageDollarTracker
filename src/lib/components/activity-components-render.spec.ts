@@ -109,7 +109,7 @@ describe('the activity form', () => {
 
 	it('ties the mark’s help, and the server’s refusal of it, to its checkbox', () => {
 		const error = 'Enter true or false: true only for PQP that comes once a year.';
-		for (const errors of [{}, { annualRecurring: error }]) {
+		for (const errors of [{}, { annualRecurring: error }] as ActivityFormErrors[]) {
 			const body = formHtml({ errors });
 			const box = input(body, 'annualRecurring');
 			const described = (/aria-describedby="([^"]*)"/.exec(box)?.[1] ?? '').split(' ');
