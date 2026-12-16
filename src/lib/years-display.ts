@@ -7,11 +7,12 @@
 //   `formatPqpCell` where it can be below zero, which use integer arithmetic only, never a float,
 //   so that a sum stays exact.
 // - The wording is fixed here, and not in the page, so that a test can check it without a DOM:
-//   - A year's PQP is a short sum (Terry, 2026-12-15, card #143): `PQP` on a line of its own, and
-//     under it `Flights`, `Activity` and `Total`, each with its number. A tier's PQP against its
-//     threshold has the same form, with `Needed` and `Earned`, and the page draws them by one
-//     snippet. The words after a number, `of which 700 is booked` or `(62%, 4,500 PQP low)`, are
-//     apart from it, so that they cannot move it out of line.
+//   - A year's PQP is a short sum (Terry, 2026-12-15, cards #143 and #151): `PQP Earned/Booked` on a
+//     line of its own, and under it `Flights`, `Activity` and `Total`, each with its number. A tier's
+//     PQP against its threshold has the same form, with `Needed` and `Earned`, under a heading that
+//     names its path, and the page draws them by one snippet. The words after a number, `of which
+//     700 is booked` or `(62%, 4,500 PQP low)`, are apart from it, so that they cannot move it out of
+//     line.
 //   - `Earned` is followed by the share of the PQP needed that the year has, a whole percent rounded
 //     down, so that a tier that is short never reads 100%, and then by how far it is: `(62%, 4,500
 //     PQP low)`, `(125%, 1,500 PQP over)` or `(100%, exactly met)`. Over a threshold of zero, and for
@@ -230,7 +231,7 @@ export function pqpSum(report: YearReport): NumberList {
 		? `of which ${formatPqpCell(booked.pqpTenths)} is booked`
 		: null;
 	return {
-		heading: 'PQP',
+		heading: 'PQP Earned/Booked',
 		aligned: true,
 		rows: [
 			{ label: 'Flights', value: formatPqpCell(flights.pqpTenths), note },

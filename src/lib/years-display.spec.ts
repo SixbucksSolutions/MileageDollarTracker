@@ -183,7 +183,7 @@ describe('a year that met Silver', () => {
 	it('shows its PQP as a sum, and its PQF because the year has a combined path', () => {
 		expect(hasCombinedPath(MET)).toBe(true);
 		expect(pqpSum(MET)).toEqual({
-			heading: 'PQP',
+			heading: 'PQP Earned/Booked',
 			aligned: true,
 			rows: [
 				{ label: 'Flights', value: '1,450', note: null },
@@ -253,7 +253,12 @@ describe('a year that fell short', () => {
 			'Needed: 800 PQP and 10 PQF',
 			'Earned: 500.5 PQP (62%, 299.5 PQP low) and 1 PQF (10%, 9 PQF low)'
 		]);
-		expect(read(pqpSum(SHORT))).toEqual(['PQP', 'Flights: 500', 'Activity: 0.5', 'Total: 500.5']);
+		expect(read(pqpSum(SHORT))).toEqual([
+			'PQP Earned/Booked',
+			'Flights: 500',
+			'Activity: 0.5',
+			'Total: 500.5'
+		]);
 	});
 });
 
@@ -346,7 +351,7 @@ describe('a year with no thresholds', () => {
 	it('shows its totals without PQF, and has no tier to show', () => {
 		expect(NO_THRESHOLDS.tiers).toEqual([]);
 		expect(read(pqpSum(NO_THRESHOLDS))).toEqual([
-			'PQP',
+			'PQP Earned/Booked',
 			'Flights: 1,234',
 			'Activity: 1,240',
 			'Total: 2,474'
@@ -369,7 +374,7 @@ describe('a year whose activity takes PQP away', () => {
 		);
 		const [silver] = year.tiers;
 		expect(read(pqpSum(year))).toEqual([
-			'PQP',
+			'PQP Earned/Booked',
 			'Flights: 350 of which 50 is booked',
 			'Activity: \u2212850.5',
 			'Total: \u2212500.5'
