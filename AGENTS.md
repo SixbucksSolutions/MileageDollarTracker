@@ -195,6 +195,9 @@ RFC 2119 keywords; the capitals are load-bearing.
   2026-12-15, at v1.03's demo: "Let's drop the rate as it's extra"). MET and ON PACE show the safety
   margin instead, which is the share of the required PQP over 100%, and FLY MORE the projected share
   of the required PQP, such as 85%.
+- **In a year that reaches both the PQP and the PQF of a combined path, the safety margin MUST be
+  measured over that path's lower PQP**, because that is all the PQP the year needed (Terry,
+  2026-12-15, at v1.03's demo; card #144). 2026 is the last year with such a path.
 - **A shortfall MUST NOT be shown as a negative percentage on a badge's line** (Terry, 2026-12-15:
   it "is not helpful to my brain"). The share of the target that is projected is shown instead.
 - **United-operated flights MUST show only on `/years`, and only on a computer** (Terry, 2026-12-15:
