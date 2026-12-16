@@ -891,7 +891,8 @@ the guard's test. The date makes the guard fail only when no year from today on 
 `e2e/pace-bar.e2e.ts` runs with them, on the pace bar, `src/lib/components/PaceBar.svelte` (v1.04), which
 no page uses yet, so it mounts the component itself, with fictional figures. At 320, 402 and 1280 pixels,
 with the text at 100% and at 200%, and at each scale of the bar, it fails when the labels of the bar's two
-marks overlap or leave the bar, when a fill or a mark is not where its share puts it, or when the page
+marks overlap or leave the bar, when a mark is drawn through its own label, when the bar or a swatch of
+the key has no size, when a fill or a mark is not where its share puts it, or when the page
 scrolls sideways.
 `e2e/years-sum.e2e.ts` runs with them, on fictional years of each kind at 402 and 1280 pixels (card
 #143). It fails when the numbers of a list on `/years` are not level at their right edges or are moved

@@ -12,6 +12,11 @@
 // - In every case the labels MUST NOT touch each other, a mark that is not their own or the bar, MUST
 //   stay within the bar's two ends, and MUST stand over their own mark, and the page MUST NOT scroll
 //   sideways.
+// - Safe's mark starts at the top of the figure, behind its own label, so the label MUST be what is
+//   painted where a mark crosses it. `elementFromPoint` tells it, and passes over an element that takes
+//   no pointer events, so each mark MUST also be what it finds on the bar, or the test shows nothing.
+// - The bar and each swatch of the key MUST have a size, because every other check here would pass
+//   without one.
 // - Both ways of placing the labels, in one row and in two, MUST be among the cases, or the test shows
 //   nothing about the other.
 import { expect, test, type Page } from '@playwright/test';
@@ -73,6 +78,12 @@ interface Parts {
 	gap: number;
 	marks: { tier: Box; safe: Box };
 	labels: { tier: Box; safe: Box };
+	/** The key's swatches, one for each share that the key gives. */
+	swatches: Box[];
+	/** Whether each mark is what is painted where it crosses the bar. */
+	marksOnTop: { tier: boolean; safe: boolean };
+	/** For each line of a label that its own mark crosses, whether the label is what is painted there. */
+	crossings: boolean[];
 }
 
 /** Opens /pace and puts a bar for each of `given` in the place of its content. */
@@ -132,6 +143,27 @@ async function measure(page: Page): Promise<Parts[]> {
 				);
 			};
 			const projected = find('.fill.projected');
+			// A point is hit-tested only inside the window.
+			bar.scrollIntoView({ block: 'center' });
+			const hit = (x: number, y: number) => {
+				const element = document.elementFromPoint(x, y);
+				if (element === null) throw new Error('A point of the bar is outside the window');
+				return element;
+			};
+			const middle = (box: { top: number; bottom: number }) => (box.top + box.bottom) / 2;
+			const markOnTop = (name: string) => {
+				const mark = need(box(`.mark.${name}`), `${name} mark`);
+				const x = (mark.left + mark.right) / 2;
+				return hit(x, middle(need(box('.track'), 'track'))) === find(`.mark.${name}`);
+			};
+			const crossings = ['tier', 'safe'].flatMap((name) => {
+				const mark = need(box(`.mark.${name}`), `${name} mark`);
+				const x = (mark.left + mark.right) / 2;
+				return [...bar.querySelectorAll(`.place.${name} .line`)]
+					.map((line) => ({ line, y: middle(line.getBoundingClientRect()) }))
+					.filter(({ y }) => y > mark.top && y < mark.bottom)
+					.map(({ line, y }) => line.contains(hit(x, y)));
+			});
 			return {
 				track: need(box('.track'), 'track'),
 				flown: box('.fill.flown'),
@@ -142,7 +174,12 @@ async function measure(page: Page): Promise<Parts[]> {
 					tier: need(box('.mark.tier'), 'tier mark'),
 					safe: need(box('.mark.safe'), 'Safe mark')
 				},
-				labels: { tier: text('.place.tier'), safe: text('.place.safe') }
+				labels: { tier: text('.place.tier'), safe: text('.place.safe') },
+				swatches: [...bar.querySelectorAll('.swatch')].map((swatch) =>
+					union([swatch.getBoundingClientRect()])
+				),
+				marksOnTop: { tier: markOnTop('tier'), safe: markOnTop('safe') },
+				crossings
 			};
 		})
 	);
@@ -162,6 +199,19 @@ function check(parts: Parts, { given, scale }: (typeof CASES)[number], what: str
 		track.left + ((track.right - track.left) * Math.min(Math.max(share, 0), scale)) / scale;
 	const near = (actual: number | undefined, expected: number, part: string) =>
 		expect(Math.abs((actual ?? NaN) - expected), `${what}: ${part}`).toBeLessThan(0.6);
+
+	expect(track.bottom - track.top, `${what}: the bar has no height`).toBeGreaterThan(0);
+	expect(parts.swatches, what).toHaveLength(given.projectedPercent === null ? 1 : 2);
+	for (const swatch of parts.swatches) {
+		expect(swatch.bottom - swatch.top, `${what}: a swatch has no height`).toBeGreaterThan(0);
+		expect(swatch.right - swatch.left, `${what}: a swatch has no width`).toBeGreaterThan(0);
+	}
+	expect(parts.marksOnTop, `${what}: a mark is not found on the bar`).toEqual({
+		tier: true,
+		safe: true
+	});
+	// Safe's mark runs behind both lines of its label, and the tier's starts under its own.
+	expect(parts.crossings, `${what}: a mark is drawn through its own label`).toEqual([true, true]);
 
 	near(centre(marks.tier), at(100), 'the tier’s mark');
 	near(centre(marks.safe), at(120), 'Safe’s mark');
