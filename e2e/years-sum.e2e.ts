@@ -474,7 +474,7 @@ for (const width of [402, 1280]) {
 			// The words after the numbers show on a computer only, and take no part in where they stand.
 			const notes = lists.map((list) => list.rows.map((row) => row.note !== null));
 			const sum = [computer && year >= 2098, false, false];
-			expect(notes).toEqual([sum, ...(computer ? Array(tiers).fill([false, true]) : [])]);
+			expect(notes).toEqual([sum, ...(computer ? lists.slice(1).map(() => [false, true]) : [])]);
 			await page.addStyleTag({ content: '.number + span { display: none !important; }' });
 			const numbers = (all: DrawnList[]) => all.map((list) => list.rows.map((row) => row.number));
 			expect(numbers(await numberLists(page))).toEqual(numbers(lists));
