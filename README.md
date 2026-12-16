@@ -77,7 +77,7 @@ Decided 2026-12-08:
 | Sign-in | Cloudflare Access with Google login, in front of every route |
 | Tooling | SvelteKit 3 with `@sveltejs/adapter-cloudflare`, and Cloudflare's `cf` CLI rather than `wrangler`, which Cloudflare's docs now describe as replaced (added 2026-12-09) |
 | Deploys | GitHub Actions only, with the Cloudflare token kept as a secret of the `production` environment, limited to `main` |
-| API | A JSON API under `/api/<version>/`, where the version is the date its contract was set, such as `/api/2026-12-14/` (Terry, 2026-12-09: "date rev the API. /api/YYYY-MM-DD/..."), with HTTP verbs on resources: `GET` and `POST .../flights`, `GET`, `PUT` and `DELETE .../flights/<id>`, `POST .../flights/imports` for a bulk import, and `GET` and `POST .../pqp-activity` with `GET`, `PUT` and `DELETE .../pqp-activity/<id>`, `GET .../years` and `GET .../years/<yyyy>`, `GET .../export`, `GET .../export/flights.csv` and `GET .../export/pqp-activity.csv` for the export, and `GET .../status` for the schema version and the latest backup's state. A new method or a breaking change MUST get a new date, and a deployed version's contract MUST NOT change in a way that breaks a caller. A backwards-compatible change, such as a new optional field, keeps the date (Terry, 2026-12-09: "Only bump date on new methods or breaking changes, backwards compat can keep same date"). The pages write through it, and later work such as the import and the export builds on it (Terry, 2026-12-09: "Let's pull API enhancements in as early as possible, a lot of work falls out of that"). It sits behind the same Access check as every page |
+| API | A JSON API under `/api/<version>/`, where the version is the date its contract was set, such as `/api/2026-12-16/` (Terry, 2026-12-09: "date rev the API. /api/YYYY-MM-DD/..."), with HTTP verbs on resources: `GET` and `POST .../flights`, `GET`, `PUT` and `DELETE .../flights/<id>`, `POST .../flights/imports` for a bulk import, and `GET` and `POST .../pqp-activity` with `GET`, `PUT` and `DELETE .../pqp-activity/<id>`, `GET .../years` and `GET .../years/<yyyy>`, `GET .../export`, `GET .../export/flights.csv` and `GET .../export/pqp-activity.csv` for the export, and `GET .../status` for the schema version and the latest backup's state. A new method or a breaking change MUST get a new date, and a deployed version's contract MUST NOT change in a way that breaks a caller. A backwards-compatible change, such as a new optional field, keeps the date (Terry, 2026-12-09: "Only bump date on new methods or breaking changes, backwards compat can keep same date"). The pages write through it, and later work such as the import and the export builds on it (Terry, 2026-12-09: "Let's pull API enhancements in as early as possible, a lot of work falls out of that"). It sits behind the same Access check as every page |
 | Browser | JavaScript is required, through v1.0 (Terry, 2026-12-09: "let's require JS for v1.0. as I'm the only user it's very safe. Simplifies a lot"). Pages need not work without it, and show a notice when it is off. The browsers are current Chrome on Terry's PC and Chrome on iOS 27.2, which runs Safari's engine, on an iPhone 16 Pro (402 by 874 CSS pixels in portrait, at 3 device pixels per CSS pixel), and the app is built for ECMAScript 2025 and refuses an older browser with a notice (Terry, 2026-12-09: "Not just ANY JS but recent JS"). The server still checks every request in full, because a request does not have to come from the app's own pages |
 
 **Why Cloudflare over AWS serverless:** the app has one user and a few dozen visits a year, so load
@@ -316,12 +316,12 @@ calendar year and works out each year's totals, with PQP in whole tenths, and it
 tier: met or not, by which path, and by how much each threshold is exceeded or short. The years API
 below uses them.
 
-The years API (card #56) serves `GET /api/2026-12-14/years`, every activity year that has a flight,
+The years API (card #56) serves `GET /api/2026-12-16/years`, every activity year that has a flight,
 a PQP activity row or an entry in the thresholds file, newest first, and `GET
-/api/2026-12-14/years/<yyyy>` for one year; both are read-only, so any other method is a 405 with
+/api/2026-12-16/years/<yyyy>` for one year, which gives a year exactly as the list does; both are read-only, so any other method is a 405 with
 `Allow`, and a year that is not four digits, or has none of the three, is a 404. A year is
-`{ "activityYear", "asOf", "thresholds", "totals", "tiers", "flownTiers", "pace" }`; `pace`, below,
-was added under the same date, because a new field breaks no caller. A booked flight is a
+`{ "activityYear", "asOf", "thresholds", "totals", "tiers", "flownTiers", "pace" }`; `pace` is
+below. A booked flight is a
 saved flight whose departure date is after today, and a flight dated today is flown; today is the
 date in UTC on the Worker's clock, given as `asOf`, and an activity row is never booked, so one
 dated after today counts as it is. No time zone is configured, so on a US evening, when UTC's date
@@ -338,55 +338,71 @@ them, and `flownTiers` the standing on flown flights and activity alone; each ti
 met }`, where `difference` is the total less the threshold. PQP is a JSON number of PQP, as the PQP
 activity resource gives it, converted from exact tenths. `src/lib/server/years.ts` reads the rows
 and calls `yearReport` and `yearReports` in `src/lib/year-standing.ts`, and the years page below reads the API that serves it.
+For one year it reads that year's rows and those of the last 12 months, whatever year they fall in,
+because the pace projects from them, and only the year's own rows count in its totals and tiers.
+
+The estimate (card #148) is `yearEstimate` in `src/lib/estimate.ts`, a pure function that gives a
+year's PQP at its December 31: the year's current total, `totals.all`, plus what the last 12 months
+project for flights and for activity. The last 12 months are the dates after the same day a year before
+today, through today, in whatever year they fall. The flight rate is a twelfth of the PQP of their
+flights a month, and the activity rate a twelfth of the PQP of their activity rows that are not marked
+annual recurring, however little history there is. Flights are projected from the later of today and
+the year's latest flight, flown or booked, to December 31, so that months already booked do not count
+twice, and activity from today. A year that has not begun is projected from its own January 1 at the
+earliest, at the rates of the months before today. The months remaining are the days left over 365 or
+366, times 12. A line with nothing to project, because its rate is zero or less or no time is left, is
+null.
 
 The pace (card #65) is `yearPace` in `src/lib/pace.ts`, a pure function of one year's report, the
-latest departure date of a flight in that year, flown or booked, and the year's standing at the end
-of each date that has a row, which `yearReport` gives as the report's `pace`. Its date is the later of today, the report's `asOf`, and that flight's date, and
-the share of the year gone is that date's day of the year, January 1 being day 1, over 365 or 366.
+rows that the estimate is made from, and the year's standing at the end of each date that has a row,
+which `yearReport` gives as the report's `pace`. It holds the estimate and each tier's badge, margin
+and bar, and since card #152 the estimate takes the place of a straight line from January 1.
 It is null for a year with no thresholds, a year whose December 31 is before today, and a year not
-yet started with no flight in it. Silver and Gold are each paced against their PQP-only threshold
-with the headline PQP, `totals.all`: a tier is `met` when its headline standing is met by either
-path, `pqpReached` when its PQP is reached but its United-operated flights are short, `noPqp` at 0
-PQP or less, and otherwise `projected`, on the straight line from January 1, to a year-end total of
-PQP x days in the year / days gone. A projection gives the day the threshold is reached, if it is by
-December 31, or else the shortfall then, and is on pace only at 120% of the threshold or more
-(Terry, 2026-12-10). It also gives the burndown rate (card #136), the year-end total over the
-threshold before either is rounded, as `rateHundredths`, a whole number of hundredths. A rate of
-1.00 lands exactly on the threshold on December 31, so the rate is 1.00 or more exactly when the
-threshold is reached by then, and 1.20 or more exactly when the tier is on pace. A met tier has the
+yet started with no flight in it. Silver and Gold are each paced against their PQP-only threshold.
+A tier is `met` when its headline standing is met by either
+path, `pqpReached` when its PQP is reached but its United-operated flights are short, `noPqp` when the
+estimate is 0 PQP or less, and otherwise `projected`, so a year that has just begun is projected
+from the months before it. A projected tier has the burndown rate (card #136), the estimate over the
+threshold, as `rateHundredths`, a whole number of hundredths, and is on pace only at 1.20 or more
+(Terry, 2026-12-10). A rate of 1.00 lands exactly on the threshold on December 31. A met tier has the
 date it was met, `metDate` (card #141): the first date from which the year's rows up to and including
 that date meet the tier by any path, its United-operated flights included, and go on meeting it on
 every later date, so that a negative activity row that undoes a tier moves the date. Rows of one date
-count together, and the date is after today when a booked flight meets the tier. Each tier with PQP
-has a margin in whole percents, `marginPercent`. For a tier that is met or has its PQP reached it is
+count together, and the date is after today when a booked flight meets the tier. Each tier with an
+estimate above zero has a margin in whole percents, `marginPercent`. For a tier that is met or has its
+PQP reached it is
 the PQP over the lowest PQP threshold above zero among the paths reached, less 100% (card #144). A
 path with a PQF is reached only with both its PQP and its PQF, and the United-operated flights take no
 part. So with thresholds of 6,000 PQP, or 5,000 PQP and 15 PQF, a year with 7,500 PQP and 15 PQF has a
 margin of 50, though its `path` is `pqp`, and one with 14 PQF has 25. For a projected tier it is the
 rate's hundredths less 100. The combined PQP and PQF path is never projected: it counts only toward
-`met` and that margin, and United-operated flights are counted, not paced. Each
-rounding leans toward behind: the share of the threshold rounds down to a whole percent, the share
-of the year up, the rate down to a whole hundredth, the margin down, so that 84.9% of a threshold is
-−16, the year-end total down to a whole PQP, so that the shortfall rounds up, and the day the threshold is reached up. All of it is integer arithmetic on
-tenths, so a projection exactly at 120%, or reaching the threshold exactly on December 31, is exact.
-In the years API, `pace` is null or
-`{ "date", "basis", "dayOfYear", "daysInYear", "percentOfYear", "tiers" }`, where `basis` is `today`
-or `latestFlight` (`today` when the two dates are the same) and `percentOfYear` is rounded up. Each
+`met` and that margin, and United-operated flights are counted, not paced. Each tier also has the
+figures of its bar: the threshold that its margin is over, which is the PQP-only one for a tier that is
+not met or reached, the Safe PQP, which is 120% of it rounded up to a whole PQP, and the shares of it
+that the year's current total and its estimate are. Each other
+rounding leans toward behind: a projected amount rounds down to a whole PQP, its months to a tenth, the
+rate to a whole hundredth, and a share and a margin to a whole percent, so that 84.9% of a threshold is
+−16. All of it is integer arithmetic on
+tenths, so a projection exactly at 120% is exact.
+In the years API, `pace` is null or `{ "estimate", "tiers" }`. `estimate` is
+`{ "current", "flights", "activity", "yearEnd" }`: `current` is the headline PQP, `flights` and
+`activity` are each `{ "pqp", "months" }`, a whole PQP and a number of months with at most one decimal
+place, or null when there is nothing to project, and `yearEnd` is exactly the sum of the others. Each
 tier, Silver then Gold, is
-`{ "tier", "name", "state", "path", "metDate", "marginPercent", "pqp", "threshold",
-"unitedFlights", "projection" }`: `state` is one of the four above, `path` the headline standing's
-path, `metDate` is `YYYY-MM-DD` for a met tier and null for any other, `marginPercent` is an integer,
-null for `noPqp` and where every path reached has a threshold of zero, which has no share, `pqp` the headline PQP, `threshold`
-the PQP-only threshold, `unitedFlights` is `{ "count", "required", "needed" }`, and `projection` is
-null unless `state` is `projected`, when it is
-`{ "rate", "percentOfThreshold", "yearEnd", "onPace", "reachDate", "reachMonth", "shortfall" }`.
+`{ "tier", "name", "state", "metDate", "marginPercent", "projection", "bar" }`: `state` is one of the
+four above, `metDate` is `YYYY-MM-DD` for a met tier and null for any other, `marginPercent` is an
+integer, null for `noPqp` and over a threshold of zero, which has no share, and `projection` is
+null unless `state` is `projected`, when it is `{ "rate", "onPace" }`.
 `rate` is the burndown rate, a JSON number with at most two decimal places, such as `1.1` or `0.55`,
-which `src/lib/years-reads.ts` turns back into exact hundredths. No page shows it as a number:
+which `src/lib/years-reads.ts` turns back into exact hundredths, or null over a threshold of zero. No page shows it as a number:
 the pages show those hundredths only as the percentage in `FLY MORE`'s line.
-`reachDate` is `YYYY-MM-DD` and `reachMonth` 1 to 12, both null when the threshold is not reached
-by December 31, and `shortfall` is null when it is. A page SHOULD show these as they are rather than
-recompute them; the exact shares, where one is wanted, are `pqp` over `threshold` and `dayOfYear`
-over `daysInYear`.
+`bar` is `{ "threshold", "safe", "flownOrBookedPercent", "projectedPercent" }`, or null for a tier with
+no threshold above zero. `projectedPercent` is the whole estimate's share, what is flown or booked
+included, and is null when both `flights` and `activity` are. A tier's path, its threshold and its
+United-operated flights are in the year's `tiers`, and the day the pace was worked out is `asOf`. A page
+SHOULD show these as they are rather than
+recompute them. `src/lib/years-reads.ts` refuses a pace whose parts do not agree with each other or
+with the year's totals and tiers, so that no page shows a badge, a line and a bar that differ.
 
 The years page (card #57) is `/years`, linked as Years in the main navigation, and shows one year
 at a time, such as `2027 Status (2026 Activity)`, chosen by a select labelled `Year`
@@ -394,7 +410,7 @@ at a time, such as `2027 Status (2026 Activity)`, chosen by a select labelled `Y
 for a screen reader and visually hidden, and the year has no tab and no navy rule, so its text starts at
 the select's left edge (Terry, 2026-12-15, card #145: "Dropdown is only version we need as we don't
 show multiple years at a time now"). It is drawn in the browser from
-`GET /api/2026-12-14/years`: its universal load,
+`GET /api/2026-12-16/years`: its universal load,
 `src/routes/years/+page.ts`, reads the list
 through `readJson` and turns each year back into a `YearReport` with `parseYearReports` in
 `src/lib/years-reads.ts`, which converts every PQP from the API's number of PQP back to exact tenths
@@ -475,10 +491,10 @@ short line under them:
 | Case | Badge | Beside the badge, or under it |
 |---|---|---|
 | Met, by any path | `MET` | `as of 2097-09-14` beside the badge, and `Safety margin: 25%` under it |
-| Projected, at a rate of 1.20 or more | `ON PACE` | `Projected safety margin: 25%` |
-| Projected, under 1.20 | `FLY MORE` | `Projected: 85% of required PQP`, or `Projected: 110% of required PQP` from a rate of 1.00, with no sign |
+| Projected, with an estimate of 120% of the required PQP or more | `ON PACE` | `Projected safety margin: 25%` |
+| Projected, under 120% | `FLY MORE` | `Projected: 85% of required PQP`, or `Projected: 110% of required PQP` from 100% up, with no sign |
 | PQP reached, United-operated flights short | `ON PACE` | `Projected safety margin: 25%`, from the PQP it has |
-| No PQP yet | `FLY MORE` | Nothing |
+| No PQP, and none projected | `FLY MORE` | Nothing |
 | Gold, unless it is met, its PQP is reached or its rate is 1.00 or more | `IMPOSSIBLE` | Nothing |
 
 Only Gold is ever `IMPOSSIBLE`, by `IMPOSSIBLE_TIER` in `src/lib/pace-display.ts`, and it replaces
@@ -491,7 +507,7 @@ screen reader and capitals by CSS. `MET` and `ON PACE` are white on green, `FLY 
 yellow and `IMPOSSIBLE` light gray on dark gray (`#d3d8e0` on `#363d48`, 7.65:1), the same in both
 schemes. From 1024 pixels the years sit two to a row, with each tier's badge and its line in rows
 that both years share, so that a tier with no line leaves its row empty. The page is drawn in the
-browser from the same `GET /api/2026-12-14/years`: its universal load, `src/routes/pace/+page.ts`,
+browser from the same `GET /api/2026-12-16/years`: its universal load, `src/routes/pace/+page.ts`,
 reads the list as the years page does and keeps the years with a pace, earliest first, with
 `pacedYears` in `src/lib/pace-display.ts`. The page is not prerendered, exports no `actions` and so answers a `POST` with
 405, which `scripts/check-pages-405.js` checks. It is plain paragraphs with no table, so that it
@@ -570,8 +586,8 @@ the scrolling box.
 
 The pages do not load the airport table, which `src/lib/airport-table-loading.spec.ts`
 checks. Each page's `load` is universal, a `+page.ts` that runs in the browser (E1.1-T02-S06, card
-#101): `/activity` reads `GET /api/2026-12-14/pqp-activity` and `/activity/<uuid>` reads
-`GET /api/2026-12-14/pqp-activity/<uuid>` through `readJson` in `src/lib/api-client.ts`, and
+#101): `/activity` reads `GET /api/2026-12-16/pqp-activity` and `/activity/<uuid>` reads
+`GET /api/2026-12-16/pqp-activity/<uuid>` through `readJson` in `src/lib/api-client.ts`, and
 `/activity/new` reads nothing. The reads are in `src/lib/activity-reads.ts`, which turns the API's
 PQP, a JSON number, into tenths with `pqpToTenths` and refuses a body whose PQP is not a
 whole number of tenths, so the list and the form show what they showed when the pages read the
@@ -584,20 +600,24 @@ which sends its writes through the shared `src/lib/api-client.ts`, `src/lib/acti
 The activity form has the same Cancel link, to `/activity`, on its add and edit pages, and treats a
 save that lands after it was left the same way, reading the activity API path again.
 
-The JSON API of version `2026-12-14` serves the flights at `/api/2026-12-14/flights` (`GET` and
-`POST`) and `/api/2026-12-14/flights/<id>` (`GET`, `PUT` and `DELETE`), a bulk import at
-`/api/2026-12-14/flights/imports` (`POST`) for flights and PQP activity together, PQP activity rows
-at `/api/2026-12-14/pqp-activity` (`GET` and `POST`) and `/api/2026-12-14/pqp-activity/<id>`
+The JSON API of version `2026-12-16` serves the flights at `/api/2026-12-16/flights` (`GET` and
+`POST`) and `/api/2026-12-16/flights/<id>` (`GET`, `PUT` and `DELETE`), a bulk import at
+`/api/2026-12-16/flights/imports` (`POST`) for flights and PQP activity together, PQP activity rows
+at `/api/2026-12-16/pqp-activity` (`GET` and `POST`) and `/api/2026-12-16/pqp-activity/<id>`
 (`GET`, `PUT` and `DELETE`), the years, the export and the status read below. Version `2026-12-11`
 was set on 2026-12-10 for the PQP activity resources (card #52), and every flight resource kept the
 contract it had under `2026-12-10`. Version `2026-12-12` was set on 2026-12-11 for the export (card
 #77), and every other resource kept the contract it had under `2026-12-11`. Version `2026-12-14` was
 set on 2026-12-13 for the status read (card #96; Terry, 2026-12-13, because the footer's read is a
-new resource), and every other resource keeps the contract it had under `2026-12-12`. Versions
-`2026-12-09`, `2026-12-10`, `2026-12-11` and `2026-12-12` are retired, and answer 404 like any other
+new resource), and every other resource kept the contract it had under `2026-12-12`. Version
+`2026-12-16` was set on 2026-12-16 for the pace's estimate (card #152), which took the place of the
+straight line's fields in `GET .../years` and `GET .../years/<yyyy>`, and every other resource keeps the
+contract it had under `2026-12-14`. Versions
+`2026-12-09`, `2026-12-10`, `2026-12-11`, `2026-12-12` and `2026-12-14` are retired, and answer 404 like any other
 version the app does not serve, with the problem `type` that tells an old tab the app was updated.
-All four were retired because the app's pages were their only caller. Terry has no unattended
-export script (cards #93 and #104), so retiring `2026-12-12` broke nothing outside the app. A script
+All five were retired because the app's pages were their only caller. Terry has no unattended
+export script (cards #93 and #104), so retiring `2026-12-12` and `2026-12-14`, which
+served the export, broke nothing outside the app. A script
 he writes later MUST call the date the app serves, and MUST change with it.
 
 The order of each list is part of the contract from version `2026-12-14`. `GET .../flights` lists
@@ -614,7 +634,7 @@ order is the same on every call either way. Before `2026-12-14`, flights saved i
 listed by id. Tests in `src/lib/server/flights.spec.ts`, `src/lib/server/pqp-activity.spec.ts` and
 the endpoints' specs pin each order.
 
-The status read (card #96) is `GET /api/2026-12-14/status`, and `HEAD`; any other method is a 405
+The status read (card #96) is `GET /api/2026-12-16/status`, and `HEAD`; any other method is a 405
 with `Allow`. It answers `{ "schemaVersion", "asOf", "latestBackup" }` with `Cache-Control:
 no-store`. `schemaVersion` is the newest row of `schema_version`, or null when it cannot be read,
 which leaves `latestBackup` as it is. `asOf` is the Worker's time in UTC, ISO 8601 with
@@ -631,7 +651,7 @@ export's service token is refused on it, because it is not one of `EXPORT_PATHS`
 `src/lib/server/status.ts` and `readBackupStatus` in `src/lib/server/backup.ts`.
 
 The export (card #77) is three read-only files, each `GET` and `HEAD` only, so any other method is a
-405 with `Allow`. `GET /api/2026-12-14/export` is JSON,
+405 with `Allow`. `GET /api/2026-12-16/export` is JSON,
 `{ "apiVersion", "schemaVersion", "exportedAt", "flights", "activity" }`: `flights` is every flight
 as `GET .../flights` gives it and `activity` every row as `GET .../pqp-activity` gives it, in the
 same order, read with the schema version in one D1 batch, so that a write cannot land between them,
@@ -644,7 +664,7 @@ flight number, origin and destination, which a `POST` saves, are repeats of each
 import, so it answers 409 and saves nothing; repeated activity rows are each saved. And an import
 holds at most 1,000 flights, activity rows and updates in all, and 1 MiB of body, so a larger
 export has to be split to go back in. `GET
-/api/2026-12-14/export/flights.csv` and `GET /api/2026-12-14/export/pqp-activity.csv` are
+/api/2026-12-16/export/flights.csv` and `GET /api/2026-12-16/export/pqp-activity.csv` are
 `text/csv; charset=utf-8`: a header row of the JSON's field names, then one row per item in the
 JSON's order, with RFC 4180 quoting and CRLF line ends, a null as an empty field, booleans as `true`
 and `false`, and numbers as the JSON gives them. A field is not changed to guard a spreadsheet
@@ -674,7 +694,7 @@ An unattended script fetches the export with the export's Access service token (
 Terry creates and keeps: it sends the token's Client ID and Client Secret in the
 `CF-Access-Client-Id` and `CF-Access-Client-Secret` headers, and Access then adds a token for the
 export's Access application. The script SHOULD read the two headers from a file only its user can
-read, such as `curl -H @export-headers.txt https://<host>/api/2026-12-14/export`, where the file
+read, such as `curl -H @export-headers.txt https://<host>/api/2026-12-16/export`, where the file
 holds the line `CF-Access-Client-Id: <Client ID>` and the line `CF-Access-Client-Secret: <Client
 Secret>`, so that the Client Secret is never on a command line, where other processes can see it.
 The token reaches nothing else. Access lets it through only on paths under `/api/` that end in
@@ -733,7 +753,7 @@ from that form, so the message for a network failure says that adding again from
 safe, and a 422 or a 409 shows a message of its own. A reload makes a new key. Edits, deletes and
 the import send none. The logic is in `src/lib/server/idempotency.ts` and
 `src/lib/idempotency-key.ts`, and `src/lib/server/idempotency.spec.ts` and
-`src/routes/api/2026-12-14/idempotency-key.spec.ts` test each case, the race and the 24 hours with a
+`src/routes/api/2026-12-16/idempotency-key.spec.ts` test each case, the race and the 24 hours with a
 fixed clock.
 
 For the flights, `cabin`, `fareClass` and `priceCents` are optional: a missing or `null` one is saved and returned as `null`,
@@ -891,8 +911,9 @@ so the rows exercise a paced year with a PQP total over 10,000. **The seed's yea
 `src/lib/qualification-years.json` has thresholds for it, and otherwise the earliest later year that
 has them, or today's year when there is none, which is December 31 of the last year in the file.
 The seed script and the checks all use it. The latest seeded flight is dated December
-31, so the pace's date is December 31 on every day of the year and its figures do not move with the
-date. The seed script writes the year it used to `.cloudflare/e2e-seed-year.txt`, and the test reads
+31, so no flights are projected after it, and the seeded activity is marked annual recurring, so none of
+that is projected either. The pace's figures therefore do not move with the date, which
+`scripts/seed-year.spec.js` checks with the seed itself. The seed script writes the year it used to `.cloudflare/e2e-seed-year.txt`, and the test reads
 that file instead of working the year out again, so a run that crosses midnight UTC on December 31
 tests the year it seeded. **The day's lead is for that run** (card #134): the server has its own
 today and drops the pace of a year that has ended, so on December 31 the seed is in the next year,
