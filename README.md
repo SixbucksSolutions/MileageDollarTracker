@@ -893,7 +893,9 @@ by the words after them, when a number such as `3,999.9` breaks over two lines a
 text, when a tier is not drawn exactly as `/pace` draws it, when the year's label is painted anywhere
 but in the dropdown, by the pixels, or its hidden heading is missing or takes room, when the year's text
 does not start at the dropdown's left edge (card #145), and when what a screen reader is given of a
-year, in whole and in order, is not what the test lists.
+year, in whole and in order, is not what the test lists. It also fails when the United-operated
+flights are not drawn once between the totals and the rule over Silver, at 1024 and 1280 pixels, or
+leave anything behind at 402 and 1023 (card #147).
 
 **The contrast check** (card #114) fails when any text on any page is below WCAG 2.x AAA contrast,
 in either scheme (AGENTS.md, Look and feel).
