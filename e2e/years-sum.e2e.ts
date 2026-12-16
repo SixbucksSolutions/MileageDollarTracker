@@ -16,7 +16,8 @@
 //   The words after a number MUST stand after it on its line and MUST NOT move any number, which the
 //   test shows by taking them away. WebKit snaps the rectangle of a range to whole pixels, so an
 //   edge may be a pixel out, and the numbers' left edges MUST differ by more than that, so that a
-//   list whose numbers have one length fails instead of passing.
+//   list whose numbers have one length fails instead of passing. A list of words, which is a combined
+//   path's, has no numbers to line up: its rows MUST start level, at the same indent.
 // - A tier of a paced year MUST be drawn exactly as /pace draws it: the same parts at the same places
 //   in the same styles.
 // - Below 1024 pixels the year MUST end at its last tier's heading or line, with one rule above each
@@ -148,8 +149,12 @@ const HEARD: Readonly<Record<number, { phone: string[]; computer: string[] }>> =
 			'  definition: 6,000',
 			'  term: Earned:',
 			'  definition: 6,065.5 (101%, 65.5 PQP over)',
-			'paragraph: PQP with PQF: 6,065.5 earned / 5,000 PQP needed (delta: +1,065.5, +21.3%); ' +
-				'4 earned / 15 PQF needed (delta: −11, −73.3%)',
+			'term: PQP with PQF',
+			'definition:',
+			'  term: Needed:',
+			'  definition: 5,000 PQP and 15 PQF',
+			'  term: Earned:',
+			'  definition: 6,065.5 PQP (121%, 1,065.5 PQP over) and 4 PQF (26%, 11 PQF low)',
 			'heading 3: Gold: not met',
 			'term: PQP alone',
 			'definition:',
@@ -157,8 +162,12 @@ const HEARD: Readonly<Record<number, { phone: string[]; computer: string[] }>> =
 			'  definition: 12,000',
 			'  term: Earned:',
 			'  definition: 6,065.5 (50%, 5,934.5 PQP low)',
-			'paragraph: PQP with PQF: 6,065.5 earned / 10,000 PQP needed (delta: −3,934.5, ' +
-				'−39.3%); 4 earned / 30 PQF needed (delta: −26, −86.7%)',
+			'term: PQP with PQF',
+			'definition:',
+			'  term: Needed:',
+			'  definition: 10,000 PQP and 30 PQF',
+			'  term: Earned:',
+			'  definition: 6,065.5 PQP (60%, 3,934.5 PQP low) and 4 PQF (13%, 26 PQF low)',
 			'img: United-operated flights: 4 of 4, met'
 		]
 	},
@@ -288,8 +297,12 @@ const HEARD: Readonly<Record<number, { phone: string[]; computer: string[] }>> =
 			'  definition: 6,000',
 			'  term: Earned:',
 			'  definition: 11,500 (191%, 5,500 PQP over)',
-			'paragraph: PQP with PQF: 11,500 earned / 5,000 PQP needed (delta: +6,500, +130.0%); ' +
-				'4 earned / 15 PQF needed (delta: \u221211, \u221273.3%)',
+			'term: PQP with PQF',
+			'definition:',
+			'  term: Needed:',
+			'  definition: 5,000 PQP and 15 PQF',
+			'  term: Earned:',
+			'  definition: 11,500 PQP (230%, 6,500 PQP over) and 4 PQF (26%, 11 PQF low)',
 			'heading 3: Gold: On pace',
 			'paragraph: Projected safety margin: 36%',
 			'term: PQP alone',
@@ -298,8 +311,12 @@ const HEARD: Readonly<Record<number, { phone: string[]; computer: string[] }>> =
 			'  definition: 12,000',
 			'  term: Earned:',
 			'  definition: 11,500 (95%, 500 PQP low)',
-			'paragraph: PQP with PQF: 11,500 earned / 10,000 PQP needed (delta: +1,500, +15.0%); ' +
-				'4 earned / 30 PQF needed (delta: \u221226, \u221286.7%)',
+			'term: PQP with PQF',
+			'definition:',
+			'  term: Needed:',
+			'  definition: 10,000 PQP and 30 PQF',
+			'  term: Earned:',
+			'  definition: 11,500 PQP (115%, 1,500 PQP over) and 4 PQF (13%, 26 PQF low)',
 			'img: United-operated flights: 4 of 4, met',
 			'heading 3: Without booked flights: \u2212500 PQP',
 			'list:',
@@ -359,6 +376,8 @@ interface Edges {
 /** One number list as it is drawn. */
 interface DrawnList {
 	heading: Edges;
+	/** True for a list whose rows are words, with no numbers to line up. */
+	words: boolean;
 	rows: { label: Edges; number: Edges; note: Edges | null; figures: string }[];
 }
 
@@ -374,6 +393,7 @@ async function numberLists(page: Page): Promise<DrawnList[]> {
 		const shown = (element: Element) => element.getClientRects().length > 0;
 		return [...document.querySelectorAll('dl.numbers')].filter(shown).map((list) => ({
 			heading: edges(list.parentElement!.previousElementSibling!),
+			words: list.matches('.words'),
 			rows: [...list.querySelectorAll('dt')].map((label) => {
 				const value = label.nextElementSibling!;
 				const number = value.querySelector('.number')!;
@@ -389,14 +409,15 @@ async function numberLists(page: Page): Promise<DrawnList[]> {
 	});
 }
 
-/** Requires a number list's numbers to be level at their right edges, each beside its label. */
-function expectLevel({ heading, rows }: DrawnList): void {
-	const rights = rows.map((row) => row.number.right);
-	expect(Math.max(...rights) - Math.min(...rights), 'The right edges').toBeLessThanOrEqual(1);
-	const lefts = rows.map((row) => row.number.left);
+/** Requires a list's numbers to be level at their right edges, or its words at their left ones. */
+function expectLevel({ heading, words, rows }: DrawnList): void {
+	const spread = (edges: number[]) => Math.max(...edges) - Math.min(...edges);
+	const rights = spread(rows.map((row) => row.number.right));
+	const lefts = spread(rows.map((row) => row.number.left));
+	expect(words ? lefts : rights, 'The edges that line up').toBeLessThanOrEqual(1);
 	expect(
-		Math.max(...lefts) - Math.min(...lefts),
-		'The numbers have one length, so this list shows nothing'
+		words ? rights : lefts,
+		'The rows have one length, so this list shows nothing'
 	).toBeGreaterThan(1);
 	let above = heading.bottom;
 	for (const { label, number, note, figures } of rows) {
@@ -467,14 +488,17 @@ for (const width of [402, 1280]) {
 			expect(await heard(page)).toEqual(HEARD[year][computer ? 'computer' : 'phone']);
 
 			const lists = await numberLists(page);
-			const tiers = year === 2095 ? 0 : 2;
-			expect(lists).toHaveLength(computer ? 1 + tiers : 1);
+			const combined = year === 2096 || year === 2099;
+			const detail = combined ? [false, true, false, true] : year === 2095 ? [] : [false, false];
+			expect(lists.map((list) => list.words)).toEqual([false, ...(computer ? detail : [])]);
 			for (const list of lists) expectLevel(list);
 
 			// The words after the numbers show on a computer only, and take no part in where they stand.
 			const notes = lists.map((list) => list.rows.map((row) => row.note !== null));
-			const sum = [computer && year >= 2098, false, false];
-			expect(notes).toEqual([sum, ...(computer ? lists.slice(1).map(() => [false, true]) : [])]);
+			expect(notes).toEqual([
+				[computer && year >= 2098, false, false],
+				...lists.slice(1).map(({ words }) => [false, !words])
+			]);
 			await page.addStyleTag({ content: '.number + span { display: none !important; }' });
 			const numbers = (all: DrawnList[]) => all.map((list) => list.rows.map((row) => row.number));
 			expect(numbers(await numberLists(page))).toEqual(numbers(lists));

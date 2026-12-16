@@ -8,13 +8,12 @@
 	import { reportFlightRows, reportTierStatus } from '#lib/pace-display.ts';
 	import {
 		asOfText,
-		combinedLine,
 		countRows,
 		flownSection,
 		pqpSum,
 		shownYear,
 		tierHeadline,
-		tierPqp,
+		tierLists,
 		yearHeading,
 		yearOptions,
 		type NumberList,
@@ -62,15 +61,15 @@
 {/snippet}
 
 <!--
-	Numbers that a reader compares, as one term of a definition list: the heading, and under it a list
-	of its own with a row for each number, so that a screen reader is told that the rows belong to the
-	heading. The year's PQP and each tier's PQP MUST both be drawn by it.
+	Rows under a heading, as one term of a definition list: the heading, and under it a list of its own
+	with a row for each number, so that a screen reader is told that the rows belong to the heading.
+	The year's PQP and each tier's detail MUST all be drawn by it.
 -->
-{#snippet numberList({ heading, rows }: NumberList)}
+{#snippet numberList({ heading, aligned, rows }: NumberList)}
 	<div>
 		<dt>{heading}</dt>
 		<dd>
-			<dl class="numbers">
+			<dl class={['numbers', { words: !aligned }]}>
 				{#each rows as row (row.label)}
 					<dt>{row.label}:</dt>
 					<dd>{@render number(row)}</dd>
@@ -141,17 +140,17 @@
 		{:else}
 			{#each report.tiers as tier (tier.tier)}
 				{@const status = reportTierStatus(report, tier.tier)}
-				{@const combined = combinedLine(tier)}
 				<div class="part">
 					{#if status === null}
 						<h3>{tierHeadline(report, tier)}</h3>
 					{:else}
 						<TierStatus {status} heading />
 					{/if}
-					<div class="detail computer-only">
-						<dl>{@render numberList(tierPqp(report, tier))}</dl>
-						{#if combined !== null}<p>{combined}</p>{/if}
-					</div>
+					<dl class="detail computer-only">
+						{#each tierLists(report, tier) as list (list.heading)}
+							{@render numberList(list)}
+						{/each}
+					</dl>
 				</div>
 			{/each}
 			{#if flights.length > 0}
@@ -318,6 +317,12 @@
 		text-align: end;
 	}
 
+	/* A list whose rows are words has no numbers to line up, so each takes the whole of its row. */
+	.numbers.words .number {
+		grid-column: 1 / -1;
+		text-align: start;
+	}
+
 	/*
 		A count, which is not part of the sum above it: its label, its number, and the words after it
 		as far from the number as a number list has them.
@@ -360,13 +365,13 @@
 		font-weight: 700;
 	}
 
-	/* A tier's PQP against its threshold, and its combined path. */
+	/* What each path of a tier needs and has, each path under the one before it. */
 	.detail {
 		margin-block-start: var(--mdt-space-2);
 	}
 
-	.detail p {
-		margin-block: var(--mdt-space-1) 0;
+	.detail > div + div {
+		margin-block-start: var(--mdt-space-1);
 	}
 
 	/* The checks' own row brings the space above it. */

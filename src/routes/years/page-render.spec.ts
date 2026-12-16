@@ -181,14 +181,14 @@ function section(body: string, year: number): string {
 
 /** The number lists of a section, each as its heading and then its rows' label, number and words. */
 function lists(part: string): string[][] {
-	return [...part.matchAll(/<dt>([^<]*)<\/dt>\s*<dd>\s*<dl class="numbers">([\s\S]*?)<\/dl>/g)].map(
-		(m) => [
-			m[1],
-			...[...m[2].matchAll(/<dt>([^<]*)<\/dt>\s*<dd>([\s\S]*?)<\/dd>/g)].map(
-				(row) => `${row[1]} ${text(row[2])}`
-			)
-		]
-	);
+	return [
+		...part.matchAll(/<dt>([^<]*)<\/dt>\s*<dd>\s*<dl class="numbers(?: words)?">([\s\S]*?)<\/dl>/g)
+	].map((m) => [
+		m[1],
+		...[...m[2].matchAll(/<dt>([^<]*)<\/dt>\s*<dd>([\s\S]*?)<\/dd>/g)].map(
+			(row) => `${row[1]} ${text(row[2])}`
+		)
+	]);
 }
 
 /** The headings of the sections shown. */
@@ -286,6 +286,7 @@ describe('the years page', () => {
 			['PQP', 'Needed: 12,000', 'Earned: 6,599.5 (54%, 5,400.5 PQP low)']
 		]);
 		expect(text(year)).not.toContain('alone');
+		expect(year).not.toContain('numbers words');
 	});
 
 	it('shows a year with no PQP as zeros, with nothing said of booked flights', () => {
@@ -300,7 +301,7 @@ describe('the years page', () => {
 	function tiers(body: string): string[][] {
 		return [
 			...section(body, 2101).matchAll(
-				/<h3 class="status">([\s\S]*?)<\/h3>([\s\S]*?)<div class="detail computer-only">/g
+				/<h3 class="status">([\s\S]*?)<\/h3>([\s\S]*?)<dl class="detail computer-only">/g
 			)
 		].map((m) => [m[1].replace(/<[^>]*>/g, ''), text(m[2])].filter((part) => part !== ''));
 	}
@@ -328,7 +329,7 @@ describe('the years page', () => {
 		}
 		expect(
 			[
-				...section(html([short]), 2099).matchAll(/<h3>([^<]*)<\/h3>([\s\S]*?)<div class="detail/g)
+				...section(html([short]), 2099).matchAll(/<h3>([^<]*)<\/h3>([\s\S]*?)<dl class="detail/g)
 			].map((m) => [m[1], text(m[2])])
 		).toEqual([
 			['Silver: not met', ''],
@@ -344,7 +345,7 @@ describe('the years page', () => {
 
 	it('marks what is for planning for a computer only: the flights, the booked parts and the detail', () => {
 		const marked = (body: string) =>
-			[...body.matchAll(/<(div|span) class="[^"]*\bcomputer-only\b[^"]*">/g)].map((m) => {
+			[...body.matchAll(/<(dl|div|span) class="[^"]*\bcomputer-only\b[^"]*">/g)].map((m) => {
 				const rest = body.slice(m.index);
 				return [m[1], text(rest.slice(0, rest.indexOf(`</${m[1]}>`)))];
 			});
@@ -354,14 +355,16 @@ describe('the years page', () => {
 			['span', 'of which 1 is booked'],
 			['div', 'United-operated flights: 3 of which 1 is booked'],
 			['span', 'of which 1 is booked'],
-			['div', 'PQP alone Needed: 1,000 Earned: 1,500 (150%, 500 PQP over)'],
+			['dl', 'PQP alone Needed: 1,000 Earned: 1,500 (150%, 500 PQP over)'],
 			['span', '(150%, 500 PQP over)'],
-			['div', 'PQP alone Needed: 2,000 Earned: 1,500 (75%, 500 PQP low)'],
+			['dl', 'PQP alone Needed: 2,000 Earned: 1,500 (75%, 500 PQP low)'],
 			['span', '(75%, 500 PQP low)'],
 			['div', 'United-operated flights, Silver:'],
 			[
 				'div',
-				'Without booked flights: 800 PQP Silver: not met (PQP alone short by 200; PQP with PQF: PQF short by 9) Gold: not met (PQP alone short by 1,200; United-operated flights short by 1)'
+				'Without booked flights: 800 PQP ' +
+					'Silver: not met (PQP alone short by 200; PQP with PQF: PQF short by 9) ' +
+					'Gold: not met (PQP alone short by 1,200; United-operated flights short by 1)'
 			]
 		]);
 	});
@@ -372,7 +375,7 @@ describe('the years page', () => {
 			let rest = body;
 			// Every marked element, with the elements of its own kind inside it.
 			for (;;) {
-				const start = /<(div|span) class="[^"]*\bcomputer-only\b[^"]*">/.exec(rest);
+				const start = /<(dl|div|span) class="[^"]*\bcomputer-only\b[^"]*">/.exec(rest);
 				if (start === null) break;
 				let depth = 0;
 				let end = -1;
@@ -430,13 +433,16 @@ describe('the years page', () => {
 		expect(lists(year)).toEqual([
 			['PQP', 'Flights: 500', 'Activity: 0.5', 'Total: 500.5'],
 			['PQP alone', 'Needed: 1,000', 'Earned: 500.5 (50%, 499.5 PQP low)'],
+			[
+				'PQP with PQF',
+				'Needed: 800 PQP and 10 PQF',
+				'Earned: 500.5 PQP (62%, 299.5 PQP low) and 1 PQF (10%, 9 PQF low)'
+			],
 			['PQP alone', 'Needed: 2,000', 'Earned: 500.5 (25%, 1,499.5 PQP low)']
 		]);
 		expect(text(year)).toContain('PQF: 1');
-		expect([...year.matchAll(/<\/dl>\s*<p>([^<]*)<\/p>/g)].map((m) => m[1])).toEqual([
-			'PQP with PQF: 500.5 earned / 800 PQP needed (delta: \u2212299.5, \u221237.4%); ' +
-				'1 earned / 10 PQF needed (delta: \u22129, \u221290.0%)'
-		]);
+		// Only the combined path's list is words, with no numbers to line up.
+		expect(year.match(/<dl class="numbers words">/g)).toHaveLength(1);
 	});
 
 	it('says a year with no thresholds has none, shows its totals, and shows no tier or checks', () => {

@@ -2,22 +2,17 @@ import { describe, expect, it } from 'vitest';
 import { validateQualificationYears, type QualificationYear } from './qualification-years.ts';
 import {
 	asOfText,
-	combinedLine,
-	countDeltaText,
 	countMarginText,
 	countRows,
 	flownSection,
 	formatCount,
 	hasCombinedPath,
-	MINUS_SIGN,
-	pqpDeltaText,
 	pqpMarginText,
 	pqpSum,
 	requestedYear,
-	sharePercentText,
 	shownYear,
 	tierHeadline,
-	tierPqp,
+	tierLists,
 	yearHeading,
 	yearOptions,
 	type NumberList
@@ -26,6 +21,7 @@ import {
 	yearReport,
 	type StandingActivity,
 	type StandingFlight,
+	type TierStanding,
 	type YearReport
 } from './year-standing.ts';
 
@@ -73,6 +69,11 @@ function read({ heading, rows }: NumberList): string[] {
 		heading,
 		...rows.map(({ label, value, note }) => `${label}: ${value}${note === null ? '' : ` ${note}`}`)
 	];
+}
+
+/** The first of a tier's lists, its PQP and nothing else, as `read` gives it. */
+function readPqp(report: YearReport, tier: TierStanding): string[] {
+	return read(tierLists(report, tier)[0]);
 }
 
 function activity(date: string, pqpTenths: number, pqf = 0): StandingActivity {
@@ -177,6 +178,7 @@ describe('a year that met Silver', () => {
 		expect(hasCombinedPath(MET)).toBe(true);
 		expect(pqpSum(MET)).toEqual({
 			heading: 'PQP',
+			aligned: true,
 			rows: [
 				{ label: 'Flights', value: '1,450', note: null },
 				{ label: 'Activity', value: '12.5', note: null },
@@ -192,25 +194,36 @@ describe('a year that met Silver', () => {
 	it('says met by PQP alone, with each tier’s PQP needed and earned', () => {
 		const [silver, gold] = MET.tiers;
 		expect(tierHeadline(MET, silver)).toBe('Silver: met by PQP alone');
-		expect(tierPqp(MET, silver)).toEqual({
-			heading: 'PQP alone',
-			rows: [
-				{ label: 'Needed', value: '1,000', note: null },
-				{ label: 'Earned', value: '1,462.5', note: '(146%, 462.5 PQP over)' }
-			]
-		});
-		expect(combinedLine(silver)).toBe(
-			'PQP with PQF: 1,462.5 earned / 800 PQP needed (delta: +662.5, +82.8%); ' +
-				'3 earned / 10 PQF needed (delta: \u22127, \u221270.0%)'
-		);
+		expect(tierLists(MET, silver)).toEqual([
+			{
+				heading: 'PQP alone',
+				aligned: true,
+				rows: [
+					{ label: 'Needed', value: '1,000', note: null },
+					{ label: 'Earned', value: '1,462.5', note: '(146%, 462.5 PQP over)' }
+				]
+			},
+			{
+				heading: 'PQP with PQF',
+				aligned: false,
+				rows: [
+					{ label: 'Needed', value: '800 PQP and 10 PQF', note: null },
+					{
+						label: 'Earned',
+						value: '1,462.5 PQP (182%, 662.5 PQP over) and 3 PQF (30%, 7 PQF low)',
+						note: null
+					}
+				]
+			}
+		]);
 		expect(tierHeadline(MET, gold)).toBe('Gold: not met');
 	});
 
 	it('follows the year and not the tier: Gold has no combined path here and still says alone', () => {
 		const gold = MET.tiers[1];
 		expect(gold.combined).toBeNull();
-		expect(combinedLine(gold)).toBeNull();
-		expect(read(tierPqp(MET, gold))).toEqual([
+		expect(tierLists(MET, gold)).toHaveLength(1);
+		expect(readPqp(MET, gold)).toEqual([
 			'PQP alone',
 			'Needed: 2,000',
 			'Earned: 1,462.5 (73%, 537.5 PQP low)'
@@ -227,15 +240,16 @@ describe('a year that fell short', () => {
 	it('says not met, and by how much each threshold is short', () => {
 		const [silver] = SHORT.tiers;
 		expect(tierHeadline(SHORT, silver)).toBe('Silver: not met');
-		expect(read(tierPqp(SHORT, silver))).toEqual([
+		expect(readPqp(SHORT, silver)).toEqual([
 			'PQP alone',
 			'Needed: 1,000',
 			'Earned: 500.5 (50%, 499.5 PQP low)'
 		]);
-		expect(combinedLine(silver)).toBe(
-			'PQP with PQF: 500.5 earned / 800 PQP needed (delta: \u2212299.5, \u221237.4%); ' +
-				'1 earned / 10 PQF needed (delta: \u22129, \u221290.0%)'
-		);
+		expect(read(tierLists(SHORT, silver)[1])).toEqual([
+			'PQP with PQF',
+			'Needed: 800 PQP and 10 PQF',
+			'Earned: 500.5 PQP (62%, 299.5 PQP low) and 1 PQF (10%, 9 PQF low)'
+		]);
 		expect(read(pqpSum(SHORT))).toEqual(['PQP', 'Flights: 500', 'Activity: 0.5', 'Total: 500.5']);
 	});
 });
@@ -254,11 +268,10 @@ describe('a year met by the combined path', () => {
 		);
 		const [silver] = combined.tiers;
 		expect(tierHeadline(combined, silver)).toBe('Silver: met by PQP and PQF');
-		expect(combinedLine(silver)).toBe(
-			'PQP with PQF: 850 earned / 800 PQP needed (delta: +50, +6.3%); ' +
-				'10 earned / 10 PQF needed (delta: 0, 0.0%)'
+		expect(read(tierLists(combined, silver)[1])[2]).toBe(
+			'Earned: 850 PQP (106%, 50 PQP over) and 10 PQF (100%, exactly met)'
 		);
-		expect(read(tierPqp(combined, silver))).toEqual([
+		expect(readPqp(combined, silver)).toEqual([
 			'PQP alone',
 			'Needed: 1,000',
 			'Earned: 850 (85%, 150 PQP low)'
@@ -267,23 +280,23 @@ describe('a year met by the combined path', () => {
 });
 
 describe('a year with no combined path', () => {
-	it('leaves out PQF and the combined line, and says nothing of alone', () => {
+	it('leaves out PQF and the combined path, and says nothing of alone', () => {
 		expect(hasCombinedPath(ONE_PATH)).toBe(false);
 		expect(countRows(ONE_PATH).map((row) => row.label)).toEqual(['United-operated flights']);
 		const [silver, gold] = ONE_PATH.tiers;
 		expect(tierHeadline(ONE_PATH, silver)).toBe('Silver: met');
 		expect(tierHeadline(ONE_PATH, gold)).toBe('Gold: not met');
-		expect(read(tierPqp(ONE_PATH, silver))).toEqual([
+		expect(readPqp(ONE_PATH, silver)).toEqual([
 			'PQP',
 			'Needed: 6,000',
 			'Earned: 7,500 (125%, 1,500 PQP over)'
 		]);
-		expect(read(tierPqp(ONE_PATH, gold))).toEqual([
+		expect(readPqp(ONE_PATH, gold)).toEqual([
 			'PQP',
 			'Needed: 12,000',
 			'Earned: 7,500 (62%, 4,500 PQP low)'
 		]);
-		expect([combinedLine(silver), combinedLine(gold)]).toEqual([null, null]);
+		expect(ONE_PATH.tiers.map((tier) => tierLists(ONE_PATH, tier).length)).toEqual([1, 1]);
 	});
 
 	it('says nothing of alone without its booked flights either', () => {
@@ -337,8 +350,10 @@ describe('a year whose activity takes PQP away', () => {
 			'Total: \u2212500.5'
 		]);
 		// A PQP below zero has no share of the threshold.
-		expect(read(tierPqp(year, silver))[2]).toBe('Earned: \u2212500.5 (1,500.5 PQP low)');
-		expect(combinedLine(silver)).toContain('PQP with PQF: \u2212500.5 earned / 800 PQP needed');
+		expect(readPqp(year, silver)[2]).toBe('Earned: \u2212500.5 (1,500.5 PQP low)');
+		expect(read(tierLists(year, silver)[1])[2]).toBe(
+			'Earned: \u2212500.5 PQP (1,300.5 PQP low) and 0 PQF (0%, 10 PQF low)'
+		);
 		expect(flownSection(year)?.heading).toBe('Without booked flights: \u2212550.5 PQP');
 	});
 });
@@ -360,9 +375,7 @@ describe('a year with booked flights', () => {
 			}
 		]);
 		expect(tierHeadline(BOOKED, BOOKED.tiers[0])).toBe('Silver: met by PQP alone');
-		expect(read(tierPqp(BOOKED, BOOKED.tiers[0]))[2]).toBe(
-			'Earned: 1,512.5 (151%, 512.5 PQP over)'
-		);
+		expect(readPqp(BOOKED, BOOKED.tiers[0])[2]).toBe('Earned: 1,512.5 (151%, 512.5 PQP over)');
 	});
 
 	it('gives the standing without the booked flights as a heading and a line for each tier', () => {
@@ -454,14 +467,13 @@ describe('a tier whose PQP is met but whose United-operated flights are too few'
 	it('is not met, with the PQP over', () => {
 		const [silver] = year.tiers;
 		expect(tierHeadline(year, silver)).toBe('Silver: not met');
-		expect(read(tierPqp(year, silver))).toEqual([
+		expect(readPqp(year, silver)).toEqual([
 			'PQP alone',
 			'Needed: 1,000',
 			'Earned: 1,500 (150%, 500 PQP over)'
 		]);
-		expect(combinedLine(silver)).toBe(
-			'PQP with PQF: 1,500 earned / 800 PQP needed (delta: +700, +87.5%); ' +
-				'0 earned / 10 PQF needed (delta: \u221210, \u2212100.0%)'
+		expect(read(tierLists(year, silver)[1])[2]).toBe(
+			'Earned: 1,500 PQP (187%, 700 PQP over) and 0 PQF (0%, 10 PQF low)'
 		);
 	});
 });
@@ -471,7 +483,7 @@ describe('what follows the PQP earned toward a threshold', () => {
 	const earned = (earnedTenths: number, requiredTenths = 60000) => {
 		const differenceTenths = earnedTenths - requiredTenths;
 		const pqp = { requiredTenths, differenceTenths, met: differenceTenths >= 0 };
-		return read(tierPqp(ONE_PATH, { ...ONE_PATH.tiers[0], pqp }))[2];
+		return readPqp(ONE_PATH, { ...ONE_PATH.tiers[0], pqp })[2];
 	};
 
 	it('is the share and how far it is, over, under and exactly at the threshold', () => {
@@ -525,113 +537,58 @@ describe('asOfText', () => {
 	});
 });
 
-describe('the combined path’s line, over, exactly at and under each threshold', () => {
-	// Silver of 2099 needs 800 PQP with 10 PQF.
-	const silver = (...flights: StandingFlight[]) =>
-		yearReport(2099, flights, [], Y2099, '2100-01-01').tiers[0];
-	// Ten flights of 80 PQP with PQF, and two more of 0 PQP with PQF: 800 PQP and 12 PQF.
-	const atCombinedPqp = silver(
-		...Array.from({ length: 10 }, (_, index) => flight(`2099-01-${10 + index}`, 80, true)),
-		flight('2099-03-01', 0, true),
-		flight('2099-03-02', 0, true)
-	);
+describe('what a combined path needs and has earned', () => {
+	/** The earned row of the combined path, from made-up tenths of PQP and a made-up count of PQF. */
+	const earned = (pqpTenths: number, pqf: number, [needTenths, needPqf] = [50000, 15]) => {
+		const combined = {
+			pqp: {
+				requiredTenths: needTenths,
+				differenceTenths: pqpTenths - needTenths,
+				met: pqpTenths >= needTenths
+			},
+			pqf: { required: needPqf, difference: pqf - needPqf, met: pqf >= needPqf }
+		};
+		return read(tierLists(MET, { ...MET.tiers[0], combined })[1]);
+	};
 
-	it('gives both parts, its PQP over, at and under, its PQF over, at and under', () => {
-		// PQP over and PQF under.
-		expect(combinedLine(MET.tiers[0])).toBe(
-			'PQP with PQF: 1,462.5 earned / 800 PQP needed (delta: +662.5, +82.8%); ' +
-				'3 earned / 10 PQF needed (delta: −7, −70.0%)'
+	it('says the share and how far it is for the PQP and then the PQF, over, at and under', () => {
+		expect(earned(45000, 12)).toEqual([
+			'PQP with PQF',
+			'Needed: 5,000 PQP and 15 PQF',
+			'Earned: 4,500 PQP (90%, 500 PQP low) and 12 PQF (80%, 3 PQF low)'
+		]);
+		expect(earned(62500, 15)[2]).toBe(
+			'Earned: 6,250 PQP (125%, 1,250 PQP over) and 15 PQF (100%, exactly met)'
 		);
-		// PQP exactly at and PQF over.
-		expect(combinedLine(atCombinedPqp)).toBe(
-			'PQP with PQF: 800 earned / 800 PQP needed (delta: 0, 0.0%); ' +
-				'12 earned / 10 PQF needed (delta: +2, +20.0%)'
-		);
-		// PQP over and PQF exactly at.
-		const atPqf = silver(
-			...Array.from({ length: 10 }, (_, index) => flight(`2099-01-${10 + index}`, 85, true))
-		);
-		expect(combinedLine(atPqf)).toBe(
-			'PQP with PQF: 850 earned / 800 PQP needed (delta: +50, +6.3%); ' +
-				'10 earned / 10 PQF needed (delta: 0, 0.0%)'
-		);
-		// PQP under and PQF under.
-		expect(combinedLine(SHORT.tiers[0])).toBe(
-			'PQP with PQF: 500.5 earned / 800 PQP needed (delta: −299.5, −37.4%); ' +
-				'1 earned / 10 PQF needed (delta: −9, −90.0%)'
+		expect(earned(50000, 18)[2]).toBe(
+			'Earned: 5,000 PQP (100%, exactly met) and 18 PQF (120%, 3 PQF over)'
 		);
 	});
 
-	it('writes a negative value with the minus sign U+2212 and never a hyphen', () => {
-		const line = combinedLine(SHORT.tiers[0]);
-		expect(MINUS_SIGN).toBe('−');
-		expect(line).toContain(MINUS_SIGN);
-		expect(line).not.toContain('-');
-	});
-
-	it('keeps the tenths of PQP, and writes counts whole', () => {
-		expect(pqpDeltaText({ requiredTenths: 90000, differenceTenths: 1005, met: true })).toBe(
-			'+100.5, +1.1%'
+	it('never says 100% for a part that is short', () => {
+		expect(earned(49999, 299, [50000, 300])[2]).toBe(
+			'Earned: 4,999.9 PQP (99%, 0.1 PQP low) and 299 PQF (99%, 1 PQF low)'
 		);
-		expect(pqpDeltaText({ requiredTenths: 60000, differenceTenths: -8000, met: false })).toBe(
-			'−800, −13.3%'
+	});
+
+	it('has no share over a threshold of zero, or for a PQP below zero', () => {
+		expect(earned(5, 2, [0, 0])).toEqual([
+			'PQP with PQF',
+			'Needed: 0 PQP and 0 PQF',
+			'Earned: 0.5 PQP (0.5 PQP over) and 2 PQF (2 PQF over)'
+		]);
+		expect(earned(-5000, 0)[2]).toBe(
+			'Earned: \u2212500 PQP (5,500 PQP low) and 0 PQF (0%, 15 PQF low)'
 		);
-		expect(pqpDeltaText({ requiredTenths: 60000, differenceTenths: 0, met: true })).toBe('0, 0.0%');
-		expect(countDeltaText({ required: 18, difference: 2, met: true })).toBe('+2, +11.1%');
-		expect(countDeltaText({ required: 4, difference: -1, met: false })).toBe('−1, −25.0%');
-		expect(countDeltaText({ required: 4, difference: 0, met: true })).toBe('0, 0.0%');
 	});
 
-	it('gives the difference alone against a threshold of zero, which has no share', () => {
-		expect(sharePercentText(3, 0)).toBeNull();
-		expect(countDeltaText({ required: 0, difference: 3, met: true })).toBe('+3');
-		expect(pqpDeltaText({ requiredTenths: 0, differenceTenths: 0, met: true })).toBe('0');
-	});
-});
-
-describe('the share of the threshold, to one decimal place', () => {
-	it('rounds a half away from zero, over and under', () => {
-		// 1 of 16 is 6.25%; 1 of 2,000 is 0.05%; 5 tenths of 80,000 tenths is 0.00625%.
-		expect(sharePercentText(1, 16)).toBe('+6.3%');
-		expect(sharePercentText(-1, 16)).toBe('−6.3%');
-		expect(sharePercentText(1, 2000)).toBe('+0.1%');
-		expect(sharePercentText(-1, 2000)).toBe('−0.1%');
-		expect(sharePercentText(3, 16)).toBe('+18.8%');
-		expect(sharePercentText(-3, 16)).toBe('−18.8%');
-	});
-
-	it('rounds below a half down and above it up', () => {
-		expect(sharePercentText(1, 3)).toBe('+33.3%');
-		expect(sharePercentText(2, 3)).toBe('+66.7%');
-		expect(sharePercentText(-2, 3)).toBe('−66.7%');
-	});
-
-	it('gives a share that rounds to zero the sign of its difference, and none to a zero one', () => {
-		expect(sharePercentText(0, 10)).toBe('0.0%');
-		expect(sharePercentText(1, 2001)).toBe('+0.0%');
-		expect(sharePercentText(-1, 2001)).toBe('\u22120.0%');
-		// 0.1 PQP over or under 2,000 PQP is 0.005%, which rounds to zero.
-		expect(pqpDeltaText({ requiredTenths: 20000, differenceTenths: 1, met: true })).toBe(
-			'+0.1, +0.0%'
-		);
-		expect(pqpDeltaText({ requiredTenths: 20000, differenceTenths: -1, met: false })).toBe(
-			'\u22120.1, \u22120.0%'
-		);
-		expect(pqpDeltaText({ requiredTenths: 20000, differenceTenths: 0, met: true })).toBe('0, 0.0%');
-	});
-
-	it('puts commas in a large share, and is exact for large whole numbers', () => {
-		expect(sharePercentText(99, 1)).toBe('+9,900.0%');
-		expect(sharePercentText(9_999_999, 10_000_000)).toBe('+100.0%');
-		// 99.95% is the half between 99.9% and 100.0%, and one less is under it.
-		expect(sharePercentText(9_994_999, 10_000_000)).toBe('+99.9%');
-		expect(sharePercentText(9_995_000, 10_000_000)).toBe('+100.0%');
-		expect(sharePercentText(-9_995_000, 10_000_000)).toBe('\u2212100.0%');
-	});
-
-	it('refuses a value that is not a whole number, and a negative threshold', () => {
-		expect(() => sharePercentText(0.5, 10)).toThrow(RangeError);
-		expect(() => sharePercentText(1, -10)).toThrow(RangeError);
+	it('has no signed difference and no percentage below zero in any list of any year', () => {
+		for (const report of [MET, SHORT, BOOKED, ONE_PATH]) {
+			for (const tier of report.tiers) {
+				const words = tierLists(report, tier).flatMap(read).join(' ');
+				expect(words).not.toMatch(/delta|[+\u2212-]/);
+			}
+		}
 	});
 });
 

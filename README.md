@@ -415,14 +415,12 @@ its PQP against its threshold in the form of the sum: `PQP alone`, and indented 
 6,000` and `Earned: 7,500 (125%, 1,500 PQP over)`. The share is of the PQP needed, a whole percent
 rounded down, so a tier that is short never reads 100%: it reads `(62%, 4,500 PQP low)`, and a tier
 exactly at its threshold `(100%, exactly met)`. Over a threshold of zero, and for a PQP below zero,
-there is no share. The combined path has a line under it, with what the year has, the threshold, and
-the difference with its share of the threshold for both its parts: `PQP with PQF: 9,100 earned / 8,000
-PQP needed (delta: +1,100, +13.8%); 16 earned / 18 PQF needed (delta: −2, −11.1%)` (Terry,
-2026-12-14). A negative value carries the minus sign U+2212, and zero reads `0` and `0.0%` with no
-sign. That line's share has one decimal place, rounded half away from zero, and its sign is the
-difference's, so a share that rounds to zero reads `+0.0%` or `−0.0%`. In a year whose thresholds
-have no combined path there is no other path, so nothing says `alone`: the verdict is `Silver: met`,
-and the detail is headed `PQP`. After the tiers, the United-operated flights are a row of check marks after the label
+there is no share. A tier with a combined path has a second list under that one, `PQP with PQF`, with
+the same words after its PQP and after its PQF: `Needed: 5,000 PQP and 15 PQF`, and `Earned: 4,500 PQP
+(90%, 500 PQP low) and 12 PQF (80%, 3 PQF low)`. Only an amount of PQP can be below zero, with the
+minus sign U+2212, and no percentage is. In a year whose thresholds have no combined path there is no
+other path, so nothing says `alone`: the verdict is `Silver: met`, and the detail is headed `PQP`.
+After the tiers, the United-operated flights are a row of check marks after the label
 `United-operated flights:` (Terry, 2026-12-10: "four gray checks marks that turn green as they get
 hit"), from `reportFlightRows` in `src/lib/pace-display.ts`, one for each flight the minimum asks for, so four
 for Silver and Gold today, every check met once the minimum is, and nothing said of any flights past

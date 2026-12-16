@@ -3,29 +3,24 @@
 // RFC 2119 keywords; the capitals are load-bearing.
 //
 // - Every function here is pure, and takes a `YearReport` from `year-standing.ts` or a part of one.
-//   Every PQP in a report is in whole tenths, and this file MUST show it with `formatPqp`, which
-//   uses integer arithmetic only, never a float, so that a sum stays exact.
+//   Every PQP in a report is in whole tenths, and this file MUST show it with `formatPqp`, or with
+//   `formatPqpCell` where it can be below zero, which use integer arithmetic only, never a float,
+//   so that a sum stays exact.
 // - The wording is fixed here, and not in the page, so that a test can check it without a DOM:
 //   - A year's PQP is a short sum (Terry, 2026-12-15, card #143): `PQP` on a line of its own, and
 //     under it `Flights`, `Activity` and `Total`, each with its number. A tier's PQP against its
-//     threshold has the same form, with `Needed` and `Earned`, and the page draws both by one
+//     threshold has the same form, with `Needed` and `Earned`, and the page draws them by one
 //     snippet. The words after a number, `of which 700 is booked` or `(62%, 4,500 PQP low)`, are
 //     apart from it, so that they cannot move it out of line.
 //   - `Earned` is followed by the share of the PQP needed that the year has, a whole percent rounded
 //     down, so that a tier that is short never reads 100%, and then by how far it is: `(62%, 4,500
 //     PQP low)`, `(125%, 1,500 PQP over)` or `(100%, exactly met)`. Over a threshold of zero, and for
 //     a PQP below zero, there is no share.
-//   - The combined path's line gives its PQP and its PQF, each with what the year has, the
-//     threshold, then the difference and the difference as a share of the threshold (Terry,
-//     2026-12-14, card #128): `PQP with PQF: 9,100 earned / 8,000 PQP needed (delta: +1,100,
-//     +13.8%); 20 earned / 18 PQF needed (delta: +2, +11.1%)`. A positive difference or share
-//     carries `+`, a negative one the minus sign U+2212, and zero reads `0` and `0.0%` with no
-//     sign. The share has one decimal place, rounded half away from zero, so a share of 6.25%
-//     reads `+6.3%` over the threshold and `−6.3%` under it. The share's sign is always the
-//     difference's, so a share that rounds to zero reads `+0.1, +0.0%` or `−0.1, −0.0%`, and only
-//     a difference of zero reads `0, 0.0%` (architect, 2026-12-14). A threshold of zero has no
-//     share, and its line gives the difference alone.
-//   - A PQP below zero carries the minus sign U+2212 too, wherever this page writes it.
+//   - The combined path has a list of its own after it, `PQP with PQF`, with its PQP and its PQF in
+//     one row and the same words after each: `Needed: 5,000 PQP and 15 PQF`, and `Earned: 4,500 PQP
+//     (90%, 500 PQP low) and 12 PQF (80%, 3 PQF low)`. It has no numbers that line up.
+//   - Nothing here has a signed difference or a percentage below zero, which does not help Terry
+//     (2026-12-15). Only an amount of PQP can be below zero, and it carries the minus sign U+2212.
 //   - In a year with a pace, a tier's heading is its name and its badge, with its line under them,
 //     from `reportTierStatus` in `pace-display.ts`, so that this page and the pace page cannot
 //     disagree.
@@ -48,8 +43,8 @@
 //     when it names no year the page has, the year of today's date, or else the newest year.
 // - What is detail for planning shows only on a computer, 1024 CSS pixels and wider (Terry,
 //   2026-12-15: "only show it on PC"; cards #141 and #143): the United-operated flights, as a row of
-//   the totals and as checks, how much of each total is booked, each tier's PQP against its
-//   threshold, and the standing without the booked flights. This file marks the flights' row with
+//   the totals and as checks, how much of each total is booked, what each tier needs and has
+//   earned, and the standing without the booked flights. This file marks the flights' row with
 //   `computerOnly` and gives the words after a number, and the words of `asOfText` that name that
 //   standing, apart, and the page hides them all by one rule.
 // - This file MUST stay usable from both the client and the server, so it MUST NOT import anything
@@ -104,123 +99,98 @@ export function tierHeadline(report: YearReport, tier: TierStanding): string {
 	return `${tier.name}: met by ${tier.path === 'pqp' ? 'PQP alone' : 'PQP and PQF'}`;
 }
 
-/** The minus sign, U+2212, that a negative difference or share carries in place of a hyphen. */
-export const MINUS_SIGN = '\u2212';
-
-/** A value written without its sign, given the sign: `+100`, `−100`, or `0` with none. */
-function signed(sign: number, magnitude: string): string {
-	if (sign > 0) return `+${magnitude}`;
-	if (sign < 0) return `${MINUS_SIGN}${magnitude}`;
-	return magnitude;
-}
-
 /** `numerator / denominator` rounded down, for a numerator of 0 or more and a positive denominator. */
 function floorDiv(numerator: number, denominator: number): number {
 	return (numerator - (numerator % denominator)) / denominator;
 }
 
-/**
- * The difference as a share of the threshold, to one decimal place, with its sign: `+6.3%`,
- * `−6.3%` or `0.0%`. Both are in the same unit, tenths of a PQP or whole counts. The share is
- * worked out in integers, in tenths of a percent, and rounded half away from zero, so `6.25%`
- * reads `6.3%` whichever its sign. The sign is the difference's, so a share that rounds to zero
- * reads `+0.0%` or `−0.0%`, and only a difference of zero reads `0.0%`. It is null when the
- * threshold is zero, which no share can be taken of.
- */
-export function sharePercentText(difference: number, required: number): string | null {
-	if (!Number.isSafeInteger(difference) || !Number.isSafeInteger(required) || required < 0) {
-		throw new RangeError('The difference and the threshold are not whole numbers of 0 or more.');
-	}
-	if (required === 0) return null;
-	// Tenths of a percent are |difference| x 1000 / required, and adding half the divisor before
-	// the division rounds a half up, away from zero.
-	const tenths = floorDiv(Math.abs(difference) * 2000 + required, required * 2);
-	const whole = floorDiv(tenths, 10);
-	return signed(Math.sign(difference), `${formatCount(whole)}.${tenths % 10}%`);
-}
-
-/** The PQP difference and its share: `+100, +1.1%`, `−800, −13.3%` or `0, 0.0%`. */
-export function pqpDeltaText(margin: PqpMargin): string {
-	const difference = signed(
-		Math.sign(margin.differenceTenths),
-		formatPqp(Math.abs(margin.differenceTenths))
-	);
-	const share = sharePercentText(margin.differenceTenths, margin.requiredTenths);
-	return share === null ? difference : `${difference}, ${share}`;
-}
-
-/** A count's difference and its share: `+2, +11.1%`, `−1, −25.0%` or `0, 0.0%`. */
-export function countDeltaText(margin: CountMargin): string {
-	const difference = signed(Math.sign(margin.difference), formatCount(Math.abs(margin.difference)));
-	const share = sharePercentText(margin.difference, margin.required);
-	return share === null ? difference : `${difference}, ${share}`;
-}
-
 /** One row of a number list: `Flights` and `7,000`, with the words after the number when it has some. */
 export interface NumberRow {
 	label: string;
-	/** The number alone, which lines up at its right edge with the list's other numbers. */
+	/** The number alone, which lines up at its right edge with the list's others, or a row's words. */
 	value: string;
 	/** What stands after the number, in a place of its own, or null for nothing. */
 	note: string | null;
 }
 
-/** Numbers that a reader compares, one under the other, under a heading such as `PQP`. */
+/** Rows one under the other, under a heading such as `PQP`. */
 export interface NumberList {
 	heading: string;
+	/** True when each row's value is a number to compare with the others, and false for words. */
+	aligned: boolean;
 	rows: NumberRow[];
 }
 
 /**
- * What follows the PQP a year has earned toward a threshold: `(62%, 4,500 PQP low)`, `(125%, 1,500
- * PQP over)` or `(100%, exactly met)`. The share is worked out in integers and rounded down, so it
- * reads 100% only when the threshold is reached. A threshold of zero has no share, and neither has
- * a PQP below zero.
+ * What follows what a year has earned toward a threshold: `(62%, 4,500 PQP low)`, `(125%, 1,500 PQP
+ * over)` or `(100%, exactly met)`. The share is worked out in integers, from values in one unit,
+ * tenths of a PQP or whole counts, and rounded down, so it reads 100% only when the threshold is
+ * reached. A threshold of zero has no share, and neither has an amount below zero. `distance` is how
+ * far it is from the threshold, already formatted.
  */
-function earnedNote(margin: PqpMargin): string {
-	const { requiredTenths: required, differenceTenths: difference } = margin;
+function earnedNote(required: number, difference: number, distance: string): string {
 	const earned = required + difference;
 	const share =
 		required > 0 && earned >= 0 ? `${formatCount(floorDiv(earned * 100, required))}%, ` : '';
-	const distance = `${formatPqp(Math.abs(difference))} PQP`;
 	if (difference === 0) return `(${share}exactly met)`;
 	return `(${share}${distance} ${difference > 0 ? 'over' : 'low'})`;
 }
 
-/**
- * A tier's PQP against its threshold: `Needed` and `Earned`, under `PQP alone` in a year with a
- * combined path and `PQP` in any other.
- */
-export function tierPqp(report: YearReport, tier: TierStanding): NumberList {
-	const { requiredTenths, differenceTenths } = tier.pqp;
-	return {
-		heading: pqpPathName(report),
-		rows: [
-			{ label: 'Needed', value: formatPqpCell(requiredTenths), note: null },
-			{
-				label: 'Earned',
-				value: formatPqpCell(requiredTenths + differenceTenths),
-				note: earnedNote(tier.pqp)
-			}
-		]
-	};
+/** The PQP earned toward a threshold, and what follows it. */
+function pqpEarned({ requiredTenths, differenceTenths }: PqpMargin): [string, string] {
+	const distance = `${formatPqp(Math.abs(differenceTenths))} PQP`;
+	return [
+		formatPqpCell(requiredTenths + differenceTenths),
+		earnedNote(requiredTenths, differenceTenths, distance)
+	];
+}
+
+/** The PQF earned toward a threshold, and what follows it. */
+function pqfEarned({ required, difference }: CountMargin): [string, string] {
+	const distance = `${formatCount(Math.abs(difference))} PQF`;
+	return [formatCount(required + difference), earnedNote(required, difference, distance)];
 }
 
 /**
- * The line of a tier's combined path, its PQP and then its PQF, each with what the year has, its
- * threshold, and the difference with its share, or null for a tier with no combined path. The
- * United-operated flights are not a line but a row of checks; see `reportFlightRows` in
+ * A tier's detail, a list for each path with what it needs and what the year has earned. The first is
+ * the PQP and nothing else, under `PQP alone` in a year with a combined path and `PQP` in any other.
+ * The second, `PQP with PQF`, is the tier's combined path, and is left out of a tier without one. The
+ * United-operated flights are not in them but in a row of checks; see `reportFlightRows` in
  * `pace-display.ts`.
  */
-export function combinedLine(tier: TierStanding): string | null {
-	if (tier.combined === null) return null;
-	const { pqp, pqf } = tier.combined;
-	return (
-		`PQP with PQF: ${formatPqpCell(pqp.requiredTenths + pqp.differenceTenths)} earned / ` +
-		`${formatPqp(pqp.requiredTenths)} PQP needed (delta: ${pqpDeltaText(pqp)}); ` +
-		`${formatCount(pqf.required + pqf.difference)} earned / ` +
-		`${formatCount(pqf.required)} PQF needed (delta: ${countDeltaText(pqf)})`
-	);
+export function tierLists(report: YearReport, tier: TierStanding): NumberList[] {
+	const [pqp, pqpNote] = pqpEarned(tier.pqp);
+	const lists: NumberList[] = [
+		{
+			heading: pqpPathName(report),
+			aligned: true,
+			rows: [
+				{ label: 'Needed', value: formatPqp(tier.pqp.requiredTenths), note: null },
+				{ label: 'Earned', value: pqp, note: pqpNote }
+			]
+		}
+	];
+	if (tier.combined !== null) {
+		const { combined } = tier;
+		const needed =
+			`${formatPqp(combined.pqp.requiredTenths)} PQP and ` +
+			`${formatCount(combined.pqf.required)} PQF`;
+		const [withPqf, withPqfNote] = pqpEarned(combined.pqp);
+		const [pqf, pqfNote] = pqfEarned(combined.pqf);
+		lists.push({
+			heading: 'PQP with PQF',
+			aligned: false,
+			rows: [
+				{ label: 'Needed', value: needed, note: null },
+				{
+					label: 'Earned',
+					value: `${withPqf} PQP ${withPqfNote} and ${pqf} PQF ${pqfNote}`,
+					note: null
+				}
+			]
+		});
+	}
+	return lists;
 }
 
 /**
@@ -255,6 +225,7 @@ export function pqpSum(report: YearReport): NumberList {
 		: null;
 	return {
 		heading: 'PQP',
+		aligned: true,
 		rows: [
 			{ label: 'Flights', value: formatPqpCell(flights.pqpTenths), note },
 			{ label: 'Activity', value: formatPqpCell(activity.pqpTenths), note: null },
