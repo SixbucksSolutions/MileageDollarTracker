@@ -5,8 +5,9 @@
 // - `yearEstimate` is pure: it reads no database, no clock and no file, so that a test can check it
 //   against any day. Today is a parameter, as it is in `year-standing.ts`.
 // - The last 12 months are the dates after the same day one year before today, through today. When
-//   today is February 29, that day is February 28. This file holds that rule, and a caller MAY pass
-//   rows from outside those dates, such as a booked flight, which are left out.
+//   today is February 29, that day is February 28. `lastTwelveMonths` holds that rule, and code that
+//   reads the rows of those dates MUST take its bounds from it. A caller MAY pass rows from outside
+//   them, such as a booked flight, which are left out.
 // - The flight rate is the PQP of the flights of the last 12 months. The activity rate is the PQP of
 //   their activity rows that are not annual recurring, because PQP that comes once a year counts in
 //   full in the year's current total and says nothing about a month (Terry, 2026-12-16). Each is
@@ -91,12 +92,14 @@ function floorDiv(numerator: number, denominator: number): number {
 }
 
 /**
- * The same day one year before `today`, which the last 12 months begin after. For February 29 it is the
- * February 29 of a common year, a date that no row has: it sorts after that year's February 28 and
+ * The bounds of the last 12 months, to compare with a row's date as text: the dates after `after`,
+ * through `through`, which is `today`. `after` is the same day one year before. For February 29 it is
+ * the February 29 of a common year, a date that no row has: it sorts after that year's February 28 and
  * before its March 1, so the 12 months begin after February 28, as the rule above says.
  */
-function yearBefore(today: string): string {
-	return `${String(dateParts(today)[0] - 1).padStart(4, '0')}${today.slice(4)}`;
+export function lastTwelveMonths(today: string): { after: string; through: string } {
+	const year = String(dateParts(today)[0] - 1).padStart(4, '0');
+	return { after: `${year}${today.slice(4)}`, through: today };
 }
 
 /** The days of `year` after `date`, up to and including December 31: all of them for an earlier date. */
@@ -143,8 +146,8 @@ export function yearEstimate(input: EstimateInput): YearEstimate {
 		throw new RangeError(`A flight of ${latestFlight} does not fall in ${year}.`);
 	}
 
-	const before = yearBefore(today);
-	const inWindow = (date: string) => date > before && date <= today;
+	const { after, through } = lastTwelveMonths(today);
+	const inWindow = (date: string) => date > after && date <= through;
 	const flightTenths =
 		wholeSum(
 			input.flights.filter((flight) => inWindow(flight.departureDate)).map((flight) => flight.pqp)

@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { validateQualificationYears, type QualificationYear } from '#lib/qualification-years.ts';
 import { createFlight, type FlightInput } from './flights.ts';
 import { createPqpActivity, type PqpActivityInput } from './pqp-activity.ts';
@@ -43,13 +43,17 @@ function flight(departureDate: string, pqp: number, pqf: boolean): FlightInput {
 	};
 }
 
-function activity(activityDate: string, pqpTenths: number): PqpActivityInput {
+function activity(
+	activityDate: string,
+	pqpTenths: number,
+	annualRecurring = false
+): PqpActivityInput {
 	return {
 		activityDate,
 		description: 'Fictional seat purchase',
 		pqpTenths,
 		pqf: false,
-		annualRecurring: false
+		annualRecurring
 	};
 }
 
@@ -189,29 +193,84 @@ describe('getYearReport', () => {
 		expect(report?.tiers[0].combined?.pqf.difference).toBe(-7);
 	});
 
-	it('gives the same totals, standings and pace whether or not a row is annual recurring', async () => {
+	it('leaves annual recurring activity out of the projection, and counts it everywhere else', async () => {
 		await seed();
 		const options = { today: TODAY, years: YEARS };
-		const before = [await getYearReport(db, 2099, options), await listYearReports(db, options)];
+		const before = await getYearReport(db, 2099, options);
+		expect(before?.pace?.estimate.activity).toEqual({ pqpTenths: 50, monthsTenths: 65 });
 		const marked = await db.prepare('UPDATE pqp_activity SET annual_recurring = 1').run();
 		expect(marked.meta.changes).toBeGreaterThan(0);
-		expect([await getYearReport(db, 2099, options), await listYearReports(db, options)]).toEqual(
-			before
-		);
+
+		const after = await getYearReport(db, 2099, options);
+		expect(after?.pace?.estimate).toEqual({
+			...before?.pace?.estimate,
+			activity: null,
+			yearEndTenths: (before?.pace?.estimate.yearEndTenths ?? 0) - 50
+		});
+		expect({ ...after, pace: null }).toEqual({ ...before, pace: null });
+		expect(await listYearReports(db, options)).toContainEqual(after);
 	});
 
-	it('dates the pace by the latest flight of the year, a booked one included', async () => {
-		await seed();
-		const report = await getYearReport(db, 2099, { today: TODAY, years: YEARS });
-		// 2099-09-01, booked, is day 244 of 365.
-		expect(report?.pace).toMatchObject({
-			date: '2099-09-01',
-			basis: 'latestFlight',
-			dayOfYear: 244,
-			daysInYear: 365,
-			percentOfYear: 67
+	it('projects from the last 12 months, the year before among them', async () => {
+		const today = '2099-01-20';
+		// A year of 365 days ends today, so its first day is 2098-01-21, and the day before is out.
+		await createFlight(db, flight('2098-01-20', 5000, true));
+		await createFlight(db, flight('2098-01-21', 365, true));
+		await createPqpActivity(db, activity('2098-01-20', 90_000));
+		await createPqpActivity(db, activity('2098-12-31', 3650));
+		const options = { today, years: YEARS };
+		const report = await getYearReport(db, 2099, options);
+		// 345 of 365 days are left, at 1 PQP a day of each.
+		expect(report?.pace?.estimate).toEqual({
+			currentTenths: 0,
+			flights: { pqpTenths: 3450, monthsTenths: 113 },
+			activity: { pqpTenths: 3450, monthsTenths: 113 },
+			yearEndTenths: 6900
 		});
-		expect(report?.pace?.tiers.map((tier) => tier.state)).toEqual(['met', 'projected']);
+		expect(report?.pace?.tiers.map((tier) => tier.state)).toEqual(['projected', 'projected']);
+		expect(report?.totals.all.pqpTenths).toBe(0);
+		expect(await listYearReports(db, options)).toContainEqual(report);
+	});
+
+	it('gives the list’s report of every year, on days all through the years it has', async () => {
+		await seed();
+		await createFlight(db, flight('2101-04-10', 100, true));
+		await createFlight(db, flight('2098-08-20', 333, true));
+		await createPqpActivity(db, activity('2098-07-07', 4321));
+		await createPqpActivity(db, activity('2100-07-07', 999, true));
+		let paced = 0;
+		for (const today of [
+			'2098-12-31',
+			'2099-01-01',
+			'2099-02-28',
+			TODAY,
+			'2099-12-31',
+			'2100-01-01',
+			'2100-08-08',
+			'2101-01-01',
+			'2101-12-31',
+			'2102-01-01'
+		]) {
+			const options = { today, years: YEARS };
+			const listed = await listYearReports(db, options);
+			expect(listed.map((report) => report.year)).toEqual([2101, 2100, 2099, 2098]);
+			for (const report of listed) {
+				expect(await getYearReport(db, report.year, options), `${report.year}, ${today}`).toEqual(
+					report
+				);
+				if (report.pace !== null) paced += 1;
+			}
+		}
+		// 2099 on the five days through its end, and 2101 on every day but the last.
+		expect(paced).toBe(14);
+	});
+
+	it('gives a year with nothing null, though the last 12 months have rows', async () => {
+		await seed();
+		// 2100-06-15 has rows of 2099 and 2100 behind it, and 2097 and 2102 have none.
+		for (const year of [2097, 2102]) {
+			expect(await getYearReport(db, year, { today: '2100-06-15', years: YEARS })).toBeNull();
+		}
 	});
 
 	it('gives a pace only to a year that is not over and has thresholds', async () => {
@@ -228,7 +287,7 @@ describe('getYearReport', () => {
 		]);
 		await createFlight(db, flight('2101-04-10', 100, true));
 		const later = await getYearReport(db, 2101, { today: TODAY, years: YEARS });
-		expect(later?.pace).toMatchObject({ date: '2101-04-10', basis: 'latestFlight' });
+		expect(later?.pace?.estimate.currentTenths).toBe(1000);
 		const over = await getYearReport(db, 2099, { today: '2100-01-01', years: YEARS });
 		expect(over?.pace).toBeNull();
 	});
@@ -238,6 +297,45 @@ describe('getYearReport', () => {
 		expect(await getYearReport(db, 2097, { today: TODAY, years: YEARS })).toBeNull();
 		expect(await getYearReport(db, 2102, { today: TODAY, years: YEARS })).toBeNull();
 	});
+});
+
+describe('a read of the years', () => {
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+
+	const reads = {
+		list: (database: D1Database) => listYearReports(database, { years: YEARS }),
+		'one year': async (database: D1Database) => [
+			await getYearReport(database, 2099, { years: YEARS })
+		]
+	};
+
+	it.each(Object.entries(reads))(
+		'takes one batch and one today for the %s, though midnight passes while it runs',
+		async (_, read) => {
+			await seed();
+			vi.useFakeTimers({ toFake: ['Date'], now: new Date('2099-06-15T23:59:59.999Z') });
+			const before = await read(db);
+			expect(before[0]?.asOf).toBe('2099-06-15');
+
+			// The clock reaches the next day as soon as the read first touches the database.
+			const batches: number[] = [];
+			const slow = {
+				prepare: (sql: string) => {
+					vi.setSystemTime(new Date('2099-06-16T00:00:00.000Z'));
+					return db.prepare(sql);
+				},
+				batch: (statements: D1PreparedStatement[]) => {
+					batches.push(statements.length);
+					return db.batch(statements);
+				}
+			} as unknown as D1Database;
+			expect(await read(slow)).toEqual(before);
+			expect(batches).toEqual([2]);
+			expect((await read(db))[0]?.asOf).toBe('2099-06-16');
+		}
+	);
 });
 
 describe('yearReportJson', () => {
@@ -290,78 +388,55 @@ describe('yearReportJson', () => {
 		const report = await getYearReport(db, 2099, { today: TODAY, years: YEARS });
 		if (report === null) throw new Error('2099 has no report.');
 		expect(yearReportJson(report).pace).toEqual({
-			date: '2099-09-01',
-			basis: 'latestFlight',
-			dayOfYear: 244,
-			daysInYear: 365,
-			percentOfYear: 67,
+			// 800 PQP flown in the last 12 months, for the 121 days after the booked flight of September 1,
+			// is 265.2, and 11 of activity, for the 199 days after today, is 5.99. Each is rounded down.
+			estimate: {
+				current: 1517.5,
+				flights: { pqp: 265, months: 3.9 },
+				activity: { pqp: 5, months: 6.5 },
+				yearEnd: 1787.5
+			},
 			tiers: [
 				{
 					tier: 'silver',
 					name: 'Silver',
 					state: 'met',
-					path: 'pqp',
 					// The rows before September 1 add up to 812.5, and that day’s flight of 700 meets it. It
 					// is booked, so the date is after today.
 					metDate: '2099-09-01',
 					marginPercent: 51,
-					pqp: 1517.5,
-					threshold: 1000,
-					unitedFlights: { count: 3, required: 2, needed: 0 },
-					projection: null
+					projection: null,
+					bar: { threshold: 1000, safe: 1200, flownOrBookedPercent: 151, projectedPercent: 178 }
 				},
 				{
 					tier: 'gold',
 					name: 'Gold',
 					state: 'projected',
-					path: null,
 					metDate: null,
-					marginPercent: 13,
-					pqp: 1517.5,
-					threshold: 2000,
-					unitedFlights: { count: 3, required: 3, needed: 0 },
-					// 1,517.5 x 365 / 244 is 2,270.03, behind 120% of 2,000. It reaches 2,000 on day
-					// 2,000 x 244 / 1,517.5 = 321.6, rounded up to 322: November 18. The rate is
-					// 2,270.03 / 2,000 = 1.135, rounded down.
-					projection: {
-						rate: 1.13,
-						percentOfThreshold: 75,
-						yearEnd: 2270,
-						onPace: false,
-						reachDate: '2099-11-18',
-						reachMonth: 11,
-						shortfall: null
-					}
+					marginPercent: -11,
+					// 1,787.5 of 2,000 is 0.893, rounded down.
+					projection: { rate: 0.89, onPace: false },
+					bar: { threshold: 2000, safe: 2400, flownOrBookedPercent: 75, projectedPercent: 89 }
 				}
 			]
 		});
 	});
 
-	it('gives a shortfall as a number of PQP, and the rate of a year not yet started', async () => {
+	it('gives null for each line with nothing to project, and for the bar’s projected share', async () => {
 		await createFlight(db, flight('2101-04-10', 100, true));
 		const report = await getYearReport(db, 2101, { today: TODAY, years: YEARS });
 		if (report === null) throw new Error('2101 has no report.');
-		// 2101-04-10 is day 100 of 365, so 100 PQP is 365 at December 31: a rate of 0.365 for
-		// Silver and 0.1825 for Gold, each rounded down.
-		expect(yearReportJson(report).pace?.tiers.map((tier) => tier.projection)).toEqual([
-			{
-				rate: 0.36,
-				percentOfThreshold: 10,
-				yearEnd: 365,
-				onPace: false,
-				reachDate: null,
-				reachMonth: null,
-				shortfall: 635
-			},
-			{
-				rate: 0.18,
-				percentOfThreshold: 5,
-				yearEnd: 365,
-				onPace: false,
-				reachDate: null,
-				reachMonth: null,
-				shortfall: 1635
-			}
+		const { pace } = yearReportJson(report);
+		expect(pace?.estimate).toEqual({ current: 100, flights: null, activity: null, yearEnd: 100 });
+		expect(pace?.tiers.map(({ projection, bar }) => [projection, bar])).toEqual([
+			[
+				{ rate: 0.1, onPace: false },
+				{ threshold: 1000, safe: 1200, flownOrBookedPercent: 10, projectedPercent: null }
+			],
+			[
+				{ rate: 0.05, onPace: false },
+				{ threshold: 2000, safe: 2400, flownOrBookedPercent: 5, projectedPercent: null }
+			]
 		]);
 	});
 

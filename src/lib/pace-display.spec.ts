@@ -48,15 +48,20 @@ const entry = (year: number) => check.years.find((each) => each.activityYear ===
 const flight = (departureDate: string, pqp: number, pqf = false) => ({ departureDate, pqp, pqf });
 
 /**
- * 2096 on July 1, day 183 of 366, where the year-end total is exactly twice the PQP, with so many
- * tenths of a PQP from activity on February 1 and so many United-operated flights of no PQP on
+ * 2096 on July 1, day 183 of 366, with so many tenths of a PQP from activity on February 1 and as many
+ * the autumn before. Half of the two is projected, rounded down to a whole PQP, so the estimate is the
+ * PQP twice, less what that rounding takes. It has so many United-operated flights of no PQP on
  * January 5.
  */
 function half(pqpTenths: number, flights = 4): YearReport {
+	const activity = { pqpTenths, pqf: 0, annualRecurring: false };
 	return yearReport(
 		2096,
 		Array.from({ length: flights }, () => flight('2096-01-05', 0, true)),
-		[{ date: '2096-02-01', pqpTenths, pqf: 0 }],
+		[
+			{ ...activity, date: '2096-02-01' },
+			{ ...activity, date: '2095-10-01' }
+		],
 		entry(2096),
 		'2096-07-01'
 	);
@@ -98,7 +103,7 @@ describe('a tier’s badge and line', () => {
 			const report = yearReport(
 				2095,
 				Array.from({ length: flights }, () => flight('2095-01-05', 0, true)),
-				[{ date: '2095-02-01', pqpTenths: pqp * 10, pqf: pqf - flights }],
+				[{ date: '2095-02-01', pqpTenths: pqp * 10, pqf: pqf - flights, annualRecurring: false }],
 				entry(2095),
 				'2095-06-01'
 			);
@@ -123,7 +128,7 @@ describe('a tier’s badge and line', () => {
 		expect(shown(half(72000), 'gold')).toEqual(['On pace', null, 'Projected safety margin: 20%']);
 	});
 
-	it('is Fly more, with the projected share of the required PQP, under a rate of 1.20', () => {
+	it('is Fly more, with the estimate’s share of the required PQP, under a rate of 1.20', () => {
 		expect(shown(half(35999), 'silver')).toEqual([
 			'Fly more',
 			null,
@@ -177,6 +182,33 @@ describe('a tier’s badge and line', () => {
 		}
 	});
 
+	it('takes the share from the estimate when nothing is projected, as the PQP the year has', () => {
+		// 5,100 PQP that comes once a year, which is projected no further.
+		const report = yearReport(
+			2099,
+			[],
+			[{ date: '2099-01-02', pqpTenths: 51_000, pqf: 0, annualRecurring: true }],
+			entry(2099),
+			'2099-03-03'
+		);
+		expect(report.pace?.estimate).toMatchObject({ flights: null, activity: null });
+		expect(report.pace?.tiers[0].bar?.projectedPercent).toBeNull();
+		expect(shown(report, 'silver')).toEqual(['Fly more', null, 'Projected: 85% of required PQP']);
+		expect(shown(report, 'gold')).toEqual(['Impossible', null, null]);
+	});
+
+	it('is projected, with no PQP of its own, in a year just begun with a history', () => {
+		// 2099-01-01 leaves 364 of 365 days, at 10 and at 20 PQP a day.
+		const from = (pqp: number) =>
+			yearReport(2099, [flight('2098-06-01', pqp)], [], entry(2099), '2099-01-01');
+		expect(shown(from(3650), 'silver')).toEqual([
+			'Fly more',
+			null,
+			'Projected: 60% of required PQP'
+		]);
+		expect(shown(from(7300), 'silver')).toEqual(['On pace', null, 'Projected safety margin: 21%']);
+	});
+
 	it('is On pace, from the PQP it has and with no word of flights, with its PQP reached', () => {
 		const report = half(75000, 1);
 		expect(report.pace?.tiers[0].state).toBe('pqpReached');
@@ -227,9 +259,9 @@ describe('a tier’s badge and line', () => {
 	});
 
 	it('writes a large share with commas', () => {
-		const report = yearReport(2099, [flight('2099-01-01', 1000)], [], entry(2099), '2099-01-01');
-		// 1,000 PQP on January 1 is 365,000 at December 31, over 60 times Silver's 6,000.
-		expect(shown(report, 'silver')[2]).toBe('Projected safety margin: 5,983%');
+		// 100,000 PQP is over 16 times Silver's 6,000.
+		const report = yearReport(2099, [flight('2099-12-31', 100_000)], [], entry(2099), '2099-03-03');
+		expect(shown(report, 'silver')[2]).toBe('Projected safety margin: 1,566%');
 	});
 
 	it('has a badge and no line over a threshold of zero, which has no margin', () => {
@@ -244,7 +276,17 @@ describe('a tier’s badge and line', () => {
 	it('refuses a projected tier with no projection, which pace.ts never gives', () => {
 		const [silver] = half(30000).pace?.tiers ?? [];
 		expect(() => tierStatus({ ...silver, projection: null })).toThrow(RangeError);
-		expect(() => tierStatus({ ...silver, marginPercent: null })).toThrow(RangeError);
+		const noRate = { rateHundredths: null, onPace: false };
+		expect(() => tierStatus({ ...silver, projection: noRate })).toThrow(RangeError);
+	});
+
+	it('is On pace with no line for a projected tier over a threshold of zero, which has no rate', () => {
+		const [silver] = half(30000).pace?.tiers ?? [];
+		const projection = { rateHundredths: null, onPace: true };
+		expect(tierStatus({ ...silver, projection, marginPercent: null, bar: null })).toMatchObject({
+			badge: 'onPace',
+			line: null
+		});
 	});
 
 	it('has its words in normal case, for a screen reader', () => {
@@ -257,9 +299,9 @@ describe('a tier’s badge and line', () => {
 	});
 });
 
-// 2099 on 2099-03-03 with no flight after it: a pace dated today.
+// 2099 on 2099-03-03, day 62 of 365, with no flight after it.
 const dated = yearReport(2099, [flight('2099-01-20', 100)], [], entry(2099), '2099-03-03');
-// 2098 with a flight booked after its today, 2098-08-14, which dates the pace.
+// 2098 with a flight booked after its today.
 const booked = yearReport(
 	2098,
 	[flight('2098-02-01', 100), flight('2098-08-14', 100)],
@@ -282,7 +324,7 @@ describe('paceSection', () => {
 					name: 'Silver',
 					badge: 'flyMore',
 					asOf: null,
-					line: 'Projected: 9% of required PQP'
+					line: 'Projected: 3% of required PQP'
 				},
 				{ tier: 'gold', name: 'Gold', badge: 'impossible', asOf: null, line: null }
 			]

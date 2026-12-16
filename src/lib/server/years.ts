@@ -15,17 +15,19 @@
 //   the headline, which counts both. The pace keeps this UTC date too (Terry, 2026-12-10), and no
 //   zone is configured here. A caller, such as a test, MAY pass its own today, and every function
 //   here takes one.
-// - The pace is dated by the latest departure date of a flight in the year, flown or booked. The
-//   flight query reads every flight of the year with its departure date, and `yearReport` takes the
-//   latest of them, so no other query is needed for it.
-// - `yearReportJson` is the API's JSON of a year, the contract of API version `2026-12-11`, which
-//   `2026-12-12` and `2026-12-14` keep unchanged: a field MUST NOT be renamed, removed or given
-//   another type under the served date. PQP is a JSON number of PQP with at most one decimal place,
-//   converted from the exact tenths by `pqpFromTenths`, as the PQP activity resource shows it, so
-//   that the API speaks of PQP one way throughout. A caller that adds PQP SHOULD add the tenths of
-//   `yearReport`, as the years page of card #57 does, and not these numbers. The `pace` field was
-//   added under the same date, because a new field breaks no caller (Terry, 2026-12-10), and so
-//   were its tiers' `metDate` and `marginPercent` (card #141).
+//   Today MUST be read once for an answer, so that one that crosses midnight has one today.
+// - The pace's estimate is projected from the last 12 months, whatever year they fall in (card #152).
+//   So a read of one year MUST give `yearReport` those rows with the year's own, and take their
+//   dates from `lastTwelveMonths` in `src/lib/estimate.ts`. The list reads every row already. Both
+//   MUST give the same report of a year, and each MUST read its rows in one batch.
+// - `yearReportJson` is the API's JSON of a year, the contract of API version `2026-12-16`: a field
+//   MUST NOT be renamed, removed or given another type under the served date. Everything but `pace`
+//   is as `2026-12-11` set it, and `pace` took its shape with `2026-12-16` (card #152). PQP is a JSON
+//   number of PQP with at most one decimal place, converted from the exact tenths by
+//   `pqpFromTenths`, as the PQP activity resource shows it, so that the API speaks of PQP one way
+//   throughout. A caller that adds PQP SHOULD add the tenths of `yearReport`, as the years page of
+//   card #57 does, and not these numbers.
+import { lastTwelveMonths, type EstimateLine } from '#lib/estimate.ts';
 import { pqpFromTenths } from '#lib/pqp-activity-rules.ts';
 import { QUALIFICATION_YEARS, type QualificationYear } from '#lib/qualification-years.ts';
 import {
@@ -56,17 +58,27 @@ export interface YearsOptions {
 }
 
 type FlightRow = { departure_date: string; pqp: number; pqf: number };
-type ActivityRow = { activity_date: string; pqp_tenths: number; pqf: number };
+type ActivityRow = {
+	activity_date: string;
+	pqp_tenths: number;
+	pqf: number;
+	annual_recurring: number;
+};
 
 const flightQuery = 'SELECT departure_date, pqp, pqf FROM flights';
-const activityQuery = 'SELECT activity_date, pqp_tenths, pqf FROM pqp_activity';
+const activityQuery = 'SELECT activity_date, pqp_tenths, pqf, annual_recurring FROM pqp_activity';
 
 function toFlight(row: FlightRow): StandingFlight {
 	return { departureDate: row.departure_date, pqp: row.pqp, pqf: row.pqf === 1 };
 }
 
 function toActivity(row: ActivityRow): StandingActivity {
-	return { date: row.activity_date, pqpTenths: row.pqp_tenths, pqf: row.pqf };
+	return {
+		date: row.activity_date,
+		pqpTenths: row.pqp_tenths,
+		pqf: row.pqf,
+		annualRecurring: row.annual_recurring === 1
+	};
 }
 
 /** Runs the two reads in one D1 batch, so that both see the same database. */
@@ -90,13 +102,9 @@ export async function listYearReports(
 	db: D1Database,
 	options: YearsOptions = {}
 ): Promise<YearReport[]> {
+	const { today = todayUtc(), years = QUALIFICATION_YEARS } = options;
 	const rows = await readRows(db, db.prepare(flightQuery).bind(), db.prepare(activityQuery).bind());
-	return yearReports(
-		rows.flights,
-		rows.activity,
-		options.years ?? QUALIFICATION_YEARS,
-		options.today ?? todayUtc()
-	).reverse();
+	return yearReports(rows.flights, rows.activity, years, today).reverse();
 }
 
 /**
@@ -108,21 +116,26 @@ export async function getYearReport(
 	year: number,
 	options: YearsOptions = {}
 ): Promise<YearReport | null> {
+	const { today = todayUtc(), years = QUALIFICATION_YEARS } = options;
 	// The dates are `YYYY-MM-DD`, so a year's rows are those from its first day to its last, both
 	// within the year. The bounds MUST stay within the year, because the next year's first day,
 	// `10000-01-01` after 9999, would sort before every date of 9999 as text.
 	const yyyy = String(year).padStart(4, '0');
 	const from = `${yyyy}-01-01`;
 	const to = `${yyyy}-12-31`;
+	const { after, through } = lastTwelveMonths(today);
+	const dates = [from, to, after, through];
+	const where = (date: string) =>
+		`WHERE (${date} BETWEEN ? AND ?) OR (${date} > ? AND ${date} <= ?)`;
 	const rows = await readRows(
 		db,
-		db.prepare(`${flightQuery} WHERE departure_date BETWEEN ? AND ?`).bind(from, to),
-		db.prepare(`${activityQuery} WHERE activity_date BETWEEN ? AND ?`).bind(from, to)
+		db.prepare(`${flightQuery} ${where('departure_date')}`).bind(...dates),
+		db.prepare(`${activityQuery} ${where('activity_date')}`).bind(...dates)
 	);
-	const entry =
-		(options.years ?? QUALIFICATION_YEARS).find((each) => each.activityYear === year) ?? null;
-	if (rows.flights.length === 0 && rows.activity.length === 0 && entry === null) return null;
-	return yearReport(year, rows.flights, rows.activity, entry, options.today ?? todayUtc());
+	const entry = years.find((each) => each.activityYear === year) ?? null;
+	const report = yearReport(year, rows.flights, rows.activity, entry, today);
+	const { flights, activity } = report.totals;
+	return flights.flights === 0 && activity.rows === 0 && entry === null ? null : report;
 }
 
 function pqpMarginJson(margin: PqpMargin) {
@@ -170,41 +183,39 @@ function countedJson(totals: CountedTotals) {
 }
 
 function paceTierJson(tier: PaceTier) {
-	const { projection } = tier;
+	const { projection, bar } = tier;
 	return {
 		tier: tier.tier,
 		name: tier.name,
 		state: tier.state,
-		path: tier.path,
 		metDate: tier.metDate,
 		marginPercent: tier.marginPercent,
-		pqp: pqpFromTenths(tier.pqpTenths),
-		threshold: pqpFromTenths(tier.thresholdTenths),
-		unitedFlights: {
-			count: tier.unitedFlights.count,
-			required: tier.unitedFlights.required,
-			needed: tier.unitedFlights.needed
-		},
 		projection: projection && {
-			rate: projection.rateHundredths / 100,
-			percentOfThreshold: projection.percentOfThreshold,
-			yearEnd: pqpFromTenths(projection.yearEndTenths),
-			onPace: projection.onPace,
-			reachDate: projection.reachDate,
-			reachMonth: projection.reachMonth,
-			shortfall:
-				projection.shortfallTenths === null ? null : pqpFromTenths(projection.shortfallTenths)
+			rate: projection.rateHundredths === null ? null : projection.rateHundredths / 100,
+			onPace: projection.onPace
+		},
+		bar: bar && {
+			threshold: pqpFromTenths(bar.thresholdTenths),
+			safe: pqpFromTenths(bar.safeTenths),
+			flownOrBookedPercent: bar.flownOrBookedPercent,
+			projectedPercent: bar.projectedPercent
 		}
 	};
 }
 
+function estimateLineJson(line: EstimateLine) {
+	return { pqp: pqpFromTenths(line.pqpTenths), months: line.monthsTenths / 10 };
+}
+
 function paceJson(pace: YearPace) {
+	const { currentTenths, flights, activity, yearEndTenths } = pace.estimate;
 	return {
-		date: pace.date,
-		basis: pace.basis,
-		dayOfYear: pace.dayOfYear,
-		daysInYear: pace.daysInYear,
-		percentOfYear: pace.percentOfYear,
+		estimate: {
+			current: pqpFromTenths(currentTenths),
+			flights: flights && estimateLineJson(flights),
+			activity: activity && estimateLineJson(activity),
+			yearEnd: pqpFromTenths(yearEndTenths)
+		},
 		tiers: pace.tiers.map(paceTierJson)
 	};
 }
@@ -225,19 +236,25 @@ function paceJson(pace: YearPace) {
  *   `{ tier, name, met, path, pqp, combined, unitedFlights }`, where each margin is
  *   `{ required, difference, met }` and `difference` is the total less the threshold.
  * - `pace` is the year's pace, as `src/lib/pace.ts` says, or null where that file says it is null:
- *   `{ date, basis, dayOfYear, daysInYear, percentOfYear, tiers }`, where `basis` is `today` or
- *   `latestFlight` and each tier is `{ tier, name, state, path, metDate, marginPercent, pqp,
- *   threshold, unitedFlights, projection }`. `state` is `met`, `pqpReached`, `noPqp` or `projected`,
- *   `unitedFlights` is `{ count, required, needed }`, and `projection` is null unless `state` is
- *   `projected`, when it is `{ rate, percentOfThreshold, yearEnd, onPace, reachDate, reachMonth,
- *   shortfall }`. `rate` is the burndown rate, a JSON number with at most two decimal places,
- *   converted from exact hundredths. It was added under the same date too.
- * - `metDate` is the date, `YYYY-MM-DD`, from which a met tier is met for good, and null for any
- *   other state. `marginPercent` is a whole number, rounded down: the PQP over a threshold, less 100.
- *   For `met` and `pqpReached` that is the lowest PQP threshold above zero among the paths whose PQP,
- *   and PQF where the path has one, are reached (card #144), which can be the combined path's when
- *   `path` is `pqp`. For `projected` it is the rate in hundredths less 100. It is null for `noPqp`,
- *   and where every path reached has a threshold of zero.
+ *   `{ estimate, tiers }`.
+ * - `estimate` is `{ current, flights, activity, yearEnd }`: the year's PQP now, what is projected
+ *   from flights and from activity, each `{ pqp, months }` or null when there is nothing to project,
+ *   and the PQP at December 31, which is the sum of the rest. A line's `pqp` is whole, and its
+ *   `months`, the months remaining, has at most one decimal place. Neither is ever 0.
+ * - Each tier of the pace is `{ tier, name, state, metDate, marginPercent, projection, bar }`.
+ *   `state` is `met`, `pqpReached`, `noPqp` or `projected`. `metDate` is the date, `YYYY-MM-DD`, from
+ *   which a met tier is met for good, and null for any other state. `projection` is null unless
+ *   `state` is `projected`, when it is `{ rate, onPace }`. `rate` is the burndown rate, a JSON number
+ *   with at most two decimal places, converted from exact hundredths, or null over a threshold of zero.
+ * - `bar` is `{ threshold, safe, flownOrBookedPercent, projectedPercent }`: the PQP threshold the tier
+ *   is measured over, the Safe PQP, which is 120% of it, and the shares of it that `current` and
+ *   `yearEnd` are, whole numbers rounded down. `projectedPercent` is null when both lines of the
+ *   estimate are. For `met` and `pqpReached` the threshold is the lowest PQP threshold above zero
+ *   among the paths whose PQP, and PQF where the path has one, are reached (card #144), which can be
+ *   the combined path's when the standing's `path` is `pqp`, and for any other state the PQP-only one.
+ *   `bar` is null where that leaves none above zero.
+ * - `marginPercent` is a whole number: for `met` and `pqpReached` `flownOrBookedPercent` less 100, and
+ *   for `projected` the rate in hundredths less 100. It is null for `noPqp`, and with no such share.
  */
 export function yearReportJson(report: YearReport) {
 	const { totals } = report;

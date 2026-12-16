@@ -39,7 +39,7 @@ function flight(departureDate: string, pqp: number, pqf = false): StandingFlight
 }
 
 function activity(date: string, pqpTenths: number, pqf = 0): StandingActivity {
-	return { date, pqpTenths, pqf };
+	return { date, pqpTenths, pqf, annualRecurring: false };
 }
 
 function silverOf(flights: StandingFlight[], rows: StandingActivity[] = []) {
@@ -392,6 +392,30 @@ describe('yearReport', () => {
 		expect(report.totals.all.pqpTenths).toBe(15175);
 	});
 
+	it('lets rows of other years reach the pace alone', () => {
+		const alone = yearReport(2099, flights, rows, YEAR_2099, TODAY);
+		// A flight and a row of the year before in the last 12 months, and one of each outside them.
+		const report = yearReport(
+			2099,
+			[flight('2098-12-01', 365, true), ...flights, flight('2100-02-01', 5000, true)],
+			[activity('2098-12-01', 3650, 1), ...rows, activity('2097-01-01', 9000, 1)],
+			YEAR_2099,
+			TODAY
+		);
+		expect({ ...report, pace: null }).toEqual({ ...alone, pace: null });
+		expect(report.pace?.estimate.currentTenths).toBe(alone.pace?.estimate.currentTenths);
+		// The latest flight of the year, 2099-12-31, leaves flights nothing. 2099-06-15 leaves activity
+		// 199 of 365 days, at 12.5 PQP a year alone and at 377.5 with the row of the year before.
+		expect(alone.pace?.estimate.activity?.pqpTenths).toBe(60);
+		expect(report.pace?.estimate.activity?.pqpTenths).toBe(2050);
+
+		const fewer = flights.filter((each) => each.departureDate <= TODAY);
+		const projected = (own: StandingFlight[]) =>
+			yearReport(2099, own, [], YEAR_2099, TODAY).pace?.estimate.flights?.pqpTenths;
+		expect(projected(fewer)).toBe(4360);
+		expect(projected([...fewer, flight('2098-12-01', 365)])).toBe(6350);
+	});
+
 	it('refuses a today that is not written as YYYY-MM-DD', () => {
 		expect(() => yearReport(2099, flights, rows, YEAR_2099, '2099-6-15')).toThrow(RangeError);
 		expect(() => yearReports([], [], [], '')).toThrow(RangeError);
@@ -410,5 +434,21 @@ describe('yearReports', () => {
 		expect(reports.map((report) => report.tiers.length)).toEqual([0, 2, 0, 2]);
 		expect(reports.map((report) => report.totals.booked.flights)).toEqual([0, 0, 1, 0]);
 		expect(reports.every((report) => report.asOf === TODAY)).toBe(true);
+	});
+
+	it('gives each year the report that yearReport gives it from every row', () => {
+		const flights = [
+			flight('2098-08-01', 400, true),
+			flight('2099-03-01', 700, true),
+			flight('2101-04-10', 300, true)
+		];
+		const rows = [activity('2098-09-01', 2500), activity('2100-02-01', 800)];
+		const entries = fictionalYears();
+		for (const today of ['2098-12-31', '2099-01-01', TODAY, '2100-06-01', '2101-12-31']) {
+			for (const report of yearReports(flights, rows, entries, today)) {
+				const entry = entries.find((each) => each.activityYear === report.year) ?? null;
+				expect(yearReport(report.year, flights, rows, entry, today)).toEqual(report);
+			}
+		}
 	});
 });

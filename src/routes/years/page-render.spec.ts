@@ -89,7 +89,7 @@ const met: YearReport = yearReport(
 		{ departureDate: '2101-03-05', pqp: 1000, pqf: false },
 		{ departureDate: '2101-04-05', pqp: 1000, pqf: false }
 	],
-	[{ date: '2101-05-01', pqpTenths: 12345, pqf: 0 }],
+	[{ date: '2101-05-01', pqpTenths: 12345, pqf: 0, annualRecurring: false }],
 	Y2101,
 	TODAY
 );
@@ -110,7 +110,7 @@ const short: YearReport = yearReport(
 		{ departureDate: '2099-03-01', pqp: 300, pqf: true },
 		{ departureDate: '2099-04-01', pqp: 200, pqf: false }
 	],
-	[{ date: '2099-05-01', pqpTenths: 5, pqf: 0 }],
+	[{ date: '2099-05-01', pqpTenths: 5, pqf: 0, annualRecurring: false }],
 	Y2099,
 	TODAY
 );
@@ -132,7 +132,7 @@ const booked: YearReport = yearReport(
 // above), and both at their PQP with a flight short.
 const projected: YearReport = yearReport(
 	2101,
-	[{ departureDate: '2101-02-05', pqp: 2750, pqf: false }],
+	[{ departureDate: '2101-02-05', pqp: 3900, pqf: false }],
 	[],
 	Y2101,
 	TODAY
@@ -155,7 +155,7 @@ const finished: YearReport = yearReport(
 		pqp: 1750,
 		pqf: false
 	})),
-	[{ date: '2101-05-01', pqpTenths: -4005, pqf: 0 }],
+	[{ date: '2101-05-01', pqpTenths: -4005, pqf: 0, annualRecurring: false }],
 	Y2101,
 	'2102-02-01'
 );
@@ -320,13 +320,15 @@ describe('the years page', () => {
 	}
 
 	it('heads each tier of a paced year with its name, its badge and its date, over its line', () => {
+		// 3,900 PQP, and 2,126 in the 199 days after June 15, is 6,026.
 		expect(tiers(html([projected]))).toEqual([
 			['Silver: Fly more', 'Projected: 100% of required PQP'],
 			['Gold: Impossible']
 		]);
+		// 8,234.5 PQP, with 3,816 from its flights and 673 from its activity, is 12,723.5.
 		expect(tiers(html([met]))).toEqual([
 			['Silver: Met as of 2101-04-05', 'Safety margin: 37%'],
-			['Gold: On pace', 'Projected safety margin: 50%']
+			['Gold: Fly more', 'Projected: 106% of required PQP']
 		]);
 		expect(tiers(html([reached]))).toEqual([
 			['Silver: On pace', 'Projected safety margin: 100%'],
