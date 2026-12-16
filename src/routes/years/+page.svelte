@@ -123,7 +123,8 @@
 	<p class="visually-hidden" role="status">{announcement}</p>
 
 	<section aria-labelledby={`year-${report.year}`}>
-		<h2 id={`year-${report.year}`}>{yearHeading(report)}</h2>
+		<!-- For a screen reader alone, because the select above already says the year to the eye. -->
+		<h2 id={`year-${report.year}`} class="visually-hidden">{yearHeading(report)}</h2>
 
 		<dl>
 			{@render numberList(pqpSum(report))}
@@ -176,14 +177,15 @@
 
 <style>
 	/*
-		Direction A, Signage (AGENTS.md, Look and feel), as /pace draws it: each year hangs from a rule
-		in the tab colour down its left, under its heading on a tab, upper case by CSS so that its words
-		do not change. Every colour comes from a --mdt-* variable, and every text sits on a solid fill.
+		Direction A, Signage (AGENTS.md, Look and feel). The page shows one year at a time, and the
+		select says which, so the year has no tab and no rule down its left, as it has on /pace, and its
+		text starts at the select's left edge (card #145). Every colour comes from a --mdt-* variable,
+		and every text sits on a solid fill.
 
 		RFC 2119 keywords; the capitals are load-bearing. Nothing here MAY give the page a fixed width
 		or stop a line from wrapping, so that it never scrolls sideways on a phone (card #74). The one
-		exception is the live region's `.visually-hidden` rule, which takes its line out of the flow
-		and clips it to one pixel, so that it cannot widen the page.
+		exception is the `.visually-hidden` rule, which takes the live region and the year's heading
+		out of the flow and clips each to one pixel, so that neither can widen the page.
 	*/
 
 	/* The line that says what day the page is as of. */
@@ -194,21 +196,6 @@
 
 	section {
 		margin-block-end: var(--mdt-space-5);
-		padding-inline-start: var(--mdt-space-4);
-		border-inline-start: 4px solid var(--mdt-tab);
-	}
-
-	h2 {
-		display: inline-block;
-		margin-block: 0 var(--mdt-space-4);
-		margin-inline-start: calc(-1 * var(--mdt-space-4));
-		padding: 0.35rem 0.6rem;
-		background: var(--mdt-tab);
-		color: var(--mdt-on-tab);
-		font-size: var(--mdt-text-sm);
-		font-weight: 600;
-		letter-spacing: 0.06em;
-		text-transform: uppercase;
 	}
 
 	/*

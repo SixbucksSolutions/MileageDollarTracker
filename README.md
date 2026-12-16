@@ -389,8 +389,12 @@ recompute them; the exact shares, where one is wanted, are `pqp` over `threshold
 over `daysInYear`.
 
 The years page (card #57) is `/years`, linked as Years in the main navigation, and shows one year
-at a time under a heading such as `2027 Status (2026 Activity)`, chosen by a select labelled `Year`
-(card #128). It is drawn in the browser from `GET /api/2026-12-14/years`: its universal load,
+at a time, such as `2027 Status (2026 Activity)`, chosen by a select labelled `Year`
+(card #128). Only the select says the year to the eye, at every width: the year's heading is in the page
+for a screen reader and visually hidden, and the year has no tab and no navy rule, so its text starts at
+the select's left edge (Terry, 2026-12-15, card #145: "Dropdown is only version we need as we don't
+show multiple years at a time now"). It is drawn in the browser from
+`GET /api/2026-12-14/years`: its universal load,
 `src/routes/years/+page.ts`, reads the list
 through `readJson` and turns each year back into a `YearReport` with `parseYearReports` in
 `src/lib/years-reads.ts`, which converts every PQP from the API's number of PQP back to exact tenths
@@ -458,7 +462,7 @@ table, so that it does not scroll sideways on a phone, and it does not load the 
 The pace page (card #67) is `/pace`, linked as Pace first in the main navigation, and the root
 address opens it with a 307 redirect. It shows each year's pace, from the year report's `pace`
 described above, as it is and not worked out again, one section for each year that has one, the
-earliest year first, under the years page's heading, such as `2028 Status (2027 Activity)`; with
+earliest year first, under its heading on a navy tab, such as `2028 Status (2027 Activity)`; with
 no year to pace it says so. Each section is its heading and two tiers, Silver and
 Gold, and nothing else, at every width (card #141). A tier is its name, a badge, and at most one
 short line under them:
@@ -884,7 +888,9 @@ the guard's test. The date makes the guard fail only when no year from today on 
 `e2e/years-sum.e2e.ts` runs with them, on fictional years of each kind at 402 and 1280 pixels (card
 #143). It fails when the numbers of a list on `/years` are not level at their right edges or are moved
 by the words after them, when a number such as `3,999.9` breaks over two lines at 402 pixels with 175%
-text, when a tier is not drawn exactly as `/pace` draws it, and when what a screen reader is given of a
+text, when a tier is not drawn exactly as `/pace` draws it, when the year's label is painted anywhere
+but in the dropdown, by the pixels, or its hidden heading is missing or takes room, when the year's text
+does not start at the dropdown's left edge (card #145), and when what a screen reader is given of a
 year, in whole and in order, is not what the test lists.
 
 **The contrast check** (card #114) fails when any text on any page is below WCAG 2.x AAA contrast,
