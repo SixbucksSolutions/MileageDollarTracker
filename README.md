@@ -831,6 +831,7 @@ choice `mdt-theme` before the page loads, and requires the html element's `data-
 both pages it also requires that each tier has exactly one badge, which does not wrap, is at the
 body's size or larger, and is in its place: beside the tier's name on `/pace`, between the tier's
 heading and its lines on `/years`, with a date beside it and a line under it (cards #117 and #141).
+That line does not wrap either (card #142).
 It then serves fictional years that show all four badges and every kind of line, and checks on both
 pages, at 402 and at 1280 pixels, what each tier says, to the eye and to a screen reader, and that
 neither page scrolls sideways. It checks that `/years` shows the United-operated flights and the part
