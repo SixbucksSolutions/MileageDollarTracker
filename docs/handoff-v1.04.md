@@ -15,11 +15,30 @@ RFC 2119 keywords; the capitals are load-bearing.
   iPhone and his PC.
 - **`scripts/milestones.json` lists no milestone.** The architect MUST add `v1.04` when its epic card
   enters In Progress, and tell the keeper.
-- **Nothing is in progress and no PR is open.** v1.04's stories MUST NOT be laid out until Terry says
-  so. He said "Not yet" on 2026-12-15.
-- **v1.03's leftovers are in the dev lead's reports in the comments on #40.** Two have cards: #139,
+- **Nothing is in progress, no PR is open and no dev lead is running.** v1.03's dev lead is archived.
+- **v1.04's stories MUST NOT be laid out until Terry says so.** He said "Not yet" on 2026-12-15, and
+  asked on 2026-12-16 for a prompt to start v1.04 with. That prompt, once he sends it, is his word if it
+  says so.
+- **The lease, 3a22222a, runs to 12:44pm Eastern on 2026-12-17,** unless Terry has the keeper release it
+  sooner. The keeper takes the next one.
+- **v1.03's leftovers are in one list, the dev lead's final report in the comments on #40.** Two have
+  cards: #139,
   2028's thresholds, due before December 31, 2027, under v1.09, and #140, a toggle press that can be
   lost, under v1.04, whose first turn SHOULD take it.
+
+## Next, in order
+
+1. Read AGENTS.md, this file, card #108 with its comments and newest mockups, and the README's
+   `Pace graph` rows.
+2. Settle the questions below with Terry, one per turn, each with a recommendation, and record each
+   answer on #108 and in the README.
+3. Draw a mockup of what the approved ones do not show, with fictional figures, if the answers need one.
+4. With Terry's word, lay out the stories, each in the earliest turn its entry requirements allow, with a
+   demo story of his at the end.
+5. Add `v1.04` and its first turn to `milestones.json`, push, and tell the keeper.
+6. Start one dev lead, titled `MDT v1.04 dev lead (EC2)`, with `start_session` in its own worktree, check
+   with `get_session` that it is at Opus/high, and brief it to read AGENTS.md, this file and its cards.
+   The app starts a session at once only on Terry's own words, so the architect asks him if it refuses.
 
 ## Starting v1.04 Pace graph (#108)
 
@@ -47,6 +66,15 @@ are the newest.
 2. **A year with little history**, if his last 12 months ever hold too little to give a rate. By his rule
    of 2026-12-15, a figure with nothing behind it is left out.
 
+### What the architect decides
+
+- **A year that has not begun,** such as 2027 on `/pace` today, MUST NOT count the months before its
+  January 1 as months remaining, for flights or for activity.
+- **The API changes with the estimate.** Its version is a date, `2026-12-14` now, and the README's API
+  row says when a change needs a new one.
+- **The closed dropdown on `/years` cuts its label** when a phone's text is enlarged to about 130% or
+  more. It is leftover 19 on #40, and v1.04 changes that page.
+
 How the bar is drawn when a year is far past `Safe`, and what it shows for a met year, are the
 architect's to propose on a mockup. Text MUST NOT sit on the bar's colours unless the contrast check can
 judge it, which is why the mockup labels the marks above the bar.
@@ -69,3 +97,29 @@ judge it, which is why the mockup labels the marks above the bar.
 - **A dev lead and the architect both survive the host's stop,** with their context whole.
 - **Terry's own figures come up in demo talk and on his screenshots.** They MUST NOT reach a card, a
   commit or a test.
+
+## Ids and commands
+
+- **The board** is `1b4fa946-1b22-493d-8927-df805bb07f22`. Load the bot's credentials first with
+  `set -a; . ~/.config/localswim/bot.env; set +a`.
+- **Lanes:**
+
+  | Lane | Id |
+  |---|---|
+  | Backlog | `ca0f8c39-c82f-407f-8a4e-bc83c7c7e4f7` |
+  | Ready For Work | `d6101f7d-9278-41c5-9dd2-365d48e45b3d` |
+  | In Progress | `d59cda59-8268-4d5d-b621-3934588b9e61` |
+  | Blocked | `57d04af9-c3a7-4553-a6fb-30cb4d23064c` |
+  | Needs Terry | `99593bff-d939-4fda-9121-0232c4c19959` |
+  | Ready For Review | `a8575122-5fa6-4dc4-b6e5-1da00fcd33e4` |
+  | Completed | `45578b8e-e756-45da-bd38-b2dfd4285338` |
+
+- **Owners:** Bot `5bb4d8c2-2702-4c70-93e1-e98b5cd683f4`, Terry `3109cf0e-805f-4af2-b180-6cfed1c50ca1`.
+- **Forms that work,** with `$B` the board: `localswim card get $B 108`, `card move $B <n> <lane id>`,
+  `card create $B -` with JSON of `lane_id`, `owner_id`, `title` and `description` on standard input,
+  `card description $B <n> <file>`, `card set-parent $B <n> 108`, `relationship create $B <n> blocks <m>`,
+  `comment post $B <n> text "..."`, `comment list $B <n>`, `attachment list $B <n>`, `attachment download $B <id> <file>` and
+  `attachment upload --filename <name> $B <n> <file>`.
+- **A merge** is `gh pr merge <n> --squash --delete-branch --match-head-commit <reviewed head>`, run from
+  outside the checkout with `-R SixbucksSolutions/MileageDollarTracker`, and only when no deploy is
+  queued or running.
