@@ -21,7 +21,7 @@ function rule(selector: string): Record<string, string> {
 	);
 }
 
-function html(fields: Partial<Status> = {}, named = true): string {
+function html(fields: Partial<Status> = {}, heading = false): string {
 	const status: Status = {
 		tier: 'silver',
 		name: 'Silver',
@@ -30,7 +30,7 @@ function html(fields: Partial<Status> = {}, named = true): string {
 		line: 'Safety margin: 25%',
 		...fields
 	};
-	return render(TierStatus, { props: { status, named } })
+	return render(TierStatus, { props: { status, heading } })
 		.body.replace(/<!--[\s\S]*?-->/g, '')
 		.replace(/ svelte-[a-z0-9]+"/g, '"');
 }
@@ -57,9 +57,24 @@ describe('a tier’s badge and line', () => {
 		expect(bare).not.toContain('class="as-of"');
 	});
 
-	it('leaves the name out where a heading gives it', () => {
-		expect(paragraphs(html({}, false))).toEqual(['Met as of 2097-09-14', 'Safety margin: 25%']);
-		expect(html({}, false)).not.toContain('<strong');
+	it('is an h3 with the line under it where the page asks for a heading, and alike inside', () => {
+		const inside = (body: string, tag: string) =>
+			new RegExp(`^<${tag} class="status">([\\s\\S]*?)</${tag}>\\s*<p class="line">([^<]*)</p>$`)
+				.exec(body.trim())
+				?.slice(1);
+		const heading = inside(html({}, true), 'h3');
+		expect(heading?.[0].replace(/<[^>]*>/g, '')).toBe('Silver: Met as of 2097-09-14');
+		expect(heading?.[1]).toBe('Safety margin: 25%');
+		expect(inside(html(), 'p')).toEqual(heading);
+	});
+
+	it('sets what a heading would bring, so that both are drawn alike', () => {
+		expect(rule('.status')).toMatchObject({
+			margin: '0',
+			'font-size': 'var(--mdt-text-base)',
+			'font-weight': '400',
+			'line-height': 'var(--mdt-leading)'
+		});
 	});
 
 	it('gives each badge its own class, with its words in normal case', () => {

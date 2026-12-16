@@ -402,19 +402,25 @@ load, so the API is not read again, runs no navigation hook, so the new-version 
 a choice into a full page load, keeps the focus on the select, and adds no history entry, so the
 back button leaves the page. A polite live region then says the new year's heading for a screen
 reader. `e2e/years-select.e2e.ts` checks all of this in WebKit with the phone guard, counting the
-API reads. Each year shows its PQP from flights, from activity and in all, its PQF only where a tier
-has a combined path, and its United-operated flights. Under them, each of Silver and Gold has a
-verdict, `met by PQP alone`, `met by PQP and PQF` or `not met`, and a line for each path with what
-the year has on it, the threshold, and the difference with its share of the threshold:
-`PQP alone: 9,100 earned / 9,000 needed (delta: +100, +1.1%)`, and for the combined path both
-parts, `PQP with PQF: 9,100 earned / 8,000 PQP needed (delta: +1,100, +13.8%); 16 earned / 18 PQF
-needed (delta: −2, −11.1%)` (Terry, 2026-12-14). A negative value carries the minus sign U+2212,
-and zero reads `0` and `0.0%` with no sign. The share has one decimal place, rounded half away from
-zero, and its sign is the difference's, so a share that rounds to zero reads `+0.0%` or `−0.0%`.
-In a year with a pace, each tier also has the pace page's badge and line, below, between its heading
-and its lines, without the tier's name, which the heading gives. They come from the year's pace by
-`reportTierStatus` in `src/lib/pace-display.ts`, so a finished year and any other year with no pace
-show neither. After the tiers, the United-operated flights are a row of check marks after the label
+API reads. Each year shows its PQP as a short sum (Terry, 2026-12-15, card #143):
+`PQP` on a line of its own, and indented under it `Flights:`, `Activity:` and `Total:`, with the right
+edges of the three numbers level. Its PQF, only where a tier has a combined path, and its
+United-operated flights are rows of their own after it. Under them, each of Silver and Gold has a
+heading. In a year with a pace it is the pace page's, below: the tier's name, its badge and a met
+tier's date, with the badge's line under the heading. It comes from the year's pace by
+`reportTierStatus` in `src/lib/pace-display.ts` and is drawn by the same component. A finished year
+and any other year with no pace have no badge, and the heading is a verdict in words, `Silver: met by
+PQP alone`, `Silver: met by PQP and PQF` or `Silver: not met`. Under the heading is the tier's detail,
+its PQP against its threshold in the form of the sum: `PQP alone`, and indented under it `Needed:
+6,000` and `Earned: 7,500 (125%, 1,500 PQP over)`. The share is of the PQP needed, a whole percent
+rounded down, so a tier that is short never reads 100%: it reads `(62%, 4,500 PQP low)`, and a tier
+exactly at its threshold `(100%, exactly met)`. Over a threshold of zero, and for a PQP below zero,
+there is no share. A tier with a combined path has a second list under that one, `PQP with PQF`, with
+the same words after its PQP and after its PQF: `Needed: 5,000 PQP and 15 PQF`, and `Earned: 4,500 PQP
+(90%, 500 PQP low) and 12 PQF (80%, 3 PQF low)`. Only an amount of PQP can be below zero, with the
+minus sign U+2212, and no percentage is. In a year whose thresholds have no combined path there is no
+other path, so nothing says `alone`: the verdict is `Silver: met`, and the detail is headed `PQP`.
+After the tiers, the United-operated flights are a row of check marks after the label
 `United-operated flights:` (Terry, 2026-12-10: "four gray checks marks that turn green as they get
 hit"), from `reportFlightRows` in `src/lib/pace-display.ts`, one for each flight the minimum asks for, so four
 for Silver and Gold today, every check met once the minimum is, and nothing said of any flights past
@@ -430,13 +436,16 @@ labelled `United-operated flights, Silver`. The rows are `FlightChecks.svelte` i
 `src/lib/components/`. A year with no entry in the
 thresholds file shows its totals and says that it has no thresholds and no standing.
 PQP has thousands separators and a decimal place only when it has one. The headline counts booked
-flights, as Terry counts them; a year with a booked flight says how much of its PQP and PQF and how
-many of its United-operated flights are booked, and gives the standing without them as one
-more heading, `Without booked flights: 812.5 PQP`, with a line for each tier, such as
-`Silver: not met (PQP alone short by 187.5)`. The page
+flights, as Terry counts them; a year with a booked flight says after the number how much of its
+flights' PQP and of its PQF and how many of its United-operated flights are booked, such as `of which
+2,300 is booked`, in a place apart, so that the words do not move the number. It also gives the
+standing without them as one more heading, `Without booked flights: 812.5 PQP`, with a line for each
+tier, such as `Silver: not met (PQP alone short by 187.5)`, or `PQP short by 187.5` where the year has
+no combined path. The page
 says which day it counted as today, in UTC, once at the top, above the select. Below 1024 CSS pixels
-the page leaves out what is for planning on a computer (Terry, 2026-12-15, card #141): the
-United-operated flights' checks, their row in the totals, the whole part without the booked flights,
+the page leaves out what is for planning on a computer (Terry, 2026-12-15, cards #141 and #143): the
+words that say how much is booked, each tier's detail, the United-operated flights' checks, their row
+in the totals, the whole part without the booked flights,
 and the words at the top that name that part. Each has the class `computer-only`, which one media
 query hides from the eye and from a screen reader. It is plain definition lists with no
 table, so that it does not scroll sideways on a phone, and it does not load the airport table, which
@@ -829,16 +838,16 @@ fails when `document.documentElement.scrollWidth` is greater than the viewport's
 page and the widest element. It checks each page in both schemes, dark and light, set by the stored
 choice `mdt-theme` before the page loads, and requires the html element's `data-theme` to match. On
 both pages it also requires that each tier has exactly one badge, which does not wrap, is at the
-body's size or larger, and is in its place: beside the tier's name on `/pace`, between the tier's
-heading and its lines on `/years`, with a date beside it and a line under it (cards #117 and #141).
+body's size or larger, and is in its place: beside the tier's name, in one heading with it on
+`/years`, with a date beside it and a line under it (cards #117, #141 and #143).
 That line does not wrap either (card #142).
 It then serves fictional years that show all four badges and every kind of line, and checks on both
 pages, at 402 and at 1280 pixels, what each tier says, to the eye and to a screen reader, and that
-neither page scrolls sideways. It checks that `/years` shows the United-operated flights and the part
-without the booked flights at 1024 and 1280 pixels, and at 402 and 1023 hides them with no rule, gap
-or words left behind. With text
-enlarged to 150% at 402 pixels and to 125% at 320, neither page scrolls sideways, and a date too
-wide for its place drops under its badge. Before the tests, a
+neither page scrolls sideways. It checks that `/years` shows what is for planning, such as the
+United-operated flights and each tier's PQP needed and earned, at 1024 and 1280 pixels, and at 402 and
+1023 hides it with no rule, gap or words left behind. With text enlarged to 150% at 402 pixels and to
+125% at 320, neither page scrolls sideways, nor does `/years` at 175% at 402, and a date too wide for
+its place drops under its badge. Before the tests, a
 warm-up visits each page once and waits up to a minute for its footer, because `npm run dev` builds
 a page's modules on its first visit, and on a slow runner that build outlasted the 5-second wait of
 a test's first check (card #117). It runs against `npm run dev`, which needs no Access token, and
@@ -868,6 +877,11 @@ the guard's test. The date makes the guard fail only when no year from today on 
 `/pace` would show nothing, and its message names the activity year to add to
 `src/lib/qualification-years.json`. CI runs the guard before the build, and its `CI` check fails with it.
 `e2e/pace-rows.e2e.ts` runs with the phone guard under `npm run e2e`, in WebKit against `npm run dev`, and fails when the years on `/pace` come out of their rows at 1024 pixels and wider (card #124), each tier's badge and line included, with a year that has no line for a tier beside one that has (card #141).
+`e2e/years-sum.e2e.ts` runs with them, on fictional years of each kind at 402 and 1280 pixels (card
+#143). It fails when the numbers of a list on `/years` are not level at their right edges or are moved
+by the words after them, when a number such as `3,999.9` breaks over two lines at 402 pixels with 175%
+text, when a tier is not drawn exactly as `/pace` draws it, and when what a screen reader is given of a
+year, in whole and in order, is not what the test lists.
 
 **The contrast check** (card #114) fails when any text on any page is below WCAG 2.x AAA contrast,
 in either scheme (AGENTS.md, Look and feel).

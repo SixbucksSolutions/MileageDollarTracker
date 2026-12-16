@@ -134,6 +134,20 @@ const reached: YearReport = yearReport(
 );
 const noPqp: YearReport = yearReport(2101, [], [], Y2101, TODAY);
 
+// 2101 once it has ended, with Silver met: a finished year with no combined path, whose activity
+// took PQP away.
+const finished: YearReport = yearReport(
+	2101,
+	['01', '02', '03', '04'].map((month) => ({
+		departureDate: `2101-${month}-05`,
+		pqp: 1750,
+		pqf: false
+	})),
+	[{ date: '2101-05-01', pqpTenths: -4005, pqf: 0 }],
+	Y2101,
+	'2102-02-01'
+);
+
 function html(years: YearReport[]): string {
 	const props = {
 		data: { years, schema: { ok: true as const, version: 6 }, backup: { status: 'none' as const } },
@@ -142,14 +156,16 @@ function html(years: YearReport[]): string {
 	};
 	const body = render(Page, { props }).body;
 	// Svelte adds a scoped-style class such as `svelte-p5gpns` to each element; drop it, so that the
-	// patterns below read the markup the page wrote.
-	return body.replace(/ class="svelte-[a-z0-9]+"/g, '').replace(/ svelte-[a-z0-9]+"/g, '"');
+	// patterns below read the markup the page wrote, and its comments, which mark its blocks.
+	return body
+		.replace(/<!--[\s\S]*?-->/g, '')
+		.replace(/ class="svelte-[a-z0-9]+"/g, '')
+		.replace(/ svelte-[a-z0-9]+"/g, '"');
 }
 
 /** The text of the page with its tags removed and whitespace collapsed. */
 function text(body: string): string {
 	return body
-		.replace(/<!--[\s\S]*?-->/g, '')
 		.replace(/<[^>]*>/g, ' ')
 		.replace(/\s+/g, ' ')
 		.trim();
@@ -161,6 +177,18 @@ function section(body: string, year: number): string {
 		new RegExp(`<section aria-labelledby="year-${year}">([\\s\\S]*?)</section>`).exec(body)?.[1] ??
 		''
 	);
+}
+
+/** The number lists of a section, each as its heading and then its rows' label, number and words. */
+function lists(part: string): string[][] {
+	return [
+		...part.matchAll(/<dt>([^<]*)<\/dt>\s*<dd>\s*<dl class="numbers(?: words)?">([\s\S]*?)<\/dl>/g)
+	].map((m) => [
+		m[1],
+		...[...m[2].matchAll(/<dt>([^<]*)<\/dt>\s*<dd>([\s\S]*?)<\/dd>/g)].map(
+			(row) => `${row[1]} ${text(row[2])}`
+		)
+	]);
 }
 
 /** The headings of the sections shown. */
@@ -230,45 +258,68 @@ describe('the years page', () => {
 		expect(body.match(/which is today in UTC/g)).toHaveLength(1);
 	});
 
-	it('shows a met year with its totals, its verdict and its earned / needed lines', () => {
-		const year = text(section(html([met]), 2101));
-		expect(year).toContain('PQP from flights 7,000');
-		expect(year).toContain('PQP from activity 1,234.5');
-		expect(year).toContain('PQP in all 8,234.5');
-		expect(year).toContain('United-operated flights 4');
-		expect(year).toContain('Silver: met by PQP alone');
-		expect(year).toContain('PQP alone: 8,234.5 earned / 6,000 needed (delta: +2,234.5, +37.2%)');
-		expect(year).toContain('Gold: not met');
-		expect(year).toContain(
-			'PQP alone: 8,234.5 earned / 12,000 needed (delta: \u22123,765.5, \u221231.4%)'
-		);
-		expect(year).not.toContain('needed,');
+	it('shows a year’s PQP as a sum, and each tier’s PQP needed and earned in the same form', () => {
+		const year = section(html([met]), 2101);
+		expect(lists(year)).toEqual([
+			['PQP', 'Flights: 7,000', 'Activity: 1,234.5', 'Total: 8,234.5'],
+			['PQP', 'Needed: 6,000', 'Earned: 8,234.5 (137%, 2,234.5 PQP over)'],
+			['PQP', 'Needed: 12,000', 'Earned: 8,234.5 (68%, 3,765.5 PQP low)']
+		]);
+		expect(text(year)).toContain('United-operated flights: 4');
 	});
 
-	/** Each tier's part of the section: its heading, then the text up to its list of lines. */
+	it('says nothing of alone, and gives no words for the standing, in a paced year with one path', () => {
+		for (const report of [projected, met, reached, noPqp]) {
+			expect(text(section(html([report]), 2101))).not.toMatch(/alone|met by|not met|with PQF/);
+		}
+	});
+
+	it('gives a finished year with no combined path its words, with a negative activity total', () => {
+		const year = section(html([finished]), 2101);
+		expect([...year.matchAll(/<h3>([^<]*)<\/h3>/g)].map((m) => m[1])).toEqual([
+			'Silver: met',
+			'Gold: not met'
+		]);
+		expect(lists(year)).toEqual([
+			['PQP', 'Flights: 7,000', 'Activity: \u2212400.5', 'Total: 6,599.5'],
+			['PQP', 'Needed: 6,000', 'Earned: 6,599.5 (109%, 599.5 PQP over)'],
+			['PQP', 'Needed: 12,000', 'Earned: 6,599.5 (54%, 5,400.5 PQP low)']
+		]);
+		expect(text(year)).not.toContain('alone');
+		expect(year).not.toContain('numbers words');
+	});
+
+	it('shows a year with no PQP as zeros, with nothing said of booked flights', () => {
+		expect(lists(section(html([noPqp]), 2101))).toEqual([
+			['PQP', 'Flights: 0', 'Activity: 0', 'Total: 0'],
+			['PQP', 'Needed: 6,000', 'Earned: 0 (0%, 6,000 PQP low)'],
+			['PQP', 'Needed: 12,000', 'Earned: 0 (0%, 12,000 PQP low)']
+		]);
+	});
+
+	/** Each tier's heading, and the line under it, outside it, up to its detail. */
 	function tiers(body: string): string[][] {
-		return [...section(body, 2101).matchAll(/<h3>((?:Silver|Gold)[^<]*)<\/h3>([\s\S]*?)<ul>/g)].map(
-			(m) => [m[1], text(m[2])]
-		);
+		return [
+			...section(body, 2101).matchAll(
+				/<h3 class="status">([\s\S]*?)<\/h3>([\s\S]*?)<dl class="detail computer-only">/g
+			)
+		].map((m) => [m[1].replace(/<[^>]*>/g, ''), text(m[2])].filter((part) => part !== ''));
 	}
 
-	it('shows each tier’s badge and line under its heading, above its lines, with no name again', () => {
+	it('heads each tier of a paced year with its name, its badge and its date, over its line', () => {
 		expect(tiers(html([projected]))).toEqual([
-			['Silver: not met', 'Fly more Projected: 100% of required PQP'],
-			['Gold: not met', 'Impossible']
+			['Silver: Fly more', 'Projected: 100% of required PQP'],
+			['Gold: Impossible']
 		]);
 		expect(tiers(html([met]))).toEqual([
-			['Silver: met by PQP alone', 'Met as of 2101-04-05 Safety margin: 37%'],
-			['Gold: not met', 'On pace Projected safety margin: 50%']
+			['Silver: Met as of 2101-04-05', 'Safety margin: 37%'],
+			['Gold: On pace', 'Projected safety margin: 50%']
 		]);
 		expect(tiers(html([reached]))).toEqual([
-			['Silver: not met', 'On pace Projected safety margin: 100%'],
-			['Gold: not met', 'On pace Projected safety margin: 0%']
+			['Silver: On pace', 'Projected safety margin: 100%'],
+			['Gold: On pace', 'Projected safety margin: 0%']
 		]);
-		expect(tiers(html([noPqp]))).toEqual([
-			['Silver: not met', 'Fly more'],
-			['Gold: not met', 'Impossible']
-		]);
+		expect(tiers(html([noPqp]))).toEqual([['Silver: Fly more'], ['Gold: Impossible']]);
 	});
 
 	it('shows no badge, line or placeholder for a finished year or one with no thresholds', () => {
@@ -277,8 +328,13 @@ describe('the years page', () => {
 			expect(html([report]), `${report.year}`).not.toMatch(/class="(?:badge|status|line|as-of)/);
 		}
 		expect(
-			[...section(html([short]), 2099).matchAll(/<\/h3>([\s\S]*?)<ul>/g)].map((m) => text(m[1]))
-		).toEqual(['', '']);
+			[
+				...section(html([short]), 2099).matchAll(/<h3>([^<]*)<\/h3>([\s\S]*?)<dl class="detail/g)
+			].map((m) => [m[1], text(m[2])])
+		).toEqual([
+			['Silver: not met', ''],
+			['Gold: not met', '']
+		]);
 	});
 
 	it('shows no rate as a number, and no words about one', () => {
@@ -287,28 +343,39 @@ describe('the years page', () => {
 		}
 	});
 
-	it('marks the flights, the standing without the booked ones and the words about it for a computer only', () => {
+	it('marks what is for planning for a computer only: the flights, the booked parts and the detail', () => {
 		const marked = (body: string) =>
-			[...body.matchAll(/<(dt|dd|div|span) class="[^"]*\bcomputer-only\b[^"]*">/g)].map((m) => {
+			[...body.matchAll(/<(dl|div|span) class="[^"]*\bcomputer-only\b[^"]*">/g)].map((m) => {
 				const rest = body.slice(m.index);
-				return [m[1], text(rest.slice(0, rest.indexOf(`</${m[1]}>`))).slice(0, 60)];
+				return [m[1], text(rest.slice(0, rest.indexOf(`</${m[1]}>`)))];
 			});
 		expect(marked(html([booked]))).toEqual([
 			['span', ', except under the heading that says without them'],
-			['dt', 'United-operated flights'],
-			['dd', '3, of which 1 is booked'],
+			['span', 'of which 700 is booked'],
+			['span', 'of which 1 is booked'],
+			['div', 'United-operated flights: 3 of which 1 is booked'],
+			['span', 'of which 1 is booked'],
+			['dl', 'PQP alone Needed: 1,000 Earned: 1,500 (150%, 500 PQP over)'],
+			['span', '(150%, 500 PQP over)'],
+			['dl', 'PQP alone Needed: 2,000 Earned: 1,500 (75%, 500 PQP low)'],
+			['span', '(75%, 500 PQP low)'],
 			['div', 'United-operated flights, Silver:'],
-			['div', 'Without booked flights: 800 PQP Silver: not met (PQP alone s']
+			[
+				'div',
+				'Without booked flights: 800 PQP ' +
+					'Silver: not met (PQP alone short by 200; PQP with PQF: PQF short by 9) ' +
+					'Gold: not met (PQP alone short by 1,200; United-operated flights short by 1)'
+			]
 		]);
 	});
 
-	it('names the United-operated flights only inside what a computer alone shows', () => {
-		for (const report of [booked, met, short, noThresholds, reached, noPqp]) {
+	it('names the flights, the booked parts and what is needed only inside what a computer shows', () => {
+		for (const report of [booked, met, short, noThresholds, reached, noPqp, finished]) {
 			const body = html([report]);
 			let rest = body;
 			// Every marked element, with the elements of its own kind inside it.
 			for (;;) {
-				const start = /<(dt|dd|div|span) class="[^"]*\bcomputer-only\b[^"]*">/.exec(rest);
+				const start = /<(dl|div|span) class="[^"]*\bcomputer-only\b[^"]*">/.exec(rest);
 				if (start === null) break;
 				let depth = 0;
 				let end = -1;
@@ -325,7 +392,7 @@ describe('the years page', () => {
 				rest = rest.slice(0, start.index) + rest.slice(end);
 			}
 			expect(rest.length).toBeLessThan(body.length);
-			expect(rest, `${report.year}`).not.toMatch(/United|[Ww]ithout/);
+			expect(rest, `${report.year}`).not.toMatch(/United|[Ww]ithout|is booked|Needed|with PQF/);
 			expect(rest).toContain('standing below.');
 		}
 	});
@@ -351,29 +418,31 @@ describe('the years page', () => {
 		expect(year.match(/<rect class="box outlined"/g)).toHaveLength(1);
 	});
 
-	it('leaves PQF out of a year with no combined path', () => {
-		const dl = /<dl>([\s\S]*?)<\/dl>/.exec(section(html([met]), 2101))?.[1] ?? '';
-		expect([...dl.matchAll(/<dt(?: [^>]*)?>([^<]*)<\/dt>/g)].map((m) => m[1])).toEqual([
-			'PQP from flights',
-			'PQP from activity',
-			'PQP in all',
-			'United-operated flights'
-		]);
+	/** The labels of the year's counts, in their rows after its PQP. */
+	const counts = (part: string) =>
+		[...part.matchAll(/<div class="count[^"]*"><dt>([^<]*)<\/dt>/g)].map((m) => m[1]);
+
+	it('shows PQF only in a year with a combined path', () => {
+		expect(counts(section(html([met]), 2101))).toEqual(['United-operated flights:']);
+		expect(counts(section(html([short]), 2099))).toEqual(['PQF:', 'United-operated flights:']);
+		expect(counts(section(html([noThresholds]), 2100))).toEqual(['United-operated flights:']);
 	});
 
-	it('shows a short year as not met, with both parts of the combined line, and PQF', () => {
-		const year = text(section(html([short]), 2099));
-		expect(year).toContain('PQP in all 500.5');
-		expect(year).toContain('PQF 1');
-		expect(year).toContain('Silver: not met');
-		expect(year).toContain(
-			'PQP alone: 500.5 earned / 1,000 needed (delta: \u2212499.5, \u221250.0%)'
-		);
-		expect(year).toContain(
-			'PQP with PQF: 500.5 earned / 800 PQP needed (delta: \u2212299.5, \u221237.4%); ' +
-				'1 earned / 10 PQF needed (delta: \u22129, \u221290.0%)'
-		);
-		expect(year).toContain('Gold: not met');
+	it('shows a short year as not met, with both paths in its detail, and PQF', () => {
+		const year = section(html([short]), 2099);
+		expect(lists(year)).toEqual([
+			['PQP', 'Flights: 500', 'Activity: 0.5', 'Total: 500.5'],
+			['PQP alone', 'Needed: 1,000', 'Earned: 500.5 (50%, 499.5 PQP low)'],
+			[
+				'PQP with PQF',
+				'Needed: 800 PQP and 10 PQF',
+				'Earned: 500.5 PQP (62%, 299.5 PQP low) and 1 PQF (10%, 9 PQF low)'
+			],
+			['PQP alone', 'Needed: 2,000', 'Earned: 500.5 (25%, 1,499.5 PQP low)']
+		]);
+		expect(text(year)).toContain('PQF: 1');
+		// Only the combined path's list is words, with no numbers to line up.
+		expect(year.match(/<dl class="numbers words">/g)).toHaveLength(1);
 	});
 
 	it('says a year with no thresholds has none, shows its totals, and shows no tier or checks', () => {
@@ -381,8 +450,8 @@ describe('the years page', () => {
 		expect(text(year)).toContain(
 			'This year has no thresholds in the thresholds file, so it has no standing.'
 		);
-		expect(text(year)).toContain('PQP from flights 1,234');
-		expect(year).not.toContain('<h3>');
+		expect(lists(year)).toEqual([['PQP', 'Flights: 1,234', 'Activity: 0', 'Total: 1,234']]);
+		expect(year).not.toContain('<h3');
 		expect(year).not.toContain('Silver');
 		expect(year).not.toContain('Gold');
 		expect(year).not.toContain('role="img"');
@@ -390,9 +459,18 @@ describe('the years page', () => {
 
 	it('gives a year with booked flights its booked amounts and a heading without them', () => {
 		const year = section(html([booked]), 2103);
-		expect(text(year)).toContain('PQP from flights 1,500, of which 700 is booked');
-		expect(text(year)).toContain('United-operated flights 3, of which 1 is booked');
-		expect(text(year)).toContain('Silver: met by PQP alone');
+		expect(lists(year)[0]).toEqual([
+			'PQP',
+			'Flights: 1,500 of which 700 is booked',
+			'Activity: 0',
+			'Total: 1,500'
+		]);
+		// The number is apart from the words, so that it can line up with the others.
+		expect(year).toMatch(
+			/<span class="number">1,500<\/span>\s*<span class="computer-only">of which/
+		);
+		expect(text(year)).toContain('PQF: 2 of which 1 is booked');
+		expect(text(year)).toContain('United-operated flights: 3 of which 1 is booked');
 		expect(year).toContain('<h3>Without booked flights: 800 PQP</h3>');
 		expect(year.match(/Without booked flights/g)).toHaveLength(1);
 		const list = /<h3>Without booked flights[^]*?<ul>([^]*?)<\/ul>/.exec(year)?.[1] ?? '';
@@ -448,8 +526,8 @@ describe('the years page on a narrow window', () => {
 		expect(style).not.toMatch(/overflow-x:\s*(auto|scroll)/);
 	});
 
-	it('lets a long value wrap inside its own column', () => {
+	it('lets a long label or number wrap inside its own column', () => {
 		expect(style).toMatch(/overflow-wrap:\s*anywhere/);
-		expect(style).toMatch(/grid-template-columns:\s*max-content 1fr/);
+		expect(style).toMatch(/grid-template-columns:\s*auto auto minmax\(0, 1fr\)/);
 	});
 });
