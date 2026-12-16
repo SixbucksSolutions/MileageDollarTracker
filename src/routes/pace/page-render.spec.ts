@@ -130,7 +130,7 @@ describe('the pace page', () => {
 		// 4,000 PQP by August 14 is 6,460 at December 31: 107% of Silver's 6,000.
 		expect(paragraphs(body, 2098)).toEqual([
 			'Silver: Fly more',
-			'Projected: +7% of PQP',
+			'Projected: 107% of required PQP',
 			'Gold: Impossible'
 		]);
 		expect(paragraphs(body, 2099)).toEqual([

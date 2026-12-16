@@ -40,13 +40,15 @@
 //   body's size or larger (cards #117 and #141). On /pace it MUST stand beside its tier's name, at
 //   one place from the left for every tier, and on /years under its tier's heading and above its
 //   detail lines. A met tier's date MUST stand beside the badge, and a tier's line MUST start under
-//   it, at the left. Every badge in the year's section is read, and one outside a tier fails. The
-//   seed year MUST show Met and Impossible, so that the contrast check, which opens the same year,
-//   sees both.
+//   it, at the left, and MUST NOT wrap at the usual text size (card #142). Every badge in the
+//   year's section is read, and one outside a tier fails. The seed year MUST show Met and
+//   Impossible, so that the contrast check, which opens the same year, sees both.
 // - A second set of tests serves fictional years, on dates far in the future, in place of the years
-//   API's answer, which have every badge and every line between them, the longest margins included.
-//   At 402 and at 1280 CSS pixels, on both pages, each tier MUST say what card #141's table says,
-//   and a screen reader MUST be given its paragraphs in that order, in normal case, once.
+//   API's answer, which have every badge and every line between them, the longest margins included,
+//   and a projected share of 0%, 85%, 105%, 110% and 119%, the largest there is. At 402 and at 1280
+//   CSS pixels, on both pages, each tier MUST say what card #141's table says, with card #142's
+//   share of the required PQP under `Fly more`, and a screen reader MUST be given its paragraphs in
+//   that order, in normal case, once.
 // - With enlarged text, neither page MAY scroll sideways: 150% of the usual size at 402 pixels, and
 //   125% at 320. On /pace a met tier's date is then too wide for its place beside the badge, so it
 //   drops under, and the test requires that, so that text that did not grow fails instead of
@@ -147,6 +149,8 @@ interface Tier {
 	dateBeside: boolean | null;
 	/** True when the line starts at the tier's left edge, below the whole badge. */
 	lineUnder: boolean | null;
+	/** The number of lines the line's text is drawn on. */
+	lineLines: number | null;
 }
 
 /** What a year's section draws, in the page's order. */
@@ -201,7 +205,8 @@ async function drawn(page: Page, year: number): Promise<Drawn> {
 					lineUnder:
 						under === undefined || badge === undefined
 							? null
-							: Math.abs(under.left - own.left) < 1 && under.top >= badge.bottom
+							: Math.abs(under.left - own.left) < 1 && under.top >= badge.bottom,
+					lineLines: line === null ? null : lines(line)
 				};
 			}),
 			badges: [...(section?.querySelectorAll('.badge') ?? [])].map((badge) => {
@@ -223,7 +228,7 @@ async function drawn(page: Page, year: number): Promise<Drawn> {
 
 /**
  * Requires a year's two tiers to have one badge each, on one line, in capitals, in its place and no
- * smaller than the body's text, with the date beside it and the line under it.
+ * smaller than the body's text, with the date beside it and the line under it, on one line.
  */
 function expectBadges({ tiers, badges }: Drawn, path: string): void {
 	expect(tiers, 'The year does not show two tiers').toHaveLength(2);
@@ -257,6 +262,7 @@ function expectBadges({ tiers, badges }: Drawn, path: string): void {
 		}
 		expect(tier.dateBeside, `The date of "${says}" is not beside its badge`).not.toBe(false);
 		expect(tier.lineUnder, `The line of "${says}" is not under its badge`).not.toBe(false);
+		expect(tier.lineLines ?? 1, `The line of "${says}" wraps`).toBe(1);
 	}
 }
 
@@ -333,7 +339,7 @@ for (const scheme of SCHEMES) {
 
 // Fictional years, as of 2098-06-01. Silver is 6,000 PQP and Gold 12,000.
 const TODAY = '2098-06-01';
-const YEARS = [2098, 2099, 2100, 2101, 2102, 2103];
+const YEARS = [2098, 2099, 2100, 2101, 2102, 2103, 2104, 2105];
 const fictional = validateQualificationYears({
 	years: YEARS.map((activityYear) => ({
 		activityYear,
@@ -369,14 +375,16 @@ const REPORTS = [
 	report(2100, ['12-30', 1]),
 	report(2101, ['01-01', 1000]),
 	report(2102, ['03-14', 0]),
-	report(2103, ['03-14', 2520])
+	report(2103, ['03-14', 2520]),
+	report(2104, ['07-01', 2550]),
+	report(2105, ['03-14', 1428])
 ];
 
 /** What each fictional year's tiers say, Silver's and then Gold's, without their names. */
 const SAYS: Readonly<Record<number, string[][]>> = {
 	2098: [['Met as of 2098-09-14', 'Safety margin: 25%'], ['Impossible']],
-	2099: [['Fly more', 'Projected: +10% of PQP'], ['Impossible']],
-	2100: [['Fly more', 'Projected: \u2212100% of PQP'], ['Impossible']],
+	2099: [['Fly more', 'Projected: 110% of required PQP'], ['Impossible']],
+	2100: [['Fly more', 'Projected: 0% of required PQP'], ['Impossible']],
 	2101: [
 		['On pace', 'Projected safety margin: 5,983%'],
 		['On pace', 'Projected safety margin: 2,941%']
@@ -384,8 +392,10 @@ const SAYS: Readonly<Record<number, string[][]>> = {
 	2102: [['Fly more'], ['Impossible']],
 	2103: [
 		['On pace', 'Projected safety margin: 110%'],
-		['Fly more', 'Projected: +5% of PQP']
-	]
+		['Fly more', 'Projected: 105% of required PQP']
+	],
+	2104: [['Fly more', 'Projected: 85% of required PQP'], ['Impossible']],
+	2105: [['Fly more', 'Projected: 119% of required PQP'], ['Impossible']]
 };
 
 /** Opens a page on the fictional years and waits until it is settled, with its footer drawn. */

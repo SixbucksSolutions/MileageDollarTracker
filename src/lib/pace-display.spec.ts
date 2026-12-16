@@ -94,17 +94,58 @@ describe('a tier’s badge and line', () => {
 		expect(shown(half(72000), 'gold')).toEqual(['On pace', null, 'Projected safety margin: 20%']);
 	});
 
-	it('is Fly more, with the projected share over or under, under a rate of 1.20', () => {
-		expect(shown(half(35999), 'silver')).toEqual(['Fly more', null, 'Projected: +19% of PQP']);
-		expect(shown(half(33000), 'silver')).toEqual(['Fly more', null, 'Projected: +10% of PQP']);
-		expect(shown(half(25500), 'silver')).toEqual(['Fly more', null, 'Projected: \u221215% of PQP']);
+	it('is Fly more, with the projected share of the required PQP, under a rate of 1.20', () => {
+		expect(shown(half(35999), 'silver')).toEqual([
+			'Fly more',
+			null,
+			'Projected: 119% of required PQP'
+		]);
+		expect(shown(half(33000), 'silver')).toEqual([
+			'Fly more',
+			null,
+			'Projected: 110% of required PQP'
+		]);
+		expect(shown(half(25500), 'silver')).toEqual([
+			'Fly more',
+			null,
+			'Projected: 85% of required PQP'
+		]);
 		// 84.9% of the threshold rounds toward behind.
-		expect(shown(half(25470), 'silver')).toEqual(['Fly more', null, 'Projected: \u221216% of PQP']);
+		expect(shown(half(25470), 'silver')).toEqual([
+			'Fly more',
+			null,
+			'Projected: 84% of required PQP'
+		]);
 	});
 
-	it('gives +0% its sign, exactly on the target, and −1% a tenth of a PQP under it', () => {
-		expect(shown(half(30000), 'silver')).toEqual(['Fly more', null, 'Projected: +0% of PQP']);
-		expect(shown(half(29999), 'silver')).toEqual(['Fly more', null, 'Projected: \u22121% of PQP']);
+	it('says 100% exactly on the target, and 99% a tenth of a PQP under it', () => {
+		expect(shown(half(30000), 'silver')).toEqual([
+			'Fly more',
+			null,
+			'Projected: 100% of required PQP'
+		]);
+		expect(shown(half(29999), 'silver')).toEqual([
+			'Fly more',
+			null,
+			'Projected: 99% of required PQP'
+		]);
+	});
+
+	it('says 0% for a projection under 1%, with a tenth of a PQP behind it', () => {
+		const report = half(1);
+		expect(report.pace?.tiers[0].state).toBe('projected');
+		expect(shown(report, 'silver')).toEqual(['Fly more', null, 'Projected: 0% of required PQP']);
+	});
+
+	it('takes the share from the rate and not from the margin, and gives it no sign', () => {
+		for (const pqpTenths of [1, 25500, 29999, 30000, 35999]) {
+			const [silver] = half(pqpTenths).pace?.tiers ?? [];
+			const { line } = tierStatus(silver);
+			expect(line).toBe(`Projected: ${silver.projection?.rateHundredths}% of required PQP`);
+			expect(line).not.toMatch(/[-+\u2212]/);
+			// A margin that disagrees, which pace.ts never gives, changes nothing.
+			expect(tierStatus({ ...silver, marginPercent: 7 }).line).toBe(line);
+		}
 	});
 
 	it('is On pace, from the PQP it has and with no word of flights, with its PQP reached', () => {
@@ -130,8 +171,8 @@ describe('a tier’s badge and line', () => {
 		expect(at.map(rate)).toEqual([99, 100, 119, 120]);
 		expect(at.map((report) => shown(report, 'gold'))).toEqual([
 			['Impossible', null, null],
-			['Fly more', null, 'Projected: +0% of PQP'],
-			['Fly more', null, 'Projected: +19% of PQP'],
+			['Fly more', null, 'Projected: 100% of required PQP'],
+			['Fly more', null, 'Projected: 119% of required PQP'],
 			['On pace', null, 'Projected safety margin: 20%']
 		]);
 	});
@@ -212,7 +253,7 @@ describe('paceSection', () => {
 					name: 'Silver',
 					badge: 'flyMore',
 					asOf: null,
-					line: 'Projected: \u221291% of PQP'
+					line: 'Projected: 9% of required PQP'
 				},
 				{ tier: 'gold', name: 'Gold', badge: 'impossible', asOf: null, line: null }
 			]

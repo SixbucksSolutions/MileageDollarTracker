@@ -254,7 +254,7 @@ describe('the years page', () => {
 
 	it('shows each tier’s badge and line under its heading, above its lines, with no name again', () => {
 		expect(tiers(html([projected]))).toEqual([
-			['Silver: not met', 'Fly more Projected: +0% of PQP'],
+			['Silver: not met', 'Fly more Projected: 100% of required PQP'],
 			['Gold: not met', 'Impossible']
 		]);
 		expect(tiers(html([met]))).toEqual([
