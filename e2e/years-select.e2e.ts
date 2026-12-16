@@ -321,7 +321,7 @@ async function wholeInk(page: Page, text: string): Promise<number> {
 		whole.textContent = text;
 		Object.assign(whole.style, { position: 'fixed', inset: '0 auto auto 0', zIndex: '1' });
 		Object.assign(whole.style, { font, letterSpacing, width: `${select.clientWidth}px` });
-		document.body.append(whole);
+		document.body.appendChild(whole);
 	}, text);
 	const sum = await ink(page, '#whole');
 	await page.locator('#whole').evaluate((whole) => whole.remove());
