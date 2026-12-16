@@ -74,7 +74,10 @@ const TEXT_PAIRS: [string, string][] = [
 
 /**
  * Shapes held to 7:1 as the flight checks have been since v0.06, and shapes held to WCAG 1.4.11's
- * 3:1: the focus ring against what it sits on, and a field's border against the field and page.
+ * 3:1: the focus ring against what it sits on, a field's border against the field and page, and the
+ * pace bar's fills and marks against the page and the empty bar. A mark is under 3:1 on a fill, so
+ * it has an edge of the page's colour there, and the pairs of the page with a mark and with each
+ * fill are that edge's too.
  */
 const SHAPE_PAIRS: [string, string, number][] = [
 	['--mdt-check-met', '--mdt-page', 7],
@@ -92,7 +95,13 @@ const SHAPE_PAIRS: [string, string, number][] = [
 	// A field marked invalid takes the error colour as its border.
 	['--mdt-error', '--mdt-field', 3],
 	['--mdt-error', '--mdt-page', 3],
-	['--mdt-error', '--mdt-surface', 3]
+	['--mdt-error', '--mdt-surface', 3],
+	['--mdt-bar-flown', '--mdt-page', 3],
+	['--mdt-bar-flown', '--mdt-bar-track', 3],
+	['--mdt-bar-projected', '--mdt-page', 3],
+	['--mdt-bar-projected', '--mdt-bar-track', 3],
+	['--mdt-bar-mark', '--mdt-page', 3],
+	['--mdt-bar-mark', '--mdt-bar-track', 3]
 ];
 
 describe('the contrast formula', () => {
@@ -165,7 +174,7 @@ describe('the palette', () => {
 			}
 		});
 
-		it(`keeps the checks at 7:1 and the focus ring and field borders at 3:1 in the ${scheme} scheme`, () => {
+		it(`keeps the checks at 7:1 and the focus ring, field borders and pace bar at 3:1 in the ${scheme} scheme`, () => {
 			for (const [shape, background, minimum] of SHAPE_PAIRS) {
 				const ratio = contrast(palette[shape], palette[background]);
 				expect(ratio, `${shape} on ${background}: ${ratio.toFixed(2)}:1`).toBeGreaterThanOrEqual(
