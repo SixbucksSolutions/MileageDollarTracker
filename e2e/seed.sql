@@ -11,13 +11,14 @@
 --   has thresholds for it, and otherwise the earliest later year that has them, or today's year when
 --   there is none, on December 31 of the last year in the file. Only a year with thresholds is
 --   paced, and the day's lead keeps it paced when a run crosses midnight UTC on December 31.
--- - The latest flight is dated December 31, so that the pace's date, the later of today and the
---   latest flight, is December 31 on every day of the year, and every figure of the pace is the
---   same whichever day CI runs.
+-- - Nothing is projected, so that every figure of the pace is the same whichever day CI runs
+--   (card #152). The latest flight is dated December 31, and flights are projected only from the
+--   latest flight on. Every activity row is marked annual recurring, and such a row is left out of
+--   the activity projected. Another row that earns PQP MUST keep to both. `seed-year.spec.js` checks it.
 -- - Neither page shows a flight's number, airport or carrier, or an activity's description, so
 --   those columns only make the rows valid. What the rows exercise is a paced year with a PQP total
 --   of 10,700.6, over 10,000, so that the years page's longest lines are shown, in which Silver is
---   met and Gold is not possible, so that both pages show both badges. The test requires `10,700.6`
+--   met and Gold, at 89%, is not possible, so that both pages show both badges. The test requires `10,700.6`
 --   on /years, and on /pace Silver's date, April 17, which is the fourth flight's, and its margin of
 --   78%, so a change to the PQP or the flights here MUST change `e2e/phone.e2e.ts` too.
 -- - The script can run again: it removes these rows by their ids before it inserts them.
@@ -39,6 +40,8 @@ INSERT INTO flights (
 	('00000000-0000-4000-8000-000000009998', '{{YEAR}}-10-22', 'GRU', 'NRT', 'UA', 'UA', 9998, 'business', 'J', 234567, 8, 1),
 	('00000000-0000-4000-8000-000000009999', '{{YEAR}}-12-31', 'JNB', 'CDG', 'UA', 'UA', 9999, 'first', 'F', 456789, 5, 1);
 
-INSERT INTO pqp_activity (uuid, activity_date, description, pqp_tenths, pqf) VALUES
-	('00000000-0000-4000-8000-000000009890', '{{YEAR}}-03-15', 'Fictional seat purchase with a long description for the phone guard, written to run to the full two hundred characters that the table allows, so that the widest text a page shows is exercised here ok.', 100006, 0),
-	('00000000-0000-4000-8000-000000009891', '{{YEAR}}-07-04', 'Fictional card spend', 5000, 0);
+INSERT INTO pqp_activity (
+	uuid, activity_date, description, pqp_tenths, pqf, annual_recurring
+) VALUES
+	('00000000-0000-4000-8000-000000009890', '{{YEAR}}-03-15', 'Fictional seat purchase with a long description for the phone guard, written to run to the full two hundred characters that the table allows, so that the widest text a page shows is exercised here ok.', 100006, 0, 1),
+	('00000000-0000-4000-8000-000000009891', '{{YEAR}}-07-04', 'Fictional card spend', 5000, 0, 1);
