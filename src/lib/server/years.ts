@@ -21,12 +21,13 @@
 //   dates from `lastTwelveMonths` in `src/lib/estimate.ts`. The list reads every row already. Both
 //   MUST give the same report of a year, and each MUST read its rows in one batch.
 // - `yearReportJson` is the API's JSON of a year, the contract of API version `2026-12-16`: a field
-//   MUST NOT be renamed, removed or given another type under the served date. Everything but `pace`
-//   is as `2026-12-11` set it, and `pace` took its shape with `2026-12-16` (card #152). PQP is a JSON
-//   number of PQP with at most one decimal place, converted from the exact tenths by
-//   `pqpFromTenths`, as the PQP activity resource shows it, so that the API speaks of PQP one way
-//   throughout. A caller that adds PQP SHOULD add the tenths of `yearReport`, as the years page of
-//   card #57 does, and not these numbers.
+//   MUST NOT be renamed, removed or given another type under the served date, and a rule of the pace
+//   that `src/lib/years-reads.ts` checks MUST NOT change under it either, as `src/lib/api.ts` says.
+//   Everything but `pace` is as `2026-12-11` set it, and `pace` took its shape with `2026-12-16`
+//   (card #152). PQP is a JSON number of PQP with at most one decimal place, converted from the
+//   exact tenths by `pqpFromTenths`, as the PQP activity resource shows it, so that the API speaks
+//   of PQP one way throughout. A caller that adds PQP SHOULD add the tenths of `yearReport`, as the
+//   years page of card #57 does, and not these numbers.
 import { lastTwelveMonths, type EstimateLine } from '#lib/estimate.ts';
 import { pqpFromTenths } from '#lib/pqp-activity-rules.ts';
 import { QUALIFICATION_YEARS, type QualificationYear } from '#lib/qualification-years.ts';

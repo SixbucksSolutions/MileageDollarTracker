@@ -7,6 +7,11 @@
 //   MUST keep answering until nothing calls it. A deployed version's contract MUST NOT change in a
 //   way that breaks a caller. A backwards-compatible change, such as a new optional field, keeps
 //   the date.
+// - A change to a rule that the pages' reader checks MUST get a new date too, though the JSON keeps
+//   its shape. `src/lib/years-reads.ts` works out each pace tier's state, rate, verdict, Safe PQP,
+//   shares and margin again with the tab's own copy of `src/lib/pace.ts`, and refuses any difference.
+//   So under the same date, a new percentage in place of 120, for example, would break every tab
+//   already open, with the message for an unexpected answer and not the one that the app was updated.
 // - The app serves one version. `2026-12-09` was retired when `2026-12-10` replaced it, because the
 //   app's own pages were its only caller (Terry, 2026-12-09), and `2026-12-10` was retired the same
 //   way when `2026-12-11` added the PQP activity resources, `2026-12-11` when `2026-12-12` added
