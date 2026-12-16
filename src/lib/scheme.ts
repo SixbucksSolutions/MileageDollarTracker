@@ -64,18 +64,20 @@
 //   it there, so that a click the browser does deliver to the button is not acted on twice. They MUST
 //   be added when the transition starts and removed when it ends, is skipped or a click is acted on,
 //   but for the held press below, and MUST act on no other click (card #127, architect's ruling).
-// - The held press (card #140): WebKit sends a click to the nearest element that holds both the
+// - The held press (card #140): a browser sends a click to the nearest element that holds both the
 //   press and the release, so a pointer pressed on the toggle during the transition, on the html
 //   element, and released after it, on the button, clicks the html element. A press on the toggle
 //   that starts during the transition MUST change the scheme once, whenever it is released, so it
 //   keeps the listeners past the transition's end, however that came, until its click. They MUST NOT
 //   stay when it ends in no click: a release outside the toggle's box, a cancel or the next press
 //   removes them at once, and a release inside the box whose click never comes, after
-//   `CLICK_WAIT_MS`. All this was seen in Playwright's WebKit, whose emulated touch cannot be held;
-//   a press held on a real iPhone is untested.
+//   `CLICK_WAIT_MS`. Without this, WebKit and desktop Chromium both lose the press, so it MUST NOT be
+//   limited to WebKit. The tests run in Playwright's WebKit, whose emulated touch cannot be held; a
+//   press held on a real iPhone is untested.
 // - The toggle's icon MUST have `pointer-events: none`, so that the button is what is pressed. The
-//   update callback replaces the icon, and WebKit sends no click at all for a press on an element
-//   that has left the page, such as the old icon's shape (card #140).
+//   update callback replaces the icon, and a press on an element that has left the page, such as the
+//   old icon's shape, is lost, in desktop Chromium as in WebKit, which sends no click at all for it
+//   (card #140).
 // - A press that skips a transition MUST end that transition's routing itself, in the same task,
 //   because the browser settles `finished` only in a later task when the update callback has not run
 //   yet, and a press before that starts a new transition with listeners of its own, so that one click

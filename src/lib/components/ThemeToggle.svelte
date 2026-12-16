@@ -18,9 +18,10 @@
 	- A click or key press while its cross-fade is active MUST change the scheme at once and skip the
 	  cross-fade. So MUST a press that starts during the cross-fade and is released after it, once.
 	  WebKit hit-tests the html element during the cross-fade, so such a click or press reaches the
-	  button only through `routeClicksDuring` in src/lib/scheme.ts.
+	  button only through `routeClicksDuring` in src/lib/scheme.ts. Desktop Chromium loses a held press
+	  without it too.
 	- Its icon MUST have `pointer-events: none`, so that a press is on the button and survives the
-	  redraw that replaces the icon (src/lib/scheme.ts, card #140).
+	  redraw that replaces the icon, in WebKit and in Chromium (src/lib/scheme.ts, card #140).
 	- Its colours MUST come from the global stylesheet's `--mdt-*` variables.
 -->
 <script lang="ts">
