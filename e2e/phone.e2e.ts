@@ -350,13 +350,19 @@ const fictional = validateQualificationYears({
 if (!fictional.ok) throw new Error(fictional.errors.join('\n'));
 const { years: fictionalYears } = fictional;
 
-/** A fictional year with made-up flights, each a date and its PQP. */
-function report(year: number, ...flights: [string, number][]) {
+/**
+ * A fictional year with made-up flights, each a date and its PQP, and so much PQP from activity in the
+ * months of 2097 that are in the last 12. In a year after 2098 the estimate is the sum of them all,
+ * because such a year has all its months left for activity, and no flight was flown to project.
+ */
+function report(year: number, history: number, ...flights: [string, number][]) {
 	const entry = fictionalYears.find((each) => each.activityYear === year) ?? null;
 	return yearReport(
 		year,
 		flights.map(([day, pqp]) => ({ departureDate: `${year}-${day}`, pqp, pqf: true })),
-		[],
+		history === 0
+			? []
+			: [{ date: '2097-12-01', pqpTenths: history * 10, pqf: 0, annualRecurring: false }],
 		entry,
 		TODAY
 	);
@@ -365,14 +371,14 @@ function report(year: number, ...flights: [string, number][]) {
 const REPORTS = [
 	// A flight booked after today is the one that meets Silver, so the year has every part that only
 	// a computer shows.
-	report(2098, ['01-10', 1900], ['02-20', 1900], ['04-05', 1900], ['09-14', 1800]),
-	report(2099, ['08-14', 4087]),
-	report(2100, ['12-30', 1]),
-	report(2101, ['01-01', 1000]),
-	report(2102, ['03-14', 0]),
-	report(2103, ['03-14', 2520]),
-	report(2104, ['07-01', 2550]),
-	report(2105, ['03-14', 1428])
+	report(2098, 0, ['01-10', 1900], ['02-20', 1900], ['04-05', 1900], ['09-14', 1800]),
+	report(2099, 2513, ['08-14', 4087]),
+	report(2100, 0, ['12-30', 1]),
+	report(2101, 364_000, ['01-01', 1000]),
+	report(2102, 0, ['03-14', 0]),
+	report(2103, 10_080, ['03-14', 2520]),
+	report(2104, 2550, ['07-01', 2550]),
+	report(2105, 5712, ['03-14', 1428])
 ];
 
 /** What each fictional year's tiers say, Silver's and then Gold's, without their names. */

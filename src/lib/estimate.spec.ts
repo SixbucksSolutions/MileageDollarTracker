@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { dateOfDay, daysInYear } from './calendar-date.ts';
 import {
+	lastTwelveMonths,
 	yearEstimate,
 	type EstimateActivity,
 	type EstimateFlight,
@@ -162,6 +163,22 @@ describe('yearEstimate: the last 12 months', () => {
 			yearEndTenths: 96_000
 		});
 		expect(estimate({ activity: [recurring] }).activity).toBeNull();
+	});
+});
+
+describe('lastTwelveMonths', () => {
+	it.each([
+		// Today, the last day out, the first day in, and the day after today.
+		['2099-06-15', '2098-06-15', '2098-06-16', '2099-06-16'],
+		['2099-01-01', '2098-01-01', '2098-01-02', '2099-01-02'],
+		['2099-12-31', '2098-12-31', '2099-01-01', '2100-01-01'],
+		['2096-02-29', '2095-02-28', '2095-03-01', '2096-03-01'],
+		['2097-02-28', '2096-02-28', '2096-02-29', '2097-03-01'],
+		['2097-03-01', '2096-03-01', '2096-03-02', '2097-03-02']
+	])('runs through %s, with %s out, %s in and %s out', (today, out, first, next) => {
+		const { after, through } = lastTwelveMonths(today);
+		const within = [out, first, today, next].map((date) => date > after && date <= through);
+		expect(within).toEqual([false, true, true, false]);
 	});
 });
 

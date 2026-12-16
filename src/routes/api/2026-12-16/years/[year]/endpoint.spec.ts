@@ -172,17 +172,21 @@ describe(`GET ${yearsPath()}/<year>`, () => {
 			await call(GET, String(ENTRY.activityYear))
 		).json<{
 			pace: {
-				date: string;
-				basis: string;
-				tiers: { tier: string; state: string; threshold: number; projection: unknown }[];
+				estimate: unknown;
+				tiers: { tier: string; state: string; projection: unknown; bar: { threshold: number } }[];
 			} | null;
 		}>();
-		expect(body.pace).toMatchObject({ date: `${ENTRY.activityYear}-01-01`, basis: 'today' });
+		expect(body.pace?.estimate).toEqual({
+			current: 0,
+			flights: null,
+			activity: null,
+			yearEnd: 0
+		});
 		expect(
-			body.pace?.tiers.map(({ tier, state, threshold, projection }) => ({
+			body.pace?.tiers.map(({ tier, state, bar, projection }) => ({
 				tier,
 				state,
-				threshold,
+				threshold: bar.threshold,
 				projection
 			}))
 		).toEqual(

@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
-import { todayUtc } from '../src/lib/server/years.ts';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { QUALIFICATION_YEARS } from '../src/lib/qualification-years.ts';
-import { yearReport } from '../src/lib/year-standing.ts';
+import { startTestDb, statements } from '../src/lib/server/test-support/miniflare-d1.ts';
+import { getYearReport, listYearReports, todayUtc } from '../src/lib/server/years.ts';
 import { currentSeedYear, missingYearMessage, seedYear } from './seed-year.js';
 
 describe('seedYear', () => {
@@ -54,52 +54,104 @@ describe('currentSeedYear', () => {
 	});
 });
 
-// The year the seed script picks against the server's own today, `todayUtc`, through the report that
-// `/pace` draws, so that a run which crosses midnight UTC on December 31 keeps its year (card #134).
-describe('a run that crosses midnight UTC on December 31', () => {
+// The rows of e2e/seed.sql themselves, in a database with the project's migrations, read as the years
+// API reads them, with the server's own today, `todayUtc`.
+describe('the seed', () => {
 	// A day, written out and not `SEED_LEAD_MS`, so that a shorter lead still has to cross midnight.
 	const DAY_MS = 86_400_000;
-	const seed = readFileSync(new URL('../e2e/seed.sql', import.meta.url), 'utf8');
-	// Every flight the seed gives the year: its month and day, and its PQP.
-	const rows = [...seed.matchAll(/'\{\{YEAR\}\}(-\d\d-\d\d)', '[A-Z]{3}'.*, (\d+), [01]\)/g)];
+	const sql = readFileSync(new URL('../e2e/seed.sql', import.meta.url), 'utf8');
+	// The committed thresholds, and those of its last year again for a leap year it does not have.
+	const latest = QUALIFICATION_YEARS[QUALIFICATION_YEARS.length - 1];
+	const years = [
+		...QUALIFICATION_YEARS,
+		{ ...latest, activityYear: 2096, statusYear: 2097 },
+		{ ...latest, activityYear: 2097, statusYear: 2098 }
+	];
 
-	/**
-	 * The seeded year's pace when the seed is put in at one time and the server reads it at another.
-	 * @param {string} seededAt
-	 * @param {number} readAt
-	 */
-	function paceAcross(seededAt, readAt) {
-		const year = currentSeedYear(new Date(seededAt), [2026, 2027]);
-		const flights = rows.map(([, day, pqp]) => ({
-			departureDate: `${year}${day}`,
-			pqp: Number(pqp),
-			pqf: true
-		}));
-		const entry = QUALIFICATION_YEARS.find((each) => each.activityYear === year) ?? null;
-		return yearReport(year, flights, [], entry, todayUtc(new Date(readAt))).pace;
-	}
-
-	it('reads the flights of the seed', () => {
-		expect(rows).toHaveLength(10);
+	/** @type {import('../src/lib/server/test-support/miniflare-d1.ts').TestDb | undefined} */
+	let testDb;
+	beforeAll(async () => {
+		testDb = await startTestDb();
+	});
+	afterAll(async () => {
+		await testDb?.dispose();
 	});
 
+	/**
+	 * Puts the seed of a year in a database that holds no other year's, as the seed script does.
+	 * @param {number} year
+	 * @returns {Promise<D1Database>}
+	 */
+	async function seeded(year) {
+		if (testDb === undefined) throw new Error('The test database did not start.');
+		const { db } = testDb;
+		const seed = statements(sql.replaceAll('{{YEAR}}', String(year)));
+		await db.batch(seed.map((statement) => db.prepare(statement)));
+		return db;
+	}
+
+	/**
+	 * The report of a year at a time, the same from the list and from the year's own resource.
+	 * @param {D1Database} db
+	 * @param {number} year
+	 * @param {Date} now
+	 */
+	async function reportAt(db, year, now) {
+		const options = { today: todayUtc(now), years };
+		const report = await getYearReport(db, year, options);
+		expect(await listYearReports(db, options)).toContainEqual(report);
+		return report;
+	}
+
+	/** What e2e/phone.e2e.ts and the checks of the shell rest on. */
+	const PACE = {
+		estimate: { currentTenths: 107_006, flights: null, activity: null, yearEndTenths: 107_006 },
+		tiers: [
+			{ tier: 'silver', state: 'met', marginPercent: 78 },
+			{
+				tier: 'gold',
+				state: 'projected',
+				marginPercent: -11,
+				projection: { rateHundredths: 89, onPace: false },
+				bar: { projectedPercent: null }
+			}
+		]
+	};
+
+	it.each([
+		[2027, ['2026-12-31', '2027-01-01', '2027-04-16', '2027-04-17', '2027-08-01', '2027-12-31']],
+		// A leap year, and the year after it, whose last 12 months begin in a leap year.
+		[2096, ['2096-01-01', '2096-02-28', '2096-02-29', '2096-03-01', '2096-12-30', '2096-12-31']],
+		[2097, ['2096-12-31', '2097-01-01', '2097-02-28', '2097-03-01', '2097-12-31']]
+	])('has the same pace on any day in %i', async (year, days) => {
+		const db = await seeded(year);
+		for (const day of days) {
+			const report = await reportAt(db, year, new Date(`${day}T12:00:00Z`));
+			expect(report?.totals, day).toMatchObject({
+				flights: { flights: 10, pqpTenths: 2000 },
+				activity: { rows: 2, pqpTenths: 105_006 }
+			});
+			expect(report?.pace, day).toMatchObject(PACE);
+			expect(report?.pace?.tiers[0].metDate, day).toBe(`${year}-04-17`);
+		}
+	});
+
+	// A run that crosses midnight UTC on December 31 keeps its year (card #134), and its figures.
 	it.each([
 		'2026-12-30T23:59:59.000Z',
 		'2026-12-31T00:00:00.000Z',
 		'2026-12-31T12:00:00.000Z',
 		'2026-12-31T23:59:59.000Z',
 		'2027-01-01T00:00:00.000Z'
-	])('has the same pace from the seed at %s to a day later', (seededAt) => {
+	])('has the same pace when it is put in at %s through a day later', async (seededAt) => {
 		const start = new Date(seededAt).getTime();
-		const first = paceAcross(seededAt, start);
-		expect(first?.date).toMatch(/-12-31$/);
-		expect(first?.tiers).not.toHaveLength(0);
+		const year = currentSeedYear(new Date(start), [2026, 2027]);
+		const db = await seeded(year);
+		const first = await reportAt(db, year, new Date(start));
+		expect(first?.pace).toMatchObject(PACE);
 		for (const share of [0.25, 0.5, 0.75, 1]) {
-			// A seed put in on December 30 reads `today` once it is December 31, with the same figures.
-			expect(paceAcross(seededAt, start + share * DAY_MS - 1)).toEqual({
-				...first,
-				basis: /** @type {unknown} */ (expect.stringMatching(/^(latestFlight|today)$/))
-			});
+			const later = await reportAt(db, year, new Date(start + share * DAY_MS - 1));
+			expect(later?.pace).toEqual(first?.pace);
 		}
 	});
 });

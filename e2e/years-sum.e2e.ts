@@ -68,6 +68,9 @@ const MINIMUMS: Readonly<Record<number, [number, number]>> = {
 	2103: [0, 0],
 	2104: [0, 2]
 };
+// The PQP from activity in the last 12 months but before the year, for the years whose Gold is on pace
+// with it. They have not begun on `TODAY`, so all of it is projected.
+const HISTORY: Readonly<Record<number, number>> = { 2099: 4900, 2100: 8000 };
 const check = validateQualificationYears({
 	years: [2096, 2097, 2098, 2099, 2100, 2101, 2102, 2103, 2104].map((activityYear) => {
 		const combined = [2096, 2099, 2100, 2101].includes(activityYear);
@@ -97,10 +100,14 @@ if (!check.ok) throw new Error(check.errors.join('\n'));
 /** A fictional year with made-up flights, each a date and its PQP, and tenths of PQP from activity. */
 function report(year: number, activityTenths: number, ...flights: [string, number][]) {
 	const entry = check.ok ? check.years.find((each) => each.activityYear === year) : undefined;
+	const rows = [
+		{ date: `${year}-03-01`, pqpTenths: activityTenths },
+		{ date: '2097-12-01', pqpTenths: (HISTORY[year] ?? 0) * 10 }
+	].filter((row) => row.pqpTenths !== 0);
 	return yearReport(
 		year,
 		flights.map(([day, pqp]) => ({ departureDate: `${year}-${day}`, pqp, pqf: true })),
-		activityTenths === 0 ? [] : [{ date: `${year}-03-01`, pqpTenths: activityTenths, pqf: 0 }],
+		rows.map((row) => ({ ...row, pqf: 0, annualRecurring: false })),
 		entry ?? null,
 		TODAY
 	);
@@ -171,7 +178,7 @@ const DIGIT_REPORTS = [
 	yearReport(
 		year,
 		[{ departureDate: `${year}-01-10`, pqp: flown, pqf: true }],
-		[{ date: `${year}-03-01`, pqpTenths: activityTenths, pqf: 0 }],
+		[{ date: `${year}-03-01`, pqpTenths: activityTenths, pqf: 0, annualRecurring: false }],
 		DIGIT_YEARS.find((each) => each.activityYear === year) ?? null,
 		TODAY
 	)

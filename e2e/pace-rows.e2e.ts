@@ -66,7 +66,7 @@ const met = yearReport(2100, four(2100, 3000), [], thresholds(2100), '2100-06-15
 
 // 2101 has met Silver, and Gold is on pace. Some tests serve it with its tiers in the reverse of
 // `TIERS`, Gold first.
-const silverMet = yearReport(2101, four(2101, 1750), [], thresholds(2101), '2101-06-15');
+const silverMet = yearReport(2101, four(2101, 2400), [], thresholds(2101), '2101-06-15');
 
 /**
  * Serves the reports in place of the years API's answer, newest first as the API lists them, with

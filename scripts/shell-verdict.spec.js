@@ -101,7 +101,7 @@ describe('the shell check', () => {
 				/'[^']*', '\{\{YEAR\}\}-[^']*', '[A-Z]{3}', '[A-Z]{3}', '[A-Z]{2}', '[A-Z]{2}', \d+,\s*'[a-z_]+', '[A-Z]', \d+, (\d+), \d+\)/g
 			)
 		];
-		const activity = [...seed.matchAll(/'\{\{YEAR\}\}-[^']*', '(?:[^']*)', (\d+), \d+\)/g)];
+		const activity = [...seed.matchAll(/'\{\{YEAR\}\}-[^']*', '(?:[^']*)', (\d+), \d+, \d+\)/g)];
 		expect(flights.length).toBe(10);
 		expect(activity.length).toBe(2);
 		const tenths =

@@ -32,7 +32,7 @@ const flight = (departureDate: string, pqp: number) => ({ departureDate, pqp, pq
 // 2097 has no PQP yet, on 2097-02-01.
 const noPqp: YearReport = yearReport(2097, [], [], thresholds(2097), '2097-02-01');
 
-// 2098 has a flight booked after its today, 2098-03-03, so the pace is dated by that flight.
+// 2098 has a flight booked after its today, 2098-03-03, so flights are projected from that flight on.
 const booked: YearReport = yearReport(
 	2098,
 	[flight('2098-02-01', 1000), flight('2098-08-14', 3000)],
@@ -41,10 +41,10 @@ const booked: YearReport = yearReport(
 	'2098-03-03'
 );
 
-// 2099 is dated today, 2099-03-03, as its only flight is before it.
+// 2099 has its only flight before its today, 2099-03-03, so flights are projected from today on.
 const dated: YearReport = yearReport(
 	2099,
-	[flight('2099-01-20', 2000)],
+	[flight('2099-01-20', 4000)],
 	[],
 	thresholds(2099),
 	'2099-03-03'
@@ -127,15 +127,17 @@ describe('the pace page', () => {
 
 	it('shows each tier’s name, badge and line, and nothing else of a year', () => {
 		const body = html([noPqp, booked, dated, met]);
-		// 4,000 PQP by August 14 is 6,460 at December 31: 107% of Silver's 6,000.
+		// 1,000 PQP flown in 12 months is 380 in the 139 days after August 14, and 4,380 with the 4,000 that
+		// the year has: 73% of Silver's 6,000.
 		expect(paragraphs(body, 2098)).toEqual([
 			'Silver: Fly more',
-			'Projected: 107% of required PQP',
+			'Projected: 73% of required PQP',
 			'Gold: Impossible'
 		]);
+		// 4,000 PQP, and 3,320 in the 303 days after March 3, is 7,320: 122%.
 		expect(paragraphs(body, 2099)).toEqual([
 			'Silver: On pace',
-			'Projected safety margin: 96%',
+			'Projected safety margin: 22%',
 			'Gold: Impossible'
 		]);
 		// Gold's PQP is reached and its flights are one short, which the page does not say.

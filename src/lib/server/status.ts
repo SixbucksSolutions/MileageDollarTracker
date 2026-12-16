@@ -5,9 +5,9 @@
 //
 // - The JSON is `{ "schemaVersion", "asOf", "latestBackup" }`, and `latestBackup` is
 //   `{ "state", "takenAt" }`, as `BackupStatus` in `backup.ts` states them. This is the contract of
-//   API version `2026-12-14`: a field MUST NOT be renamed, removed or given another type under the
-//   served date, and a `state` MUST NOT be added under it, because a caller that reads every state
-//   would not know a new one.
+//   API version `2026-12-14`, which `2026-12-16` keeps: a field MUST NOT be renamed, removed or given
+//   another type under the served date, and a `state` MUST NOT be added under it, because a caller
+//   that reads every state would not know a new one.
 // - `schemaVersion` is the newest row of `schema_version`, or null when it cannot be read. That
 //   failure MUST NOT change `latestBackup`, and a failure to list the backups MUST NOT change
 //   `schemaVersion`: each reader catches its own failures and logs them on the server.

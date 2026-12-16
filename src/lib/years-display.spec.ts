@@ -78,7 +78,7 @@ function readPqp(report: YearReport, tier: TierStanding): string[] {
 }
 
 function activity(date: string, pqpTenths: number, pqf = 0): StandingActivity {
-	return { date, pqpTenths, pqf };
+	return { date, pqpTenths, pqf, annualRecurring: false };
 }
 
 const TODAY = '2099-06-15';

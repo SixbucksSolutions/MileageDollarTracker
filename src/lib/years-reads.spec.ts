@@ -1,21 +1,37 @@
 import { describe, expect, it } from 'vitest';
-import { yearPace } from './pace.ts';
-import { pqpFromTenths } from './pqp-activity-rules.ts';
+import { dateOfDay } from './calendar-date.ts';
+import type { PaceEstimate } from './pace.ts';
 import { validateQualificationYears } from './qualification-years.ts';
 import { parseYearReports, yearReportFromJson } from './years-reads.ts';
 import { yearReportJson } from './server/years.ts';
-import { yearReport } from './year-standing.ts';
-import { allReports, booked, dated, met, none, noPqp, over } from './years-reads.fixtures.ts';
+import { yearReport, type YearReport } from './year-standing.ts';
+import {
+	allReports,
+	booked,
+	dated,
+	met,
+	none,
+	noPqp,
+	over,
+	thresholds as thresholdsOf
+} from './years-reads.fixtures.ts';
 
 // The server's JSON of a report, as the API sends it and the browser parses it.
 function wire(value: unknown): unknown {
 	return JSON.parse(JSON.stringify(value));
 }
 
+const NO_ESTIMATE: PaceEstimate = {
+	currentTenths: NaN,
+	flights: null,
+	activity: null,
+	yearEndTenths: NaN
+};
+
 describe('yearReportFromJson', () => {
 	it.each([
-		['a year with a pace dated by a booked flight', booked],
-		['a year with a pace dated today and activity that takes PQP away', dated],
+		['a year with flights, one booked, and activity to project', booked],
+		['a year with activity that takes PQP away, and so none to project', dated],
 		['a year with a met tier, a PQP total with a tenth, and a tier one flight short', met],
 		['a year with no PQP yet', noPqp],
 		['a year that is over, so it has thresholds and no pace', over],
@@ -37,14 +53,17 @@ describe('yearReportFromJson', () => {
 	});
 
 	it('gives every rate from 0.00 to 10.00 back as the exact hundredths of the pace', () => {
-		// 2099-01-04 is day 4 of 365, so a tenth of a PQP moves Gold's rate by less than a hundredth
-		// and every hundredth can be reached.
-		const asOf = '2099-01-04';
+		// On December 31 nothing is projected, so the estimate is the PQP from activity, and every
+		// hundredth of Gold's rate under 1.00 can be reached. Over that, a year of 1 PQP has the rest from
+		// a year before it, at 364 days' worth on January 1.
 		for (let rate = 0; rate <= 1000; rate += 1) {
-			const pqpTenths = Math.max(1, Math.ceil((rate * 120000 * 4) / (100 * 365)));
-			const totals = { ...dated.totals, all: { ...dated.totals.all, pqpTenths } };
-			const report = { ...dated, asOf, totals };
-			const sent = { ...report, pace: yearPace(report, null, []) };
+			const tenths = rate * 1200;
+			const rows =
+				rate < 100
+					? [{ date: '2099-01-01', pqpTenths: Math.max(1, tenths), pqf: 0, annualRecurring: true }]
+					: [{ date: '2098-06-01', pqpTenths: 0, pqf: 0, annualRecurring: false }];
+			if (rate >= 100) rows[0].pqpTenths = Math.ceil((tenths * 365) / 364) + 10;
+			const sent = yearReport(2099, [], rows, thresholdsOf(2099), '2099-01-01');
 			expect(sent.pace?.tiers[1].projection?.rateHundredths).toBe(rate);
 
 			const json = yearReportJson(sent);
@@ -53,33 +72,164 @@ describe('yearReportFromJson', () => {
 		}
 	});
 
-	it.each([
-		['missing', undefined],
-		['null', null],
-		['text', '1.10'],
-		['negative', -0.01],
-		['not a number', NaN],
-		['infinite', Infinity],
-		['too large to be exact', 1e300],
-		['given with three decimal places', 1.105],
-		['a sum that is not exact', 0.1 + 0.2]
-	])('throws a TypeError that names the rate when it is %s', (_name, rate) => {
-		const json = yearReportJson(booked);
-		const projection = json.pace?.tiers[1].projection as Record<string, unknown>;
-		projection.rate = rate;
-		if (rate === undefined) delete projection.rate;
-		expect(() => yearReportFromJson(json)).toThrow(TypeError);
-		expect(() => yearReportFromJson(json)).toThrow(/pace\.tiers\[1\]\.projection\.rate/);
+	it('gives every number of months from 0.1 to 12.0 back as exact tenths', () => {
+		const seen = new Set<number>();
+		for (let day = 1; day < 365; day += 1) {
+			const sent = yearReport(
+				2099,
+				[{ departureDate: '2098-12-31', pqp: 3650, pqf: false }],
+				[{ date: '2098-12-31', pqpTenths: 36_500, pqf: 0, annualRecurring: false }],
+				thresholdsOf(2099),
+				dateOfDay(2099, day)
+			);
+			expect(yearReportFromJson(wire(yearReportJson(sent))).pace).toEqual(sent.pace);
+			seen.add(sent.pace?.estimate.flights?.monthsTenths ?? 0);
+		}
+		const ahead = yearReport(
+			2100,
+			[{ departureDate: '2100-12-31', pqp: 1, pqf: false }],
+			[{ date: '2099-05-01', pqpTenths: 3650, pqf: 0, annualRecurring: false }],
+			thresholdsOf(2100),
+			'2099-06-01'
+		);
+		expect(ahead.pace?.estimate.activity?.monthsTenths).toBe(120);
+		expect(yearReportFromJson(wire(yearReportJson(ahead))).pace).toEqual(ahead.pace);
+		expect(seen.size).toBeGreaterThan(110);
 	});
 
-	/** The JSON of a year whose Silver is met and Gold projected, with one of Silver's or Gold's fields set. */
-	function withField(report: typeof met, index: number, name: string, value: unknown): unknown {
-		const json = yearReportJson(report);
-		const tier = json.pace?.tiers[index] as Record<string, unknown>;
-		if (value === undefined) delete tier[name];
-		else tier[name] = value;
+	/** A year's JSON with one field of it, named by its path, set to a value, or taken away. */
+	function tampered(report: YearReport, path: string, value: unknown): unknown {
+		const json = wire(yearReportJson(report));
+		const names = path.split('.');
+		const last = names.pop() ?? '';
+		let at = json as Record<string, unknown>;
+		for (const name of names) at = at[name] as Record<string, unknown>;
+		if (!(last in at)) throw new Error(`The JSON has no ${path}.`);
+		if (value === undefined) delete at[last];
+		else at[last] = value;
 		return json;
 	}
+
+	/** Requires the read to refuse a field set to each of some values, and to name the field. */
+	function refuses(report: YearReport, path: string, values: unknown[], named = path): void {
+		const where = `the year.${named}`.replace(/\.(\d+)/g, '[$1]');
+		for (const value of values) {
+			const json = tampered(report, path, value);
+			const at = `${path} = ${JSON.stringify(value) ?? String(value)}`;
+			expect(() => yearReportFromJson(json), at).toThrow(TypeError);
+			expect(() => yearReportFromJson(json), at).toThrow(where);
+		}
+	}
+
+	/** Values that are no number of any kind. */
+	const NOT_NUMBERS = [undefined, '25', NaN, Infinity, [], {}];
+
+	// What the tests below rest on: what each fictional year's tiers are, and what it projects.
+	it('has a fictional year for each state of a tier and each kind of estimate', () => {
+		const states = [met, booked, dated, noPqp].map((report) => report.pace?.tiers);
+		expect(states.map((tiers) => tiers?.map((tier) => tier.state))).toEqual([
+			['met', 'pqpReached'],
+			['projected', 'projected'],
+			['projected', 'projected'],
+			['noPqp', 'noPqp']
+		]);
+		const lines = [met, booked, dated, noPqp].map((report) => report.pace?.estimate);
+		expect(lines.map((each) => [each?.flights !== null, each?.activity !== null])).toEqual([
+			[true, true],
+			[true, true],
+			[true, false],
+			[false, false]
+		]);
+	});
+
+	it('refuses an estimate that is not one, or whose parts do not add up', () => {
+		refuses(booked, 'pace.estimate', [undefined, null, 7, []]);
+		const { currentTenths, yearEndTenths } = booked.pace?.estimate ?? NO_ESTIMATE;
+		const beside = (tenths: number) => [tenths - 1, tenths + 1, tenths * 10].map((t) => t / 10);
+		refuses(booked, 'pace.estimate.current', [...NOT_NUMBERS, null, ...beside(currentTenths)]);
+		refuses(booked, 'pace.estimate.yearEnd', [...NOT_NUMBERS, null, ...beside(yearEndTenths)]);
+		// The estimate starts from the year's PQP, whichever of the two is changed.
+		refuses(booked, 'totals.all.pqp', beside(currentTenths), 'pace.estimate.current');
+	});
+
+	it.each(['flights', 'activity'])('refuses a projected line of %s that is not one', (line) => {
+		const at = `pace.estimate.${line}`;
+		refuses(booked, at, [undefined, 0, 'none', []]);
+		refuses(booked, `${at}.pqp`, [...NOT_NUMBERS, null, 0, -10, 10.5]);
+		refuses(booked, `${at}.months`, [...NOT_NUMBERS, null, 0, -1, 12.1, 3.55, 0.1 + 0.2]);
+		// A whole line or a PQP that is another number breaks the sum, whose total is then refused.
+		const pqp = (booked.pace?.estimate[line as 'flights'] ?? { pqpTenths: 0 }).pqpTenths / 10;
+		refuses(booked, `${at}.pqp`, [pqp - 1, pqp + 1], 'pace.estimate.yearEnd');
+		refuses(booked, at, [null], 'pace.estimate.yearEnd');
+	});
+
+	it('refuses a tier whose state its standing and the estimate do not make', () => {
+		const states = ['met', 'pqpReached', 'noPqp', 'projected'];
+		for (const report of [met, booked, dated, noPqp]) {
+			for (const [index, tier] of (report.pace?.tiers ?? []).entries()) {
+				const others = states.filter((state) => state !== tier.state);
+				refuses(report, `pace.tiers.${index}.state`, [undefined, null, 'ahead', ...others]);
+			}
+		}
+	});
+
+	it('refuses a rate or a verdict that is not the estimate over the threshold', () => {
+		for (const index of [0, 1]) {
+			const at = `pace.tiers.${index}.projection`;
+			const rate = (booked.pace?.tiers[index].projection?.rateHundredths ?? NaN) / 100;
+			refuses(booked, `${at}.rate`, [...NOT_NUMBERS, null, -0.01, 1e300, 1.105, 0.1 + 0.2]);
+			refuses(booked, `${at}.rate`, [rate - 0.01, rate + 0.01, rate + 1]);
+			refuses(booked, `${at}.onPace`, [undefined, null, 'no', true]);
+			refuses(booked, at, [undefined, null, 7]);
+		}
+		// A tier in any other state has no projection.
+		const projection = { rate: 1.5, onPace: true };
+		refuses(met, 'pace.tiers.0.projection', [projection, { rate: 2.2, onPace: true }, undefined]);
+		refuses(met, 'pace.tiers.1.projection', [projection]);
+		refuses(noPqp, 'pace.tiers.0.projection', [projection, { rate: 0, onPace: false }]);
+	});
+
+	it('refuses a bar that is not over the threshold the tier is measured over', () => {
+		for (const report of [met, booked, dated, noPqp]) {
+			for (const [index, { bar }] of (report.pace?.tiers ?? []).entries()) {
+				if (bar === null) throw new Error('The tier has no bar.');
+				const at = `pace.tiers.${index}.bar`;
+				refuses(report, at, [undefined, null, 7, []]);
+				const threshold = bar.thresholdTenths / 10;
+				refuses(report, `${at}.threshold`, [...NOT_NUMBERS, null, 0, threshold - 1, threshold * 2]);
+				const safe = bar.safeTenths / 10;
+				refuses(report, `${at}.safe`, [...NOT_NUMBERS, null, threshold, safe - 0.1, safe + 1]);
+				const share = bar.flownOrBookedPercent;
+				refuses(report, `${at}.flownOrBookedPercent`, [...NOT_NUMBERS, null, share + 1, share - 1]);
+				refuses(report, `${at}.flownOrBookedPercent`, [share + 0.5]);
+				const projected = bar.projectedPercent;
+				refuses(report, `${at}.projectedPercent`, NOT_NUMBERS);
+				refuses(
+					report,
+					`${at}.projectedPercent`,
+					projected === null ? [0, share] : [null, projected - 1, projected + 1, projected + 0.5]
+				);
+			}
+		}
+	});
+
+	it('reads the bar of a tier met by both paths over the lower threshold, and no other', () => {
+		const flights = Array.from({ length: 10 }, (_, index) => ({
+			departureDate: `2099-01-${10 + index}`,
+			pqp: 720,
+			pqf: true
+		}));
+		const both = yearReport(2099, flights, [], thresholdsOf(2099), '2099-03-03');
+		// 7,200 PQP is 150% of the combined path's 4,800, and 120% of the 6,000 alone.
+		expect(both.pace?.tiers[0]).toMatchObject({
+			state: 'met',
+			marginPercent: 50,
+			bar: { thresholdTenths: 48_000, safeTenths: 57_600, flownOrBookedPercent: 150 }
+		});
+		expect(yearReportFromJson(wire(yearReportJson(both)))).toEqual(both);
+		refuses(both, 'pace.tiers.0.bar.threshold', [6000]);
+		refuses(both, 'pace.tiers.0.marginPercent', [20]);
+	});
 
 	it('gives a met tier’s date and every state’s margin back as the pace has them', () => {
 		const tiers = yearReportFromJson(wire(yearReportJson(met))).pace?.tiers;
@@ -87,108 +237,61 @@ describe('yearReportFromJson', () => {
 			['met', '2100-04-05', 120],
 			['pqpReached', null, 10]
 		]);
+		// 1,996.3 PQP, and 303 of 365 days of the 2,000 flown, is 3,656.3 of Gold's 12,000.
 		const behind = yearReportFromJson(wire(yearReportJson(dated))).pace?.tiers[1];
-		expect(behind).toMatchObject({ state: 'projected', metDate: null, marginPercent: -3 });
+		expect(behind).toMatchObject({ state: 'projected', metDate: null, marginPercent: -70 });
 		const empty = yearReportFromJson(wire(yearReportJson(noPqp))).pace?.tiers[0];
 		expect(empty).toMatchObject({ state: 'noPqp', metDate: null, marginPercent: null });
 	});
 
-	it.each([
-		['missing', undefined],
-		['null', null],
-		['a number', 20990914],
-		['not written as YYYY-MM-DD', '2100-4-5'],
-		['a day that does not exist', '2100-02-29'],
-		['a date with a time', '2100-04-05T00:00:00Z']
-	])('throws a TypeError that names the date of a met tier when it is %s', (_name, value) => {
-		const json = withField(met, 0, 'metDate', value);
-		expect(() => yearReportFromJson(json)).toThrow(TypeError);
-		expect(() => yearReportFromJson(json)).toThrow(/pace\.tiers\[0\]\.metDate/);
+	it('refuses a met tier’s date that is not a real one, and any date of another tier', () => {
+		refuses(met, 'pace.tiers.0.metDate', [
+			undefined,
+			null,
+			20990914,
+			'2100-4-5',
+			'2100-02-29',
+			'2100-04-05T00:00:00Z'
+		]);
+		refuses(met, 'pace.tiers.1.metDate', [undefined, '2100-04-05']);
+		refuses(dated, 'pace.tiers.0.metDate', [undefined, '2099-01-20']);
+		refuses(noPqp, 'pace.tiers.0.metDate', [undefined, '2097-01-20']);
 	});
 
-	it.each([
-		['missing', undefined],
-		['a date', '2100-04-05']
-	])('throws a TypeError when the date of a tier that is not met is %s', (_name, value) => {
-		for (const [report, index] of [
-			[met, 1],
-			[dated, 0],
-			[noPqp, 0]
-		] as const) {
-			const json = withField(report, index, 'metDate', value);
-			expect(() => yearReportFromJson(json)).toThrow(TypeError);
-			expect(() => yearReportFromJson(json)).toThrow(/metDate/);
+	it('refuses a margin that is not the tier’s share less 100', () => {
+		for (const report of [met, booked, dated]) {
+			for (const [index, tier] of (report.pace?.tiers ?? []).entries()) {
+				const margin = tier.marginPercent ?? NaN;
+				refuses(report, `pace.tiers.${index}.marginPercent`, [
+					...NOT_NUMBERS,
+					null,
+					margin - 1,
+					margin + 1,
+					margin + 0.5,
+					margin + 100,
+					-margin
+				]);
+			}
 		}
+		refuses(noPqp, 'pace.tiers.0.marginPercent', [...NOT_NUMBERS, 0, -100]);
 	});
 
-	it.each([
-		['missing', undefined],
-		['text', '25'],
-		['not whole', 12.5],
-		['not a number', NaN],
-		['infinite', Infinity]
-	])('throws a TypeError that names the margin of any state when it is %s', (_name, value) => {
-		for (const [report, index] of [
-			[met, 0],
-			[met, 1],
-			[dated, 1],
-			[noPqp, 0]
-		] as const) {
-			const json = withField(report, index, 'marginPercent', value);
-			expect(() => yearReportFromJson(json)).toThrow(TypeError);
-			expect(() => yearReportFromJson(json)).toThrow(/pace\.tiers\[\d\]\.marginPercent/);
-		}
+	it('refuses a pace that lacks one of the year’s tiers or has one twice, and reads any order', () => {
+		const tiers = (wire(yearReportJson(met)) as { pace: { tiers: unknown[] } }).pace.tiers;
+		refuses(met, 'pace.tiers', [undefined, {}, [], [tiers[0]], [tiers[1]]]);
+		refuses(met, 'pace.tiers', [
+			[tiers[0], tiers[0]],
+			[...tiers, tiers[0]]
+		]);
+		refuses(met, 'pace.tiers.0.tier', [undefined, 'platinum']);
+		const turned = yearReportFromJson(tampered(met, 'pace.tiers', [...tiers].reverse()));
+		expect(turned.pace?.tiers).toEqual([...(met.pace?.tiers ?? [])].reverse());
+		// A tier that the year's standing lacks.
+		const standing = (wire(yearReportJson(met)) as { tiers: unknown[] }).tiers;
+		refuses(met, 'tiers', [[standing[0]]], 'pace.tiers.1.tier');
 	});
 
-	it('throws for a projected tier with no margin, and for one with no PQP that has one', () => {
-		for (const json of [
-			withField(dated, 1, 'marginPercent', null),
-			withField(noPqp, 0, 'marginPercent', 0)
-		]) {
-			expect(() => yearReportFromJson(json)).toThrow(/marginPercent/);
-		}
-	});
-
-	it('throws for a met or reached tier with no margin over a threshold above zero', () => {
-		for (const index of [0, 1]) {
-			const json = withField(met, index, 'marginPercent', null);
-			expect(() => yearReportFromJson(json)).toThrow(TypeError);
-			expect(() => yearReportFromJson(json)).toThrow(
-				`no margin over a threshold above zero at the year.pace.tiers[${index}].marginPercent`
-			);
-		}
-	});
-
-	it('throws for a reached tier with no margin though its path says combined', () => {
-		const json = withField(met, 1, 'marginPercent', null) as ReturnType<typeof yearReportJson>;
-		if (json.pace !== null) json.pace.tiers[1].path = 'combined';
-		expect(json.pace?.tiers[1].state).toBe('pqpReached');
-		expect(() => yearReportFromJson(json)).toThrow(/marginPercent/);
-	});
-
-	it('throws for a margin under zero for a met or reached tier, and reads one of zero', () => {
-		for (const index of [0, 1]) {
-			const json = withField(met, index, 'marginPercent', -1);
-			expect(() => yearReportFromJson(json)).toThrow(TypeError);
-			expect(() => yearReportFromJson(json)).toThrow(/margin of 0 or more .*marginPercent/);
-			const zero = yearReportFromJson(withField(met, index, 'marginPercent', 0));
-			expect(zero.pace?.tiers[index].marginPercent).toBe(0);
-		}
-	});
-
-	it('throws for a projected tier’s margin that is not its rate in hundredths less 100', () => {
-		const margin = dated.pace?.tiers[1].marginPercent ?? NaN;
-		expect(margin).toBe((dated.pace?.tiers[1].projection?.rateHundredths ?? NaN) - 100);
-		for (const wrong of [margin - 1, margin + 1, -margin, margin + 100]) {
-			const json = withField(dated, 1, 'marginPercent', wrong);
-			expect(() => yearReportFromJson(json)).toThrow(TypeError);
-			expect(() => yearReportFromJson(json)).toThrow(/less 100 .*tiers\[1\]\.marginPercent/);
-		}
-		const noProjection = withField(dated, 1, 'projection', null);
-		expect(() => yearReportFromJson(noProjection)).toThrow(/less 100 .*marginPercent/);
-	});
-
-	it('reads no margin over a threshold of zero, for each path and for a reached tier', () => {
+	it('reads no bar, no margin and no rate over a threshold of zero, in every state', () => {
 		const zero = validateQualificationYears({
 			years: [
 				{
@@ -197,31 +300,49 @@ describe('yearReportFromJson', () => {
 					source: 'https://example.com/fictional-thresholds',
 					checked: '2099-01-01',
 					tiers: {
-						silver: { pqp: 0, unitedFlights: 0 },
+						silver: { pqp: 0, unitedFlights: 1 },
 						gold: { pqp: 1, combined: { pqp: 0, pqf: 0 }, unitedFlights: 0 }
 					}
-				},
-				{
-					activityYear: 2100,
-					statusYear: 2101,
-					source: 'https://example.com/fictional-thresholds',
-					checked: '2099-01-01',
-					tiers: { silver: { pqp: 0, unitedFlights: 2 }, gold: { pqp: 1, unitedFlights: 2 } }
 				}
 			]
 		});
 		if (!zero.ok) throw new Error(zero.errors.join('\n'));
-		const paths = yearReport(2099, [], [], zero.years[0], '2099-03-03');
-		expect(paths.pace?.tiers.map((tier) => [tier.state, tier.path, tier.marginPercent])).toEqual([
-			['met', 'pqp', null],
-			['met', 'combined', null]
+		const row = (date: string, pqpTenths: number, annualRecurring: boolean) => ({
+			date,
+			pqpTenths,
+			pqf: 0,
+			annualRecurring
+		});
+		const report = (rows: ReturnType<typeof row>[], flown = false) =>
+			yearReport(
+				2099,
+				flown ? [{ departureDate: '2099-01-05', pqp: 0, pqf: true }] : [],
+				rows,
+				zero.years[0],
+				'2099-03-03'
+			);
+		const below = row('2099-01-02', -10, true);
+		const reports = [
+			report([], true),
+			report([]),
+			report([below]),
+			report([below, row('2098-06-01', 3650, false)])
+		];
+		expect(reports.map((each) => each.pace?.tiers.map((tier) => tier.state))).toEqual([
+			['met', 'met'],
+			['pqpReached', 'met'],
+			['noPqp', 'noPqp'],
+			['projected', 'projected']
 		]);
-		const flight = { departureDate: '2100-01-05', pqp: 5, pqf: true };
-		const reached = yearReport(2100, [flight], [], zero.years[1], '2100-03-03');
-		expect(reached.pace?.tiers[0]).toMatchObject({ state: 'pqpReached', marginPercent: null });
-		for (const report of [paths, reached]) {
-			expect(yearReportFromJson(wire(yearReportJson(report)))).toEqual(report);
+		for (const each of reports) {
+			expect(each.pace?.tiers[0]).toMatchObject({ bar: null, marginPercent: null });
+			expect(yearReportFromJson(wire(yearReportJson(each)))).toEqual(each);
+			const bar = { threshold: 0, safe: 0, flownOrBookedPercent: 0, projectedPercent: null };
+			refuses(each, 'pace.tiers.0.bar', [bar]);
+			refuses(each, 'pace.tiers.0.marginPercent', [0]);
 		}
+		refuses(reports[3], 'pace.tiers.0.projection.rate', [0, 1.2]);
+		refuses(reports[3], 'pace.tiers.0.projection.onPace', [false]);
 	});
 
 	it('reads the day from the JSON’s asOf, never from the clock', () => {
@@ -229,15 +350,11 @@ describe('yearReportFromJson', () => {
 		expect(yearReportFromJson(wire(yearReportJson(dated))).asOf).toBe('2099-03-03');
 	});
 
-	it('reads the PQP of a pace as tenths, as the pace’s own functions expect them', () => {
+	it('reads the PQP of a pace as tenths, as the pace’s own functions and the bar expect them', () => {
+		const json = yearReportJson(booked).pace;
 		const pace = yearReportFromJson(wire(yearReportJson(booked))).pace;
-		expect(pace?.tiers[0].pqpTenths).toBe(booked.pace?.tiers[0].pqpTenths);
-		expect(pqpFromTenths(pace?.tiers[0].pqpTenths ?? 0)).toBe(
-			pqpFromTenths(booked.pace?.tiers[0].pqpTenths ?? 0)
-		);
-		expect(pace?.tiers[1].projection?.shortfallTenths).toBe(
-			booked.pace?.tiers[1].projection?.shortfallTenths
-		);
+		expect([json?.estimate.current, pace?.estimate.currentTenths]).toEqual([4012.5, 40_125]);
+		expect([json?.tiers[1].bar?.safe, pace?.tiers[1].bar?.safeTenths]).toEqual([14_400, 144_000]);
 	});
 
 	it('throws a TypeError for JSON that is not a year of the API', () => {

@@ -11,27 +11,46 @@
 // - The API gives a tier's burndown rate as a JSON number with at most two decimal places, and it is
 //   converted back here to the exact hundredths of `src/lib/pace.ts`. Code that compares a rate MUST
 //   compare the hundredths, because a product such as 0.29 * 100 is not exact.
-// - A pace tier's `metDate` MUST be a real date for a met tier and null for any other (card #141).
-// - A pace tier's `marginPercent` MUST be, by its state, as `src/lib/pace.ts` gives it (card #141):
-//   - For a projected tier, a whole number equal to its rate in hundredths less 100.
-//   - For a tier with no PQP, null.
-//   - For a met tier or one with its PQP reached, a whole number of 0 or more. It MAY be null only
-//     when the tier's PQP-only `threshold` is zero, or when the combined path met the tier. That
-//     path's PQP threshold, which can be zero too, is not in the pace but in the year's `tiers`, so
-//     null is accepted there without a check that it is zero.
-// - Any other date or margin throws, so that no page draws a badge with its date missing, or with a
-//   margin missing that the pace's own threshold says it has. The margin is checked against the rate
-//   and given back as it came; it is never worked out here.
+// - The parts of a pace MUST agree, or the read throws, so that no page draws a badge, a line, a bar
+//   and a list that tell different stories (cards #141 and #152). Each rule is `src/lib/pace.ts`'s
+//   own, by its functions where it has one:
+//   - The estimate starts from the year's headline PQP, and its total is the sum of its parts. A
+//     projected line is a whole PQP above zero, over a number of months above zero and up to 12.
+//   - The pace has each tier of the year's `tiers` once, in any order.
+//   - A tier's `state` is what its standing and the estimate make it. Its `metDate` is a real date
+//     for a met tier, and null for any other.
+//   - A projected tier's `projection` is the estimate over the standing's PQP-only threshold, and any
+//     other tier has none.
+//   - Its `bar` is over the threshold that the tier is measured over, with the Safe PQP of that
+//     threshold and the shares of it that the current total and the estimate are. It is null only
+//     where there is no such threshold, and its projected share only where the estimate has no line.
+//   - Its `marginPercent` is the projected rate, or a met or reached tier's share flown or booked,
+//     less 100, and null where there is none.
+// - Every value is checked and given back as it came.
 // - `yearReportFromJson` and `parseYearReports` MUST check the shape and throw a `TypeError` for
 //   anything that is not the API's JSON, so that the read fails with SvelteKit's error page and
-//   not with a page of undefined values. They MUST NOT work out a share, a projection or a date:
-//   every value is a field of the JSON, as `src/lib/pace-display.ts` requires of the pace.
+//   not with a page of undefined values. They MUST NOT fill in a share, a projection or a date that
+//   the JSON lacks: every value is a field of it, as `src/lib/pace-display.ts` requires of the pace.
 // - Today is the JSON's `asOf`, and these functions MUST NOT read the browser's clock, so that a
 //   time zone difference does not change what a page says.
 // - This file MUST stay usable from both the client and the server, so it MUST NOT import anything
 //   from `src/lib/server/`, and it MUST NOT import `airports.ts`.
 import { isRealDate } from './calendar-date.ts';
-import type { PaceBasis, PaceProjection, PaceState, PaceTier, YearPace } from './pace.ts';
+import type { EstimateLine } from './estimate.ts';
+import {
+	measuredOver,
+	paceProjection,
+	paceState,
+	safePqpTenths,
+	sharePercent,
+	type PaceEstimate,
+	type PaceProjection,
+	type PaceState,
+	type PaceTier,
+	type PaceTierBar,
+	type YearPace
+} from './pace.ts';
+import { PQP_TENTHS_PER_PQP } from './pqp-activity-rules.ts';
 import { TIERS, type TierId } from './qualification-years.ts';
 import type {
 	ActivityTotals,
@@ -70,7 +89,7 @@ function flag(value: unknown, where: string): boolean {
 	return value;
 }
 
-/** A whole number, as a count, a year or a day of the year is. */
+/** A whole number, as a count, a year or a share in percents is. */
 function whole(value: unknown, where: string): number {
 	if (typeof value !== 'number' || !Number.isInteger(value)) fail(where, 'whole number');
 	return value;
@@ -108,7 +127,6 @@ function oneOf<T extends string>(value: unknown, allowed: readonly T[], where: s
 
 const TIER_IDS: readonly TierId[] = TIERS.map((tier) => tier.id);
 const PATHS = ['pqp', 'combined'] as const satisfies readonly TierPath[];
-const BASES = ['today', 'latestFlight'] as const satisfies readonly PaceBasis[];
 const STATES = ['met', 'pqpReached', 'noPqp', 'projected'] as const satisfies readonly PaceState[];
 
 // Each list MUST name every member of its union, so that a member added to `pace.ts` or
@@ -117,12 +135,10 @@ const STATES = ['met', 'pqpReached', 'noPqp', 'projected'] as const satisfies re
 // each is `true` only when no member of the union is left out of the list.
 const PATHS_COVER_ALL: [Exclude<TierPath, (typeof PATHS)[number]>] extends [never] ? true : never =
 	true;
-const BASES_COVER_ALL: [Exclude<PaceBasis, (typeof BASES)[number]>] extends [never] ? true : never =
-	true;
 const STATES_COVER_ALL: [Exclude<PaceState, (typeof STATES)[number]>] extends [never]
 	? true
 	: never = true;
-void [PATHS_COVER_ALL, BASES_COVER_ALL, STATES_COVER_ALL];
+void [PATHS_COVER_ALL, STATES_COVER_ALL];
 
 function pqpMargin(value: unknown, where: string): PqpMargin {
 	const margin = record(value, where);
@@ -189,17 +205,111 @@ function countedTotals(value: unknown, where: string): CountedTotals {
 	};
 }
 
-function paceProjection(value: unknown, where: string): PaceProjection {
-	const projection = record(value, where);
+/** Throws unless a value that was read is the one that the rest of the pace makes it. */
+function agree<T>(read: T, expected: T, where: string, wanted: string): T {
+	if (read !== expected) fail(where, wanted);
+	return read;
+}
+
+/**
+ * The months remaining of a projected line as the API gives them, above 0 and up to 12 with at most
+ * one decimal place, as exact tenths of a month.
+ */
+function monthsTenths(value: unknown, where: string): number {
+	const wanted = 'number of months above 0 and up to 12 with at most one decimal place';
+	if (typeof value !== 'number' || !(value > 0 && value <= 12)) fail(where, wanted);
+	const months = Math.round(value * 10);
+	if (months / 10 !== value) fail(where, wanted);
+	return months;
+}
+
+function estimateLine(value: unknown, where: string): EstimateLine {
+	const line = record(value, where);
+	const pqpTenths = tenths(line.pqp, `${where}.pqp`);
+	if (pqpTenths <= 0 || pqpTenths % PQP_TENTHS_PER_PQP !== 0) {
+		fail(`${where}.pqp`, 'whole PQP above zero');
+	}
+	return { pqpTenths, monthsTenths: monthsTenths(line.months, `${where}.months`) };
+}
+
+/** The estimate, whose current total MUST be `totalTenths`, the year's headline PQP. */
+function paceEstimate(value: unknown, totalTenths: number, where: string): PaceEstimate {
+	const estimate = record(value, where);
+	const currentTenths = agree(
+		tenths(estimate.current, `${where}.current`),
+		totalTenths,
+		`${where}.current`,
+		'total equal to the year’s PQP'
+	);
+	const flights = nullable(estimate.flights, (line) => estimateLine(line, `${where}.flights`));
+	const activity = nullable(estimate.activity, (line) => estimateLine(line, `${where}.activity`));
+	const yearEndTenths = agree(
+		tenths(estimate.yearEnd, `${where}.yearEnd`),
+		currentTenths + (flights?.pqpTenths ?? 0) + (activity?.pqpTenths ?? 0),
+		`${where}.yearEnd`,
+		'sum of the estimate’s parts'
+	);
+	return { currentTenths, flights, activity, yearEndTenths };
+}
+
+/** A projected tier's projection, which MUST be the estimate over its PQP-only threshold. */
+function projectionOf(
+	value: unknown,
+	yearEndTenths: number,
+	thresholdTenths: number,
+	where: string
+): PaceProjection {
+	const read = record(value, where);
+	const expected = paceProjection(yearEndTenths, thresholdTenths);
 	return {
-		rateHundredths: hundredths(projection.rate, `${where}.rate`),
-		percentOfThreshold: whole(projection.percentOfThreshold, `${where}.percentOfThreshold`),
-		yearEndTenths: tenths(projection.yearEnd, `${where}.yearEnd`),
-		onPace: flag(projection.onPace, `${where}.onPace`),
-		reachDate: nullable(projection.reachDate, (date) => text(date, `${where}.reachDate`)),
-		reachMonth: nullable(projection.reachMonth, (month) => whole(month, `${where}.reachMonth`)),
-		shortfallTenths: nullable(projection.shortfall, (shortfall) =>
-			tenths(shortfall, `${where}.shortfall`)
+		rateHundredths: agree(
+			nullable(read.rate, (rate) => hundredths(rate, `${where}.rate`)),
+			expected.rateHundredths,
+			`${where}.rate`,
+			'rate equal to the estimate over the threshold'
+		),
+		onPace: agree(
+			flag(read.onPace, `${where}.onPace`),
+			expected.onPace,
+			`${where}.onPace`,
+			'verdict that follows from the rate'
+		)
+	};
+}
+
+/** A tier's bar over `thresholdTenths`, the threshold that the tier is measured over. */
+function barOf(
+	value: unknown,
+	estimate: PaceEstimate,
+	thresholdTenths: number,
+	where: string
+): PaceTierBar {
+	const bar = record(value, where);
+	const projects = estimate.flights !== null || estimate.activity !== null;
+	return {
+		thresholdTenths: agree(
+			tenths(bar.threshold, `${where}.threshold`),
+			thresholdTenths,
+			`${where}.threshold`,
+			'threshold that the tier is measured over'
+		),
+		safeTenths: agree(
+			tenths(bar.safe, `${where}.safe`),
+			safePqpTenths(thresholdTenths),
+			`${where}.safe`,
+			'Safe PQP of the threshold'
+		),
+		flownOrBookedPercent: agree(
+			whole(bar.flownOrBookedPercent, `${where}.flownOrBookedPercent`),
+			sharePercent(estimate.currentTenths, thresholdTenths),
+			`${where}.flownOrBookedPercent`,
+			'share equal to the current total over the threshold'
+		),
+		projectedPercent: agree(
+			nullable(bar.projectedPercent, (share) => whole(share, `${where}.projectedPercent`)),
+			projects ? sharePercent(estimate.yearEndTenths, thresholdTenths) : null,
+			`${where}.projectedPercent`,
+			projects ? 'share equal to the estimate over the threshold' : 'null with nothing to project'
 		)
 	};
 }
@@ -214,80 +324,85 @@ function metDate(value: unknown, state: PaceState, where: string): string | null
 	return value;
 }
 
-/**
- * A tier's margin, a whole number of percents, or null where the note at the top of this file
- * accepts it. `tier` is the rest of the tier, already read, which the margin has to agree with.
- */
-function marginPercent(
-	value: unknown,
-	tier: Pick<PaceTier, 'state' | 'path' | 'thresholdTenths' | 'projection'>,
-	where: string
-): number | null {
-	if (tier.state === 'noPqp') {
-		if (value !== null) fail(where, 'null for a tier with no PQP');
+/** A tier's margin: `share`, the one it is taken from, less 100, or null where there is none. */
+function marginPercent(value: unknown, share: number | null, where: string): number | null {
+	if (share === null) {
+		if (value !== null) fail(where, 'null for a tier with no margin');
 		return null;
 	}
-	if (tier.state === 'projected') {
-		const margin = whole(value, where);
-		if (tier.projection === null || margin !== tier.projection.rateHundredths - 100) {
-			fail(where, 'margin equal to the rate in hundredths less 100');
-		}
-		return margin;
-	}
-	if (value === null) {
-		// The combined path's own PQP threshold is not in the pace, so its zero is not checked.
-		const combined = tier.state === 'met' && tier.path === 'combined';
-		if (!combined && tier.thresholdTenths !== 0) fail(where, 'margin over a threshold above zero');
-		return null;
-	}
-	const margin = whole(value, where);
-	if (margin < 0) fail(where, 'margin of 0 or more for a threshold that is reached');
-	return margin;
+	return agree(
+		whole(value, where),
+		share - 100,
+		where,
+		'margin equal to the tier’s share less 100'
+	);
 }
 
-function paceTier(value: unknown, where: string): PaceTier {
+function paceTier(
+	value: unknown,
+	standings: readonly TierStanding[],
+	estimate: PaceEstimate,
+	where: string
+): PaceTier {
 	const tier = record(value, where);
-	const united = record(tier.unitedFlights, `${where}.unitedFlights`);
-	const state = oneOf(tier.state, STATES, `${where}.state`);
-	const path = nullable(tier.path, (each) => oneOf(each, PATHS, `${where}.path`));
-	const thresholdTenths = tenths(tier.threshold, `${where}.threshold`);
-	const projection = nullable(tier.projection, (each) =>
-		paceProjection(each, `${where}.projection`)
+	const id = oneOf(tier.tier, TIER_IDS, `${where}.tier`);
+	const standing = standings.find((each) => each.tier === id);
+	if (standing === undefined) fail(`${where}.tier`, 'tier of the year’s tiers');
+	const state = agree(
+		oneOf(tier.state, STATES, `${where}.state`),
+		paceState(standing, estimate.yearEndTenths),
+		`${where}.state`,
+		'state that follows from the standing and the estimate'
 	);
+	const projection = nullable(tier.projection, (each) =>
+		projectionOf(each, estimate.yearEndTenths, standing.pqp.requiredTenths, `${where}.projection`)
+	);
+	if ((projection !== null) !== (state === 'projected')) {
+		fail(`${where}.projection`, 'projection for a projected tier alone');
+	}
+	const thresholdTenths = measuredOver(state, standing);
+	const bar = nullable(tier.bar, (each) => {
+		if (thresholdTenths === null)
+			fail(`${where}.bar`, 'null for a tier with no threshold above zero');
+		return barOf(each, estimate, thresholdTenths, `${where}.bar`);
+	});
+	if (bar === null && thresholdTenths !== null) {
+		fail(`${where}.bar`, 'bar over a threshold above zero');
+	}
+	const share =
+		projection === null ? (bar?.flownOrBookedPercent ?? null) : projection.rateHundredths;
 	return {
-		tier: oneOf(tier.tier, TIER_IDS, `${where}.tier`),
+		tier: id,
 		name: text(tier.name, `${where}.name`),
 		state,
-		path,
 		metDate: metDate(tier.metDate, state, `${where}.metDate`),
 		marginPercent: marginPercent(
 			tier.marginPercent,
-			{ state, path, thresholdTenths, projection },
+			state === 'noPqp' ? null : share,
 			`${where}.marginPercent`
 		),
-		pqpTenths: tenths(tier.pqp, `${where}.pqp`),
-		thresholdTenths,
-		unitedFlights: {
-			count: whole(united.count, `${where}.unitedFlights.count`),
-			required: whole(united.required, `${where}.unitedFlights.required`),
-			needed: whole(united.needed, `${where}.unitedFlights.needed`)
-		},
-		projection
+		projection,
+		bar
 	};
 }
 
-function yearPace(value: unknown, where: string): YearPace {
+/** A year's pace, which MUST agree with the rest of the year: its headline PQP and standings. */
+function yearPace(
+	value: unknown,
+	totalTenths: number,
+	standings: readonly TierStanding[],
+	where: string
+): YearPace {
 	const pace = record(value, where);
-	return {
-		date: text(pace.date, `${where}.date`),
-		basis: oneOf(pace.basis, BASES, `${where}.basis`),
-		dayOfYear: whole(pace.dayOfYear, `${where}.dayOfYear`),
-		daysInYear: whole(pace.daysInYear, `${where}.daysInYear`),
-		percentOfYear: whole(pace.percentOfYear, `${where}.percentOfYear`),
-		tiers: list(pace.tiers, `${where}.tiers`).map((tier, index) =>
-			paceTier(tier, `${where}.tiers[${index}]`)
-		)
-	};
+	const estimate = paceEstimate(pace.estimate, totalTenths, `${where}.estimate`);
+	const tiers = list(pace.tiers, `${where}.tiers`).map((tier, index) =>
+		paceTier(tier, standings, estimate, `${where}.tiers[${index}]`)
+	);
+	const paced = new Set(tiers.map(({ tier }) => tier));
+	if (tiers.length !== standings.length || paced.size !== standings.length) {
+		fail(`${where}.tiers`, 'entry for each of the year’s tiers, once');
+	}
+	return { estimate, tiers };
 }
 
 /**
@@ -297,6 +412,10 @@ function yearPace(value: unknown, where: string): YearPace {
 export function yearReportFromJson(value: unknown, where = 'the year'): YearReport {
 	const year = record(value, where);
 	const totals = record(year.totals, `${where}.totals`);
+	const all = countedTotals(totals.all, `${where}.totals.all`);
+	const tiers = list(year.tiers, `${where}.tiers`).map((tier, index) =>
+		tierStanding(tier, `${where}.tiers[${index}]`)
+	);
 	return {
 		year: whole(year.activityYear, `${where}.activityYear`),
 		asOf: text(year.asOf, `${where}.asOf`),
@@ -314,15 +433,13 @@ export function yearReportFromJson(value: unknown, where = 'the year'): YearRepo
 			flights: flightTotals(totals.flights, `${where}.totals.flights`),
 			activity: activityTotals(totals.activity, `${where}.totals.activity`),
 			flownAndActivity: countedTotals(totals.flownAndActivity, `${where}.totals.flownAndActivity`),
-			all: countedTotals(totals.all, `${where}.totals.all`)
+			all
 		},
-		tiers: list(year.tiers, `${where}.tiers`).map((tier, index) =>
-			tierStanding(tier, `${where}.tiers[${index}]`)
-		),
+		tiers,
 		flownTiers: list(year.flownTiers, `${where}.flownTiers`).map((tier, index) =>
 			tierStanding(tier, `${where}.flownTiers[${index}]`)
 		),
-		pace: nullable(year.pace, (pace) => yearPace(pace, `${where}.pace`))
+		pace: nullable(year.pace, (pace) => yearPace(pace, all.pqpTenths, tiers, `${where}.pace`))
 	};
 }
 

@@ -19,8 +19,8 @@ import { startTestDb, type TestDb } from '#lib/server/test-support/miniflare-d1.
 const listPage = await import('./+page.ts');
 const newPage = await import('./new/+page.ts');
 const editPage = await import('./[id]/+page.ts');
-const collection = await import('../api/2026-12-14/pqp-activity/+server.ts');
-const item = await import('../api/2026-12-14/pqp-activity/[id]/+server.ts');
+const collection = await import('../api/2026-12-16/pqp-activity/+server.ts');
+const item = await import('../api/2026-12-16/pqp-activity/[id]/+server.ts');
 
 // Every row is fictional, on dates far in the past or the future.
 const older: PqpActivityInput = {

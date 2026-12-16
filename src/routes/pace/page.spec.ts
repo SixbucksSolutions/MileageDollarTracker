@@ -59,8 +59,8 @@ describe('the pace page load', () => {
 		try {
 			vi.setSystemTime(new Date('2199-01-01T00:00:00Z'));
 			const years = await loadYears(newestFirst);
-			expect(years.map((report) => report.pace?.date)).toEqual(
-				[noPqp, booked, dated, met].map((report) => report.pace?.date)
+			expect(years.map((report) => report.pace)).toEqual(
+				[noPqp, booked, dated, met].map((report) => report.pace)
 			);
 		} finally {
 			vi.useRealTimers();

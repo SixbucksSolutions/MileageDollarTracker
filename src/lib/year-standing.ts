@@ -28,11 +28,14 @@
 // - `yearReport` gives two standings in each tier: the headline, which counts flown and booked
 //   flights together, as Terry counts them (2026-12-10: "booked flights are 98% likely to happen so
 //   I price them in"), and a second that counts flown flights and activity alone. It also gives the
-//   year's pace, `yearPace` of `pace.ts`, dated by the latest of the year's flights it was given,
-//   flown or booked, so that a report and its pace always agree. For the date a tier is met, it
-//   gives the pace the standing at the end of each date that has a row, from `tierStandings`, the
-//   function that the headline standing comes from (card #141). Any other standing MUST come from
-//   it too, so that a date and a standing cannot disagree.
+//   year's pace, `yearPace` of `pace.ts`, so that a report and its pace always agree. For the date a
+//   tier is met, it gives the pace the standing at the end of each date that has a row, from
+//   `tierStandings`, the function that the headline standing comes from (card #141). Any other
+//   standing MUST come from it too, so that a date and a standing cannot disagree.
+// - The pace's estimate is projected from the last 12 months, whatever year they fall in (card #152),
+//   so `yearReport` and `yearReports` take rows of any year. The rows MUST include every one of the
+//   years reported and every one of the last 12 months. Only a year's own rows MAY reach its totals
+//   and its standing, and the rest go to the pace alone.
 // - This file MUST stay usable from both the client and the server, so it MUST NOT import anything
 //   from `src/lib/server/`, nor `flight-rules.ts`, which would bring the airport table with it.
 import { yearPace, type DayStanding, type YearPace } from './pace.ts';
@@ -56,6 +59,8 @@ export interface StandingActivity {
 	pqpTenths: number;
 	/** The PQF the row earned, a whole number, 0 or 1 in the activity table. */
 	pqf: number;
+	/** True for PQP that comes once a year, which only the pace's estimate tells from the rest. */
+	annualRecurring: boolean;
 }
 
 /** A year's totals. Every PQP is in tenths. */
@@ -370,8 +375,8 @@ export interface YearReport {
 	/** The standing of flown flights and activity alone; none without thresholds. */
 	flownTiers: TierStanding[];
 	/**
-	 * The straight-line pace toward each tier, as `pace.ts` says, or null for a year with no
-	 * thresholds, a finished year, and a year not yet started with no flight in it.
+	 * The estimate of the PQP at December 31 and the pace toward each tier, as `pace.ts` says, or null
+	 * for a year with no thresholds, a finished year, and a year not yet started with no flight in it.
 	 */
 	pace: YearPace | null;
 }
@@ -402,21 +407,22 @@ function counted(totals: YearTotals): CountedTotals {
 	return { pqpTenths: totals.pqpTenths, pqf: totals.pqf, unitedFlights: totals.unitedFlights };
 }
 
-/**
- * One year's report as of `today`: its totals with flown and booked flights apart, its headline
- * standing in each tier, which counts both, its standing on flown flights and activity alone, and
- * its pace as of the later of `today` and the latest of `flights`.
- * The rows and `entry` MUST fall in `year`, as `yearStanding` requires, and `today` MUST be written
- * as `YYYY-MM-DD`, or it throws.
- */
-export function yearReport(
+/** Rows of flights and activity, of one year or of any. */
+interface Rows {
+	flights: readonly StandingFlight[];
+	activity: readonly StandingActivity[];
+}
+
+const NO_ROWS: Rows = { flights: [], activity: [] };
+
+/** One year's report from its own rows, as `yearReport` gives it, with its pace from `all` of them. */
+function reportOf(
 	year: number,
-	flights: readonly StandingFlight[],
-	activity: readonly StandingActivity[],
+	{ flights, activity }: Rows,
+	all: Rows,
 	entry: QualificationYear | null,
 	today: string
 ): YearReport {
-	checkToday(today);
 	const flown = flights.filter((flight) => !isBooked(flight, today));
 	const booked = flights.filter((flight) => isBooked(flight, today));
 
@@ -449,12 +455,32 @@ export function yearReport(
 		flownTiers: flownStanding.tiers
 	};
 	const days = entry === null ? [] : dayStandings(flights, activity, entry);
-	return { ...report, pace: yearPace(report, latestFlight, days) };
+	return { ...report, pace: yearPace(report, { ...all, latestFlight }, days) };
+}
+
+/**
+ * One year's report as of `today`: its totals with flown and booked flights apart, its headline
+ * standing in each tier, which counts both, its standing on flown flights and activity alone, and
+ * its pace, whose estimate reads the last 12 months. The rows MAY be of any year, and MUST include
+ * every one of `year` and of the last 12 months. `entry` MUST be that of `year` and `today` MUST be
+ * written as `YYYY-MM-DD`, or it throws.
+ */
+export function yearReport(
+	year: number,
+	flights: readonly StandingFlight[],
+	activity: readonly StandingActivity[],
+	entry: QualificationYear | null,
+	today: string
+): YearReport {
+	checkToday(today);
+	const own = groupByYear(flights, activity).find((rows) => rows.year === year);
+	return reportOf(year, own ?? NO_ROWS, { flights, activity }, entry, today);
 }
 
 /**
  * The report of every year that has a flight, an activity row or an entry in `years`, as of
- * `today`, sorted by year, as `yearStandings` sorts them.
+ * `today`, sorted by year, as `yearStandings` sorts them. Each is what `yearReport` gives for the
+ * same rows.
  */
 export function yearReports(
 	flights: readonly StandingFlight[],
@@ -468,8 +494,7 @@ export function yearReports(
 	return [...allYears]
 		.sort((a, b) => a - b)
 		.map((year) => {
-			const rows = grouped.get(year);
 			const entry = years.find((candidate) => candidate.activityYear === year) ?? null;
-			return yearReport(year, rows?.flights ?? [], rows?.activity ?? [], entry, today);
+			return reportOf(year, grouped.get(year) ?? NO_ROWS, { flights, activity }, entry, today);
 		});
 }

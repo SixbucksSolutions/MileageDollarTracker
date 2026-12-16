@@ -7,13 +7,19 @@
 //   MUST keep answering until nothing calls it. A deployed version's contract MUST NOT change in a
 //   way that breaks a caller. A backwards-compatible change, such as a new optional field, keeps
 //   the date.
+// - A change to a rule that the pages' reader checks MUST get a new date too, though the JSON keeps
+//   its shape. `src/lib/years-reads.ts` works out each pace tier's state, rate, verdict, Safe PQP,
+//   shares and margin again with the tab's own copy of `src/lib/pace.ts`, and refuses any difference.
+//   So under the same date, a new percentage in place of 120, for example, would break every tab
+//   already open, with the message for an unexpected answer and not the one that the app was updated.
 // - The app serves one version. `2026-12-09` was retired when `2026-12-10` replaced it, because the
 //   app's own pages were its only caller (Terry, 2026-12-09), and `2026-12-10` was retired the same
 //   way when `2026-12-11` added the PQP activity resources, `2026-12-11` when `2026-12-12` added
-//   the export (card #77), and `2026-12-12` when `2026-12-14` added the status read (card #96;
-//   Terry, 2026-12-13). Each answers 404 like any other version the app does not serve.
-//   `2026-12-14` keeps the contract of every resource of `2026-12-12` unchanged, and makes the
-//   order of each list part of it, as the README's Status section states.
+//   the export (card #77), `2026-12-12` when `2026-12-14` added the status read (card #96;
+//   Terry, 2026-12-13), and `2026-12-14` when `2026-12-16` took the straight line's fields out of a
+//   year's pace (card #152). Each answers 404 like any other version the app does not serve.
+//   `2026-12-16` keeps the contract of every other resource of `2026-12-14` unchanged, the order of
+//   each list included, as the README's Status section states.
 // - `API_VERSION` is the one place the date is written in code. A caller, such as a page or a
 //   test, MUST build a path with the functions here and MUST NOT spell the date out.
 // - The one exception is the name of the folder under `src/routes/api/`, which SvelteKit reads as
@@ -33,7 +39,7 @@
 export const UNSERVED_VERSION_TYPE = 'urn:mileage-dollar-tracker:problem:unserved-api-version';
 
 /** The version of the API this app serves, which is the date its contract was set. */
-export const API_VERSION = '2026-12-14';
+export const API_VERSION = '2026-12-16';
 
 /** The path every call of this version starts with. */
 export const API_BASE = `/api/${API_VERSION}` as const;

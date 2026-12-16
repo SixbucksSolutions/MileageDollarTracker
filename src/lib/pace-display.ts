@@ -15,16 +15,19 @@
 //     line `Projected safety margin: 25%`, and nothing said of the flights.
 //   - A projected tier is `On pace` when the pace says so, at a rate of 1.20 or more, with the same
 //     line. Under that it is `Fly more`, with the share of the required PQP that the year is
-//     projected to reach, `Projected: 85% of required PQP` or `Projected: 110% of required PQP`
+//     estimated to reach, `Projected: 85% of required PQP` or `Projected: 110% of required PQP`
 //     (Terry, 2026-12-15, card #142). The share is the projection's `rateHundredths` as it is, which
-//     is already rounded down, and MUST NOT be worked out from the margin. It has no sign, and one
-//     that lands exactly on the target reads `100%`.
-//   - A tier with no PQP is `Fly more` with no line: there is nothing to project (Terry,
-//     2026-12-15: "If there's nothing to show, don't make it up").
+//     is already rounded down, and MUST NOT be worked out from the margin. The bar's projected share
+//     MUST NOT stand in for it, because that is null when there is nothing to add to the PQP the
+//     year has, and the line then still gives the share that it has. It has no sign, and one that
+//     lands exactly on the target reads `100%`.
+//   - A tier with no PQP, and none estimated, is `Fly more` with no line: there is nothing to project
+//     (Terry, 2026-12-15: "If there's nothing to show, don't make it up").
 //   - Gold is `Impossible`, with no line, in place of `Fly more` with no PQP or at a rate under
 //     1.00. `IMPOSSIBLE_TIER` is the one place that decides which tier can be, by its id. Silver
 //     never is.
-//   - A tier with no margin, over a threshold of zero, has its badge and no line.
+//   - A tier with no margin, over a threshold of zero, has its badge and no line. A projected one is
+//     then always on pace.
 // - The badges' words are in normal case, and CSS puts them in capitals, so that a screen reader is
 //   given words.
 // - The burndown rate MUST NOT be shown as a number, such as `1.10` (AGENTS.md, Look and feel). Only
@@ -91,12 +94,13 @@ function badgeAndLine(tier: PaceTier): [TierBadge, string | null] {
 		case 'noPqp':
 			return [short, null];
 		case 'projected': {
-			if (projection === null || margin === null) {
-				throw new RangeError(`The ${tier.name} tier is projected but has no projection.`);
+			if (projection?.onPace) return ['onPace', line('Projected safety margin')];
+			const share = projection?.rateHundredths ?? null;
+			if (share === null) {
+				throw new RangeError(`The ${tier.name} tier is projected but has no projected share.`);
 			}
-			if (projection.onPace) return ['onPace', line('Projected safety margin')];
-			if (margin < 0 && short === 'impossible') return [short, null];
-			return ['flyMore', `Projected: ${formatCount(projection.rateHundredths)}% of required PQP`];
+			if (share < 100 && short === 'impossible') return [short, null];
+			return ['flyMore', `Projected: ${formatCount(share)}% of required PQP`];
 		}
 	}
 }
