@@ -278,8 +278,7 @@
 		heading, each label beside its number, and the numbers' right edges level. A value takes the
 		second and the third columns as a subgrid, its number in the second and the words after it in
 		the third, so that the words never move a number. Where a window has no room the labels and
-		the numbers wrap inside their columns rather than scroll the page sideways. They are not table
-		cells, so they MUST NOT be in tabular figures (card #122).
+		the numbers wrap inside their columns rather than scroll the page sideways.
 	*/
 	.numbers {
 		display: grid;
@@ -301,6 +300,15 @@
 
 	.numbers .number {
 		text-align: end;
+	}
+
+	/*
+		Such a number is in tabular figures, so that its digits line up with those above it (card #146).
+		Only the number itself MAY have them: a label, the words after a number, a list whose rows are
+		words, a count and a date MUST NOT (card #122).
+	*/
+	.numbers:not(.words) .number {
+		font-variant-numeric: tabular-nums;
 	}
 
 	/*

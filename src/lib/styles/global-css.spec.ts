@@ -383,20 +383,22 @@ describe('Inter', () => {
 });
 
 /*
-	Card #122. RFC 2119 keywords; the capitals are load-bearing. With tabular figures, Inter draws its
-	hyphen at a figure's width, which widens it in a date or a label, and draws its period, comma
-	and colon narrower. Tabular figures MUST be set only on a table cell or header whose content is a
-	number a reader compares down its column, such as a price, PQP or miles, and MUST NOT be set on
-	the body, a whole table, a date, a label such as a flight number, or a definition list's values.
-	`NUMBER_CELLS` names every rule allowed to set them, by file and selector, and the scan MUST find
-	exactly those. e2e/figures.e2e.ts measures the widths in WebKit.
+	Cards #122 and #146. RFC 2119 keywords; the capitals are load-bearing. With tabular figures, Inter
+	draws its hyphen at a figure's width, which widens it in a date or a label, and draws its period,
+	comma and colon narrower. Numbers that a reader compares down a column or a list, such as a price,
+	PQP or miles, MUST be in tabular figures, so that their digits line up. They MUST be set only on the
+	number itself, which in a table is its cell, and on that column's header, and MUST NOT be set on the
+	body, prose, a whole table or list, a date, a label such as a flight number, or a definition list's
+	values as a whole, which hold words too. `NUMBER_CELLS` names every rule allowed to set them, by
+	file and selector, and the scan MUST find exactly those. e2e/figures.e2e.ts measures the widths in
+	WebKit, and e2e/years-sum.e2e.ts the digits' places on /years.
 */
-describe('tabular figures (card #122)', () => {
+describe('tabular figures (cards #122 and #146)', () => {
 	const src = fileURLToPath(new URL('../..', import.meta.url));
 
 	/**
-	 * Every selector allowed to set tabular figures, by path from src. A new number column MUST be
-	 * added here by name.
+	 * Every selector allowed to set tabular figures, by path from src. A new column or list of numbers
+	 * MUST be added here by name.
 	 */
 	const NUMBER_CELLS: Record<string, string[]> = {
 		// The flight and activity lists' cells with the class num: Price, PQP and Miles Flown on the
@@ -406,7 +408,10 @@ describe('tabular figures (card #122)', () => {
 		'lib/components/ListTable.svelte': ['table :global(:is(th, td).num)'],
 		// The import preview's table of bad rows, whose line numbers have the class num. Its other tables
 		// are ListTable's (card #130). The test below names every cell with the class.
-		'routes/flights/import/+page.svelte': ['table.bad :is(th, td).num']
+		'routes/flights/import/+page.svelte': ['table.bad :is(th, td).num'],
+		// The numbers that line up in a list on /years: the PQP sum, and each tier's Needed and Earned
+		// (card #146). A list whose rows are words has the class words, and a count is in no such list.
+		'routes/years/+page.svelte': ['.numbers:not(.words) .number']
 	};
 
 	/**
@@ -468,6 +473,12 @@ describe('tabular figures (card #122)', () => {
 		['table.bad', 'routes/flights/import/+page.svelte'],
 		['td.num', 'routes/flights/+page.svelte'],
 		['dd', 'routes/years/+page.svelte'],
+		['.number', 'routes/years/+page.svelte'],
+		['.numbers', 'routes/years/+page.svelte'],
+		['.numbers .number', 'routes/years/+page.svelte'],
+		['.numbers.words .number', 'routes/years/+page.svelte'],
+		['.count .number', 'routes/years/+page.svelte'],
+		['.computer-only', 'routes/years/+page.svelte'],
 		['dd', 'lib/components/DeleteActivityDialog.svelte'],
 		['.label', 'lib/components/FlightChecks.svelte']
 	])('refuses tabular figures on %s in %s', (selector, path) => {
@@ -486,7 +497,7 @@ describe('tabular figures (card #122)', () => {
 		).toEqual(['main', 'table', 'body']);
 	});
 
-	it('sets them on exactly the named number cells, in every stylesheet', () => {
+	it('sets them on exactly the named numbers, in every stylesheet', () => {
 		const sheets = stylesheets(src);
 		expect(sheets.map(([path]) => path)).toContain('lib/styles/global.css');
 		expect(sheets.map(([path]) => path)).toContain('routes/years/+page.svelte');

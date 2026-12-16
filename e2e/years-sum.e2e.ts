@@ -16,9 +16,16 @@
 //   length, and the labels MUST be indented under the list's heading, which has its line to itself.
 //   The words after a number MUST stand after it on its line and MUST NOT move any number, which the
 //   test shows by taking them away. WebKit snaps the rectangle of a range to whole pixels, so an
-//   edge may be a pixel out, and the numbers' left edges MUST differ by more than that, so that a
-//   list whose numbers have one length fails instead of passing. A list of words, which is a combined
-//   path's, has no numbers to line up: its rows MUST start level, at the same indent.
+//   edge may be a pixel out, and the left edges of numbers that differ in length MUST differ by more
+//   than that. Numbers of one length are level at both edges in tabular figures, so each year's sum
+//   MUST have numbers of several lengths, or the test fails instead of showing nothing. A list of
+//   words, which is a combined path's, has no numbers to line up: its rows MUST start level, at the
+//   same indent.
+// - The numbers of such a list, and no other text on the page, MUST be in tabular figures, and each
+//   digit MUST be at the same place as the digit above it, also under a minus sign U+2212 (card #146).
+//   Each character's place is an inline span's left edge, because a range's is snapped, and the span
+//   holds the rest of the number too, so that it is shaped as it is drawn. The same numbers MUST be
+//   out of line in Inter's proportional figures, or the test shows nothing.
 // - At 402 pixels with 175% text a number such as `3,999.9` MUST stay on one line, and the page MUST
 //   NOT scroll sideways, also with longer numbers, which MAY break. Their right edges stay level.
 // - A tier of a paced year MUST be drawn exactly as /pace draws it: the same parts at the same places
@@ -125,6 +132,64 @@ const TWO_MINIMUMS = report(
 const LONG_REPORTS = [
 	report(2097, -5001, ['01-10', 4500]),
 	report(2098, -25005, ['01-12', 102501])
+];
+
+// Years whose numbers are of the narrowest digit and of wide ones, with thresholds to match: 1,111 PQP
+// for Silver and 7,777 for Gold. In 2098 the activity is below zero, and in 2099 the total is.
+const digitYears = validateQualificationYears({
+	years: [2097, 2098, 2099].map((activityYear) => ({
+		activityYear,
+		statusYear: activityYear + 1,
+		source: 'https://example.com/fictional-thresholds',
+		checked: '2095-01-01',
+		tiers: {
+			silver: { pqp: 1111, unitedFlights: 4 },
+			gold: { pqp: 7777, unitedFlights: 4 }
+		}
+	}))
+});
+if (!digitYears.ok) throw new Error(digitYears.errors.join('\n'));
+const DIGIT_YEARS = digitYears.years;
+const DIGIT_REPORTS = [
+	{ year: 2097, flown: 8888, activityTenths: 11110 },
+	{ year: 2098, flown: 9999, activityTenths: -11110 },
+	{ year: 2099, flown: 1111, activityTenths: -99990 }
+].map(({ year, flown, activityTenths }) =>
+	yearReport(
+		year,
+		[{ departureDate: `${year}-01-10`, pqp: flown, pqf: true }],
+		[{ date: `${year}-03-01`, pqpTenths: activityTenths, pqf: 0 }],
+		DIGIT_YEARS.find((each) => each.activityYear === year) ?? null,
+		TODAY
+	)
+);
+
+/** The numbers of each list of those years: the PQP sum, and on a computer Silver's and Gold's. */
+const DIGITS = [
+	{
+		year: 2097,
+		lists: [
+			['8,888', '1,111', '9,999'],
+			['1,111', '9,999'],
+			['7,777', '9,999']
+		]
+	},
+	{
+		year: 2098,
+		lists: [
+			['9,999', '\u22121,111', '8,888'],
+			['1,111', '8,888'],
+			['7,777', '8,888']
+		]
+	},
+	{
+		year: 2099,
+		lists: [
+			['1,111', '\u22129,999', '\u22128,888'],
+			['1,111', '\u22128,888'],
+			['7,777', '\u22128,888']
+		]
+	}
 ];
 
 /** What a screen reader is given of a year, under its heading: on a phone, and on a computer. */
@@ -411,7 +476,7 @@ interface DrawnList {
 	heading: Edges;
 	/** True for a list whose rows are words, with no numbers to line up. */
 	words: boolean;
-	rows: { label: Edges; number: Edges; note: Edges | null; figures: string }[];
+	rows: { label: Edges; number: Edges; text: string; note: Edges | null; figures: string }[];
 }
 
 /** Every number list that the page shows, by the edges of its texts and not of their boxes. */
@@ -434,6 +499,7 @@ async function numberLists(page: Page): Promise<DrawnList[]> {
 				return {
 					label: edges(label),
 					number: edges(number),
+					text: number.textContent ?? '',
 					note: note === null || !shown(note) ? null : edges(note),
 					figures: getComputedStyle(number).fontVariantNumeric
 				};
@@ -442,16 +508,25 @@ async function numberLists(page: Page): Promise<DrawnList[]> {
 	});
 }
 
+/** Whether the numbers of a list differ in how many characters they have. */
+function ofSeveralLengths(rows: DrawnList['rows']): boolean {
+	return new Set(rows.map(({ text }) => text.length)).size > 1;
+}
+
 /** Requires a list's numbers to be level at their right edges, or its words at their left ones. */
 function expectLevel({ heading, words, rows }: DrawnList): void {
 	const spread = (edges: number[]) => Math.max(...edges) - Math.min(...edges);
 	const rights = spread(rows.map((row) => row.number.right));
 	const lefts = spread(rows.map((row) => row.number.left));
 	expect(words ? lefts : rights, 'The edges that line up').toBeLessThanOrEqual(1);
-	expect(
-		words ? rights : lefts,
-		'The rows have one length, so this list shows nothing'
-	).toBeGreaterThan(1);
+	// Numbers of one length are level at both edges in tabular figures, so only the others show that
+	// it is the right edges that line up.
+	if (words || ofSeveralLengths(rows)) {
+		expect(
+			words ? rights : lefts,
+			'The rows have one length, so this list shows nothing'
+		).toBeGreaterThan(1);
+	}
 	let above = heading.bottom;
 	for (const { label, number, note, figures } of rows) {
 		expect(label.left, 'A label is not indented under the heading').toBeGreaterThan(
@@ -465,9 +540,73 @@ function expectLevel({ heading, words, rows }: DrawnList): void {
 			expect(note.left, 'The words are not after the number').toBeGreaterThan(number.right);
 			expect(Math.abs(note.top - number.top)).toBeLessThanOrEqual(1);
 		}
-		expect(figures, 'A number is in tabular figures').toBe('normal');
+		expect(
+			figures,
+			words ? 'Words are in tabular figures' : 'A number is not in tabular figures'
+		).toBe(words ? 'normal' : 'tabular-nums');
 		above = label.bottom;
 	}
+}
+
+/**
+ * Every element on the page with a computed `font-variant-numeric` that is not `normal`, but for the
+ * numbers that line up, by its tag, its classes and its text.
+ */
+async function otherFigures(page: Page): Promise<string[]> {
+	return page.evaluate(() =>
+		[...document.body.querySelectorAll('*')]
+			.filter(
+				(element) =>
+					getComputedStyle(element).fontVariantNumeric !== 'normal' &&
+					!element.matches('dl.numbers:not(.words) .number')
+			)
+			.map((element) => `${element.localName}.${element.className}: ${element.textContent?.trim()}`)
+	);
+}
+
+/** A number that lines up: its text, and the left edge of each of its characters on the page. */
+interface PlacedNumber {
+	text: string;
+	lefts: number[];
+}
+
+/**
+ * The numbers of each list that lines its numbers up, as the page shows them. Each character and all
+ * those after it are put in a span for the measurement, whose left edge is the character's: the text
+ * ends at its box's right edge, so a split before a character does not move it. Each edge is taken
+ * from that right edge, in case the split changed the column's width.
+ */
+async function placedNumbers(page: Page): Promise<PlacedNumber[][]> {
+	return page.evaluate(() =>
+		[...document.querySelectorAll('dl.numbers:not(.words)')]
+			.filter((list) => list.getClientRects().length > 0)
+			.map((list) =>
+				[...list.querySelectorAll('.number')].map((number) => {
+					const text = number.textContent ?? '';
+					const { right } = number.getBoundingClientRect();
+					const whole = [...number.childNodes];
+					const lefts = [...text].map((_, index) => {
+						const rest = document.createElement('span');
+						rest.textContent = text.slice(index);
+						number.replaceChildren(text.slice(0, index), rest);
+						const { left } = rest.getBoundingClientRect();
+						return right - (number.getBoundingClientRect().right - left);
+					});
+					number.replaceChildren(...whole);
+					return { text, lefts };
+				})
+			)
+	);
+}
+
+/** How far a list's characters are from the ones above them, at the most, in CSS pixels. */
+function outOfLine(numbers: PlacedNumber[]): number {
+	const [first, ...others] = numbers.map(({ lefts }) => [...lefts].reverse());
+	return Math.max(
+		...others.flatMap((lefts) =>
+			lefts.slice(0, first.length).map((left, place) => Math.abs(left - first[place]))
+		)
+	);
 }
 
 /** How a year's tiers are drawn: each part's place from its tier's own corner, and its style. */
@@ -525,6 +664,8 @@ for (const width of [402, 1280]) {
 			const detail = combined ? [false, true, false, true] : year === 2095 ? [] : [false, false];
 			expect(lists.map((list) => list.words)).toEqual([false, ...(computer ? detail : [])]);
 			for (const list of lists) expectLevel(list);
+			expect(ofSeveralLengths(lists[0].rows), 'The sum shows no level right edge').toBe(true);
+			expect(await otherFigures(page), 'Other text is in tabular figures').toEqual([]);
 
 			// The words after the numbers show on a computer only, and take no part in where they stand.
 			const notes = lists.map((list) => list.rows.map((row) => row.note !== null));
@@ -540,6 +681,32 @@ for (const width of [402, 1280]) {
 				await page.evaluate(() => document.documentElement.scrollWidth),
 				`/years scrolls sideways at ${width}`
 			).toBeLessThanOrEqual(width);
+		});
+	}
+
+	for (const { year, lists } of DIGITS) {
+		test(`lines up every digit of ${lists[0].join(', ')} at ${width} pixels`, async ({ page }) => {
+			await page.setViewportSize({ width, height: 874 });
+			await open(page, `/years?year=${year}`, DIGIT_REPORTS);
+			const drawn = await placedNumbers(page);
+			expect(drawn.map((list) => list.map(({ text }) => text))).toEqual(
+				computer ? lists : lists.slice(0, 1)
+			);
+			for (const list of drawn) {
+				const texts = list.map(({ text }) => text).join(', ');
+				expect(outOfLine(list), `The digits of ${texts} do not line up`).toBeLessThan(0.05);
+			}
+
+			await page.addStyleTag({
+				content: '.number { font-variant-numeric: normal !important; }'
+			});
+			for (const list of await placedNumbers(page)) {
+				const texts = list.map(({ text }) => text).join(', ');
+				expect(
+					outOfLine(list),
+					`${texts} line up in proportional figures too, so this shows nothing`
+				).toBeGreaterThan(1);
+			}
 		});
 	}
 
@@ -595,7 +762,10 @@ for (const { year, whole } of [
 		expect(numbers.filter(({ lines }) => lines === 1).map(({ text }) => text)).toEqual(
 			expect.arrayContaining(whole)
 		);
-		for (const list of await numberLists(page)) expectLevel(list);
+		for (const list of await numberLists(page)) {
+			expect(ofSeveralLengths(list.rows), 'The sum shows no level right edge').toBe(true);
+			expectLevel(list);
+		}
 		expect(
 			await page.evaluate(() => document.documentElement.scrollWidth),
 			'/years scrolls sideways'
