@@ -21,7 +21,8 @@
 // - At 402 pixels with 175% text a number such as `3,999.9` MUST stay on one line, and the page MUST
 //   NOT scroll sideways, also with longer numbers, which MAY break. Their right edges stay level.
 // - A tier of a paced year MUST be drawn exactly as /pace draws it: the same parts at the same places
-//   in the same styles.
+//   in the same styles. One of those years meets Silver by both paths, so that both pages are held to
+//   the margin over the combined path's lower PQP (card #144).
 // - Below 1024 pixels the year MUST end at its last tier's heading or line, with one rule above each
 //   tier and no other, so that what is hidden leaves nothing behind.
 // - Each test waits for the footer's `Latest backup:` line and for the page to be settled, as
@@ -36,11 +37,11 @@ const FOOTER_LINE = /^Latest backup:/;
 
 const TODAY = '2098-06-01';
 
-// Fictional thresholds: Silver is 6,000 PQP and Gold 12,000, and in 2096 and 2099 each has a combined
-// path too.
+// Fictional thresholds: Silver is 6,000 PQP and Gold 12,000, and in 2096, 2099 and 2100 each has a
+// combined path too.
 const check = validateQualificationYears({
-	years: [2096, 2097, 2098, 2099].map((activityYear) => {
-		const combined = activityYear === 2096 || activityYear === 2099;
+	years: [2096, 2097, 2098, 2099, 2100].map((activityYear) => {
+		const combined = [2096, 2099, 2100].includes(activityYear);
 		return {
 			activityYear,
 			statusYear: activityYear + 1,
@@ -87,6 +88,13 @@ const REPORTS = [
 	// Paced, with a combined path, and every flight booked after today.
 	report(2099, -5000, ['01-12', 3700], ['02-20', 3500], ['04-05', 2500], ['09-14', 2300])
 ];
+
+// Paced, with Silver met by both paths: 7,500 PQP and 15 PQF.
+const BOTH_PATHS = report(
+	2100,
+	0,
+	...Array.from({ length: 15 }, (_, index): [string, number] => [`02-${index + 10}`, 500])
+);
 
 // Years with longer numbers, for enlarged text: totals of 3,999.9 and of 100,000.5.
 const LONG_REPORTS = [
@@ -520,14 +528,22 @@ for (const width of [402, 1280]) {
 
 	test(`draws each tier of a paced year as /pace does at ${width} pixels`, async ({ page }) => {
 		await page.setViewportSize({ width, height: 874 });
-		await open(page, '/pace');
-		const pace = [await drawnTiers(page, 2098), await drawnTiers(page, 2099)];
+		const reports = [...REPORTS, BOTH_PATHS];
+		await open(page, '/pace', reports);
+		const pace = [
+			await drawnTiers(page, 2098),
+			await drawnTiers(page, 2099),
+			await drawnTiers(page, 2100)
+		];
 		expect(pace.map((tiers) => tiers.map((parts) => parts.length))).toEqual([
 			[4, 2],
+			[4, 3],
 			[4, 3]
 		]);
-		for (const [index, year] of [2098, 2099].entries()) {
-			await open(page, `/years?year=${year}`);
+		// 7,500 PQP is 150% of the combined path's 5,000, and 125% of the 6,000 alone.
+		expect(pace[2][0].map((part) => part.text)).toContain('Safety margin: 50%');
+		for (const [index, year] of [2098, 2099, 2100].entries()) {
+			await open(page, `/years?year=${year}`, reports);
 			expect(await drawnTiers(page, year)).toEqual(pace[index]);
 		}
 	});

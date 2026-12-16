@@ -233,9 +233,11 @@ function paceJson(pace: YearPace) {
  *   shortfall }`. `rate` is the burndown rate, a JSON number with at most two decimal places,
  *   converted from exact hundredths. It was added under the same date too.
  * - `metDate` is the date, `YYYY-MM-DD`, from which a met tier is met for good, and null for any
- *   other state. `marginPercent` is a whole number, rounded down: the PQP over the threshold of the
- *   path that met the tier, or over the PQP-only one for `pqpReached`, less 100, and for `projected`
- *   the rate in hundredths less 100. It is null for `noPqp` and over a threshold of zero.
+ *   other state. `marginPercent` is a whole number, rounded down: the PQP over a threshold, less 100.
+ *   For `met` and `pqpReached` that is the lowest PQP threshold above zero among the paths whose PQP,
+ *   and PQF where the path has one, are reached (card #144), which can be the combined path's when
+ *   `path` is `pqp`. For `projected` it is the rate in hundredths less 100. It is null for `noPqp`,
+ *   and where every path reached has a threshold of zero.
  */
 export function yearReportJson(report: YearReport) {
 	const { totals } = report;

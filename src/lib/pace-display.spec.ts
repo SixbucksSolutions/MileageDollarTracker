@@ -17,10 +17,10 @@ import { yearReport, type YearReport } from './year-standing.ts';
 // future. Every status comes through `yearReport`, so that each row of card #141's table is checked
 // with the figures `pace.ts` gives, which `pace.spec.ts` checks.
 
-// Silver is 6,000 PQP and Gold 12,000. 2097 has a combined path for both, 2101 has no entry, and
+// Silver is 6,000 PQP and Gold 12,000. 2095 and 2097 have a combined path for both, 2101 has no entry, and
 // the others have none.
 const check = validateQualificationYears({
-	years: [2096, 2097, 2098, 2099, 2100].map((activityYear) => ({
+	years: [2095, 2096, 2097, 2098, 2099, 2100].map((activityYear) => ({
 		activityYear,
 		statusYear: activityYear + 1,
 		source: 'https://example.com/fictional-thresholds',
@@ -28,12 +28,15 @@ const check = validateQualificationYears({
 		tiers: {
 			silver: {
 				pqp: 6000,
+				...(activityYear === 2095 && { combined: { pqp: 5000, pqf: 15 } }),
 				...(activityYear === 2097 && { combined: { pqp: 5000, pqf: 4 } }),
 				unitedFlights: 4
 			},
 			gold: {
 				pqp: 12000,
-				...(activityYear === 2097 && { combined: { pqp: 10000, pqf: 30 } }),
+				...((activityYear === 2095 || activityYear === 2097) && {
+					combined: { pqp: 10000, pqf: 30 }
+				}),
 				unitedFlights: 4
 			}
 		}
@@ -81,6 +84,32 @@ describe('a tier’s badge and line', () => {
 		// 5,500 PQP is 110% of the combined path's 5,000, and short of the 6,000 alone.
 		expect(shown(report, 'silver')).toEqual(['Met', 'as of 2097-04-05', 'Safety margin: 10%']);
 	});
+
+	// Card #144's table: 6,000 PQP, or 5,000 PQP and 15 PQF.
+	it.each([
+		['both paths', 7500, 15, 4, 'Met', 'Safety margin: 50%'],
+		['PQP alone, one PQF short', 7500, 14, 4, 'Met', 'Safety margin: 25%'],
+		['the combined path alone', 5500, 15, 4, 'Met', 'Safety margin: 10%'],
+		['both, a flight short', 7500, 15, 3, 'On pace', 'Projected safety margin: 50%'],
+		['PQP alone, a flight short', 7500, 14, 3, 'On pace', 'Projected safety margin: 25%']
+	])(
+		'has its margin over the lowest PQP of the paths reached: %s',
+		(_name, pqp, pqf, flights, badge, line) => {
+			const report = yearReport(
+				2095,
+				Array.from({ length: flights }, () => flight('2095-01-05', 0, true)),
+				[{ date: '2095-02-01', pqpTenths: pqp * 10, pqf: pqf - flights }],
+				entry(2095),
+				'2095-06-01'
+			);
+			expect(report.totals.all).toMatchObject({ pqpTenths: pqp * 10, pqf, unitedFlights: flights });
+			expect(shown(report, 'silver')).toEqual([
+				badge,
+				badge === 'Met' ? 'as of 2095-02-01' : null,
+				line
+			]);
+		}
+	);
 
 	it('is Met as of a date after today when a booked flight meets it', () => {
 		const flights = ['01', '02', '03', '09'].map((month) => flight(`2099-${month}-14`, 1875));
