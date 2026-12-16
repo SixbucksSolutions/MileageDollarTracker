@@ -317,6 +317,17 @@
 		text-align: end;
 	}
 
+	/*
+		No words after a number show at these widths, so there is no third column, whose gap would take
+		room that a number needs: with enlarged text the number broke in the middle.
+	*/
+	@media (width < 64rem) {
+		.numbers {
+			grid-template-columns: auto auto;
+			justify-content: start;
+		}
+	}
+
 	/* A list whose rows are words has no numbers to line up, so each takes the whole of its row. */
 	.numbers.words .number {
 		grid-column: 1 / -1;

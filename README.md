@@ -879,8 +879,9 @@ the guard's test. The date makes the guard fail only when no year from today on 
 `e2e/pace-rows.e2e.ts` runs with the phone guard under `npm run e2e`, in WebKit against `npm run dev`, and fails when the years on `/pace` come out of their rows at 1024 pixels and wider (card #124), each tier's badge and line included, with a year that has no line for a tier beside one that has (card #141).
 `e2e/years-sum.e2e.ts` runs with them, on fictional years of each kind at 402 and 1280 pixels (card
 #143). It fails when the numbers of a list on `/years` are not level at their right edges or are moved
-by the words after them, when a tier is not drawn exactly as `/pace` draws it, and when what a screen
-reader is given of a year, in whole and in order, is not what the test lists.
+by the words after them, when a number such as `3,999.9` breaks over two lines at 402 pixels with 175%
+text, when a tier is not drawn exactly as `/pace` draws it, and when what a screen reader is given of a
+year, in whole and in order, is not what the test lists.
 
 **The contrast check** (card #114) fails when any text on any page is below WCAG 2.x AAA contrast,
 in either scheme (AGENTS.md, Look and feel).

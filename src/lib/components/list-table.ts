@@ -26,10 +26,11 @@ export function groupByYear<T>(
 }
 
 /**
- * A formatted number as a number column shows it: `-1,250.5` becomes `−1,250.5`, with the minus sign
- * U+2212 in place of the hyphen, as `/years` writes its deltas (card #130). In tabular figures Inter
- * widens a hyphen to a figure's width, so that it reads as a dash and a gap. It is for a number
- * column's cell only: a form field, the API and an export MUST keep the hyphen.
+ * A formatted number with the minus sign U+2212 in place of the hyphen: `-1,250.5` becomes
+ * `−1,250.5`. It is for a number that a page only shows: in a number column (card #130), where Inter's
+ * tabular figures widen a hyphen to a figure's width, so that it reads as a dash and a gap, and
+ * anywhere on `/years`, its words and its headings included (card #143), so that a negative PQP is
+ * written one way on the page. A form field, the API and an export MUST keep the hyphen.
  */
 export function withMinusSign(number: string): string {
 	return number.replace(/^-/, '\u2212');

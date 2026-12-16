@@ -18,6 +18,8 @@
 //   edge may be a pixel out, and the numbers' left edges MUST differ by more than that, so that a
 //   list whose numbers have one length fails instead of passing. A list of words, which is a combined
 //   path's, has no numbers to line up: its rows MUST start level, at the same indent.
+// - At 402 pixels with 175% text a number such as `3,999.9` MUST stay on one line, and the page MUST
+//   NOT scroll sideways, also with longer numbers, which MAY break. Their right edges stay level.
 // - A tier of a paced year MUST be drawn exactly as /pace draws it: the same parts at the same places
 //   in the same styles.
 // - Below 1024 pixels the year MUST end at its last tier's heading or line, with one rule above each
@@ -84,6 +86,12 @@ const REPORTS = [
 	report(2098, 5000, ['01-12', 1700], ['02-20', 1500], ['04-05', 1500], ['09-14', 2300]),
 	// Paced, with a combined path, and every flight booked after today.
 	report(2099, -5000, ['01-12', 3700], ['02-20', 3500], ['04-05', 2500], ['09-14', 2300])
+];
+
+// Years with longer numbers, for enlarged text: totals of 3,999.9 and of 100,000.5.
+const LONG_REPORTS = [
+	report(2097, -5001, ['01-10', 4500]),
+	report(2098, -25005, ['01-12', 102501])
 ];
 
 /** What a screen reader is given of a year, under its heading: on a phone, and on a computer. */
@@ -329,8 +337,8 @@ const HEARD: Readonly<Record<number, { phone: string[]; computer: string[] }>> =
 };
 
 /** Opens a page on the fictional years and waits until it is settled, with its footer drawn. */
-async function open(page: Page, address: string): Promise<void> {
-	const body = [...REPORTS].reverse().map(yearReportJson);
+async function open(page: Page, address: string, reports = REPORTS): Promise<void> {
+	const body = [...reports].reverse().map(yearReportJson);
 	await page.route('**/api/*/years', (route) => route.fulfill({ json: body }));
 	await page.goto(address);
 	await expect(page.locator('section').first()).toBeVisible();
@@ -522,6 +530,43 @@ for (const width of [402, 1280]) {
 			await open(page, `/years?year=${year}`);
 			expect(await drawnTiers(page, year)).toEqual(pace[index]);
 		}
+	});
+}
+
+for (const { year, whole } of [
+	{ year: 2097, whole: ['4,500', '−500.1', '3,999.9'] },
+	{ year: 2098, whole: [] }
+]) {
+	test(`keeps the numbers of ${year} level, and ${whole.length} of them whole, at 402 pixels with 175% text`, async ({
+		page
+	}) => {
+		await page.setViewportSize({ width: 402, height: 874 });
+		await open(page, `/years?year=${year}`, LONG_REPORTS);
+		await page.addStyleTag({ content: 'html { font-size: 175%; }' });
+		const numbers = await page.locator('dl.numbers .number:visible').evaluateAll((all) =>
+			all.map((number) => {
+				const range = document.createRange();
+				range.selectNodeContents(number);
+				const tops = [...range.getClientRects()].map((line) => Math.round(line.top));
+				return {
+					text: number.textContent,
+					size: getComputedStyle(number).fontSize,
+					lines: new Set(tops).size
+				};
+			})
+		);
+		expect(
+			numbers.map((number) => number.size),
+			'The text did not grow, so this shows nothing'
+		).toEqual(Array(3).fill('28px'));
+		expect(numbers.filter(({ lines }) => lines === 1).map(({ text }) => text)).toEqual(
+			expect.arrayContaining(whole)
+		);
+		for (const list of await numberLists(page)) expectLevel(list);
+		expect(
+			await page.evaluate(() => document.documentElement.scrollWidth),
+			'/years scrolls sideways'
+		).toBeLessThanOrEqual(402);
 	});
 }
 
