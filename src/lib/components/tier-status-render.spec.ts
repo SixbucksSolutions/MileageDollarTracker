@@ -49,8 +49,8 @@ describe('a tier’s badge and line', () => {
 
 	it('has no date and no placeholder for a tier that is not met, and nothing for no line', () => {
 		expect(
-			paragraphs(html({ badge: 'onPace', asOf: null, line: 'Projected: +10% of PQP' }))
-		).toEqual(['Silver: On pace', 'Projected: +10% of PQP']);
+			paragraphs(html({ badge: 'flyMore', asOf: null, line: 'Projected: 85% of required PQP' }))
+		).toEqual(['Silver: Fly more', 'Projected: 85% of required PQP']);
 		const bare = html({ name: 'Gold', badge: 'impossible', asOf: null, line: null });
 		expect(paragraphs(bare)).toEqual(['Gold: Impossible']);
 		expect(bare).not.toContain('class="line"');

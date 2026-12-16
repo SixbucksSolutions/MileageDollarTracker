@@ -14,9 +14,11 @@
 //   - A tier whose PQP is reached and whose United-operated flights are short is `On pace`, with the
 //     line `Projected safety margin: 25%`, and nothing said of the flights.
 //   - A projected tier is `On pace` when the pace says so, at a rate of 1.20 or more, with the same
-//     line. Under that it is `Fly more`, with `Projected: +10% of PQP` or `Projected: −15% of PQP`.
-//     The share always has a sign, so one that lands exactly on the target reads `+0%`, and a
-//     negative one has the minus sign U+2212.
+//     line. Under that it is `Fly more`, with the share of the required PQP that the year is
+//     projected to reach, `Projected: 85% of required PQP` or `Projected: 110% of required PQP`
+//     (Terry, 2026-12-15, card #142). The share is the projection's `rateHundredths` as it is, which
+//     is already rounded down, and MUST NOT be worked out from the margin. It has no sign, and one
+//     that lands exactly on the target reads `100%`.
 //   - A tier with no PQP is `Fly more` with no line: there is nothing to project (Terry,
 //     2026-12-15: "If there's nothing to show, don't make it up").
 //   - Gold is `Impossible`, with no line, in place of `Fly more` with no PQP or at a rate under
@@ -25,7 +27,8 @@
 //   - A tier with no margin, over a threshold of zero, has its badge and no line.
 // - The badges' words are in normal case, and CSS puts them in capitals, so that a screen reader is
 //   given words.
-// - The burndown rate MUST NOT be shown as a number (AGENTS.md, Look and feel). It stays in the API.
+// - The burndown rate MUST NOT be shown as a number, such as `1.10` (AGENTS.md, Look and feel). Only
+//   the share in `Fly more`'s line shows it, as a percentage of the required PQP.
 // - The United-operated flights are a row of check marks on the years page, as `FlightChecks.svelte`
 //   draws them (Terry, 2026-12-10), one check for each flight the minimum asks for and the first
 //   `count` of them met. `reportFlightRows` gives each row's label, met count, minimum and the text
@@ -43,7 +46,7 @@
 import type { PaceTier } from './pace.ts';
 import { TIERS, type TierId } from './qualification-years.ts';
 import type { YearReport } from './year-standing.ts';
-import { formatCount, MINUS_SIGN, yearHeading } from './years-display.ts';
+import { formatCount, yearHeading } from './years-display.ts';
 
 /** A tier's badge. */
 export type TierBadge = 'met' | 'onPace' | 'flyMore' | 'impossible';
@@ -74,11 +77,6 @@ export interface TierStatus {
 	line: string | null;
 }
 
-/** A projected share over or under the target, with its sign always: `+10%`, `+0%` or `−15%`. */
-function signedPercent(percent: number): string {
-	return `${percent < 0 ? MINUS_SIGN : '+'}${formatCount(Math.abs(percent))}%`;
-}
-
 /** A tier's badge and its line; see the note at the top of this file. */
 function badgeAndLine(tier: PaceTier): [TierBadge, string | null] {
 	const { marginPercent: margin, projection } = tier;
@@ -97,7 +95,7 @@ function badgeAndLine(tier: PaceTier): [TierBadge, string | null] {
 			}
 			if (projection.onPace) return ['onPace', line('Projected safety margin')];
 			if (margin < 0 && short === 'impossible') return [short, null];
-			return ['flyMore', `Projected: ${signedPercent(margin)} of PQP`];
+			return ['flyMore', `Projected: ${formatCount(projection.rateHundredths)}% of required PQP`];
 		}
 	}
 }

@@ -377,7 +377,8 @@ the PQP-only threshold, `unitedFlights` is `{ "count", "required", "needed" }`, 
 null unless `state` is `projected`, when it is
 `{ "rate", "percentOfThreshold", "yearEnd", "onPace", "reachDate", "reachMonth", "shortfall" }`.
 `rate` is the burndown rate, a JSON number with at most two decimal places, such as `1.1` or `0.55`,
-which `src/lib/years-reads.ts` turns back into exact hundredths. No page shows it as a number.
+which `src/lib/years-reads.ts` turns back into exact hundredths. No page shows it as a number:
+the pages show those hundredths only as the percentage in `FLY MORE`'s line.
 `reachDate` is `YYYY-MM-DD` and `reachMonth` 1 to 12, both null when the threshold is not reached
 by December 31, and `shortfall` is null when it is. A page SHOULD show these as they are rather than
 recompute them; the exact shares, where one is wanted, are `pqp` over `threshold` and `dayOfYear`
@@ -464,14 +465,15 @@ short line under them:
 |---|---|---|
 | Met, by any path | `MET` | `as of 2097-09-14` beside the badge, and `Safety margin: 25%` under it |
 | Projected, at a rate of 1.20 or more | `ON PACE` | `Projected safety margin: 25%` |
-| Projected, under 1.20 | `FLY MORE` | `Projected: +10% of PQP`, or `Projected: −15% of PQP` with the minus sign U+2212 |
+| Projected, under 1.20 | `FLY MORE` | `Projected: 85% of required PQP`, or `Projected: 110% of required PQP` from a rate of 1.00, with no sign |
 | PQP reached, United-operated flights short | `ON PACE` | `Projected safety margin: 25%`, from the PQP it has |
 | No PQP yet | `FLY MORE` | Nothing |
 | Gold, unless it is met, its PQP is reached or its rate is 1.00 or more | `IMPOSSIBLE` | Nothing |
 
 Only Gold is ever `IMPOSSIBLE`, by `IMPOSSIBLE_TIER` in `src/lib/pace-display.ts`, and it replaces
 whatever Gold would otherwise show. The page does not say that flights are short, and shows no rate,
-no date line and no flights. The date and the margin are the API's `metDate` and `marginPercent`, and
+no date line and no flights. The date and the margin are the API's `metDate` and `marginPercent`, the
+share in `FLY MORE`'s line is its `rate` in hundredths, already rounded down (card #142), and
 where a tier has no line nothing stands in its place. `TierStatus.svelte` in `src/lib/components/`
 draws the badge and the line on both pages, as text, with the badge's words in normal case for a
 screen reader and capitals by CSS. `MET` and `ON PACE` are white on green, `FLY MORE` navy on signal
@@ -840,6 +842,7 @@ choice `mdt-theme` before the page loads, and requires the html element's `data-
 both pages it also requires that each tier has exactly one badge, which does not wrap, is at the
 body's size or larger, and is in its place: beside the tier's name, in one heading with it on
 `/years`, with a date beside it and a line under it (cards #117, #141 and #143).
+That line does not wrap either (card #142).
 It then serves fictional years that show all four badges and every kind of line, and checks on both
 pages, at 402 and at 1280 pixels, what each tier says, to the eye and to a screen reader, and that
 neither page scrolls sideways. It checks that `/years` shows what is for planning, such as the

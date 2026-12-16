@@ -307,7 +307,7 @@ describe('the years page', () => {
 
 	it('heads each tier of a paced year with its name, its badge and its date, over its line', () => {
 		expect(tiers(html([projected]))).toEqual([
-			['Silver: Fly more', 'Projected: +0% of PQP'],
+			['Silver: Fly more', 'Projected: 100% of required PQP'],
 			['Gold: Impossible']
 		]);
 		expect(tiers(html([met]))).toEqual([
