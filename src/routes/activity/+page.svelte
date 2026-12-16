@@ -243,7 +243,7 @@
 
 	/* RFC 2119 keywords; the capitals are load-bearing. A phone MUST NOT scroll the list further
 	   sideways for the Annual column (card #153), so it is drawn from a computer's width up, the width
-	   at which /years and /pace add their detail. The mark is on the row's edit page at every width. */
+	   at which /years adds its detail. The mark is on the row's edit page at every width. */
 	@media (width < 64rem) {
 		.annual {
 			display: none;

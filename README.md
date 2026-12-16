@@ -550,13 +550,12 @@ two checkboxes sits in its label, which is as tall as a text field and can be pr
 `e2e/activity-annual.e2e.ts` checks the box in WebKit, from the list to the request a save sends,
 against answers it makes up. The list shows PQP with thousands separators, a decimal place only when
 it has one and a minus sign for a negative value, and the PQF and the mark, in the column `Annual`,
-as Yes or No. `Annual` is drawn only at 64rem and wider, as the detail of `/years` and `/pace` is,
-so that the list scrolls no further sideways on a phone than it did without it (card #153); the edit
-page shows the mark at every width. In a number column, on this list, the flight list and the import
-preview, that sign MUST be U+2212, written by `formatPqpCell` and the flight list's `formatCount`
-through `withMinusSign` in `src/lib/components/list-table.ts` (card #130), because tabular figures
-widen a hyphen until it reads as a dash and a gap. A form field, the API and an export MUST keep the
-hyphen.
+as Yes or No. `Annual` is drawn only at 64rem and wider, as the detail of `/years` is, so that the
+list scrolls no further sideways on a phone than it did without it (card #153); the edit page shows
+the mark at every width. In a number column, on this list, the flight list and the import preview,
+that sign MUST be U+2212, written by `formatPqpCell` and the flight list's `formatCount` through
+`withMinusSign` in `src/lib/components/list-table.ts` (card #130), because tabular figures widen a
+hyphen until it reads as a dash and a gap. A form field, the API and an export MUST keep the hyphen.
 
 The list's table is drawn as the flight list's is (card #129), by the shared component
 `src/lib/components/ListTable.svelte`, which both lists and the import preview use. RFC 2119

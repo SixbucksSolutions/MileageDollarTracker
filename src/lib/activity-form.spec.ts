@@ -95,7 +95,7 @@ describe('parseActivityForm', () => {
 		});
 	});
 
-	it('turns an annual recurring field, hidden or a checked box, into true, and keeps it as text', () => {
+	it('turns a checked annual recurring box into true, and keeps it as text', () => {
 		expect(accepted({ annualRecurring: 'on' }).annualRecurring).toBe(true);
 		const { values } = refused({ annualRecurring: 'on', pqp: '0' });
 		expect(values.annualRecurring).toBe('on');

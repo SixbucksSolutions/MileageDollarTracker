@@ -15,9 +15,10 @@
 //   cell whose left edge is the header's, or the year's cell that spans the row. `ACTIVITY_COLUMNS`
 //   names every header with its alignment, so that a column added later fails the test instead of
 //   passing unchecked. A column that the page does not draw at the window's width is not measured.
-// - The activity list's Annual column (card #153) MUST be drawn at 1,280 pixels and MUST NOT be drawn
-//   on a phone, where the list MUST scroll no further sideways than it does with the column's cells
-//   taken out of the page.
+// - The activity list's Annual column (card #153) MUST be drawn at 1,024 pixels and wider and MUST NOT
+//   be drawn below that, as at 874 pixels, a phone in landscape, and at 1,023. On a phone
+//   the list MUST scroll no further sideways than it does with the column's cells taken out of the
+//   page.
 // - What a cell draws is measured, never the cell's box: each visible text through a Range's
 //   rectangles, each icon through its svg, and each inline-block box the layout reserves, such as a
 //   price's mark boxes and a route's code boxes, through its own rectangle. A column's drawn extent
@@ -679,6 +680,23 @@ test('the Annual column makes the list scroll no further on a phone, and fits at
 	await expect(page.getByRole('columnheader', { name: 'Annual' })).toBeVisible();
 	const size = await widths(page);
 	expect(size.table, 'The list scrolls in its box').toBeLessThanOrEqual(size.box);
+});
+
+test('the Annual column is drawn from 1024 pixels up, and not on a phone in landscape', async ({
+	page
+}) => {
+	await open(page, '/activity');
+	// The header and every cell are in the page at every width, so a count of 0 drawn is the rule's.
+	const cells = page.locator('.annual');
+	await expect(cells).toHaveCount(ACTIVITY.length + 1);
+	for (const [width, height, drawn] of [
+		[874, 402, 0],
+		[1023, 800, 0],
+		[1024, 800, ACTIVITY.length + 1]
+	]) {
+		await page.setViewportSize({ width, height });
+		await expect(cells.filter({ visible: true }), `At ${width} pixels`).toHaveCount(drawn);
+	}
 });
 
 test('the gaps between columns are equal on /activity and /flights, on a phone', async ({
