@@ -128,13 +128,19 @@
 
 		<dl>
 			{@render numberList(pqpSum(report))}
-			{#each countRows(report) as row (row.label)}
+			{#each countRows(report, flights) as row (row.label)}
 				<div class={['count', { 'computer-only': row.computerOnly }]}>
 					<dt>{row.label}:</dt>
 					<dd>{@render number(row)}</dd>
 				</div>
 			{/each}
 		</dl>
+		<!-- After the list and not in it, because a definition list takes only terms and definitions. -->
+		{#each flights as row (row.label)}
+			<div class="flights computer-only">
+				<FlightChecks {row} />
+			</div>
+		{/each}
 
 		{#if report.thresholds === null}
 			<p>This year has no thresholds in the thresholds file, so it has no standing.</p>
@@ -154,13 +160,6 @@
 					</dl>
 				</div>
 			{/each}
-			{#if flights.length > 0}
-				<div class="part flights computer-only">
-					{#each flights as row, index (index)}
-						<FlightChecks {row} />
-					{/each}
-				</div>
-			{/if}
 			{#if flown !== null}
 				<div class="part computer-only">
 					<h3>{flown.heading}</h3>
@@ -349,7 +348,15 @@
 		margin-block: var(--mdt-space-4) 0;
 	}
 
-	/* Each tier, the flights' checks and the standing without the booked flights, under a rule. */
+	/*
+		A row of the United-operated flights' checks, which closes the year's totals. It is as far under
+		the row above it as a count is, less the space that FlightChecks has above itself.
+	*/
+	.flights {
+		margin-block-start: calc(var(--mdt-space-1) - var(--mdt-space-3));
+	}
+
+	/* Each tier and the standing without the booked flights, under a rule. */
 	.part {
 		margin-block-start: var(--mdt-space-4);
 		padding-block-start: var(--mdt-space-4);
@@ -372,11 +379,6 @@
 		margin-block-start: var(--mdt-space-1);
 	}
 
-	/* The checks' own row brings the space above it. */
-	.flights {
-		padding-block-start: var(--mdt-space-1);
-	}
-
 	ul {
 		margin-block: 0;
 		padding-inline-start: 1.25rem;
@@ -389,7 +391,7 @@
 
 	/*
 		Detail for planning, which shows only on a computer (AGENTS.md, Look and feel; cards #141 and
-		#143): the United-operated flights' row of the totals and their checks, the words after a
+		#143): the United-operated flights, as checks or as a count, the words after a
 		total that say how much of it is booked, each tier's detail, the standing without the booked
 		flights, and the words of the first line that name that standing. This is the one rule that
 		hides them, at the breakpoint where /pace puts its years side by side, and each MUST carry the

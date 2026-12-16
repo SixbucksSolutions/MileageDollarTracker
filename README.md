@@ -413,9 +413,9 @@ reader. `e2e/years-select.e2e.ts` checks all of this in WebKit with the phone gu
 API reads. Each year shows its PQP as a short sum (Terry, 2026-12-15, card #143):
 `PQP` on a line of its own, and indented under it `Flights:`, `Activity:` and `Total:`, with the right
 edges of the three numbers level. Its PQF, only where a tier has a combined path, and its
-United-operated flights are rows of their own after it. Under them, each of Silver and Gold has a
-heading. In a year with a pace it is the pace page's, below: the tier's name, its badge and a met
-tier's date, with the badge's line under the heading. It comes from the year's pace by
+United-operated flights are rows of their own after it, above the rule over Silver. Under them, each
+of Silver and Gold has a heading. In a year with a pace it is the pace page's, below: the tier's
+name, its badge and a met tier's date, with the badge's line under the heading. It comes from the year's pace by
 `reportTierStatus` in `src/lib/pace-display.ts` and is drawn by the same component. A finished year
 and any other year with no pace have no badge, and the heading is a verdict in words, `Silver: met by
 PQP alone`, `Silver: met by PQP and PQF` or `Silver: not met`. Under the heading is the tier's detail,
@@ -428,7 +428,8 @@ the same words after its PQP and after its PQF: `Needed: 5,000 PQP and 15 PQF`, 
 (90%, 500 PQP low) and 12 PQF (80%, 3 PQF low)`. Only an amount of PQP can be below zero, with the
 minus sign U+2212, and no percentage is. In a year whose thresholds have no combined path there is no
 other path, so nothing says `alone`: the verdict is `Silver: met`, and the detail is headed `PQP`.
-After the tiers, the United-operated flights are a row of check marks after the label
+The United-operated flights are said once (Terry, 2026-12-16: "Move united operated flights above
+silver. that's part of "where you stand now""; card #147), as a row of check marks after the label
 `United-operated flights:` (Terry, 2026-12-10: "four gray checks marks that turn green as they get
 hit"), from `reportFlightRows` in `src/lib/pace-display.ts`, one for each flight the minimum asks for, so four
 for Silver and Gold today, every check met once the minimum is, and nothing said of any flights past
@@ -442,18 +443,19 @@ flights: 3 of 4` or, with every check met, `United-operated flights: 4 of 4, met
 4` even for a count over four. A row for each tier follows when their minimums or counts differ,
 labelled `United-operated flights, Silver`. The rows are `FlightChecks.svelte` in
 `src/lib/components/`. A year with no entry in the
-thresholds file shows its totals and says that it has no thresholds and no standing.
+thresholds file has no minimum and so no checks, and shows the flights as a count in the same place,
+`United-operated flights: 3`. It shows its totals and says that it has no thresholds and no standing.
 PQP has thousands separators and a decimal place only when it has one. The headline counts booked
 flights, as Terry counts them; a year with a booked flight says after the number how much of its
-flights' PQP and of its PQF and how many of its United-operated flights are booked, such as `of which
-2,300 is booked`, in a place apart, so that the words do not move the number. It also gives the
-standing without them as one more heading, `Without booked flights: 812.5 PQP`, with a line for each
+flights' PQP, how much of its PQF and, where the flights are a count, how many of them are booked,
+such as `of which 2,300 is booked`, in a place apart, so that the words do not move the number. It
+also gives the standing without them as one more heading, `Without booked flights: 812.5 PQP`, with a line for each
 tier, such as `Silver: not met (PQP alone short by 187.5)`, or `PQP short by 187.5` where the year has
 no combined path. The page
 says which day it counted as today, in UTC, once at the top, above the select. Below 1024 CSS pixels
 the page leaves out what is for planning on a computer (Terry, 2026-12-15, cards #141 and #143): the
-words that say how much is booked, each tier's detail, the United-operated flights' checks, their row
-in the totals, the whole part without the booked flights,
+words that say how much is booked, each tier's detail, the United-operated flights' checks or
+count, the whole part without the booked flights,
 and the words at the top that name that part. Each has the class `computer-only`, which one media
 query hides from the eye and from a screen reader. It is plain definition lists with no
 table, so that it does not scroll sideways on a phone, and it does not load the airport table, which

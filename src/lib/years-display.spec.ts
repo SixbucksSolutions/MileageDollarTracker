@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { validateQualificationYears, type QualificationYear } from './qualification-years.ts';
+import { reportFlightRows } from './pace-display.ts';
 import {
 	asOfText,
 	countMarginText,
@@ -130,6 +131,11 @@ const NO_THRESHOLDS: YearReport = yearReport(
 	'2100-06-01'
 );
 
+/** The year's counts as the page asks for them, beside its rows of checks. */
+function counted(report: YearReport) {
+	return countRows(report, reportFlightRows(report));
+}
+
 describe('formatCount', () => {
 	it('puts a comma between each group of three digits', () => {
 		expect([0, 7, 999, 1000, 1234567, -2500].map(formatCount)).toEqual([
@@ -185,10 +191,7 @@ describe('a year that met Silver', () => {
 				{ label: 'Total', value: '1,462.5', note: null }
 			]
 		});
-		expect(countRows(MET)).toEqual([
-			{ label: 'PQF', value: '3', note: null, computerOnly: false },
-			{ label: 'United-operated flights', value: '3', note: null, computerOnly: true }
-		]);
+		expect(counted(MET)).toEqual([{ label: 'PQF', value: '3', note: null, computerOnly: false }]);
 	});
 
 	it('says met by PQP alone, with each tier’s PQP needed and earned', () => {
@@ -232,7 +235,7 @@ describe('a year that met Silver', () => {
 
 	it('has no booked flights, so it gives no booked wording and no flown-alone line', () => {
 		expect(flownSection(MET)).toBeNull();
-		for (const { note } of [...pqpSum(MET).rows, ...countRows(MET)]) expect(note).toBeNull();
+		for (const { note } of [...pqpSum(MET).rows, ...counted(MET)]) expect(note).toBeNull();
 	});
 });
 
@@ -304,7 +307,7 @@ describe('a year met by the combined path', () => {
 describe('a year with no combined path', () => {
 	it('leaves out PQF and the combined path, and says nothing of alone', () => {
 		expect(hasCombinedPath(ONE_PATH)).toBe(false);
-		expect(countRows(ONE_PATH).map((row) => row.label)).toEqual(['United-operated flights']);
+		expect(counted(ONE_PATH)).toEqual([]);
 		const [silver, gold] = ONE_PATH.tiers;
 		expect(tierHeadline(ONE_PATH, silver)).toBe('Silver: met');
 		expect(tierHeadline(ONE_PATH, gold)).toBe('Gold: not met');
@@ -348,7 +351,7 @@ describe('a year with no thresholds', () => {
 			'Activity: 1,240',
 			'Total: 2,474'
 		]);
-		expect(countRows(NO_THRESHOLDS)).toEqual([
+		expect(counted(NO_THRESHOLDS)).toEqual([
 			{ label: 'United-operated flights', value: '1', note: null, computerOnly: true }
 		]);
 		expect(flownSection(NO_THRESHOLDS)).toBeNull();
@@ -381,20 +384,14 @@ describe('a year whose activity takes PQP away', () => {
 });
 
 describe('a year with booked flights', () => {
-	it('counts them in the headline and says how much of the PQP and the flights is booked', () => {
+	it('counts them in the headline and says how much of the PQP and the PQF is booked', () => {
 		expect(pqpSum(BOOKED).rows).toEqual([
 			{ label: 'Flights', value: '1,500', note: 'of which 700 is booked' },
 			{ label: 'Activity', value: '12.5', note: null },
 			{ label: 'Total', value: '1,512.5', note: null }
 		]);
-		expect(countRows(BOOKED)).toEqual([
-			{ label: 'PQF', value: '2', note: 'of which 1 is booked', computerOnly: false },
-			{
-				label: 'United-operated flights',
-				value: '3',
-				note: 'of which 1 is booked',
-				computerOnly: true
-			}
+		expect(counted(BOOKED)).toEqual([
+			{ label: 'PQF', value: '2', note: 'of which 1 is booked', computerOnly: false }
 		]);
 		expect(tierHeadline(BOOKED, BOOKED.tiers[0])).toBe('Silver: met by PQP alone');
 		expect(readPqp(BOOKED, BOOKED.tiers[0])[2]).toBe('Earned: 1,512.5 (151%, 512.5 PQP over)');
@@ -455,16 +452,19 @@ describe('a year with booked flights', () => {
 	});
 
 	it('says is for one booked and are for any other count, and is for a PQP amount', () => {
-		const booked = (...dates: string[]) =>
+		const booked = (entry: QualificationYear | null, ...dates: string[]) =>
 			yearReport(
 				2099,
 				dates.map((date) => flight(date, 100, true)),
 				[],
-				Y2099,
+				entry,
 				TODAY
 			);
+		// The PQF of a year with a combined path, and the flights of one with no thresholds.
 		const counts = (...dates: string[]) =>
-			countRows(booked(...dates)).map(({ value, note }) => `${value} ${note}`);
+			[Y2099, null]
+				.flatMap((entry) => counted(booked(entry, ...dates)))
+				.map(({ value, note }) => `${value} ${note}`);
 		expect(counts('2099-01-05', '2099-07-01')).toEqual([
 			'2 of which 1 is booked',
 			'2 of which 1 is booked'
@@ -477,7 +477,7 @@ describe('a year with booked flights', () => {
 			'3 of which 3 are booked',
 			'3 of which 3 are booked'
 		]);
-		expect(read(pqpSum(booked('2099-07-01', '2099-08-01')))[1]).toBe(
+		expect(read(pqpSum(booked(Y2099, '2099-07-01', '2099-08-01')))[1]).toBe(
 			'Flights: 200 of which 200 is booked'
 		);
 	});

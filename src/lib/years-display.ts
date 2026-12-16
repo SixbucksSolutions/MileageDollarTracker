@@ -35,21 +35,26 @@
 //     answer for the whole year, so a tier with no combined path, in a year whose other tier has
 //     one, still says `alone`.
 //   - The headline standing counts booked flights, as Terry counts them. A year that has a booked
-//     flight says how much of its PQP and PQF and how many of its United-operated flights are
-//     booked, and gives the standing on flown flights alone as one more line.
+//     flight says how much of its PQP and PQF is booked, and gives the standing on flown flights
+//     alone as one more line.
+//   - The United-operated flights are said once among the year's totals (Terry, 2026-12-16: "Move
+//     united operated flights above silver"; card #147): as rows of checks, from `reportFlightRows`
+//     in `pace-display.ts`, or, in a year with no such row, as a count, with how many are booked.
+//     `countRows` takes those rows, so that the page MUST NOT show both or neither.
 //   - The page shows one year at a time, chosen by a select (Terry, 2026-12-14: "Have year be a
 //     dropdown, never need to show more than one a time"). `yearOptions` lists the years newest
 //     first under their headings, and `shownYear` picks the year from the address's `?year=`, or,
 //     when it names no year the page has, the year of today's date, or else the newest year.
 // - What is detail for planning shows only on a computer, 1024 CSS pixels and wider (Terry,
-//   2026-12-15: "only show it on PC"; cards #141 and #143): the United-operated flights, as a row of
-//   the totals and as checks, how much of each total is booked, what each tier needs and has
-//   earned, and the standing without the booked flights. This file marks the flights' row with
+//   2026-12-15: "only show it on PC"; cards #141 and #143): the United-operated flights, as checks
+//   or as a count, how much of each total is booked, what each tier needs and has
+//   earned, and the standing without the booked flights. This file marks the flights' count with
 //   `computerOnly` and gives the words after a number, and the words of `asOfText` that name that
 //   standing, apart, and the page hides them all by one rule.
 // - This file MUST stay usable from both the client and the server, so it MUST NOT import anything
 //   from `src/lib/server/`, and it MUST NOT import `airports.ts`.
 import { formatPqp, formatPqpCell } from './activity-display.ts';
+import type { FlightRow } from './pace-display.ts';
 import {
 	yearOf,
 	type CountMargin,
@@ -242,10 +247,11 @@ export interface CountRow extends NumberRow {
 
 /**
  * The year's counts: its PQF, where the year has a combined path, and its United-operated flights,
- * which show only on a computer. When the year has booked flights, each is followed by how many of
- * them are booked: `is booked` for one, and `are booked` for any other number.
+ * which show only on a computer, where the year has no row of checks to show them. `checks` is the
+ * year's rows from `reportFlightRows`. When the year has booked flights, each count is followed by
+ * how many of them are booked: `is booked` for one, and `are booked` for any other number.
  */
-export function countRows(report: YearReport): CountRow[] {
+export function countRows(report: YearReport, checks: readonly FlightRow[]): CountRow[] {
 	const { all, booked } = report.totals;
 	const row = (label: string, count: number, ahead: number, computerOnly: boolean): CountRow => ({
 		label,
@@ -257,7 +263,9 @@ export function countRows(report: YearReport): CountRow[] {
 	});
 	return [
 		...(hasCombinedPath(report) ? [row('PQF', all.pqf, booked.pqf, false)] : []),
-		row('United-operated flights', all.unitedFlights, booked.unitedFlights, true)
+		...(checks.length === 0
+			? [row('United-operated flights', all.unitedFlights, booked.unitedFlights, true)]
+			: [])
 	];
 }
 
