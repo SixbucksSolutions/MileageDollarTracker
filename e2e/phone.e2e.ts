@@ -28,7 +28,7 @@
 //   neither. `/years` shows one year at a time, the year of today first (card #128),
 //   so the test opens it at the seed year, `/years?year=<seed year>`, by `seededAddress` of
 //   scripts/page-paths.js, and does not depend on today's date. There it says `10,700.6` for the
-//   PQP in all. The thresholds alone give the seed year's section, so a heading proves nothing.
+//   year's total PQP. The thresholds alone give the seed year's section, so a heading proves nothing.
 //   Each test also waits for the footer's `Latest backup:` line before it measures, because the
 //   footer arrives by its own read, the status read, and not with the page's data, and then for
 //   the page to be settled, shown and done fading in (`pageIsSettled` in src/lib/scheme.ts, card
@@ -37,9 +37,9 @@
 //   toggle chooses them, by the scheme's key in `localStorage` before the page loads, and the
 //   test requires the html element to carry that scheme before it measures.
 // - On both pages, each tier MUST have exactly one badge, which MUST NOT wrap and MUST be at the
-//   body's size or larger (cards #117 and #141). On /pace it MUST stand beside its tier's name, at
-//   one place from the left for every tier, and on /years under its tier's heading and above its
-//   detail lines. A met tier's date MUST stand beside the badge, and a tier's line MUST start under
+//   body's size or larger (cards #117 and #141). It MUST stand beside its tier's name, at one place
+//   from the left for every tier, and on /years the two are the tier's heading, over its line and
+//   its detail (card #143). A met tier's date MUST stand beside the badge, and a tier's line MUST start under
 //   it, at the left. Every badge in the year's section is read, and one outside a tier fails. The
 //   seed year MUST show Met and Impossible, so that the contrast check, which opens the same year,
 //   sees both.
@@ -48,13 +48,14 @@
 //   At 402 and at 1280 CSS pixels, on both pages, each tier MUST say what card #141's table says,
 //   and a screen reader MUST be given its paragraphs in that order, in normal case, once.
 // - With enlarged text, neither page MAY scroll sideways: 150% of the usual size at 402 pixels, and
-//   125% at 320. On /pace a met tier's date is then too wide for its place beside the badge, so it
-//   drops under, and the test requires that, so that text that did not grow fails instead of
-//   passing. At 250% at 320 pixels the badge `Impossible` is wider than the page's column, and it
+//   125% at 320. A met tier's date is then too wide for its place beside the badge, so it drops under,
+//   and the test requires that, so that text that did not grow fails instead of passing. /years
+//   MUST NOT scroll at 175% at 402 pixels either (card #143). At 250% at 320 pixels the badge `Impossible` is wider than the page's column, and it
 //   MUST break rather than scroll /pace sideways.
-// - Under 1024 CSS pixels, /years MUST show no United-operated flights and no standing without the
-//   booked flights, to the eye or to a screen reader, and MUST NOT leave a rule, a gap or words
-//   about them behind, and from 1024 it MUST show them all (card #141). Both sides of the
+// - Under 1024 CSS pixels, /years MUST show no United-operated flights, no words about what is
+//   booked after a total, no tier's PQP against its threshold and no standing without the booked
+//   flights, to the eye or to a screen reader, and MUST NOT leave a rule, a gap or words about them
+//   behind, and from 1024 it MUST show them all (cards #141 and #143). Both sides of the
 //   breakpoint are checked. /pace MUST NOT name the flights at any width.
 // - Before the tests, a warm-up visits each page once and waits up to a minute for its footer, as
 //   `e2e/schemes.e2e.ts` does, because `npm run dev` builds a page's modules on its first visit.
@@ -141,8 +142,10 @@ interface Tier {
 	says: string[];
 	/** True when the badge starts after the tier's name, level with it. */
 	besideName: boolean | null;
-	/** True when the badge is below the heading above it and above the list under it, at its left. */
-	underHeading: boolean | null;
+	/** True when the name, the badge and the date are an h3, with the line outside it. */
+	headed: boolean;
+	/** True when the tier's detail starts under its badge and its line, or is not shown or not there. */
+	detailUnder: boolean;
 	/** True when the date starts after the badge, level with it. */
 	dateBeside: boolean | null;
 	/** True when the line starts at the tier's left edge, below the whole badge. */
@@ -170,7 +173,7 @@ async function drawn(page: Page, year: number): Promise<Drawn> {
 			const middle = b.top + b.height / 2;
 			return middle > a.top && middle < a.bottom;
 		};
-		const all = [...(section?.querySelectorAll('p.status') ?? [])];
+		const all = [...(section?.querySelectorAll('.status') ?? [])];
 		return {
 			tiers: all.map((status) => {
 				const own = status.getBoundingClientRect();
@@ -180,20 +183,16 @@ async function drawn(page: Page, year: number): Promise<Drawn> {
 				const next = status.nextElementSibling;
 				const line = next?.matches('p.line') ? next : null;
 				const under = box(line);
-				const heading = box(status.parentElement?.previousElementSibling);
-				const list = box(status.parentElement?.nextElementSibling);
+				const detail = status.parentElement?.querySelector('.detail');
+				const detailTop = detail?.getClientRects()[0]?.top ?? Infinity;
 				return {
 					says: [status, line].flatMap((part) => (part === null ? [] : (part.textContent ?? ''))),
 					besideName:
 						name === undefined || badge === undefined
 							? null
 							: badge.left > name.right && level(name, badge),
-					underHeading:
-						name !== undefined || badge === undefined || heading === undefined || list === undefined
-							? null
-							: Math.abs(badge.left - heading.left) < 1 &&
-								badge.top >= heading.bottom &&
-								Math.max(badge.bottom, under?.bottom ?? 0) <= list.top,
+					headed: status.tagName === 'H3',
+					detailUnder: detailTop >= Math.max(own.bottom, under?.bottom ?? 0),
 					dateBeside:
 						date === undefined || badge === undefined
 							? null
@@ -205,7 +204,7 @@ async function drawn(page: Page, year: number): Promise<Drawn> {
 				};
 			}),
 			badges: [...(section?.querySelectorAll('.badge') ?? [])].map((badge) => {
-				const status = badge.closest('p.status');
+				const status = badge.closest('.status');
 				const style = getComputedStyle(badge);
 				return {
 					text: badge.textContent ?? '',
@@ -247,14 +246,9 @@ function expectBadges({ tiers, badges }: Drawn, path: string): void {
 			badges.filter((badge) => badge.tier === index),
 			`"${says}" does not have exactly one badge`
 		).toHaveLength(1);
-		if (path === '/pace') {
-			expect(tier.besideName, `The badge of "${says}" is not beside the tier's name`).toBe(true);
-		} else {
-			expect(
-				tier.underHeading,
-				`The badge of "${says}" is not between its tier's heading and detail lines`
-			).toBe(true);
-		}
+		expect(tier.besideName, `The badge of "${says}" is not beside the tier's name`).toBe(true);
+		expect(tier.headed, `"${says}" is a heading on /years alone`).toBe(path === '/years');
+		expect(tier.detailUnder, `The detail of "${says}" is not under its badge and line`).toBe(true);
 		expect(tier.dateBeside, `The date of "${says}" is not beside its badge`).not.toBe(false);
 		expect(tier.lineUnder, `The line of "${says}" is not under its badge`).not.toBe(false);
 	}
@@ -416,31 +410,31 @@ async function expectTiers(page: Page, path: string, years: number[]): Promise<v
 
 	for (const year of years) {
 		const says = SAYS[year].map(([status, ...line], index) => [
-			path === '/pace' ? `${['Silver', 'Gold'][index]}: ${status}` : status,
+			`${['Silver', 'Gold'][index]}: ${status}`,
 			...line
 		]);
 		const shown = await drawn(page, year);
 		expect(shown.tiers.map((tier) => tier.says)).toEqual(says);
 		expectBadges(shown, path);
-		// What a screen reader is given: each tier's paragraphs in order, each part once.
-		const paragraphs = page.locator(
-			`section[aria-labelledby="year-${year}"] :is(p.status, p.line)`
-		);
+		// What a screen reader is given: each tier's parts in order, each part once.
+		const parts = page.locator(`section[aria-labelledby="year-${year}"] :is(.status, p.line)`);
 		const heard: string[] = [];
-		for (const paragraph of await paragraphs.all()) heard.push(await paragraph.ariaSnapshot());
+		for (const part of await parts.all()) heard.push(await part.ariaSnapshot());
 		expect(heard.map(heardText)).toEqual(says.flat());
 	}
 }
 
 /**
- * The text of a paragraph's accessibility snapshot, in its order: one line for the paragraph, which
- * holds its text when it has nothing else, and one line for each part inside it, in quotes when the
- * text has a colon. A part with a role of its own, such as an image, fails.
+ * The text of a paragraph's or a heading's accessibility snapshot, in its order: one line for the
+ * whole, which holds a paragraph's text when it has nothing else, and one line for each part inside
+ * it, in quotes when the text has a colon. A part with a role of its own, such as an image, fails.
  */
 function heardText(snapshot: string): string {
 	return snapshot
 		.split('\n')
-		.flatMap((line) => {
+		.flatMap((line, index) => {
+			// A heading's own line has its name, which its parts then give again in this snapshot only.
+			if (index === 0 && /^- '?heading ".*" \[level=3\]'?:$/.test(line)) return [];
 			const match = /^\s*- (?:paragraph|strong|text):(?: (.*))?$/.exec(line);
 			if (match === null) throw new Error(`A paragraph is heard as more than text: ${snapshot}`);
 			const text = match[1] ?? '';
@@ -473,6 +467,7 @@ tierTests(402);
 for (const { path, width, percent } of [
 	{ path: '/pace', width: 402, percent: 150 },
 	{ path: '/years', width: 402, percent: 150 },
+	{ path: '/years', width: 402, percent: 175 },
 	{ path: '/pace', width: 320, percent: 125 },
 	{ path: '/years', width: 320, percent: 125 },
 	{ path: '/pace', width: 320, percent: 250 }
@@ -485,17 +480,15 @@ for (const { path, width, percent } of [
 		await openFictional(page, address);
 		await page.addStyleTag({ content: `html { font-size: ${percent}%; }` });
 		await expectNoSidewaysScroll(page, address);
-		// What the test rests on: text that grew, and on /pace a date with no room beside its badge, or
-		// a badge with no room in the column, which breaks rather than widen it.
+		// What the test rests on: text that grew, and a date with no room beside its badge, or a badge
+		// with no room in the column, which breaks rather than widen it.
 		const { tiers, badges } = await drawn(page, 2098);
 		expect(badges.map((badge) => badge.fontSize)).toEqual(
 			[percent, percent].map((each) => (16 * each) / 100)
 		);
-		if (path === '/pace') {
-			expect(tiers[0].dateBeside, 'The date fits beside its badge, so the test shows nothing').toBe(
-				false
-			);
-		}
+		expect(tiers[0].dateBeside, 'The date fits beside its badge, so the test shows nothing').toBe(
+			false
+		);
 		const impossible = badges.find((badge) => badge.text === 'Impossible');
 		expect(impossible?.lines, 'The lines of the badge "Impossible"').toBe(percent === 250 ? 2 : 1);
 	});
@@ -516,12 +509,16 @@ async function computerParts(page: Page) {
 		const without = [...section.querySelectorAll('h3')].find((h3) =>
 			h3.textContent?.startsWith('Without booked flights')
 		);
-		const values = [...section.querySelectorAll('dd')].filter(shown);
 		const list = section.querySelector('dl');
+		const values = [...(list?.querySelectorAll('dd') ?? [])].filter(shown);
 		if (list === null || values.length === 0) throw new Error('The totals are missing.');
 		return {
 			marked: section.ownerDocument.querySelectorAll('.computer-only').length,
 			totalsRow: shown(term) && shown(term?.nextElementSibling),
+			booked: [...section.querySelectorAll('.number + span')].filter(
+				(each) => shown(each) && each.textContent?.startsWith('of which')
+			).length,
+			details: [...section.querySelectorAll('.detail')].filter(shown).length,
 			checks: shown(section.querySelector('[role="img"]')),
 			without: shown(without) && shown(without?.nextElementSibling),
 			firstLine: (document.querySelector('h1 + p') as HTMLElement).innerText,
@@ -547,9 +544,12 @@ function computerOnlyTest(width: number): void {
 		await page.setViewportSize({ width, height: 900 });
 		await openFictional(page, '/years?year=2098');
 		expect(await computerParts(page)).toEqual({
-			// The words of the first line, the totals' label and value, the checks and the standing.
-			marked: 5,
+			// The words of the first line, the flights' total, the words after it and after the PQP from
+			// flights, each tier's detail and the words after its PQP earned, the checks and the standing.
+			marked: 10,
 			totalsRow: computer,
+			booked: computer ? 2 : 0,
+			details: computer ? 2 : 0,
 			checks: computer,
 			without: computer,
 			firstLine:
@@ -568,8 +568,9 @@ function computerOnlyTest(width: number): void {
 				expect(text).toContain('United-operated flights');
 				expect(text).toContain('Without booked flights: 5,700 PQP');
 				expect(text).toContain('United-operated flights short by 1');
+				expect(text).toContain('(125%, 1,500 PQP over)');
 			} else {
-				expect(text).not.toMatch(/United|[Ww]ithout/);
+				expect(text).not.toMatch(/United|[Ww]ithout|is booked|Needed|Earned/);
 			}
 		}
 		if (computer) expect(heard).toContain('img "United-operated flights: 4 of 4, met"');
