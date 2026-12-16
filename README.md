@@ -524,37 +524,46 @@ resources below use it (card #52), and so do the PQP activity pages below (card 
 Migration `0008`, at schema version 8 (card #149), adds `annual_recurring` to that table, 0 or 1 and
 0 by default: the mark, which Terry named annual recurring, on a row whose PQP comes once a year,
 such as starter PQP. A marked row's PQP counts in full, so the mark MUST NOT change any total or
-standing; v1.04's monthly rate leaves those rows out. No page has a control for the mark until
-E1.04-T02-S07 adds one, and until then the edit form carries a saved row's mark through unchanged in
-a hidden field, because a `PUT` without it clears it. A row that the import page adds is not marked,
-because United's file says nothing of it, and an import never changes a saved row's mark. The
-migration adds the column in place, so every row keeps its rowid, and the code of v1.03, which names
-the columns it reads and writes, keeps working against it.
+standing; v1.04's monthly rate leaves those rows out. Terry sets and clears it with a checkbox on
+the PQP activity form, described below. A row that the import page adds is not marked, because
+United's file says nothing of it, and an import never changes a saved row's mark. The migration adds
+the column in place, so every row keeps its rowid, and the code of v1.03, which names the columns it
+reads and writes, keeps working against it.
 
 The PQP activity pages (card #54) list, add, edit and delete the rows of that table, for PQP that
 the activity file does not hold, or not yet, such as starter PQP (Terry, 2026-12-10). `/activity`
-lists every row newest date first with its date, description, PQP and PQF, `/activity/new` adds
-one, `/activity/<uuid>` edits one, and a row is deleted only from the list, through a confirmation
-dialog, as a flight is. The main navigation has an Activity link beside Flights. The pages follow
-the flight pages in every way that matters: each write is a `fetch` to the PQP activity resources
-of the JSON API, with no form action, so a `POST` to any of them is answered with 405, which
-`scripts/check-pages-405.js` checks; a 400 shows each field's message beside the field and keeps
-what was typed; a network failure, a 404, a 413, a 415, a 5xx, a redirect to a login or any other
-unexpected answer shows a message; and the submit button and the dialog's buttons are disabled while a request is in
-flight. The PQP is typed in PQP, such as `250`, `1,250.5` or `-12.5`, with at most one decimal
-place and not 0, and the form turns the PQF checkbox into 0 or 1. The list shows PQP with thousands
-separators, a decimal place only when it has one and a minus sign for a negative value, and the PQF
-as Yes or No. In a number column, on this list, the flight list and the import preview, that sign
-MUST be U+2212, written by `formatPqpCell` and the flight list's `formatCount` through
-`withMinusSign` in `src/lib/components/list-table.ts` (card #130), because tabular figures widen a
-hyphen until it reads as a dash and a gap. A form field, the API and an export MUST keep the hyphen.
+lists every row newest date first with its date, description, PQP, PQF and annual recurring mark,
+`/activity/new` adds one, `/activity/<uuid>` edits one, and a row is deleted only from the list,
+through a confirmation dialog, as a flight is. The main navigation has an Activity link beside
+Flights. The pages follow the flight pages in every way that matters: each write is a `fetch` to the
+PQP activity resources of the JSON API, with no form action, so a `POST` to any of them is answered
+with 405, which `scripts/check-pages-405.js` checks; a 400 shows each field's message beside the
+field and keeps what was typed; a network failure, a 404, a 413, a 415, a 5xx, a redirect to a login
+or any other unexpected answer shows a message; and the submit button and the dialog's buttons are
+disabled while a request is in flight. The PQP is typed in PQP, such as `250`, `1,250.5` or `-12.5`,
+with at most one decimal place and not 0, and the form turns the PQF checkbox into 0 or 1. The
+form's `Annual recurring` checkbox (card #153; Terry named it, 2026-12-16) is off for a new row and
+shows the saved mark on an edit, with a line of help that says what the mark does. It is the form's
+one control for the mark: every save sends it as `true` or `false`, so clearing the box clears the
+mark, and an edit that changes only the box leaves every other field as it was. Each of the form's
+two checkboxes sits in its label, which is as tall as a text field and can be pressed anywhere.
+`e2e/activity-annual.e2e.ts` checks the box in WebKit, from the list to the request a save sends,
+against answers it makes up. The list shows PQP with thousands separators, a decimal place only when
+it has one and a minus sign for a negative value, and the PQF and the mark, in the column `Annual`,
+as Yes or No. `Annual` is drawn only at 64rem and wider, as the detail of `/years` and `/pace` is,
+so that the list scrolls no further sideways on a phone than it did without it (card #153); the edit
+page shows the mark at every width. In a number column, on this list, the flight list and the import
+preview, that sign MUST be U+2212, written by `formatPqpCell` and the flight list's `formatCount`
+through `withMinusSign` in `src/lib/components/list-table.ts` (card #130), because tabular figures
+widen a hyphen until it reads as a dash and a gap. A form field, the API and an export MUST keep the
+hyphen.
 
 The list's table is drawn as the flight list's is (card #129), by the shared component
 `src/lib/components/ListTable.svelte`, which both lists and the import preview use. RFC 2119
 keywords; the capitals are load-bearing. Its first column, Year, shows each calendar year once, in a
 cell that spans that year's rows, centred, on the page colour and off the stripes, with a heavier
-rule between one year's rows and the next, and the Date column keeps the full date. Year, Date and
-PQF are centred, PQP is right-aligned in tabular figures, and Description and Actions are
+rule between one year's rows and the next, and the Date column keeps the full date. Year, Date,
+PQF and Annual are centred, PQP is right-aligned in tabular figures, and Description and Actions are
 left-aligned, each header as its cells. Each column's alignment MUST be set by a class on its header
 and its cells, never by position, because the Year cell spans its rows. Every cell MUST have the
 same padding at each side, `--mdt-space-2`, and every column MUST be as wide as its content except
