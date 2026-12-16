@@ -62,7 +62,8 @@ const purchase: PqpActivityInput = {
 	activityDate: '2099-01-03',
 	description: 'Fictional seat purchase, "extra" legroom',
 	pqpTenths: 605,
-	pqf: false
+	pqf: false,
+	annualRecurring: false
 };
 
 /** A negative row, such as a refund. */
@@ -70,14 +71,25 @@ const refund: PqpActivityInput = {
 	activityDate: '2099-01-04',
 	description: 'Fictional refund',
 	pqpTenths: -605,
-	pqf: false
+	pqf: false,
+	annualRecurring: false
 };
 
 const partner: PqpActivityInput = {
 	activityDate: '2099-01-05',
 	description: 'ZZ 9990 SYD - GRU',
 	pqpTenths: 2500,
-	pqf: true
+	pqf: true,
+	annualRecurring: false
+};
+
+/** The one row of the seed that is annual recurring. */
+const marked: PqpActivityInput = {
+	activityDate: '2099-01-01',
+	description: 'Fictional yearly bonus',
+	pqpTenths: 400,
+	pqf: false,
+	annualRecurring: true
 };
 
 const NOW = '2099-01-01T23:59:58.123Z';
@@ -134,6 +146,7 @@ async function seed() {
 	await createPqpActivity(db, purchase);
 	await createPqpActivity(db, refund);
 	await createPqpActivity(db, partner);
+	await createPqpActivity(db, marked);
 }
 
 const routes = [
@@ -238,7 +251,7 @@ describe(`GET ${exportPath()}`, () => {
 			exportedAt: NOW
 		});
 		expect(body.flights).toHaveLength(2);
-		expect(body.activity).toHaveLength(3);
+		expect(body.activity).toHaveLength(4);
 	});
 
 	it('gives flights and activity exactly as GET of the flights and the PQP activity give them', async () => {
@@ -262,7 +275,13 @@ describe(`GET ${exportPath()}`, () => {
 			priceCents: null,
 			flownMiles: null
 		});
-		expect(body.activity.map((row) => row.pqp)).toEqual([250, -60.5, 60.5]);
+		expect(body.activity.map((row) => row.pqp)).toEqual([250, -60.5, 60.5, 40]);
+	});
+
+	it('gives the annual recurring mark as a boolean', async () => {
+		await seed();
+		const body = await (await getJson()).json<ExportBody>();
+		expect(body.activity.map((row) => row.annualRecurring)).toEqual([false, false, false, true]);
 	});
 
 	it('has the CSV fields as each item’s keys, in the same order', async () => {
@@ -297,7 +316,7 @@ describe(`GET ${exportPath()}`, () => {
 		try {
 			const body = await (await getJson()).json<ExportBody>();
 			expect(body.flights).toHaveLength(2);
-			expect(body.activity).toHaveLength(3);
+			expect(body.activity).toHaveLength(4);
 		} finally {
 			setWorkerEnv({ DB: db });
 		}
@@ -410,9 +429,10 @@ describe(`GET ${pqpActivityCsvExportPath()}`, () => {
 		expect(csv).toBe(
 			[
 				PQP_ACTIVITY_CSV_FIELDS.join(','),
-				`${activity[0].id},2099-01-05,ZZ 9990 SYD - GRU,250,1`,
-				`${activity[1].id},2099-01-04,Fictional refund,-60.5,0`,
-				`${activity[2].id},2099-01-03,"Fictional seat purchase, ""extra"" legroom",60.5,0`,
+				`${activity[0].id},2099-01-05,ZZ 9990 SYD - GRU,250,1,false`,
+				`${activity[1].id},2099-01-04,Fictional refund,-60.5,0,false`,
+				`${activity[2].id},2099-01-03,"Fictional seat purchase, ""extra"" legroom",60.5,0,false`,
+				`${activity[3].id},2099-01-01,Fictional yearly bonus,40,0,true`,
 				''
 			].join('\r\n')
 		);
@@ -425,7 +445,7 @@ describe(`GET ${pqpActivityCsvExportPath()}`, () => {
 		});
 		expect(await (await getActivityCsv()).text()).toBe(
 			`${PQP_ACTIVITY_CSV_FIELDS.join(',')}\r\n` +
-				`${id},2099-01-03,"Fictional, ""quoted""\r\nline",60.5,0\r\n`
+				`${id},2099-01-03,"Fictional, ""quoted""\r\nline",60.5,0,false\r\n`
 		);
 	});
 

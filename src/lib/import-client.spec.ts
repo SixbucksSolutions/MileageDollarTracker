@@ -59,7 +59,8 @@ function activityEntry(
 			activityDate: '2099-01-04',
 			description: partnerCarrier ? `${partnerCarrier} 9990 NRT - CDG` : 'Fictional seat purchase',
 			pqpTenths,
-			pqf: partnerCarrier !== null
+			pqf: partnerCarrier !== null,
+			annualRecurring: false
 		}
 	};
 }
@@ -132,6 +133,21 @@ describe('saveImport', () => {
 			updates: [],
 			activity: []
 		});
+	});
+
+	it('sends no annual recurring mark, whatever the row holds, so the API saves it unmarked', async () => {
+		const { fn, calls } = fakeFetch(jsonAnswer(201));
+		const marked = activityEntry(3, 605);
+		marked.activity.annualRecurring = true;
+		await saveImport(fn, { flights: [], updates: [], activity: [marked] });
+		const body = JSON.parse(calls[0].init?.body as string) as { activity: object[] };
+		expect(Object.keys(body.activity[0])).toEqual([
+			'activityDate',
+			'description',
+			'pqp',
+			'pqf',
+			'savedCopies'
+		]);
 	});
 
 	it('sends the activity rows beside the flights, with PQP in PQP, PQF as 0 or 1 and savedCopies', async () => {

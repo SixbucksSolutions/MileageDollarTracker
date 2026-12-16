@@ -89,7 +89,8 @@ function savedActivity(n: number, activityDate: string, description: string, pqp
 		activityDate,
 		description,
 		pqp,
-		pqf: 0
+		pqf: 0,
+		annualRecurring: false
 	};
 }
 

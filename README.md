@@ -237,7 +237,7 @@ United Express, in a note beside the group that lists it, new or duplicate PQP a
 an empty group, and it is never saved as a flight. A partner flight that earns neither PQP nor PQF
 is other activity, and one that earns a PQF and no PQP is a bad row, because an activity row's PQP
 is never 0. Activity rows with the same date, trimmed description and PQP in tenths are copies of
-one key; the PQF is not compared. The page's load reads every saved activity row from the API's
+one key; the PQF and the annual recurring mark are not compared. The page's load reads every saved activity row from the API's
 `GET .../pqp-activity` in the browser (card #102), and gives the preview each row's id, date,
 description and PQP in tenths for that check, oldest first: the API's list reversed, which the
 contract makes exactly the order the server's 409 numbers a key's rows in. Save is offered when
@@ -521,6 +521,16 @@ row are in `src/lib/pqp-activity-rules.ts`, with the conversions to and from ten
 rows all or nothing, in a D1 batch that MAY hold the import's flights too. The API's PQP activity
 resources below use it (card #52), and so do the PQP activity pages below (card #54).
 
+Migration `0008`, at schema version 8 (card #149), adds `annual_recurring` to that table, 0 or 1 and
+0 by default: the mark, which Terry named annual recurring, on a row whose PQP comes once a year,
+such as starter PQP. A marked row's PQP counts in full, so the mark MUST NOT change any total or
+standing; v1.04's monthly rate leaves those rows out. No page has a control for the mark until
+E1.04-T02-S07 adds one, and until then the edit form carries a saved row's mark through unchanged in
+a hidden field, because a `PUT` without it clears it. A row that the import page adds is not marked,
+because United's file says nothing of it, and an import never changes a saved row's mark. The
+migration adds the column in place, so every row keeps its rowid, and the code of v1.03, which names
+the columns it reads and writes, keeps working against it.
+
 The PQP activity pages (card #54) list, add, edit and delete the rows of that table, for PQP that
 the activity file does not hold, or not yet, such as starter PQP (Terry, 2026-12-10). `/activity`
 lists every row newest date first with its date, description, PQP and PQF, `/activity/new` adds
@@ -679,13 +689,15 @@ gives Terry's browser a token for the export's application, which the Worker acc
 only; that his sign-in keeps working on the export's paths and everywhere else is checked by his
 signed-in step in card #79's Done when.
 
-A PQP activity row is `{ "id", "activityDate", "description", "pqp", "pqf" }`: `pqp` is a JSON
-number of PQP whose value has at most one decimal place, converted from the stored tenths, and `pqf`
-is the JSON number 0 or 1. A `POST` or `PUT` takes the same fields, and ignores an `id`. Its `pqp` is
-a JSON number other than 0, whose value has at most one decimal place (`12.50` is read as 12.5), and
+A PQP activity row is `{ "id", "activityDate", "description", "pqp", "pqf", "annualRecurring" }`: `pqp`
+is a JSON number of PQP whose value has at most one decimal place, converted from the stored tenths,
+`pqf` is the JSON number 0 or 1, and `annualRecurring` is a JSON boolean. A `POST` or `PUT` takes the
+same fields, and ignores an `id`. Its `pqp` is a JSON number other than 0, whose value has at most one decimal place (`12.50` is read as 12.5), and
 at most 1,000,000 either way. Its `pqf`
-is 0 or 1, and a missing or `null` one is 0; a boolean is refused, and so is any other key. The
-rules are those of `src/lib/pqp-activity-rules.ts`, a body is read by `src/lib/pqp-activity-json.ts`,
+is 0 or 1, and a missing or `null` one is 0; a boolean is refused. Its `annualRecurring` (card #149)
+is `true` or `false`, and a missing or `null` one is `false`, so a `PUT` without it clears the mark;
+0, 1 and text are refused. The field is new and optional, so the API keeps its date. Any other key is
+refused. The rules are those of `src/lib/pqp-activity-rules.ts`, a body is read by `src/lib/pqp-activity-json.ts`,
 a `GET` of the collection lists the newest activity date first, a `POST` answers 201 with a
 `Location`, and an id that is not a lower-case UUIDv4 is a 404. Every other answer below holds for
 these resources as for a flight's.
@@ -703,8 +715,10 @@ SHA-256 of the body and `created_at`. The hash covers the body's fields after th
 checked them, as the row is saved, by name, in canonical JSON with sorted keys and no whitespace.
 So the order of the keys, the spacing, an ignored `id`, a lower-case airport code that is saved in
 capitals, a missing optional field that is saved as null, a PQP of `12.50` that is saved as 12.5 and
-a description that is saved trimmed all count as the same body. A new key is saved in the same D1
-batch as the row, so both are saved or neither, and an add refused before its write, such as a
+a description that is saved trimmed all count as the same body. An activity row's `annualRecurring`
+is in the hash only when it is true, so that a marked row is another body, a missing mark and `false`
+are the same one, and a key saved before the field existed still matches a retry of its add. A new
+key is saved in the same D1 batch as the row, so both are saved or neither, and an add refused before its write, such as a
 400, saves no key. A repeat, with the same key, collection and body while the row is still saved,
 answers 201 with the same id, `Location` and the row as it is now, and saves nothing. The same key
 with another body or collection is a 422 problem, and the same key whose row has since been deleted
@@ -733,6 +747,9 @@ answers `{ "flights": [ ... ] }`, with their ids, in the order sent. The import 
 optional `"activity"` array of PQP activity rows, each as a `POST` to `.../pqp-activity` takes it,
 and saves them in the same D1 batch as the flights (card #55). A body without it is read as before,
 so the API keeps its date. `flights` can then be empty, and a body with no item at all is a 400.
+A row is saved as annual recurring only when it carries `"annualRecurring": true`, which the import
+page never sends (card #149). The mark, like the PQF, is not compared, so a row that differs from a
+saved one only in its mark is a duplicate, and an import changes no saved row's mark.
 An activity row of an import MAY also carry `savedCopies`, the number of saved rows with its date,
 description and PQP that the caller counted, a whole number from 0 to 1,000,000, and a missing or
 `null` one is 0 (card #64). Copies of one row in a body are each saved, and every copy MUST carry

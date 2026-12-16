@@ -24,7 +24,8 @@ const sample: PqpActivityInput = {
 	activityDate: '2099-01-01',
 	description: 'Fictional seat purchase',
 	pqpTenths: 125,
-	pqf: false
+	pqf: false,
+	annualRecurring: false
 };
 
 /** The JSON the API sends for `sample`, without its id. */
@@ -32,7 +33,8 @@ const sampleJson = {
 	activityDate: '2099-01-01',
 	description: 'Fictional seat purchase',
 	pqp: 12.5,
-	pqf: 0
+	pqf: 0,
+	annualRecurring: false
 };
 
 /** A valid replacement, different from `sample` in every field. */
@@ -40,7 +42,8 @@ const replacement = {
 	activityDate: '2098-06-07',
 	description: 'Fictional partner flight GRU-JNB',
 	pqp: -33.3,
-	pqf: 1
+	pqf: 1,
+	annualRecurring: true
 };
 
 const UNKNOWN_ID = '0aa0aa0a-0aa0-4aa0-8aa0-0aa0aa0aa0aa';
@@ -114,17 +117,38 @@ describe(`PUT ${pqpActivityPath()}/<id>`, () => {
 			activityDate: '2098-06-07',
 			description: 'Fictional partner flight GRU-JNB',
 			pqpTenths: -333,
-			pqf: true
+			pqf: true,
+			annualRecurring: true
 		});
 		expect(await listPqpActivity(db)).toHaveLength(1);
 	});
 
-	it('takes back its own GET body unchanged', async () => {
+	it.each([false, true])(
+		'takes back its own GET body unchanged, marked %s',
+		async (annualRecurring) => {
+			const id = await createPqpActivity(db, { ...sample, annualRecurring });
+			const read = await (await call(GET, id)).json();
+			const response = await call(PUT, id, { method: 'PUT', json: read });
+			expect(response.status).toBe(200);
+			expect(await response.json()).toEqual(read);
+			expect((await getPqpActivity(db, id))?.annualRecurring).toBe(annualRecurring);
+		}
+	);
+
+	it('clears the annual recurring mark when the body has none, or has it null or false', async () => {
 		const id = await createPqpActivity(db, sample);
-		const read = await (await call(GET, id)).json();
-		const response = await call(PUT, id, { method: 'PUT', json: read });
-		expect(response.status).toBe(200);
-		expect(await response.json()).toEqual(read);
+		for (const json of [
+			omit(replacement, 'annualRecurring'),
+			{ ...replacement, annualRecurring: null },
+			{ ...replacement, annualRecurring: false }
+		]) {
+			await call(PUT, id, { method: 'PUT', json: replacement });
+			expect((await getPqpActivity(db, id))?.annualRecurring).toBe(true);
+			const response = await call(PUT, id, { method: 'PUT', json });
+			expect(response.status).toBe(200);
+			expect(await response.json()).toMatchObject({ annualRecurring: false });
+			expect((await getPqpActivity(db, id))?.annualRecurring).toBe(false);
+		}
 	});
 
 	it('turns a missing or null pqf into 0', async () => {
@@ -154,6 +178,8 @@ describe(`PUT ${pqpActivityPath()}/<id>`, () => {
 		['a PQP of 0', { ...replacement, pqp: 0 }, 'pqp'],
 		['a PQP with two decimal places', { ...replacement, pqp: 1.25 }, 'pqp'],
 		['a boolean PQF', { ...replacement, pqf: true }, 'pqf'],
+		['a mark of 1', { ...replacement, annualRecurring: 1 }, 'annualRecurring'],
+		['a mark as text', { ...replacement, annualRecurring: 'true' }, 'annualRecurring'],
 		['a date that is not real', { ...replacement, activityDate: '2099-13-01' }, 'activityDate'],
 		['an unknown field', { ...replacement, colour: 'blue' }, 'colour']
 	])('answers 400 for %s, naming only that field, and changes nothing', async (_, json, field) => {

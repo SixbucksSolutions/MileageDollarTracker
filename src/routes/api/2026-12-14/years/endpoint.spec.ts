@@ -68,7 +68,8 @@ describe(`GET ${yearsPath()}`, () => {
 			activityDate: '2098-05-01',
 			description: 'Fictional seat purchase',
 			pqpTenths: 125,
-			pqf: false
+			pqf: false,
+			annualRecurring: false
 		});
 
 		const response = await GET(apiEvent(yearsPath()) as unknown as Event);

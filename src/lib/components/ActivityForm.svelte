@@ -200,6 +200,15 @@
 		{@render notes('pqf')}
 	</div>
 
+	<!--
+		The saved row's annual recurring mark, carried through unchanged with no visible control until
+		E1.04-T02-S07 adds its checkbox: the API reads a body without it as false. It is sent as a checked
+		box is, and is absent when the row is not marked.
+	-->
+	{#if values.annualRecurring !== ''}
+		<input type="hidden" name="annualRecurring" value={values.annualRecurring} />
+	{/if}
+
 	<div class="actions">
 		<button type="submit" bind:this={submitButton} disabled={busy || !ready} class="primary">
 			{busy ? 'Saving…' : submitLabel}

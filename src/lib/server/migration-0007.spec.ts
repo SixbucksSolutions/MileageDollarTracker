@@ -10,14 +10,14 @@ import {
 	updateFlight,
 	type FlightInput
 } from './flights.ts';
-import {
-	createPqpActivity,
-	deletePqpActivity,
-	listPqpActivity,
-	updatePqpActivity,
-	type PqpActivityInput
-} from './pqp-activity.ts';
 import { startTestDb, type TestDb } from './test-support/miniflare-d1.ts';
+import {
+	V103_SQL,
+	v103Create,
+	v103Delete,
+	v103Update,
+	type V103Activity
+} from './test-support/pqp-activity-v1-03.ts';
 
 let testDb: TestDb | undefined;
 let db: D1Database;
@@ -49,7 +49,7 @@ const flight: FlightInput = {
 	flownMiles: 1846
 };
 
-const activity: PqpActivityInput = {
+const activity: V103Activity = {
 	activityDate: '2099-03-04',
 	description: 'Fictional seat purchase',
 	pqpTenths: 125,
@@ -88,7 +88,7 @@ describe('migration 0007, on schema version 6', () => {
 
 	it('leaves every flight and PQP activity row as it was', async () => {
 		await createFlight(db, flight);
-		await createPqpActivity(db, activity);
+		await v103Create(db, activity);
 		const before = await Promise.all([
 			db.prepare('SELECT * FROM flights ORDER BY uuid').all(),
 			db.prepare('SELECT * FROM pqp_activity ORDER BY uuid').all()
@@ -111,7 +111,8 @@ describe('migration 0007, on schema version 6', () => {
 
 describe('the code already deployed, run against schema version 7', () => {
 	// The deployed code is the add without a key, which this migration does not change and which
-	// never reads the new table.
+	// never reads the new table. The PQP activity's is the v1.03 code's statements, because today's
+	// code needs the column of migration 0008.
 	beforeEach(async () => {
 		await testDb!.applyMigration(7);
 	});
@@ -129,10 +130,11 @@ describe('the code already deployed, run against schema version 7', () => {
 	});
 
 	it('adds, edits and deletes PQP activity', async () => {
-		const id = await createPqpActivity(db, activity);
-		expect(await updatePqpActivity(db, id, { ...activity, pqpTenths: 126 })).toBe(true);
-		expect((await listPqpActivity(db)).map((row) => row.pqpTenths)).toEqual([126]);
-		expect(await deletePqpActivity(db, id)).toBe(true);
+		const id = await v103Create(db, activity);
+		expect(await v103Update(db, id, { ...activity, pqpTenths: 126 })).toBe(true);
+		const { results } = await db.prepare(V103_SQL.list).all<{ pqp_tenths: number }>();
+		expect(results.map((row) => row.pqp_tenths)).toEqual([126]);
+		expect(await v103Delete(db, id)).toBe(true);
 	});
 });
 

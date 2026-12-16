@@ -10,6 +10,8 @@
 //   tenths do not give it back exactly, and this file MUST NOT convert any other way. A body it
 //   refuses is read as unexpected.
 // - The API sends the PQF as the JSON number 0 or 1, and the pages hold it as a boolean.
+// - A row with no boolean `annualRecurring` MUST be read as unexpected, not as unmarked, because the
+//   edit form sends back the mark it was given and would clear a saved one.
 // - This file MUST stay usable from both the client and the server, so it MUST NOT import anything
 //   from `src/lib/server/`, and it MUST NOT import `airports.ts` or `flight-rules.ts`.
 import type { SavedActivityFields } from './activity-display.ts';
@@ -32,15 +34,21 @@ export function activityFromJson(body: unknown): ActivityRow {
 	if (typeof body !== 'object' || body === null || Array.isArray(body)) {
 		throw new Error('A PQP activity row is not an object.');
 	}
-	const { id, activityDate, description, pqp, pqf } = body as Record<string, unknown>;
+	const { id, activityDate, description, pqp, pqf, annualRecurring } = body as Record<
+		string,
+		unknown
+	>;
 	if (typeof id !== 'string') throw new Error('A PQP activity row has no id.');
 	if (typeof activityDate !== 'string') throw new Error('A PQP activity row has no date.');
 	if (typeof description !== 'string') throw new Error('A PQP activity row has no description.');
 	if (typeof pqp !== 'number') throw new Error('A PQP activity row has no PQP.');
 	if (pqf !== 0 && pqf !== 1) throw new Error('A PQP activity row has no PQF of 0 or 1.');
+	if (typeof annualRecurring !== 'boolean') {
+		throw new Error('A PQP activity row does not say whether it is annual recurring.');
+	}
 	const pqpTenths = pqpToTenths(pqp);
 	if (pqpTenths === null) throw new Error('A PQP activity row has a PQP that is not in tenths.');
-	return { id, activityDate, description, pqpTenths, pqf: pqf === 1 };
+	return { id, activityDate, description, pqpTenths, pqf: pqf === 1, annualRecurring };
 }
 
 /** Reads the API's list of rows, and throws an `Error` when it is not a list of rows. */

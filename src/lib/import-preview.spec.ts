@@ -163,7 +163,8 @@ describe('the groups', () => {
 					activityDate: '2099-01-03',
 					description: 'ZZ 9997 NRT - CDG',
 					pqpTenths: 5000,
-					pqf: true
+					pqf: true,
+					annualRecurring: false
 				},
 				savedCopies: 0
 			},
@@ -174,7 +175,8 @@ describe('the groups', () => {
 					activityDate: '2099-01-04',
 					description: 'A fictional seat purchase',
 					pqpTenths: 605,
-					pqf: false
+					pqf: false,
+					annualRecurring: false
 				},
 				savedCopies: 0
 			}
@@ -190,7 +192,8 @@ describe('the groups', () => {
 					activityDate: '2099-01-06',
 					description: 'A fictional card bonus',
 					pqpTenths: -120,
-					pqf: false
+					pqf: false,
+					annualRecurring: false
 				},
 				savedCopies: 1,
 				savedId: SAVED_ACTIVITY_ID
@@ -277,7 +280,8 @@ describe('partner flights', () => {
 						activityDate: '2099-02-01',
 						description: `${code} 5678 NRT - CDG`,
 						pqpTenths: 750,
-						pqf: true
+						pqf: true,
+						annualRecurring: false
 					},
 					savedCopies: 0
 				}
@@ -310,7 +314,9 @@ describe('partner flights', () => {
 
 	it('keeps a negative PQP, such as a reversal', () => {
 		const preview = previewOf(file(flight('2099-02-01', 'ZZ 5678 NRT - CDG', '0.0', '-75.0')));
-		expect(preview.newActivity).toMatchObject([{ activity: { pqpTenths: -750, pqf: false } }]);
+		expect(preview.newActivity).toMatchObject([
+			{ activity: { pqpTenths: -750, pqf: false, annualRecurring: false } }
+		]);
 	});
 
 	it('counts a partner flight that earns neither PQP nor PQF as other activity', () => {
@@ -345,8 +351,16 @@ describe('non-flight activity', () => {
 			)
 		);
 		expect(preview.newActivity).toMatchObject([
-			{ line: 2, partnerCarrier: null, activity: { pqpTenths: 800, pqf: true } },
-			{ line: 3, partnerCarrier: null, activity: { pqpTenths: 100, pqf: false } }
+			{
+				line: 2,
+				partnerCarrier: null,
+				activity: { pqpTenths: 800, pqf: true, annualRecurring: false }
+			},
+			{
+				line: 3,
+				partnerCarrier: null,
+				activity: { pqpTenths: 100, pqf: false, annualRecurring: false }
+			}
 		]);
 	});
 

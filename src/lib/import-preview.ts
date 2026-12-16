@@ -176,7 +176,8 @@ export const ACTIVITY_FIELD_LABELS: Record<PqpActivityField, string> = {
 	activityDate: 'Date',
 	description: 'Description',
 	pqp: 'PQP',
-	pqf: 'PQF'
+	pqf: 'PQF',
+	annualRecurring: 'Annual recurring'
 };
 
 /** The largest file the page reads: 5 MB, far more than years of activity. */

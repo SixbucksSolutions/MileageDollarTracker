@@ -22,14 +22,16 @@ const sample: PqpActivityInput = {
 	activityDate: '2099-01-01',
 	description: 'Fictional seat purchase',
 	pqpTenths: 125,
-	pqf: false
+	pqf: false,
+	annualRecurring: false
 };
 
 const partner: PqpActivityInput = {
 	activityDate: '2099-03-04',
 	description: 'Fictional partner flight CDG-JNB',
 	pqpTenths: 4000,
-	pqf: true
+	pqf: true,
+	annualRecurring: false
 };
 
 let testDb: TestDb | undefined;
@@ -62,7 +64,11 @@ describe('createPqpActivity and getPqpActivity', () => {
 
 	it('keeps a negative PQP and a PQF', async () => {
 		const id = await createPqpActivity(db, { ...partner, pqpTenths: -4000 });
-		expect(await getPqpActivity(db, id)).toMatchObject({ pqpTenths: -4000, pqf: true });
+		expect(await getPqpActivity(db, id)).toMatchObject({
+			pqpTenths: -4000,
+			pqf: true,
+			annualRecurring: false
+		});
 	});
 
 	it('stores the PQP as an integer number of tenths', async () => {

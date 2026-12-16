@@ -20,7 +20,8 @@ const row = {
 	activityDate: '2099-01-01',
 	description: 'Fictional purchase',
 	pqp: 250,
-	pqf: 0
+	pqf: 0,
+	annualRecurring: false
 };
 
 function jsonAnswer(status: number, body: unknown): Response {
@@ -98,9 +99,11 @@ describe('reading a row', () => {
 			activityDate: '2099-01-01',
 			description: 'Fictional purchase',
 			pqpTenths: 2500,
-			pqf: true
+			pqf: true,
+			annualRecurring: false
 		});
 		expect(activityFromJson(row).pqf).toBe(false);
+		expect(activityFromJson({ ...row, annualRecurring: true }).annualRecurring).toBe(true);
 	});
 
 	it.each([
@@ -112,6 +115,8 @@ describe('reading a row', () => {
 		['a PQF of 2', { ...row, pqf: 2 }],
 		['a PQF as a boolean', { ...row, pqf: true }],
 		['a missing PQF', { ...row, pqf: undefined }],
+		['a mark of 1', { ...row, annualRecurring: 1 }],
+		['a missing mark', { ...row, annualRecurring: undefined }],
 		['null', null],
 		['an array', [row]],
 		['text', 'row']

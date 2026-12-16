@@ -57,7 +57,8 @@ function activity(n: number, activityDate: string, description: string, pqp: num
 		activityDate,
 		description,
 		pqp,
-		pqf
+		pqf,
+		annualRecurring: false
 	};
 }
 

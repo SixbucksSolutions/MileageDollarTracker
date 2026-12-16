@@ -24,7 +24,8 @@ const value: ActivityFormValue = {
 	activityDate: '2099-01-01',
 	description: 'Fictional seat purchase',
 	pqp: -12.5,
-	pqf: 0
+	pqf: 0,
+	annualRecurring: false
 };
 
 function formData(overrides: Record<string, string | null> = {}): FormData {
@@ -33,6 +34,7 @@ function formData(overrides: Record<string, string | null> = {}): FormData {
 		description: 'Fictional seat purchase',
 		pqp: '250',
 		pqf: null,
+		annualRecurring: null,
 		...overrides
 	};
 	const form = new FormData();
@@ -101,10 +103,18 @@ describe('toActivityRequestBody', () => {
 		expect(typeof body.pqf).toBe('number');
 	});
 
+	it('sends the annual recurring mark as a boolean, whether it is set or not', () => {
+		for (const annualRecurring of [true, false]) {
+			const body = toActivityRequestBody({ ...value, annualRecurring });
+			expect(JSON.parse(JSON.stringify(body))).toEqual({ ...value, annualRecurring });
+		}
+	});
+
 	it('is accepted by the API’s own body reader, for a row from the form', () => {
 		const cases: Record<string, string | null>[] = [
 			{},
 			{ pqf: 'on' },
+			{ annualRecurring: 'on' },
 			{ pqp: '-12.5' },
 			{ pqp: '1,250.5' }
 		];
@@ -380,7 +390,13 @@ describe('createActivitySubmitter', () => {
 		);
 		expect(await s.submit(formData({ pqp: '-12.5', pqf: 'on' }))).toEqual({ status: 'done' });
 		expect(sent).toEqual([
-			{ activityDate: '2099-01-01', description: 'Fictional seat purchase', pqp: -12.5, pqf: 1 }
+			{
+				activityDate: '2099-01-01',
+				description: 'Fictional seat purchase',
+				pqp: -12.5,
+				pqf: 1,
+				annualRecurring: false
+			}
 		]);
 		expect(went).toBe(1);
 	});

@@ -32,7 +32,10 @@
 // - A PQP activity row: `activityDate`, `description`, `pqpTenths` and `pqf`, as
 //   `parsePqpActivityJson` returns them. So the description is hashed trimmed, PQP as whole
 //   tenths, so that `12.5` and `12.50` are the same, `pqf` as a boolean, and a missing `pqf` as
-//   `false`, and the ignored `id` does not count.
+//   `false`, and the ignored `id` does not count. `annualRecurring` (card #149) is hashed as `true`
+//   when the row is marked and MUST be left out when it is not, so that a key saved before the
+//   field existed still matches a retry of its add, and so a missing one and `false` are the same
+//   body.
 //
 // The resource is kept in its own column, not in the hash, and a key is a repeat only when both
 // match.

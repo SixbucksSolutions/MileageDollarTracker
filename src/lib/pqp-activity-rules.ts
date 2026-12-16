@@ -4,6 +4,8 @@
 //
 // - A PQP activity row is PQP that does not come from a United flight: a purchase, card spend,
 //   starter PQP or a partner flight, kept in the `pqp_activity` table of migration 0006.
+// - `annualRecurring` marks a row whose PQP comes once a year, such as starter PQP (card #149). It
+//   MUST NOT change any total or standing: a marked row's PQP counts in full.
 // - Every rule that decides whether a field's value is acceptable MUST live in this file, so that
 //   the form and the API cannot drift apart, as `flight-rules.ts` does for flights. Each caller turns
 //   its own input into a `PqpActivityCandidate`, and `checkPqpActivity` decides. How an input is read
@@ -41,9 +43,11 @@ export interface PqpActivityFields {
 	pqpTenths: number;
 	/** True only for a partner flight that earned a PQF. */
 	pqf: boolean;
+	/** True for PQP that comes once a year, such as starter PQP. */
+	annualRecurring: boolean;
 }
 
-export type PqpActivityField = 'activityDate' | 'description' | 'pqp' | 'pqf';
+export type PqpActivityField = 'activityDate' | 'description' | 'pqp' | 'pqf' | 'annualRecurring';
 
 /**
  * One human-readable message per field that failed. The PQP's message is keyed `pqp`, the name a
@@ -62,7 +66,8 @@ export const PQP_ACTIVITY_MESSAGES = {
 	pqp: 'Enter the PQP as a number with at most one decimal place, such as 250 or -12.5.',
 	pqpZero: 'Enter a PQP other than 0.',
 	pqpTooLarge: 'Enter a PQP between -1,000,000 and 1,000,000.',
-	pqf: 'Enter a PQF of 0 or 1: 1 only for a partner flight that earned one.'
+	pqf: 'Enter a PQF of 0 or 1: 1 only for a partner flight that earned one.',
+	annualRecurring: 'Enter true or false: true only for PQP that comes once a year.'
 } as const;
 
 /** The outcome of one rule: the accepted value, or the message for a refusal. */
@@ -145,6 +150,16 @@ export function checkPqf(value: unknown): Check<boolean> {
 }
 
 /**
+ * Whether the PQP comes once a year: null or undefined, a missing value, is false, the default.
+ * Anything but a boolean, 0 and 1 included, is refused, because the contract is a boolean.
+ */
+export function checkAnnualRecurring(value: unknown): Check<boolean> {
+	if (value === null || value === undefined) return { value: false };
+	if (typeof value === 'boolean') return { value };
+	return { error: PQP_ACTIVITY_MESSAGES.annualRecurring };
+}
+
+/**
  * A row's fields as a caller has read them, before any rule is applied. Text is whatever the caller
  * was given, a number is a value it could read as a number, and `null` is a value it found missing.
  * `pqp` is in PQP, not tenths.
@@ -155,6 +170,8 @@ export interface PqpActivityCandidate {
 	pqp: number | null;
 	/** 0, 1, or null or undefined when missing. Any other value is kept here so the rule refuses it. */
 	pqf?: unknown;
+	/** A boolean, or null or undefined when missing. Any other value is kept for the rule to refuse. */
+	annualRecurring?: unknown;
 }
 
 export type PqpActivityCheck =
@@ -169,13 +186,21 @@ export function checkPqpActivity(candidate: PqpActivityCandidate): PqpActivityCh
 	const description = checkDescription(candidate.description);
 	const pqp = checkPqp(candidate.pqp);
 	const pqf = checkPqf(candidate.pqf);
+	const annualRecurring = checkAnnualRecurring(candidate.annualRecurring);
 
-	if ('error' in activityDate || 'error' in description || 'error' in pqp || 'error' in pqf) {
+	if (
+		'error' in activityDate ||
+		'error' in description ||
+		'error' in pqp ||
+		'error' in pqf ||
+		'error' in annualRecurring
+	) {
 		const errors: PqpActivityErrors = {};
 		if ('error' in activityDate) errors.activityDate = activityDate.error;
 		if ('error' in description) errors.description = description.error;
 		if ('error' in pqp) errors.pqp = pqp.error;
 		if ('error' in pqf) errors.pqf = pqf.error;
+		if ('error' in annualRecurring) errors.annualRecurring = annualRecurring.error;
 		return { ok: false, errors };
 	}
 
@@ -185,7 +210,8 @@ export function checkPqpActivity(candidate: PqpActivityCandidate): PqpActivityCh
 			activityDate: activityDate.value,
 			description: description.value,
 			pqpTenths: pqp.value,
-			pqf: pqf.value
+			pqf: pqf.value,
+			annualRecurring: annualRecurring.value
 		}
 	};
 }

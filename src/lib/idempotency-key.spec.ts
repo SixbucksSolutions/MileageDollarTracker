@@ -48,7 +48,8 @@ const activity: ActivityFormValue = {
 	activityDate: '2099-03-04',
 	description: 'Fictional seat purchase',
 	pqp: 12.5,
-	pqf: 0
+	pqf: 0,
+	annualRecurring: false
 };
 
 function created(): Response {

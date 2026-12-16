@@ -5,7 +5,7 @@
 //
 // - Every write goes through the API, at the path `api.ts` builds from `API_VERSION`. This file
 //   MUST NOT spell out the date.
-// - `POST` and `PUT` MUST send `Content-Type: application/json`. The body holds the four editable
+// - `POST` and `PUT` MUST send `Content-Type: application/json`. The body holds the five editable
 //   fields and nothing else, so the API never refuses it for its shape.
 // - A function here takes the `fetch` to use and never throws: a network failure, an error answer
 //   and an answer the app does not understand are each a result with a message to show. The result
@@ -66,7 +66,7 @@ export type ActivityWriteResult =
 	/** The write failed for a reason with no field to blame. */
 	| { status: 'failed'; message: string };
 
-/** The body of a `POST` or `PUT`: the four editable fields, in the API's order. */
+/** The body of a `POST` or `PUT`: the five editable fields, in the API's order. */
 export type ActivityRequestBody = ActivityFormValue;
 
 /**
@@ -78,7 +78,8 @@ export function toActivityRequestBody(value: ActivityFormValue): ActivityRequest
 		activityDate: value.activityDate,
 		description: value.description,
 		pqp: value.pqp,
-		pqf: value.pqf
+		pqf: value.pqf,
+		annualRecurring: value.annualRecurring
 	};
 }
 

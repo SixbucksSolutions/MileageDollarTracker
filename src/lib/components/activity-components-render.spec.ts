@@ -77,7 +77,8 @@ describe('the activity form', () => {
 				activityDate: '2099-01-01',
 				description: 'Fictional seat purchase',
 				pqp: '-12.5',
-				pqf: 'on'
+				pqf: 'on',
+				annualRecurring: ''
 			}
 		});
 		expect(input(body, 'activityDate')).toContain('value="2099-01-01"');
@@ -85,6 +86,25 @@ describe('the activity form', () => {
 		expect(input(body, 'pqp')).toContain('value="-12.5"');
 		expect(input(body, 'pqf')).toContain('checked');
 		expect(input(formHtml(), 'pqf')).not.toContain('checked');
+	});
+
+	it('carries a saved annual recurring mark in a hidden field, with nothing to see', () => {
+		const values = {
+			activityDate: '2099-01-01',
+			description: 'Fictional seat purchase',
+			pqp: '250',
+			pqf: '',
+			annualRecurring: 'on'
+		};
+		const marked = formHtml({ values });
+		const field = input(marked, 'annualRecurring');
+		expect(field).toContain('type="hidden"');
+		expect(field).toContain('value="on"');
+		const unmarked = formHtml({ values: { ...values, annualRecurring: '' } });
+		expect(unmarked).not.toContain('annualRecurring');
+		// The hidden field is the only difference between the two forms, apart from Svelte's markers.
+		const markup = (html: string) => html.replaceAll(/<!--.*?-->/g, '').replaceAll(/\s+/g, ' ');
+		expect(markup(marked.replace(field, ''))).toBe(markup(unmarked));
 	});
 
 	it('keeps the submit button disabled until the page’s JavaScript runs', () => {
@@ -114,7 +134,8 @@ const row: PqpActivity = {
 	activityDate: '2099-01-01',
 	description: 'Fictional seat purchase',
 	pqpTenths: -12505,
-	pqf: true
+	pqf: true,
+	annualRecurring: false
 };
 
 function dialogHtml(shown: PqpActivity | null): string {

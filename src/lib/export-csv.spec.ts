@@ -55,17 +55,20 @@ function parseCsv(text: string): string[][] {
 	return rows;
 }
 
-const activity = (description: string, pqp: number | null = 12.5) => ({
+const activity = (description: string, pqp: number | null = 12.5, annualRecurring = false) => ({
 	id: '7c0d1e2f-3a4b-4c5d-9e6f-1a2b3c4d5e6f',
 	activityDate: '2099-01-01',
 	description,
 	pqp,
-	pqf: 0
+	pqf: 0,
+	annualRecurring
 });
 
 describe('toCsv', () => {
 	it('writes only the header row, ending in CRLF, for no items', () => {
-		expect(toCsv(PQP_ACTIVITY_CSV_FIELDS, [])).toBe('id,activityDate,description,pqp,pqf\r\n');
+		expect(toCsv(PQP_ACTIVITY_CSV_FIELDS, [])).toBe(
+			'id,activityDate,description,pqp,pqf,annualRecurring\r\n'
+		);
 		expect(toCsv(FLIGHT_CSV_FIELDS, [])).toBe(FLIGHT_CSV_FIELDS.join(',') + '\r\n');
 	});
 
@@ -133,12 +136,19 @@ describe('toCsv', () => {
 	it('writes a PQP activity row with a comma, a quote and a line break so that it reads back', () => {
 		const rows = [
 			activity('Fictional seat, "extra"\nlegroom', -60.5),
-			activity('Fictional partner credit', 250)
+			activity('Fictional partner credit', 250, true)
 		];
 		const csv = toCsv(PQP_ACTIVITY_CSV_FIELDS, rows);
 		expect(parseCsv(csv)).toEqual([
 			[...PQP_ACTIVITY_CSV_FIELDS],
-			...rows.map((row) => [row.id, row.activityDate, row.description, String(row.pqp), '0'])
+			...rows.map((row) => [
+				row.id,
+				row.activityDate,
+				row.description,
+				String(row.pqp),
+				'0',
+				String(row.annualRecurring)
+			])
 		]);
 	});
 
@@ -175,7 +185,14 @@ describe('the CSV fields and media type', () => {
 	});
 
 	it('lists a PQP activity row’s fields in the key order of its JSON', () => {
-		expect(PQP_ACTIVITY_CSV_FIELDS).toEqual(['id', 'activityDate', 'description', 'pqp', 'pqf']);
+		expect(PQP_ACTIVITY_CSV_FIELDS).toEqual([
+			'id',
+			'activityDate',
+			'description',
+			'pqp',
+			'pqf',
+			'annualRecurring'
+		]);
 	});
 
 	it('is UTF-8 text/csv', () => {

@@ -28,13 +28,14 @@ type PqpActivityRow = {
 	description: string;
 	pqp_tenths: number;
 	pqf: number;
+	annual_recurring: number;
 };
 
-const columns = 'uuid, activity_date, description, pqp_tenths, pqf';
+const columns = 'uuid, activity_date, description, pqp_tenths, pqf, annual_recurring';
 
 // The columns an update replaces. An insert adds `uuid` in front of them, and an update never
 // touches it.
-const writeColumns = ['activity_date', 'description', 'pqp_tenths', 'pqf'];
+const writeColumns = ['activity_date', 'description', 'pqp_tenths', 'pqf', 'annual_recurring'];
 
 function toActivity(row: PqpActivityRow): PqpActivity {
 	return {
@@ -42,13 +43,20 @@ function toActivity(row: PqpActivityRow): PqpActivity {
 		activityDate: row.activity_date,
 		description: row.description,
 		pqpTenths: row.pqp_tenths,
-		pqf: row.pqf === 1
+		pqf: row.pqf === 1,
+		annualRecurring: row.annual_recurring === 1
 	};
 }
 
 /** The values of a row's input in the column order of `writeColumns`, ready to bind. */
 function toParams(input: PqpActivityInput): (string | number)[] {
-	return [input.activityDate, input.description, input.pqpTenths, input.pqf ? 1 : 0];
+	return [
+		input.activityDate,
+		input.description,
+		input.pqpTenths,
+		input.pqf ? 1 : 0,
+		input.annualRecurring ? 1 : 0
+	];
 }
 
 /**
@@ -135,15 +143,17 @@ function prepareInsertPqpActivity(
 }
 
 /**
- * The SHA-256 of a row's body as an `Idempotency-Key` compares it: its four input fields by name,
- * PQP as whole tenths, in the canonical form that `idempotency.ts` describes.
+ * The SHA-256 of a row's body as an `Idempotency-Key` compares it: its input fields by name,
+ * PQP as whole tenths, in the canonical form that `idempotency.ts` describes. `annualRecurring` is in
+ * it only when it is true, so that a body without the mark hashes as it did before the field existed.
  */
 export function pqpActivityBodySha256(input: PqpActivityInput): Promise<string> {
 	return bodySha256({
 		activityDate: input.activityDate,
 		description: input.description,
 		pqpTenths: input.pqpTenths,
-		pqf: input.pqf
+		pqf: input.pqf,
+		...(input.annualRecurring ? { annualRecurring: true } : {})
 	});
 }
 
