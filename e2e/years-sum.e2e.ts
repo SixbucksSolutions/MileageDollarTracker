@@ -1,5 +1,5 @@
 // Checks how /years draws a year's numbers and its tiers, in WebKit at a phone's width and at a
-// computer's (card #143).
+// computer's (card #143), and that the year is said once, in the dropdown (card #145).
 //
 // RFC 2119 keywords; the capitals are load-bearing.
 //
@@ -24,6 +24,14 @@
 //   in the same styles.
 // - Below 1024 pixels the year MUST end at its last tier's heading or line, with one rule above each
 //   tier and no other, so that what is hidden leaves nothing behind.
+// - The year's label, such as `2099 Status (2098 Activity)`, MUST be painted once, in the dropdown,
+//   also with one year only, with no thresholds and after a choice. What is painted is judged by the
+//   pixels and not by a class: the page MUST change when the text's colour does. Each test then
+//   shows the hidden heading, which the same measure MUST find.
+// - The year's `h2` MUST be in the accessibility tree, at level 2, with the label as its text, and
+//   MUST name the section. It MUST take no room: nothing MAY move when it is taken away.
+// - `PQP` and every tier's heading MUST start at the left edge of the dropdown's box, and `PQP`
+//   as far under the dropdown as a part's text is under its rule.
 // - Each test waits for the footer's `Latest backup:` line and for the page to be settled, as
 //   `e2e/phone.e2e.ts` does, and a warm-up first builds the pages' modules, as it does too.
 import { expect, test, type Page } from '@playwright/test';
@@ -599,3 +607,154 @@ test('leaves nothing behind on a phone of what only a computer shows', async ({ 
 		});
 	}
 });
+
+/**
+ * Where a text is painted on the page: the `select`, or the tag of the innermost element that holds
+ * the text. An element counts when the page's pixels change with the colour of its text, so one that
+ * is clipped, covered, transparent or not drawn does not.
+ */
+async function paintedAt(page: Page, text: string): Promise<string[]> {
+	const shot = () => page.screenshot({ fullPage: true, animations: 'disabled' });
+	const holders = await page.evaluateHandle((text) => {
+		const wanted = text.toLowerCase();
+		const holds = (element: Element) =>
+			(element.textContent ?? '').replace(/\s+/g, ' ').toLowerCase().includes(wanted);
+		const innermost = [...document.body.querySelectorAll('*')].filter(
+			(element) => holds(element) && ![...element.children].some(holds)
+		);
+		// A closed select paints the text of its chosen option, in its own colour.
+		return [...new Set(innermost.map((element) => element.closest('select') ?? element))];
+	}, text);
+	const painted: string[] = [];
+	const count = await holders.evaluate((all) => all.length);
+	const before = await shot();
+	for (let index = 0; index < count; index++) {
+		const tag = await holders.evaluate((all, index) => {
+			const style = (all[index] as HTMLElement).style;
+			style.setProperty('transition', 'none', 'important');
+			style.setProperty('color', 'rgb(255, 0, 255)', 'important');
+			return all[index].localName;
+		}, index);
+		if (!before.equals(await shot())) painted.push(tag);
+		await holders.evaluate((all, index) => {
+			(all[index] as HTMLElement).style.removeProperty('color');
+		}, index);
+		expect(before.equals(await shot()), 'The page does not hold still, so this shows nothing').toBe(
+			true
+		);
+	}
+	return painted;
+}
+
+/** Where everything that the page draws is, but for the year's `h2`, and how tall the page is. */
+async function places(page: Page) {
+	return page.evaluate(() => ({
+		height: document.documentElement.scrollHeight,
+		boxes: [...document.body.querySelectorAll('*:not(h2)')].map((element) => {
+			const { left, top, width, height } = element.getBoundingClientRect();
+			return [left, top, width, height];
+		})
+	}));
+}
+
+/** Requires the year to be said once to the eye, in the dropdown, and its `h2` to a screen reader. */
+async function expectYearOnce(page: Page, year: number): Promise<void> {
+	// 2095 has no thresholds, so it has no status year.
+	const label = year === 2095 ? '2095 Activity' : `${year + 1} Status (${year} Activity)`;
+	await expect(page.locator('#year-choice option:checked')).toHaveText(label);
+	expect(await paintedAt(page, label), `Where "${label}" is painted`).toEqual(['select']);
+
+	const heading = page.getByRole('heading', { level: 2 });
+	await expect(heading).toHaveCount(1);
+	await expect(heading).toHaveAccessibleName(label);
+	await expect(
+		page.getByRole('region', { name: label, exact: true }).getByRole('heading', { level: 2 })
+	).toHaveCount(1);
+
+	const whole = await places(page);
+	const away = await page.addStyleTag({ content: 'h2 { display: none !important; }' });
+	expect(await places(page), 'The hidden heading takes room').toEqual(whole);
+	await away.evaluate((style) => (style as Element).remove());
+}
+
+/** Requires the year's text to start at the dropdown's left edge, as far under it as under a rule. */
+async function expectLinedUp(page: Page, tiers: number): Promise<void> {
+	const { select, starts, under, partSpace } = await page.evaluate(() => {
+		const section = document.querySelector('section')!;
+		const box = document.querySelector('#year-choice')!.getBoundingClientRect();
+		const left = (element: Element) => {
+			const range = document.createRange();
+			range.selectNodeContents(element);
+			return range.getBoundingClientRect().left;
+		};
+		const first = section.querySelector('dt')!;
+		const part = section.querySelector('.part');
+		return {
+			select: box.left,
+			starts: [first, ...section.querySelectorAll('.part > h3')].map((element) => ({
+				text: element.textContent?.trim().split(':')[0],
+				left: left(element)
+			})),
+			under: first.getBoundingClientRect().top - box.bottom,
+			partSpace: part === null ? null : parseFloat(getComputedStyle(part).paddingTop)
+		};
+	});
+	const shown = starts.filter((start) => start.text !== 'Without booked flights');
+	expect(shown.map((start) => start.text)).toEqual(['PQP', 'Silver', 'Gold'].slice(0, tiers + 1));
+	for (const { text, left } of shown) {
+		expect(Math.abs(left - select), `"${text}" does not start at the dropdown`).toBeLessThan(1);
+	}
+	if (partSpace !== null) expect(under, 'The space under the dropdown').toBeCloseTo(partSpace, 0);
+}
+
+for (const { width, percent } of [
+	{ width: 402, percent: 100 },
+	{ width: 1280, percent: 100 },
+	{ width: 402, percent: 175 },
+	{ width: 320, percent: 125 }
+]) {
+	for (const { what, year, reports } of [
+		{ what: 'a paced year among others', year: 2098, reports: REPORTS },
+		{ what: 'a year with no thresholds', year: 2095, reports: REPORTS },
+		{ what: 'the only year', year: 2097, reports: REPORTS.filter((each) => each.year === 2097) }
+	]) {
+		test(`says the year once, in the dropdown, for ${what} at ${width} pixels with ${percent}% text`, async ({
+			page
+		}) => {
+			await page.setViewportSize({ width, height: 874 });
+			await open(page, `/years?year=${year}`, reports);
+			await page.addStyleTag({ content: `html { font-size: ${percent}%; }` });
+			await expectYearOnce(page, year);
+			await expectLinedUp(page, year === 2095 ? 0 : 2);
+			expect(
+				await page.evaluate(() => document.documentElement.scrollWidth),
+				'/years scrolls sideways'
+			).toBeLessThanOrEqual(width);
+
+			// The measure sees a heading that is shown, or it would show nothing.
+			await page.addStyleTag({
+				content:
+					'h2 { position: static !important; width: auto !important; height: auto !important; ' +
+					'clip-path: none !important; }'
+			});
+			const heading = (await page.locator('h2').textContent()) ?? '';
+			expect(await paintedAt(page, heading), 'The measure misses a heading that is shown').toEqual([
+				'select',
+				'h2'
+			]);
+		});
+	}
+
+	if (percent === 100) {
+		test(`says the year once after a choice, which is announced, at ${width} pixels`, async ({
+			page
+		}) => {
+			await page.setViewportSize({ width, height: 874 });
+			await open(page, '/years?year=2098');
+			await page.getByLabel('Year').selectOption('2099');
+			await expect(page.getByRole('status')).toHaveText('2100 Status (2099 Activity)');
+			await expectYearOnce(page, 2099);
+			await expectLinedUp(page, 2);
+		});
+	}
+}

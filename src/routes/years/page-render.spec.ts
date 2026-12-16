@@ -191,9 +191,11 @@ function lists(part: string): string[][] {
 	]);
 }
 
-/** The headings of the sections shown. */
+/** The headings of the sections shown, each for a screen reader alone. */
 function headings(body: string): string[][] {
-	return [...body.matchAll(/<h2 id="year-(\d+)">([^<]*)<\/h2>/g)].map((m) => m.slice(1));
+	return [...body.matchAll(/<h2 id="year-(\d+)" class="visually-hidden">([^<]*)<\/h2>/g)].map((m) =>
+		m.slice(1)
+	);
 }
 
 /** The Year select's options, as value, text and whether it is selected. */
@@ -505,8 +507,9 @@ describe('the years page', () => {
 describe('the years page on a narrow window', () => {
 	const source = readFileSync(new URL('./+page.svelte', import.meta.url), 'utf8');
 	const whole = /<style>([\s\S]*?)<\/style>/.exec(source)?.[1] ?? '';
-	// The live region's `.visually-hidden` rule is left out only while it takes its line out of the
-	// flow and clips it away, so that its width and nowrap cannot widen the page.
+	// The `.visually-hidden` rule, the live region's and the year's heading's, is left out only while
+	// it takes its text out of the flow and clips it away, so that its width and nowrap cannot widen
+	// the page.
 	const hidden = /\.visually-hidden \{([^}]*)\}/.exec(whole);
 	const clipped =
 		hidden !== null &&
@@ -514,7 +517,7 @@ describe('the years page on a narrow window', () => {
 		/(^|;)\s*clip-path:\s*inset\(50%\);/.test(hidden[1]);
 	const style = clipped && hidden ? whole.replace(hidden[0], '') : whole;
 
-	it('leaves out the live region’s rule only because it is out of the flow and clipped', () => {
+	it('leaves out the visually hidden rule only because it is out of the flow and clipped', () => {
 		expect(hidden, 'The .visually-hidden rule is missing').not.toBeNull();
 		expect(clipped, 'The .visually-hidden rule is not absolute and clipped').toBe(true);
 	});
