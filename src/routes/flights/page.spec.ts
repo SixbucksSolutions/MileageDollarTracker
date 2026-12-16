@@ -9,7 +9,7 @@ import { startTestDb, type TestDb } from '#lib/server/test-support/miniflare-d1.
 import Page from './+page.svelte';
 
 // The route modules are imported after the platform module, which puts the adapter's platform in place.
-const api = await import('../api/2026-12-14/flights/+server.ts');
+const api = await import('../api/2026-12-16/flights/+server.ts');
 const pageModule = await import('./+page.ts');
 
 // Every value is fictional: made-up routes on dates far in the past or the future.
