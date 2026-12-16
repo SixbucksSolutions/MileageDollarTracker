@@ -200,6 +200,9 @@ RFC 2119 keywords; the capitals are load-bearing.
   2026-12-15, at v1.03's demo; card #144). 2026 is the last year with such a path.
 - **A shortfall MUST NOT be shown as a negative percentage on a badge's line** (Terry, 2026-12-15:
   it "is not helpful to my brain"). The share of the target that is projected is shown instead.
+- **A page that shows one year at a time MUST say the year once, in its dropdown** (Terry, 2026-12-15:
+  "Dropdown is only version we need as we don't show multiple years at a time now"; card #145). The
+  navy tab with a year's label is for a page that shows several years, such as `/pace`.
 - **United-operated flights MUST show only on `/years`, and only on a computer** (Terry, 2026-12-15:
   "that's an automatic every year, only show it on PC in years not even pace").
 - **A page MUST NOT show a projected figure that has nothing behind it.** Where there is nothing to
