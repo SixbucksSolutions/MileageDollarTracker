@@ -412,7 +412,8 @@ back button leaves the page. A polite live region then says the new year's headi
 reader. `e2e/years-select.e2e.ts` checks all of this in WebKit with the phone guard, counting the
 API reads. Each year shows its PQP as a short sum (Terry, 2026-12-15, card #143):
 `PQP` on a line of its own, and indented under it `Flights:`, `Activity:` and `Total:`, with the right
-edges of the three numbers level. Its PQF, only where a tier has a combined path, and its
+edges of the three numbers level and the numbers in tabular figures, so that their digits line up (card
+#146). Its PQF, only where a tier has a combined path, and its
 United-operated flights are rows of their own after it. Under them, each of Silver and Gold has a
 heading. In a year with a pace it is the pace page's, below: the tier's name, its badge and a met
 tier's date, with the badge's line under the heading. It comes from the year's pace by
@@ -887,7 +888,8 @@ the guard's test. The date makes the guard fail only when no year from today on 
 `e2e/pace-rows.e2e.ts` runs with the phone guard under `npm run e2e`, in WebKit against `npm run dev`, and fails when the years on `/pace` come out of their rows at 1024 pixels and wider (card #124), each tier's badge and line included, with a year that has no line for a tier beside one that has (card #141).
 `e2e/years-sum.e2e.ts` runs with them, on fictional years of each kind at 402 and 1280 pixels (card
 #143). It fails when the numbers of a list on `/years` are not level at their right edges or are moved
-by the words after them, when a number such as `3,999.9` breaks over two lines at 402 pixels with 175%
+by the words after them, when a digit of one is not at the same place as the digit above it or any other
+text on the page is in tabular figures (card #146), when a number such as `3,999.9` breaks over two lines at 402 pixels with 175%
 text, when a tier is not drawn exactly as `/pace` draws it, when the year's label is painted anywhere
 but in the dropdown, by the pixels, or its hidden heading is missing or takes room, when the year's text
 does not start at the dropdown's left edge (card #145), and when what a screen reader is given of a
@@ -1460,8 +1462,12 @@ the field colours and the flight checks' colours. A fill that
   a focus ring on everything the keyboard reaches, buttons (secondary unless they have the class
   `primary`, and `a.button` for a link drawn as a button), text fields and selects with their
   placeholders and disabled state, checkboxes, the file picker, tables (a header row on `--mdt-tab`
-  and striped body rows) and `dialog`. Every number uses Inter's tabular figures
-  (`font-variant-numeric: tabular-nums` on the body), so that digits line up in a column.
+  and striped body rows) and `dialog`. The body has Inter's proportional figures. Only numbers that a
+  reader compares down a column or a list have tabular ones (`font-variant-numeric: tabular-nums`), so
+  that their digits line up: the number columns of the flight and activity lists and of the import
+  preview (card #122), and on `/years` the numbers of the PQP sum and of each tier's `Needed` and
+  `Earned` (card #146). Each component sets them on the number itself, because with them Inter draws a
+  hyphen at a figure's width, which would widen it in a date or a label.
 - **The loading rule**, `html.mdt-loading body { visibility: hidden }`.
 
 A component's scoped style MUST take its colours from these variables and MUST NOT write a colour of
