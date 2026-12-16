@@ -358,10 +358,13 @@ date it was met, `metDate` (card #141): the first date from which the year's row
 that date meet the tier by any path, its United-operated flights included, and go on meeting it on
 every later date, so that a negative activity row that undoes a tier moves the date. Rows of one date
 count together, and the date is after today when a booked flight meets the tier. Each tier with PQP
-has a margin in whole percents, `marginPercent`: the PQP over the threshold of the path that met it,
-or over the PQP-only threshold when its PQP is reached, less 100%, and for a projected tier the rate's
-hundredths less 100. The combined PQP
-and PQF path counts only toward `met`, and United-operated flights are counted, not paced. Each
+has a margin in whole percents, `marginPercent`. For a tier that is met or has its PQP reached it is
+the PQP over the lowest PQP threshold above zero among the paths reached, less 100% (card #144). A
+path with a PQF is reached only with both its PQP and its PQF, and the United-operated flights take no
+part. So with thresholds of 6,000 PQP, or 5,000 PQP and 15 PQF, a year with 7,500 PQP and 15 PQF has a
+margin of 50, though its `path` is `pqp`, and one with 14 PQF has 25. For a projected tier it is the
+rate's hundredths less 100. The combined PQP and PQF path is never projected: it counts only toward
+`met` and that margin, and United-operated flights are counted, not paced. Each
 rounding leans toward behind: the share of the threshold rounds down to a whole percent, the share
 of the year up, the rate down to a whole hundredth, the margin down, so that 84.9% of a threshold is
 −16, the year-end total down to a whole PQP, so that the shortfall rounds up, and the day the threshold is reached up. All of it is integer arithmetic on
@@ -373,7 +376,7 @@ tier, Silver then Gold, is
 `{ "tier", "name", "state", "path", "metDate", "marginPercent", "pqp", "threshold",
 "unitedFlights", "projection" }`: `state` is one of the four above, `path` the headline standing's
 path, `metDate` is `YYYY-MM-DD` for a met tier and null for any other, `marginPercent` is an integer,
-null for `noPqp` and over a threshold of zero, which has no share, `pqp` the headline PQP, `threshold`
+null for `noPqp` and where every path reached has a threshold of zero, which has no share, `pqp` the headline PQP, `threshold`
 the PQP-only threshold, `unitedFlights` is `{ "count", "required", "needed" }`, and `projection` is
 null unless `state` is `projected`, when it is
 `{ "rate", "percentOfThreshold", "yearEnd", "onPace", "reachDate", "reachMonth", "shortfall" }`.

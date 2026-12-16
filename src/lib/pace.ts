@@ -39,18 +39,21 @@
 //   a booked flight meets the tier. The standing of each date is worked out by the same function as
 //   the headline standing, which is the standing of the last of them, so a met tier always has a
 //   date, and no other state ever has one.
-// - `marginPercent` is the PQP over a threshold, less 100%, in whole percents (card #141). A met
-//   tier takes the PQP threshold of the path in its `path`, so the combined path's lower one when
-//   that path met it, and a tier with its PQP reached the PQP-only one. A projected tier's is its
-//   rate in hundredths less 100, and MUST NOT be worked out a second way, so that the two never
-//   disagree. A tier with no PQP has none, and a threshold of zero, which the thresholds file
-//   allows, has none either, because no share of it can be taken.
+// - `marginPercent` is the PQP over a threshold, less 100%, in whole percents (card #141). For
+//   a met tier and one with its PQP reached, the threshold is the lowest PQP threshold above zero
+//   among the paths reached (card #144): PQP alone when its PQP is, and the combined path only when
+//   both its PQP and its PQF are. So a year that reaches both is measured over the combined path's
+//   lower one, though its `path` is `pqp`. The United-operated flights take no part in it. A
+//   threshold of zero, which the thresholds file allows, is passed over, because no share of it can
+//   be taken, and a tier that reaches no path with a threshold above zero has no margin.
+// - A projected tier's margin is its rate in hundredths less 100, and MUST NOT be worked out a
+//   second way, so that the two never disagree. A tier with no PQP has no margin.
 // - Every rounding leans toward "behind": the share of the threshold rounds down to a whole
 //   percent, the share of the year up, the rate down to a whole hundredth, and the year-end total
 //   down to a whole PQP, so that the shortfall rounds up. The day the threshold is reached rounds up.
 //   The margin rounds down, so a negative one rounds away from zero: 84.9% of a threshold is -16.
-// - The combined PQP and PQF path is never projected; it counts only toward `met`. United-operated
-//   flights are counted, not paced.
+// - The combined PQP and PQF path is never projected; it counts only toward `met` and, once it is
+//   reached, the margin. United-operated flights are counted, not paced.
 // - This file MUST stay usable from both the client and the server, so it MUST NOT import anything
 //   from `src/lib/server/`. It imports only types from `year-standing.ts`, which calls it.
 import type { TierPath, TierStanding, YearReport } from './year-standing.ts';
@@ -112,10 +115,11 @@ export interface PaceTier {
 	 */
 	metDate: string | null;
 	/**
-	 * The PQP over a threshold, less 100%, in whole percents, rounded down: for `met` over the PQP
-	 * threshold of the path in `path`, for `pqpReached` over the PQP-only threshold, and for
-	 * `projected` the projection's `rateHundredths` less 100. Null for `noPqp`, and where the
-	 * threshold is zero.
+	 * The PQP over a threshold, less 100%, in whole percents, rounded down: for `met` and
+	 * `pqpReached` over the lowest PQP threshold above zero among the paths whose PQP, and PQF where
+	 * the path has one, are reached, which can be the combined path's when `path` is `pqp`, and for
+	 * `projected` the projection's `rateHundredths` less 100. Null for `noPqp`, and where every path
+	 * reached has a threshold of zero.
 	 */
 	marginPercent: number | null;
 	/** The headline PQP: flown and booked flights and activity together. */
@@ -246,9 +250,16 @@ function metDate(year: number, tier: TierId, days: readonly DayStanding[]): stri
 	return days[short + 1].date;
 }
 
-/** `pqpTenths` over a threshold it is at or over, less 100%, rounded down, or null over zero. */
-function marginOver(pqpTenths: number, thresholdTenths: number): number | null {
-	return thresholdTenths === 0 ? null : floorDiv(pqpTenths * 100, thresholdTenths) - 100;
+/**
+ * `pqpTenths` over the lowest PQP threshold above zero among the paths that `standing` reaches, its
+ * United-operated flights left aside, less 100%, rounded down, or null when there is none.
+ */
+function marginOver(pqpTenths: number, { pqp, combined }: TierStanding): number | null {
+	const reached = [
+		...(pqp.met ? [pqp.requiredTenths] : []),
+		...(combined?.pqp.met && combined.pqf.met ? [combined.pqp.requiredTenths] : [])
+	].filter((thresholdTenths) => thresholdTenths > 0);
+	return reached.length === 0 ? null : floorDiv(pqpTenths * 100, Math.min(...reached)) - 100;
 }
 
 function paceTier(
@@ -273,10 +284,6 @@ function paceTier(
 		state === 'projected'
 			? projection(report.year, pqpTenths, thresholdTenths, daysGone, days)
 			: null;
-	const metTenths =
-		standing.path === 'combined' && standing.combined !== null
-			? standing.combined.pqp.requiredTenths
-			: thresholdTenths;
 	return {
 		tier: standing.tier,
 		name: standing.name,
@@ -288,7 +295,7 @@ function paceTier(
 				? projected.rateHundredths - 100
 				: state === 'noPqp'
 					? null
-					: marginOver(pqpTenths, metTenths),
+					: marginOver(pqpTenths, standing),
 		pqpTenths,
 		thresholdTenths,
 		unitedFlights: { count, required, needed: Math.max(0, required - count) },
