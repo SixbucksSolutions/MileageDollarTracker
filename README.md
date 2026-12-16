@@ -410,8 +410,10 @@ load, so the API is not read again, runs no navigation hook, so the new-version 
 a choice into a full page load, keeps the focus on the select, and adds no history entry, so the
 back button leaves the page. A polite live region then says the new year's heading for a screen
 reader. `e2e/years-select.e2e.ts` checks all of this in WebKit with the phone guard, counting the
-API reads. Each year shows its PQP as a short sum (Terry, 2026-12-15, card #143):
-`PQP` on a line of its own, and indented under it `Flights:`, `Activity:` and `Total:`, with the right
+API reads. With enlarged text the closed select wraps its label rather than cut it, up to 200% at 402
+and 320 pixels, which the same test checks by the label's pixels (card #151). Each year shows its PQP as a
+short sum (Terry, 2026-12-15, cards #143 and #151): `PQP Earned/Booked` on a line of its own, and
+indented under it `Flights:`, `Activity:` and `Total:`, with the right
 edges of the three numbers level and the numbers in tabular figures, so that their digits line up (card
 #146). Its PQF, only where a tier has a combined path, and its United-operated flights are rows of
 their own after it, above the rule over Silver (card #147). Under them, each of Silver and Gold has a

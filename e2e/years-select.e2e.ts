@@ -19,6 +19,12 @@
 //   leave the page rather than step back through the years chosen.
 // - The select MUST be at least 44 CSS pixels tall, and its border MUST be at least 3:1 against the
 //   page (WCAG 1.4.11), in both schemes. The page MUST NOT scroll sideways at 320, 402 or 1280.
+// - The closed select MUST show its whole label at 402 and 320 pixels with text up to 200% (card
+//   #151). No property tells that it does: WebKit clips the label inside the select, whose
+//   `scrollWidth` stays its `clientWidth` with half the label gone. So the test counts ink: how much
+//   of the screen changes when the label's colour does. A plain element with the same text, width
+//   and font, which clips nothing, MUST have as much, and the label less its last character MUST
+//   have less by more than the measure's tolerance, or the test shows nothing.
 // - Each test waits for the footer's `Latest backup:` line and for the page to be settled, as
 //   `e2e/phone.e2e.ts` does, and a warm-up first builds the page's modules, as it does too.
 import { expect, test, type Page, type Request } from '@playwright/test';
@@ -268,6 +274,94 @@ test('the back button leaves the page, and a return to it keeps the year chosen'
 	await expect(page).toHaveURL(new RegExp(`/years\\?year=${OLDER}$`));
 	await expectShown(page, OLDER);
 });
+
+/**
+ * How much ink an element's text has, in device pixels: the sum over the element's pixels of how far
+ * each one changes when its text goes from the colour of its background to black. A glyph has the
+ * same ink wherever it stands, and none where it is clipped, covered or not drawn.
+ */
+async function ink(page: Page, selector: string): Promise<number> {
+	const element = page.locator(selector);
+	const shot = async (color: string) => {
+		await element.evaluate((each, color) => {
+			const { style } = each as HTMLElement;
+			style.setProperty('transition', 'none', 'important');
+			style.setProperty('background', 'white', 'important');
+			style.setProperty('color', color, 'important');
+		}, color);
+		return (await element.screenshot({ animations: 'disabled' })).toString('base64');
+	};
+	const shots = [await shot('white'), await shot('black')];
+	return page.evaluate(async (shots) => {
+		const [blank, inked] = await Promise.all(
+			shots.map(async (shot) => {
+				const image = new Image();
+				image.src = `data:image/png;base64,${shot}`;
+				await image.decode();
+				const canvas = document.createElement('canvas');
+				canvas.width = image.width;
+				canvas.height = image.height;
+				const context = canvas.getContext('2d')!;
+				context.drawImage(image, 0, 0);
+				return context.getImageData(0, 0, image.width, image.height).data;
+			})
+		);
+		let sum = 0;
+		for (let at = 1; at < blank.length; at += 4) sum += Math.abs(blank[at] - inked[at]) / 255;
+		return sum;
+	}, shots);
+}
+
+/** The ink of a text drawn whole, in the select's font and no wider than it, over the page. */
+async function wholeInk(page: Page, text: string): Promise<number> {
+	await page.getByLabel('Year').evaluate((select, text) => {
+		const { font, letterSpacing } = getComputedStyle(select);
+		const whole = document.createElement('div');
+		whole.id = 'whole';
+		whole.textContent = text;
+		Object.assign(whole.style, { position: 'fixed', inset: '0 auto auto 0', zIndex: '1' });
+		Object.assign(whole.style, { font, letterSpacing, width: `${select.clientWidth}px` });
+		document.body.append(whole);
+	}, text);
+	const sum = await ink(page, '#whole');
+	await page.locator('#whole').evaluate((whole) => whole.remove());
+	return sum;
+}
+
+for (const width of [402, 320]) {
+	for (const percent of [100, 110, 130, 150, 200]) {
+		test(`the closed select shows its whole label at ${width} pixels with ${percent}% text`, async ({
+			page
+		}) => {
+			await page.setViewportSize({ width, height: 874 });
+			await serve(page, [2099, 2101, 2103]);
+			await open(page, '/years?year=2099');
+			await page.addStyleTag({ content: `html { font-size: ${percent}%; }` });
+			const label = '2100 Status (2099 Activity)';
+			const select = page.getByLabel('Year');
+			await expect(select.locator('option:checked')).toHaveText(label);
+			expect(
+				await select.evaluate((each) => parseFloat(getComputedStyle(each).fontSize)),
+				'The text did not grow, so this shows nothing'
+			).toBeCloseTo((16 * percent) / 100, 2);
+			expect(
+				await page.evaluate(() => document.documentElement.scrollWidth),
+				'/years scrolls sideways'
+			).toBeLessThanOrEqual(width);
+			// At the usual size the select is as it was before its label could wrap: one line, 44px tall.
+			if (percent === 100) {
+				expect((await select.boundingBox())?.height, 'The label wraps').toBe(44);
+			}
+
+			const whole = await wholeInk(page, label);
+			const short = await wholeInk(page, label.slice(0, -1));
+			expect(short / whole, 'The measure misses a lost character').toBeLessThan(0.99);
+			const shown = (await ink(page, '#year-choice')) / whole;
+			expect(shown, 'The share of the label that the select shows').toBeGreaterThan(0.995);
+			expect(shown, 'The select shows more than the label').toBeLessThan(1.005);
+		});
+	}
+}
 
 for (const scheme of SCHEMES) {
 	test(`the select is 44px tall with a 3:1 border, and /years fits 320, 402 and 1280, in the ${scheme} scheme`, async ({

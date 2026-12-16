@@ -203,6 +203,12 @@
 		the focus ring, and here it loses its native look, so that the contrast check judges what is
 		painted, and keeps room for its arrow, an SVG beside the text, so that no image sits under it.
 		It is no wider than its longest heading, and never wider than the page.
+
+		Where enlarged text leaves its label no room on one line, the label MUST wrap, at any size up to
+		200% at 320 pixels, because the select clips what does not fit (card #151). Its
+		lines are balanced, so that two lines break between the years and not inside the second. The
+		arrow does not grow with the text, so its room stops growing at 48px, and the label gets the
+		rest.
 	*/
 	.choice {
 		margin-block: 0 var(--mdt-space-4);
@@ -222,7 +228,9 @@
 
 	select {
 		appearance: none;
-		padding-inline-end: 2.5rem;
+		padding-inline-end: min(2.5rem, 48px);
+		white-space: normal;
+		text-wrap: balance;
 	}
 
 	option {
