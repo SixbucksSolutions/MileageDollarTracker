@@ -392,10 +392,10 @@
 	/*
 		Detail for planning, which shows only on a computer (AGENTS.md, Look and feel; cards #141 and
 		#143): the United-operated flights' row of the totals and their checks, the words after a
-		total that say how much of it is booked, each tier's PQP against its threshold, the standing
-		without the booked flights, and the words of the first line that name that standing. This is
-		the one rule that hides them, at the breakpoint where /pace puts its years side by side, and
-		each MUST carry the class. `display: none` hides them from a screen reader too, and takes their rules and their
+		total that say how much of it is booked, each tier's detail, the standing without the booked
+		flights, and the words of the first line that name that standing. This is the one rule that
+		hides them, at the breakpoint where /pace puts its years side by side, and each MUST carry the
+		class. `display: none` hides them from a screen reader too, and takes their rules and their
 		space with them.
 	*/
 	@media (width < 64rem) {
