@@ -109,7 +109,8 @@ const purchase: PqpActivityInput = {
 	activityDate: '2099-01-04',
 	description: 'A fictional seat purchase',
 	pqpTenths: 605,
-	pqf: false
+	pqf: false,
+	annualRecurring: false
 };
 
 /** Sets a row's `created_at`, which has a resolution of one second. */
@@ -216,8 +217,18 @@ async function saveTiedRows() {
 	await createdAt('pqp_activity', p2, '2098-06-01 10:00:00');
 	await createdAt('pqp_activity', p3, '2098-04-01 08:00:00');
 	const partner = { ...purchase, activityDate: '2099-01-02', description: 'ZZ 9997 NRT - CDG' };
-	const z1 = await createPqpActivity(db, { ...partner, pqpTenths: 2500, pqf: true });
-	const z2 = await createPqpActivity(db, { ...partner, pqpTenths: 2500, pqf: true });
+	const z1 = await createPqpActivity(db, {
+		...partner,
+		pqpTenths: 2500,
+		pqf: true,
+		annualRecurring: false
+	});
+	const z2 = await createPqpActivity(db, {
+		...partner,
+		pqpTenths: 2500,
+		pqf: true,
+		annualRecurring: false
+	});
 	for (const id of [z1, z2]) await createdAt('pqp_activity', id, '2098-06-01 10:00:00');
 	// A row that differs from the purchase only in its PQP, so it is a key of its own.
 	await createPqpActivity(db, { ...purchase, pqpTenths: 606 });

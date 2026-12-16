@@ -13,6 +13,9 @@
 // - The PQP is typed in PQP, such as `250`, `1,250.5` or `-12.5`, with at most one decimal place.
 //   A sign is a minus only. The request body carries the PQP as a number of PQP and the PQF as
 //   the number 0 or 1, as the API's contract says, and a checkbox is turned into 0 or 1 here.
+// - `annualRecurring` is read as a checkbox is, `'on'` or absent, and the body carries it as a
+//   boolean. The form has no control for it yet (E1.04-T02-S07 adds one) and MUST carry a saved
+//   row's mark through unchanged, because the API reads a `PUT` without the field as false.
 import {
 	PQP_ACTIVITY_MESSAGES,
 	checkPqpActivity,
@@ -23,13 +26,13 @@ import {
 
 export type ActivityFormField = PqpActivityField;
 
-/** The form's text, one string per field, for showing in the form. A checked PQF box is `'on'`. */
+/** The form's text, one string per field, for showing in the form. A checked box is `'on'`. */
 export type ActivityFormValues = Record<ActivityFormField, string>;
 
 /** One human-readable message per field that failed. */
 export type ActivityFormErrors = PqpActivityErrors;
 
-/** What the API takes in a `POST` or `PUT`: the four editable fields, in the API's own types. */
+/** What the API takes in a `POST` or `PUT`: the five editable fields, in the API's own types. */
 export interface ActivityFormValue {
 	activityDate: string;
 	description: string;
@@ -37,6 +40,8 @@ export interface ActivityFormValue {
 	pqp: number;
 	/** 1 for a partner flight that earned a PQF, 0 otherwise. */
 	pqf: 0 | 1;
+	/** True for PQP that comes once a year. */
+	annualRecurring: boolean;
 }
 
 export type ActivityFormResult =
@@ -45,7 +50,7 @@ export type ActivityFormResult =
 
 /** The text for a form that has not been filled in: every field empty. */
 export function emptyActivityFormValues(): ActivityFormValues {
-	return { activityDate: '', description: '', pqp: '', pqf: '' };
+	return { activityDate: '', description: '', pqp: '', pqf: '', annualRecurring: '' };
 }
 
 // A PQP as typed: an optional minus, then a whole part, `0` or digits with no leading zero and with
@@ -81,7 +86,7 @@ function text(form: FormData, name: 'activityDate' | 'description' | 'pqp'): str
 
 /**
  * Validates the submitted activity form. On success it returns the API's fields, with the PQP in
- * PQP and the PQF as 0 or 1. On failure it returns one message per bad field and the submitted
+ * PQP, the PQF as 0 or 1 and the annual recurring mark as a boolean. On failure it returns one message per bad field and the submitted
  * text, to fill the form again.
  */
 export function parseActivityForm(form: FormData): ActivityFormResult {
@@ -89,7 +94,8 @@ export function parseActivityForm(form: FormData): ActivityFormResult {
 		activityDate: text(form, 'activityDate'),
 		description: text(form, 'description'),
 		pqp: text(form, 'pqp'),
-		pqf: form.has('pqf') ? 'on' : ''
+		pqf: form.has('pqf') ? 'on' : '',
+		annualRecurring: form.has('annualRecurring') ? 'on' : ''
 	};
 
 	// The message for a PQP that cannot be read as a number replaces the rule's message for it, and
@@ -104,14 +110,21 @@ export function parseActivityForm(form: FormData): ActivityFormResult {
 		activityDate: values.activityDate,
 		description: values.description,
 		pqp,
-		pqf: form.has('pqf') ? 1 : 0
+		pqf: form.has('pqf') ? 1 : 0,
+		annualRecurring: form.has('annualRecurring')
 	});
 
 	if (!checked.ok) return { ok: false, errors: { ...checked.errors, ...readErrors }, values };
 	if (Object.keys(readErrors).length > 0) return { ok: false, errors: readErrors, values };
-	const { activityDate, description, pqpTenths, pqf } = checked.value;
+	const { activityDate, description, pqpTenths, pqf, annualRecurring } = checked.value;
 	return {
 		ok: true,
-		value: { activityDate, description, pqp: pqpFromTenths(pqpTenths), pqf: pqf ? 1 : 0 }
+		value: {
+			activityDate,
+			description,
+			pqp: pqpFromTenths(pqpTenths),
+			pqf: pqf ? 1 : 0,
+			annualRecurring
+		}
 	};
 }

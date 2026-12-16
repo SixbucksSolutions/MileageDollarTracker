@@ -80,7 +80,8 @@ describe('activityToFormValues', () => {
 		activityDate: '2099-01-01',
 		description: 'Fictional seat purchase',
 		pqpTenths: -125,
-		pqf: false
+		pqf: false,
+		annualRecurring: false
 	};
 
 	it('gives the form’s text for a row', () => {
@@ -88,9 +89,11 @@ describe('activityToFormValues', () => {
 			activityDate: '2099-01-01',
 			description: 'Fictional seat purchase',
 			pqp: '-12.5',
-			pqf: ''
+			pqf: '',
+			annualRecurring: ''
 		});
 		expect(activityToFormValues({ ...row, pqf: true }).pqf).toBe('on');
+		expect(activityToFormValues({ ...row, annualRecurring: true }).annualRecurring).toBe('on');
 	});
 
 	it('gives text that the form reads back as the same row', () => {

@@ -27,13 +27,15 @@ const older: PqpActivityInput = {
 	activityDate: '1901-03-04',
 	description: 'Fictional card spend',
 	pqpTenths: 1005,
-	pqf: false
+	pqf: false,
+	annualRecurring: false
 };
 const newer: PqpActivityInput = {
 	activityDate: '2099-01-01',
 	description: 'Fictional partner flight',
 	pqpTenths: -125,
-	pqf: true
+	pqf: true,
+	annualRecurring: false
 };
 
 let testDb: TestDb | undefined;
@@ -138,6 +140,7 @@ describe('the activity list page', () => {
 			);
 			expect(Object.keys(row).sort()).toEqual([
 				'activityDate',
+				'annualRecurring',
 				'description',
 				'id',
 				'pqf',
@@ -176,16 +179,20 @@ describe('the edit page', () => {
 				activityDate: '2099-01-01',
 				description: 'Fictional partner flight',
 				pqp: '-12.5',
-				pqf: 'on'
+				pqf: 'on',
+				annualRecurring: ''
 			}
 		});
+		const marked = await createPqpActivity(db, { ...newer, annualRecurring: true });
+		expect(await loadEdit(marked)).toMatchObject({ values: { annualRecurring: 'on' } });
 		const otherId = await createPqpActivity(db, older);
 		expect(await loadEdit(otherId)).toEqual({
 			values: {
 				activityDate: '1901-03-04',
 				description: 'Fictional card spend',
 				pqp: '100.5',
-				pqf: ''
+				pqf: '',
+				annualRecurring: ''
 			}
 		});
 	});

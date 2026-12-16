@@ -15,6 +15,7 @@ function formData(overrides: Record<string, string | null> = {}): FormData {
 		description: 'Fictional seat purchase',
 		pqp: '250',
 		pqf: null,
+		annualRecurring: null,
 		...overrides
 	};
 	const form = new FormData();
@@ -84,13 +85,20 @@ describe('parsePqpText', () => {
 });
 
 describe('parseActivityForm', () => {
-	it('returns the API’s four fields, with the PQP in PQP and the PQF as 0', () => {
+	it('returns the API’s five fields, with the PQP in PQP, the PQF as 0 and no mark', () => {
 		expect(accepted()).toEqual({
 			activityDate: '2099-01-01',
 			description: 'Fictional seat purchase',
 			pqp: 250,
-			pqf: 0
+			pqf: 0,
+			annualRecurring: false
 		});
+	});
+
+	it('turns an annual recurring field, hidden or a checked box, into true, and keeps it as text', () => {
+		expect(accepted({ annualRecurring: 'on' }).annualRecurring).toBe(true);
+		const { values } = refused({ annualRecurring: 'on', pqp: '0' });
+		expect(values.annualRecurring).toBe('on');
 	});
 
 	it('turns a checked PQF box into 1', () => {
@@ -165,7 +173,8 @@ describe('parseActivityForm', () => {
 			activityDate: 'soon',
 			description: '',
 			pqp: 'lots',
-			pqf: 'on'
+			pqf: 'on',
+			annualRecurring: ''
 		});
 	});
 
@@ -173,6 +182,7 @@ describe('parseActivityForm', () => {
 		const cases: Record<string, string | null>[] = [
 			{},
 			{ pqf: 'on' },
+			{ annualRecurring: 'on' },
 			{ pqp: '-12.5' },
 			{ pqp: '0.1' },
 			{ pqp: '999999.9' }
@@ -185,6 +195,7 @@ describe('parseActivityForm', () => {
 			if (read.ok) {
 				expect(read.value.pqpTenths).toBe(Math.round(value.pqp * 10));
 				expect(read.value.pqf).toBe(value.pqf === 1);
+				expect(read.value.annualRecurring).toBe('annualRecurring' in overrides);
 			}
 		}
 	});
@@ -196,7 +207,8 @@ describe('emptyActivityFormValues', () => {
 			activityDate: '',
 			description: '',
 			pqp: '',
-			pqf: ''
+			pqf: '',
+			annualRecurring: ''
 		});
 	});
 });

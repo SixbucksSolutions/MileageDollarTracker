@@ -141,26 +141,35 @@ describe('the import page’s logic against the API', () => {
 		);
 		const activity = await listPqpActivity(db);
 		expect(
-			activity.map(({ activityDate, description, pqpTenths, pqf }) => ({
+			activity.map(({ activityDate, description, pqpTenths, pqf, annualRecurring }) => ({
 				activityDate,
 				description,
 				pqpTenths,
-				pqf
+				pqf,
+				annualRecurring
 			}))
 		).toEqual([
 			{
 				activityDate: '2099-01-04',
 				description: 'A fictional seat purchase',
 				pqpTenths: 605,
-				pqf: false
+				pqf: false,
+				annualRecurring: false
 			},
 			{
 				activityDate: '2099-01-04',
 				description: 'A fictional seat purchase',
 				pqpTenths: 605,
-				pqf: false
+				pqf: false,
+				annualRecurring: false
 			},
-			{ activityDate: '2099-01-02', description: 'ZZ 9998 NRT - CDG', pqpTenths: 2500, pqf: true }
+			{
+				activityDate: '2099-01-02',
+				description: 'ZZ 9998 NRT - CDG',
+				pqpTenths: 2500,
+				pqf: true,
+				annualRecurring: false
+			}
 		]);
 
 		const second = await preview(FILE);

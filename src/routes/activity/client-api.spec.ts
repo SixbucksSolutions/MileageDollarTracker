@@ -1,6 +1,7 @@
 // The activity pages' client against the API's own handlers: a fake `fetch` that hands each request
 // to the route that serves it, over a test database. It shows that what the client sends is what the
 // API accepts, and that what the API answers is what the client reads.
+import { render } from 'svelte/server';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { setWorkerEnv } from '#lib/server/test-support/platform.ts';
 import {
@@ -9,8 +10,11 @@ import {
 	updateActivity,
 	type ActivityFetch
 } from '#lib/activity-client.ts';
+import { activityToFormValues } from '#lib/activity-display.ts';
 import { parseActivityForm } from '#lib/activity-form.ts';
+import { readActivity } from '#lib/activity-reads.ts';
 import { API_VERSION, pqpActivityPath } from '#lib/api.ts';
+import ActivityForm from '#lib/components/ActivityForm.svelte';
 import {
 	createPqpActivity,
 	getPqpActivity,
@@ -31,7 +35,8 @@ const stored: PqpActivityInput = {
 	activityDate: '2099-01-01',
 	description: 'Fictional seat purchase',
 	pqpTenths: 125,
-	pqf: false
+	pqf: false,
+	annualRecurring: false
 };
 
 let testDb: TestDb | undefined;
@@ -73,6 +78,7 @@ function parsed(overrides: Record<string, string | null> = {}) {
 		description: 'Fictional partner flight',
 		pqp: '1,250.5',
 		pqf: 'on',
+		annualRecurring: null,
 		...overrides
 	};
 	const form = new FormData();
@@ -91,7 +97,8 @@ describe('the activity pages’ client against the API', () => {
 				activityDate: '2099-03-04',
 				description: 'Fictional partner flight',
 				pqpTenths: 12505,
-				pqf: true
+				pqf: true,
+				annualRecurring: false
 			}
 		]);
 	});
@@ -100,7 +107,9 @@ describe('the activity pages’ client against the API', () => {
 		expect(await createActivity(apiFetch, parsed({ pqf: null, pqp: '-12.5' }))).toEqual({
 			status: 'ok'
 		});
-		expect(await listPqpActivity(db)).toMatchObject([{ pqpTenths: -125, pqf: false }]);
+		expect(await listPqpActivity(db)).toMatchObject([
+			{ pqpTenths: -125, pqf: false, annualRecurring: false }
+		]);
 	});
 
 	it('shows the API’s own field message for a PQP of 0 that got past the form', async () => {
@@ -119,9 +128,37 @@ describe('the activity pages’ client against the API', () => {
 			activityDate: '2099-03-04',
 			description: 'Fictional partner flight',
 			pqpTenths: 12505,
-			pqf: false
+			pqf: false,
+			annualRecurring: false
 		});
 	});
+
+	it.each([true, false])(
+		'edits a row through the edit form and keeps its annual recurring mark: %s',
+		async (annualRecurring) => {
+			const id = await createPqpActivity(db, { ...stored, annualRecurring });
+			// What the edit page does: the load reads the row, and the form shows its text.
+			const values = activityToFormValues(await readActivity(apiFetch, id));
+			const html = render(ActivityForm, {
+				props: { values, submitLabel: 'Save changes', save: () => Promise.reject(new Error()) }
+			}).body;
+			// The fields the browser would send: each input of the form, a checkbox only when checked.
+			const fields: Record<string, string> = {};
+			for (const [tag] of html.matchAll(/<input\b[^>]*>/g)) {
+				const attribute = (name: string) => new RegExp(`\\s${name}="([^"]*)"`).exec(tag)?.[1];
+				if (attribute('type') === 'checkbox' && !/\schecked\b/.test(tag)) continue;
+				fields[attribute('name') ?? ''] = attribute('value') ?? 'on';
+			}
+			const edited = parsed({ pqf: null, ...fields, description: 'Fictional edited row' });
+			expect(await updateActivity(apiFetch, id, edited)).toEqual({ status: 'ok' });
+			expect(await getPqpActivity(db, id)).toEqual({
+				...stored,
+				id,
+				description: 'Fictional edited row',
+				annualRecurring
+			});
+		}
+	);
 
 	it('says the row is gone when it is edited or deleted after it was deleted elsewhere', async () => {
 		const id = await createPqpActivity(db, stored);

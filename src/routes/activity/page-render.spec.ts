@@ -10,7 +10,8 @@ const row: ActivityRow = {
 	activityDate: '2099-01-01',
 	description: 'Fictional seat purchase',
 	pqpTenths: 125,
-	pqf: false
+	pqf: false,
+	annualRecurring: false
 };
 
 function html(activity: ActivityRow[]): string {

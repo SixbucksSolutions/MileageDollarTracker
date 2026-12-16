@@ -17,6 +17,7 @@ export interface SavedActivityFields {
 	description: string;
 	pqpTenths: number;
 	pqf: boolean;
+	annualRecurring: boolean;
 }
 
 // A local copy of `flight-display.ts`'s helper, so that the activity pages import no flight code.
@@ -71,7 +72,8 @@ export function activityToFormValues(activity: SavedActivityFields): ActivityFor
 		activityDate: activity.activityDate,
 		description: activity.description,
 		pqp: pqpToInputText(activity.pqpTenths),
-		pqf: activity.pqf ? 'on' : ''
+		pqf: activity.pqf ? 'on' : '',
+		annualRecurring: activity.annualRecurring ? 'on' : ''
 	};
 }
 
