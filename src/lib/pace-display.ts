@@ -33,6 +33,10 @@
 //   `reportTierBar` alone decides which tiers have one, and it MUST decide it from the badge that
 //   `tierStatus` gives, so that the two cannot disagree: every badge has a bar but `Impossible`,
 //   whose bar in the pace is left out. A year with no pace has none, nor has a tier whose bar is null.
+// - Under the bar, on a computer, the years page lists what is still to book for a `Fly more` tier
+//   (Terry, 2026-12-17, card #164). `reportTierToBook` alone decides which tiers have the list, and it
+//   MUST decide it from the badge too: `Fly more` and no other, so an `Impossible` tier has none,
+//   though the pace gives its `toBook`. The words are `toBookList`'s in `years-display.ts`.
 // - The badges' words are in normal case, and CSS puts them in capitals, so that a screen reader is
 //   given words.
 // - The burndown rate MUST NOT be shown as a number, such as `1.10` (AGENTS.md, Look and feel). Only
@@ -52,7 +56,7 @@
 //   and a tier with no line leaves its line's row empty.
 // - This file MUST stay usable from both the client and the server, so it MUST NOT import anything
 //   from `src/lib/server/`, and it MUST NOT import `airports.ts`.
-import type { PaceTier, PaceTierBar } from './pace.ts';
+import type { PaceTier, PaceTierBar, PaceToBook } from './pace.ts';
 import { TIERS, type TierId } from './qualification-years.ts';
 import type { YearReport } from './year-standing.ts';
 import { formatCount, yearHeading } from './years-display.ts';
@@ -150,6 +154,17 @@ export function reportTierBar(report: YearReport, tier: TierId): TierBar | null 
 	if (paced === undefined || paced.bar === null) return null;
 	if (tierStatus(paced).badge === 'impossible') return null;
 	return { name: paced.name, ...paced.bar };
+}
+
+/**
+ * What is still to book for one tier of a year's report to reach Safe, as the years page lists it under
+ * the tier's bar, or null for a tier whose badge is not `Fly more`, one with nothing to list in the pace,
+ * and a year with no pace.
+ */
+export function reportTierToBook(report: YearReport, tier: TierId): PaceToBook | null {
+	const paced = pacedTier(report, tier);
+	if (paced === undefined || tierStatus(paced).badge !== 'flyMore') return null;
+	return paced.toBook;
 }
 
 /** The label in front of a row's checks, and the start of its accessible text. */

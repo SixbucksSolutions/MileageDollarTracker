@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { validateQualificationYears, type QualificationYear } from './qualification-years.ts';
 import type { EstimateLine } from './estimate.ts';
 import { reportFlightRows } from './pace-display.ts';
+import type { PaceToBook } from './pace.ts';
 import {
 	asOfText,
 	countMarginText,
@@ -16,6 +17,7 @@ import {
 	shownYear,
 	tierHeadline,
 	tierLists,
+	toBookList,
 	yearHeading,
 	yearOptions,
 	type NumberList
@@ -734,6 +736,54 @@ describe('pqpProjection', () => {
 				?.slice(1)
 				.map((row) => row.split(': ')[1])
 		).toEqual(['4,500', '1,450', '650', '9,999']);
+	});
+});
+
+describe('toBookList', () => {
+	const FIRST = { cabin: 'first', trips: 4, typicalPqp: 710 } as const;
+	const POLARIS = { cabin: 'business', trips: 2, typicalPqp: 1450 } as const;
+	const PREMIUM_PLUS = { cabin: 'premium_economy', trips: 5, typicalPqp: 520 } as const;
+
+	it('gives the PQP to book, and the trips of each cabin under United’s names, as it gets them', () => {
+		const list = toBookList({ pqpTenths: 25380, cabins: [PREMIUM_PLUS, FIRST, POLARIS] });
+		expect(read(list)).toEqual([
+			'Book 2,538 PQP more to reach Safe, any one of:',
+			'Premium Plus: 5 trips, typically 520 PQP each',
+			'First: 4 trips, typically 710 PQP each',
+			'Polaris: 2 trips, typically 1,450 PQP each'
+		]);
+		expect(list.aligned).toBe(true);
+		expect(list.ruled).toBeUndefined();
+	});
+
+	it('offers a choice only with two cabins or more', () => {
+		const heading = (...cabins: PaceToBook['cabins']) =>
+			toBookList({ pqpTenths: 25380, cabins }).heading;
+		expect(heading(FIRST)).toBe('Book 2,538 PQP more to reach Safe:');
+		expect(heading(FIRST, POLARIS)).toBe('Book 2,538 PQP more to reach Safe, any one of:');
+	});
+
+	it('says trip for one, with no each, and trips for any other number', () => {
+		expect(
+			read(
+				toBookList({
+					pqpTenths: 5000,
+					cabins: [
+						{ ...FIRST, trips: 1 },
+						{ ...POLARIS, trips: 2 }
+					]
+				})
+			).slice(1)
+		).toEqual(['First: 1 trip, typically 710 PQP', 'Polaris: 2 trips, typically 1,450 PQP each']);
+	});
+
+	it('puts commas in a large PQP and a large count, and works no figure out', () => {
+		// Figures that do not agree, which no pace has, so that one worked out here would differ.
+		const cabins = [{ ...FIRST, trips: 12345, typicalPqp: 1 }];
+		expect(read(toBookList({ pqpTenths: 72000, cabins }))).toEqual([
+			'Book 7,200 PQP more to reach Safe:',
+			'First: 12,345 trips, typically 1 PQP each'
+		]);
 	});
 });
 

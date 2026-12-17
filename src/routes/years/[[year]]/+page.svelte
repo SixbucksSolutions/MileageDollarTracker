@@ -6,7 +6,12 @@
 	import FlightChecks from '#lib/components/FlightChecks.svelte';
 	import PaceBar from '#lib/components/PaceBar.svelte';
 	import TierStatus from '#lib/components/TierStatus.svelte';
-	import { reportFlightRows, reportTierBar, reportTierStatus } from '#lib/pace-display.ts';
+	import {
+		reportFlightRows,
+		reportTierBar,
+		reportTierStatus,
+		reportTierToBook
+	} from '#lib/pace-display.ts';
 	import {
 		asOfText,
 		countRows,
@@ -16,6 +21,7 @@
 		shownYear,
 		tierHeadline,
 		tierLists,
+		toBookList,
 		yearHeading,
 		yearOptions,
 		type NumberList,
@@ -77,7 +83,8 @@
 <!--
 	Rows under a heading, as one term of a definition list: the heading, and under it a list of its own
 	with a row for each number, so that a screen reader is told that the rows belong to the heading.
-	The year's PQP, its projected PQP and each tier's detail MUST all be drawn by it.
+	The year's PQP, its projected PQP, what is to book for a tier and each tier's detail MUST all be
+	drawn by it.
 -->
 {#snippet numberList({ heading, aligned, ruled, rows }: NumberList)}
 	<div>
@@ -169,6 +176,7 @@
 			{#each report.tiers as tier (tier.tier)}
 				{@const status = reportTierStatus(report, tier.tier)}
 				{@const bar = reportTierBar(report, tier.tier)}
+				{@const toBook = reportTierToBook(report, tier.tier)}
 				<div class="part">
 					{#if status === null}
 						<h3>{tierHeadline(report, tier)}</h3>
@@ -177,6 +185,11 @@
 					{/if}
 					{#if bar !== null}
 						<div class="bar"><PaceBar {...bar} /></div>
+					{/if}
+					{#if toBook !== null}
+						<dl class="to-book computer-only">
+							{@render numberList(toBookList(toBook))}
+						</dl>
 					{/if}
 					<dl class="detail computer-only">
 						{#each tierLists(report, tier) as list (list.heading)}
@@ -434,7 +447,11 @@
 		margin-block-start: var(--mdt-space-2);
 	}
 
-	/* What each path of a tier needs and has, each path under the one before it. */
+	/*
+		What is to book for a tier to reach Safe, under the bar whose mark it names, and then what each path
+		of the tier needs and has, each path under the one before it.
+	*/
+	.to-book,
 	.detail {
 		margin-block-start: var(--mdt-space-2);
 	}
@@ -456,11 +473,11 @@
 	/*
 		Detail for planning, which shows only on a computer (AGENTS.md, Look and feel; cards #141 and
 		#143): the United-operated flights, as checks or as a count, the words after a total that say
-		how much of it is booked, the projected PQP, each tier's detail, the standing without the booked
-		flights, and the words of the first line that name that standing. This is the one rule that
-		hides them, at the breakpoint where /pace puts its years side by side, and each MUST carry the
-		class. `display: none` hides them from a screen reader too, and takes their rules and their
-		space with them.
+		how much of it is booked, the projected PQP, what is to book for a tier, each tier's detail, the
+		standing without the booked flights, and the words of the first line that name that standing.
+		This is the one rule that hides them, at the breakpoint where /pace puts its years side by side,
+		and each MUST carry the class. `display: none` hides them from a screen reader too, and takes
+		their rules and their space with them.
 	*/
 	@media (width < 64rem) {
 		.computer-only {

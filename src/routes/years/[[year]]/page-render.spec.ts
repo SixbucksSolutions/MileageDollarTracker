@@ -419,6 +419,27 @@ describe('the years page', () => {
 		]);
 	});
 
+	it('lists what is to book for a Fly more tier between its bar and its detail, for a computer', () => {
+		const flights = [{ departureDate: '2101-02-05', pqp: 3900, pqf: false }];
+		const typical = [
+			{ cabin: 'first', typicalPqp: 710 },
+			{ cabin: 'business', typicalPqp: 1650 }
+		] as const;
+		const year = section(html([yearReport(2101, flights, [], Y2101, TODAY, typical)]), 2101);
+		// Silver is projected at 100% and Gold is impossible, though the pace gives both what to book.
+		expect(lists(year)).toContainEqual([
+			'Book 3,300 PQP more to reach Safe, any one of:',
+			'First: 5 trips, typically 710 PQP each',
+			'Polaris: 2 trips, typically 1,650 PQP each'
+		]);
+		expect(year.match(/Book [^<]*Safe/g)).toHaveLength(1);
+		const list = year.indexOf('<dl class="to-book computer-only">');
+		expect(list).toBeGreaterThan(year.indexOf('<div class="bar">'));
+		expect(list).toBeLessThan(year.indexOf('<dl class="detail computer-only">'));
+		// With no past trip there is nothing to list, and no list, heading or placeholder.
+		expect(html([projected])).not.toMatch(/to-book|Book |trips/);
+	});
+
 	it('shows no badge, line, bar or placeholder for a finished year or one with no thresholds', () => {
 		expect([short.pace, noThresholds.pace]).toEqual([null, null]);
 		for (const report of [short, noThresholds]) {

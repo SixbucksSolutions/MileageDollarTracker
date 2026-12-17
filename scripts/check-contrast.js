@@ -5,14 +5,21 @@
 // Usage: node scripts/check-contrast.js (or npm run contrast)
 //
 // It starts Vite's dev server on a free port, which needs no Access token, and opens in WebKit every
-// page in `PATHS` of scripts/page-paths.js, a missing flight's 404 page and `/flights` with its
-// delete dialog open, with `/years` at the seed's year. Each is checked in both schemes, set by `data-theme` on the html element (and
+// page in `PATHS` of scripts/page-paths.js, `/years` on a fictional year with a Fly more tier, a missing
+// flight's 404 page and `/flights` with its delete dialog open, with `/years` in `PATHS` at the seed's
+// year. Each is checked in both schemes, set by `data-theme` on the html element (and
 // by the stored choice `mdt-theme`), at the phone's 402 by 874 and at 1280 by 800, once the page is
 // stable: the footer's `Latest backup:` line is visible, no `mdt-loading` class remains, the body's
 // fade has ended and it is opaque (`pageIsSettled` in src/lib/scheme.ts, card #123), the network
 // is idle and the fonts have loaded. It waits for the fade again after it sets the scheme, so no
 // text is ever judged half-faded. It MUST run with the local database migrated and seeded
 // (`npm run db:migrate:local`, then `npm run e2e:seed`), because the pages' text comes from the seed.
+//
+// The seed has nothing to project and no Fly more tier, so that its figures are the same on every day.
+// So the fictional year, `flyMoreYear` below, is served to one page in place of the years API's answer
+// (card #164), and shows what the seed cannot: what is to book to reach Safe, the projected PQP and the
+// projected share in a bar's key. At the desktop's width the check MUST have judged each text of that
+// target's `computerTexts`, or it fails, so that it cannot pass for want of seeing them.
 //
 // What it measures, in `collectTexts` below:
 //
@@ -53,6 +60,8 @@ import { createServer } from 'vite';
 import { webkit } from '@playwright/test';
 import { API_VERSION } from '../src/lib/api.ts';
 import { SETTLED_NAMES, pageIsSettled } from '../src/lib/scheme.ts';
+import { yearReportJson } from '../src/lib/server/years.ts';
+import { yearReport } from '../src/lib/year-standing.ts';
 import { ACTIVITY_ID, FLIGHT_ID, PATHS, seededAddress } from './page-paths.js';
 
 /** @typedef {{ r: number, g: number, b: number, a: number }} Rgba */
@@ -1214,14 +1223,90 @@ export const HEADINGS = {
 	'/export': 'Export'
 };
 
-/** @typedef {{ path: string, label: string, heading?: string, errorPage?: boolean, openDialog?: boolean }} Target */
+/** The fictional year that `flyMoreYear` gives, far in the future. */
+const FLY_MORE_YEAR = 2098;
 
 /**
- * Every page the check visits: each of `PATHS`, then the 404 page and the open delete dialog.
+ * The years API's answer for a fictional year whose Silver is Fly more, with three cabins to choose from
+ * and both projected lines. Every flight, activity row, threshold and typical PQP is made up.
+ */
+export function flyMoreYear() {
+	const activity = { description: 'Fictional activity', pqf: 0, annualRecurring: false };
+	const report = yearReport(
+		FLY_MORE_YEAR,
+		[
+			{ departureDate: `${FLY_MORE_YEAR}-02-03`, pqp: 2700, pqf: true },
+			{ departureDate: `${FLY_MORE_YEAR}-09-14`, pqp: 1500, pqf: true }
+		],
+		[{ ...activity, date: `${FLY_MORE_YEAR}-03-01`, pqpTenths: 3000 }],
+		{
+			activityYear: FLY_MORE_YEAR,
+			statusYear: FLY_MORE_YEAR + 1,
+			source: 'https://example.com/fictional-thresholds',
+			checked: '2095-01-01',
+			tiers: {
+				silver: { pqp: 6000, combined: null, unitedFlights: 4 },
+				gold: { pqp: 12000, combined: null, unitedFlights: 4 }
+			}
+		},
+		`${FLY_MORE_YEAR}-06-16`,
+		[
+			{ cabin: 'premium_economy', typicalPqp: 520 },
+			{ cabin: 'first', typicalPqp: 710 },
+			{ cabin: 'business', typicalPqp: 1450 }
+		]
+	);
+	return [yearReportJson(report)];
+}
+
+/**
+ * `years` gives an answer to serve in place of the years API's, and `computerTexts` the texts that the
+ * check MUST have judged at a computer's width.
+ * @typedef {{
+ *   path: string,
+ *   label: string,
+ *   heading?: string,
+ *   errorPage?: boolean,
+ *   openDialog?: boolean,
+ *   years?: () => unknown,
+ *   computerTexts?: readonly string[]
+ * }} Target
+ */
+
+/**
+ * Every page the check visits: each of `PATHS`, then `/years` with a Fly more tier, the 404 page and the
+ * open delete dialog.
  * @type {Target[]}
  */
 export const TARGETS = [
 	...PATHS.map((path) => ({ path, label: path, heading: HEADINGS[path] })),
+	{
+		path: `/years/${FLY_MORE_YEAR}`,
+		label: '/years with a Fly more tier',
+		heading: HEADINGS['/years'],
+		years: flyMoreYear,
+		computerTexts: [
+			'Projected PQP',
+			'Current total as of 2098-06-16:',
+			'Projected flight PQP with 3.5 months remaining:',
+			'798',
+			'Projected activity PQP with 6.5 months remaining:',
+			'162',
+			'Estimated PQP by Dec 31:',
+			'5,460',
+			'Projected: 91%',
+			'Book 2,538 PQP more to reach Safe, any one of:',
+			'Premium Plus:',
+			'5',
+			'trips, typically 520 PQP each',
+			'First:',
+			'4',
+			'trips, typically 710 PQP each',
+			'Polaris:',
+			'2',
+			'trips, typically 1,450 PQP each'
+		]
+	},
 	{
 		path: `/flights/${MISSING_FLIGHT_ID}`,
 		label: 'A missing flight (404)',
@@ -1272,6 +1357,25 @@ export function judgeRun(target, { results, modal, headings }) {
 	return reasons;
 }
 
+/** The width from which `/years` shows what is for planning on a computer, in CSS pixels. */
+const COMPUTER_WIDTH = 1024;
+
+/**
+ * The target's `computerTexts` that a run at a computer's width did not judge, as reasons why it did not
+ * see all of the page: an empty list when it judged every one, and at a narrower width.
+ * @param {Target} target
+ * @param {number} width
+ * @param {Result[]} results
+ * @returns {string[]}
+ */
+export function unjudgedTexts({ computerTexts = [] }, width, results) {
+	if (width < COMPUTER_WIDTH) return [];
+	const judged = new Set(results.map(({ text }) => text.replace(/\s+/g, ' ').trim()));
+	return computerTexts
+		.filter((text) => !judged.has(text))
+		.map((text) => `it did not judge "${text}", which the page MUST show at this width`);
+}
+
 /**
  * Loads a page in a scheme and waits until it is stable.
  * @param {import('@playwright/test').BrowserContext} context
@@ -1281,6 +1385,8 @@ export function judgeRun(target, { results, modal, headings }) {
  */
 async function openStable(context, origin, target, scheme) {
 	const page = await context.newPage();
+	const { years } = target;
+	if (years) await page.route('**/api/*/years', (route) => route.fulfill({ json: years() }));
 	// `/years` is opened at the seeded year, whichever year it shows first (scripts/page-paths.js).
 	const response = await page.goto(`${origin}${seededAddress(target.path)}`);
 	if (response?.status() !== 200) {
@@ -1382,7 +1488,10 @@ async function main() {
 						console.error(`${where}: the page changed data-theme to ${theme}.`);
 					}
 					// A run that saw the error page, or judged nothing, would pass for want of looking.
-					for (const reason of judgeRun(target, { results, modal, headings })) {
+					for (const reason of [
+						...judgeRun(target, { results, modal, headings }),
+						...unjudgedTexts(target, width, results)
+					]) {
 						failed = true;
 						console.error(`${where}: ${reason}.`);
 					}
