@@ -68,7 +68,7 @@ import type { TierStanding, YearReport } from './year-standing.ts';
 export type PaceReport = Pick<YearReport, 'year' | 'asOf' | 'thresholds' | 'totals' | 'tiers'>;
 
 /** The rows that a year's estimate reads, as `EstimateInput` in `estimate.ts` describes them. */
-export type PaceRows = Pick<EstimateInput, 'latestFlight' | 'flights' | 'activity'>;
+export type PaceRows = Pick<EstimateInput, 'flights' | 'activity'>;
 
 /** The standing in each tier at the end of one date, every row up to and including it counted. */
 export interface DayStanding {
@@ -257,7 +257,7 @@ export function yearPace(
 	const [todayYear] = dateParts(report.asOf);
 	if (report.thresholds === null) return null;
 	if (report.year < todayYear) return null;
-	if (report.year > todayYear && rows.latestFlight === null) return null;
+	if (report.year > todayYear && report.totals.flights.flights === 0) return null;
 
 	const currentTenths = report.totals.all.pqpTenths;
 	const estimate: PaceEstimate = {

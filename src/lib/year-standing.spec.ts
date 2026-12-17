@@ -404,8 +404,8 @@ describe('yearReport', () => {
 		);
 		expect({ ...report, pace: null }).toEqual({ ...alone, pace: null });
 		expect(report.pace?.estimate.currentTenths).toBe(alone.pace?.estimate.currentTenths);
-		// The latest flight of the year, 2099-12-31, leaves flights nothing. 2099-06-15 leaves activity
-		// 199 of 365 days, at 12.5 PQP a year alone and at 377.5 with the row of the year before.
+		// 2099-06-15 leaves activity 199 of 365 days, at 12.5 PQP a year alone and at 377.5 with the row of
+		// the year before.
 		expect(alone.pace?.estimate.activity?.pqpTenths).toBe(60);
 		expect(report.pace?.estimate.activity?.pqpTenths).toBe(2050);
 

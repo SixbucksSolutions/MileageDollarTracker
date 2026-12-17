@@ -163,9 +163,9 @@ const LONG_REPORTS = [
 ];
 
 // Years whose numbers are of the narrowest digit and of wide ones, with thresholds to match: 1,111 PQP
-// for Silver and 7,777 for Gold. In 2098 the activity is below zero, and in 2099 the total is. A
-// flight of no PQP booked late in 2098 leaves few days to project, so that the projected PQP has narrow
-// digits under wide ones too.
+// for Silver and 7,777 for Gold. In 2098 the activity is below zero, and in 2099 the total is. Most of
+// 2098's flight PQP is booked for September, which leaves fewer days to project and a low rate, so that
+// the projected PQP has narrow digits under wide ones too.
 const digitYears = validateQualificationYears({
 	years: [2097, 2098, 2099].map((activityYear) => ({
 		activityYear,
@@ -181,15 +181,15 @@ const digitYears = validateQualificationYears({
 if (!digitYears.ok) throw new Error(digitYears.errors.join('\n'));
 const DIGIT_YEARS = digitYears.years;
 const DIGIT_REPORTS = [
-	{ year: 2097, flown: 8888, activityTenths: 11110 },
-	{ year: 2098, flown: 9999, activityTenths: -11110 },
-	{ year: 2099, flown: 1111, activityTenths: -99990 }
-].map(({ year, flown, activityTenths }) =>
+	{ year: 2097, flown: 8888, booked: 0, activityTenths: 11110 },
+	{ year: 2098, flown: 3796, booked: 6203, activityTenths: -11110 },
+	{ year: 2099, flown: 1111, booked: 0, activityTenths: -99990 }
+].map(({ year, flown, booked, activityTenths }) =>
 	yearReport(
 		year,
 		[
 			{ departureDate: `${year}-01-10`, pqp: flown, pqf: true },
-			...(year === 2098 ? [{ departureDate: '2098-11-20', pqp: 0, pqf: true }] : [])
+			...(booked > 0 ? [{ departureDate: `${year}-09-14`, pqp: booked, pqf: true }] : [])
 		],
 		[
 			{
