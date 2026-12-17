@@ -7,6 +7,7 @@ import {
 	paceTierRows,
 	pacedYears,
 	reportFlightRows,
+	reportTierBar,
 	reportTierStatus,
 	tierStatus
 } from './pace-display.ts';
@@ -346,6 +347,72 @@ describe('paceSection', () => {
 			expect(reportTierStatus(report, 'silver')).toBeNull();
 			expect(reportTierStatus(report, 'gold')).toBeNull();
 		}
+	});
+});
+
+describe('a tier’s bar on the years page', () => {
+	const badges = (report: YearReport) =>
+		TIERS.map(({ id }) => reportTierStatus(report, id)?.badge ?? null);
+	const bars = (report: YearReport) => TIERS.map(({ id }) => reportTierBar(report, id));
+	const paced = (report: YearReport, tier: TierId) =>
+		report.pace?.tiers.find((each) => each.tier === tier);
+
+	it('is the pace’s own, with the tier’s name, for Met, On pace and Fly more', () => {
+		const seen = new Set<string>();
+		for (const report of [half(75000), half(60000), half(36000), half(33000), booked]) {
+			for (const { id, name } of TIERS) {
+				const badge = reportTierStatus(report, id)?.badge;
+				if (badge === undefined || badge === 'impossible') continue;
+				seen.add(badge);
+				const bar = paced(report, id)?.bar;
+				expect(bar, 'The pace has no bar, so this shows nothing').toBeTruthy();
+				expect(reportTierBar(report, id)).toEqual({ name, ...bar });
+			}
+		}
+		expect([...seen].sort()).toEqual(['flyMore', 'met', 'onPace']);
+	});
+
+	it('is none for an Impossible tier, though the pace has one', () => {
+		for (const report of [half(0), half(33000)]) {
+			expect(badges(report)).toEqual(['flyMore', 'impossible']);
+			expect(paced(report, 'gold')?.bar).not.toBeNull();
+			expect(bars(report)).toEqual([expect.objectContaining({ name: 'Silver' }), null]);
+		}
+	});
+
+	it('is over the combined path’s lower PQP for a tier met by it', () => {
+		const flights = ['01', '02', '03', '04'].map((day) => flight(`2097-01-${day}`, 1500, true));
+		const report = yearReport(2097, flights, [], entry(2097), '2097-12-31');
+		expect(badges(report)[0]).toBe('met');
+		expect(bars(report)[0]).toEqual({
+			name: 'Silver',
+			thresholdTenths: 50000,
+			safeTenths: 60000,
+			flownOrBookedPercent: 120,
+			projectedPercent: null
+		});
+	});
+
+	it('is none where the pace has none, over a threshold of zero', () => {
+		const year = entry(2098);
+		if (year === null) throw new Error('2098 has no thresholds.');
+		const free = { ...year, tiers: { ...year.tiers, silver: { ...year.tiers.silver, pqp: 0 } } };
+		const report = yearReport(2098, [flight('2098-02-01', 1000)], [], free, '2098-03-01');
+		expect(badges(report)[0]).toBe('onPace');
+		expect(paced(report, 'silver')?.bar).toBeNull();
+		expect(bars(report)[0]).toBeNull();
+	});
+
+	it('is none for a finished year, met or not, and for one with no thresholds', () => {
+		const finished = yearReport(
+			2098,
+			['01', '02', '03', '04'].map((day) => flight(`2098-01-${day}`, 2000)),
+			[],
+			entry(2098),
+			'2099-02-01'
+		);
+		expect(finished.tiers[0].met).toBe(true);
+		for (const report of [finished, over, none]) expect(bars(report)).toEqual([null, null]);
 	});
 });
 

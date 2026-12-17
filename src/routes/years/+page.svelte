@@ -4,8 +4,9 @@
 	import { page } from '$app/state';
 	import { APP_NAME } from '#lib/app-name.ts';
 	import FlightChecks from '#lib/components/FlightChecks.svelte';
+	import PaceBar from '#lib/components/PaceBar.svelte';
 	import TierStatus from '#lib/components/TierStatus.svelte';
-	import { reportFlightRows, reportTierStatus } from '#lib/pace-display.ts';
+	import { reportFlightRows, reportTierBar, reportTierStatus } from '#lib/pace-display.ts';
 	import {
 		asOfText,
 		countRows,
@@ -155,11 +156,15 @@
 		{:else}
 			{#each report.tiers as tier (tier.tier)}
 				{@const status = reportTierStatus(report, tier.tier)}
+				{@const bar = reportTierBar(report, tier.tier)}
 				<div class="part">
 					{#if status === null}
 						<h3>{tierHeadline(report, tier)}</h3>
 					{:else}
 						<TierStatus {status} heading />
+					{/if}
+					{#if bar !== null}
+						<div class="bar"><PaceBar {...bar} /></div>
 					{/if}
 					<dl class="detail computer-only">
 						{#each tierLists(report, tier) as list (list.heading)}
@@ -407,6 +412,14 @@
 		margin: 0;
 		font-size: var(--mdt-text-base);
 		font-weight: 700;
+	}
+
+	/*
+		A tier's bar, under its badge and line at every width. It takes its width from this box, which
+		MUST stay a block as wide as the page: in a box that shrinks to fit, the bar would shrink.
+	*/
+	.bar {
+		margin-block-start: var(--mdt-space-2);
 	}
 
 	/* What each path of a tier needs and has, each path under the one before it. */

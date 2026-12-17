@@ -10,7 +10,8 @@
 //   decimal, and no thresholds. Each is checked at 402 and at 1280 CSS pixels.
 // - What a screen reader is given MUST be the whole section in order, each part once: the rows of a
 //   number list inside the definition of their heading, each label before its number, and the tier's
-//   name, badge and date in one heading, with its line outside it. At 402 pixels nothing for planning
+//   name, badge and date in one heading, with its line outside it, and then its bar's labels and key
+//   (card #155). At 402 pixels nothing for planning
 //   MAY be among them.
 // - In a number list the right edges of the numbers MUST be level, though the numbers differ in
 //   length, and the labels MUST be indented under the list's heading, which has its line to itself.
@@ -362,6 +363,10 @@ const HEARD: Readonly<Record<number, { phone: string[]; computer: string[] }>> =
 			'  definition: 7,500',
 			'heading 3: Silver: Met as of 2098-09-14',
 			'paragraph: Safety margin: 25%',
+			'paragraph: Silver 6,000',
+			'paragraph: Safe 7,200',
+			'paragraph: Flown or booked: 125%',
+			'paragraph: Projected: 153%',
 			'heading 3: Gold: Impossible'
 		],
 		computer: [
@@ -386,6 +391,10 @@ const HEARD: Readonly<Record<number, { phone: string[]; computer: string[] }>> =
 			'  definition: 9,181',
 			'heading 3: Silver: Met as of 2098-09-14',
 			'paragraph: Safety margin: 25%',
+			'paragraph: Silver 6,000',
+			'paragraph: Safe 7,200',
+			'paragraph: Flown or booked: 125%',
+			'paragraph: Projected: 153%',
 			'term: PQP',
 			'definition:',
 			'  term: Needed:',
@@ -419,8 +428,16 @@ const HEARD: Readonly<Record<number, { phone: string[]; computer: string[] }>> =
 			'definition: 4',
 			'heading 3: Silver: Met as of 2099-09-14',
 			'paragraph: Safety margin: 91%',
+			'paragraph: Silver 6,000',
+			'paragraph: Safe 7,200',
+			'paragraph: Flown or booked: 191%',
+			'paragraph: Projected: 273%',
 			'heading 3: Gold: On pace',
-			'paragraph: Projected safety margin: 36%'
+			'paragraph: Projected safety margin: 36%',
+			'paragraph: Gold 12,000',
+			'paragraph: Safe 14,400',
+			'paragraph: Flown or booked: 95%',
+			'paragraph: Projected: 136%'
 		],
 		computer: [
 			'term: PQP Earned/Booked',
@@ -444,6 +461,10 @@ const HEARD: Readonly<Record<number, { phone: string[]; computer: string[] }>> =
 			'  definition: 16,400',
 			'heading 3: Silver: Met as of 2099-09-14',
 			'paragraph: Safety margin: 91%',
+			'paragraph: Silver 6,000',
+			'paragraph: Safe 7,200',
+			'paragraph: Flown or booked: 191%',
+			'paragraph: Projected: 273%',
 			'term: PQP alone',
 			'definition:',
 			'  term: Needed:',
@@ -458,6 +479,10 @@ const HEARD: Readonly<Record<number, { phone: string[]; computer: string[] }>> =
 			'  definition: 11,500 PQP (230%, 6,500 PQP over) and 4 PQF (26%, 11 PQF low)',
 			'heading 3: Gold: On pace',
 			'paragraph: Projected safety margin: 36%',
+			'paragraph: Gold 12,000',
+			'paragraph: Safe 14,400',
+			'paragraph: Flown or booked: 95%',
+			'paragraph: Projected: 136%',
 			'term: PQP alone',
 			'definition:',
 			'  term: Needed:',
@@ -876,13 +901,15 @@ interface Landmark {
 /**
  * The year from top to bottom by where it is drawn: the labels of its totals, its tiers' names, every
  * rule across it, and every text that names the United-operated flights, with how many checks are
- * drawn to the right of it on its line, or its count. A rule is the top or the bottom edge of any wide box.
+ * drawn to the right of it on its line, or its count. A tier's bar, whose labels name the tier again, is
+ * left out. A rule is the top or the bottom edge of any wide box.
  */
 async function landmarks(page: Page): Promise<Landmark[]> {
 	return page.locator('section').evaluate((section) => {
 		const found: Landmark[] = [];
 		const shown = [...section.querySelectorAll('*')].filter(
-			(element) => element.getClientRects().length > 0 && element.closest('h2, svg') === null
+			(element) =>
+				element.getClientRects().length > 0 && element.closest('h2, svg, .pace-bar') === null
 		);
 		const checks = [...section.querySelectorAll('svg')]
 			.map((svg) => svg.getBoundingClientRect())

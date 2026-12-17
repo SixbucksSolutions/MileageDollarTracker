@@ -28,6 +28,10 @@
 //     never is.
 //   - A tier with no margin, over a threshold of zero, has its badge and no line. A projected one is
 //     then always on pace.
+// - The years page draws a bar under a tier's badge, on a phone too (Terry, 2026-12-15, card #155).
+//   `reportTierBar` alone decides which tiers have one, and it MUST decide it from the badge that
+//   `tierStatus` gives, so that the two cannot disagree: every badge has a bar but `Impossible`,
+//   whose bar in the pace is left out. A year with no pace has none, nor has a tier whose bar is null.
 // - The badges' words are in normal case, and CSS puts them in capitals, so that a screen reader is
 //   given words.
 // - The burndown rate MUST NOT be shown as a number, such as `1.10` (AGENTS.md, Look and feel). Only
@@ -47,7 +51,7 @@
 //   and a tier with no line leaves its line's row empty.
 // - This file MUST stay usable from both the client and the server, so it MUST NOT import anything
 //   from `src/lib/server/`, and it MUST NOT import `airports.ts`.
-import type { PaceTier } from './pace.ts';
+import type { PaceTier, PaceTierBar } from './pace.ts';
 import { TIERS, type TierId } from './qualification-years.ts';
 import type { YearReport } from './year-standing.ts';
 import { formatCount, yearHeading } from './years-display.ts';
@@ -117,13 +121,34 @@ export function tierStatus(tier: PaceTier): TierStatus {
 	};
 }
 
+/** One tier of a year's pace, or undefined for a year with no pace, such as a finished one. */
+function pacedTier(report: YearReport, tier: TierId): PaceTier | undefined {
+	return report.pace?.tiers.find((each) => each.tier === tier);
+}
+
 /**
  * The badge and line of one tier of a year's report, found by the tier, as the years page shows it:
  * exactly the pace page's, or null for a year with no pace, such as a finished one.
  */
 export function reportTierStatus(report: YearReport, tier: TierId): TierStatus | null {
-	const paced = report.pace?.tiers.find((each) => each.tier === tier);
+	const paced = pacedTier(report, tier);
 	return paced === undefined ? null : tierStatus(paced);
+}
+
+/** A tier's bar as `PaceBar.svelte` takes it: the pace's own, with the tier's name. */
+export interface TierBar extends PaceTierBar {
+	name: string;
+}
+
+/**
+ * The bar of one tier of a year's report, as the years page draws it under the tier's badge, or null
+ * for a tier whose badge is `Impossible`, one with no bar in the pace, and a year with no pace.
+ */
+export function reportTierBar(report: YearReport, tier: TierId): TierBar | null {
+	const paced = pacedTier(report, tier);
+	if (paced === undefined || paced.bar === null) return null;
+	if (tierStatus(paced).badge === 'impossible') return null;
+	return { name: paced.name, ...paced.bar };
 }
 
 /** The label in front of a row's checks, and the start of its accessible text. */

@@ -439,9 +439,17 @@ activity PQP with 6.5 months remaining:` and, under a rule, `Estimated PQP by De
 everything that is flown or booked and next to the tiers, because their badges come from it. Every
 figure is the pace's `estimate`, described above, and the page works none out. A line that the estimate
 gives as null is left out, and with both null, or with no pace, so is the whole list. Under them,
-each of Silver and Gold has a heading. In a year with a pace it is the pace page's, below: the tier's
-name, its badge and a met tier's date, with the badge's line under the heading. It comes from the
-year's pace by `reportTierStatus` in `src/lib/pace-display.ts` and is drawn by the same component. A finished year
+each of Silver and Gold has a
+heading. In a year with a pace it is the pace page's, below: the tier's name, its badge and a met
+tier's date, with the badge's line under the heading. It comes from the year's pace by
+`reportTierStatus` in `src/lib/pace-display.ts` and is drawn by the same component. Under the badge and
+its line, on a phone too, is the tier's bar (Terry, 2026-12-15, card #155), `PaceBar.svelte` in
+`src/lib/components/`: the share flown or booked, the projection stacked on it, marks at the tier's threshold
+and at `Safe`, and a key with the two shares. It is the pace's `bar` as it is, so the page works out no
+figure, and a tier met by its combined path is drawn over that path's PQP. `reportTierBar`, beside
+`reportTierStatus`, leaves it out where the badge is `IMPOSSIBLE`, though the pace gives a bar there too, and
+there is none where the pace's is null. It is at most 40rem wide, and on a computer it comes before the
+tier's detail. A finished year
 and any other year with no pace have no badge, and the heading is a verdict in words, `Silver: met by
 PQP alone`, `Silver: met by PQP and PQF` or `Silver: not met`. Under the heading is the tier's detail,
 its PQP against its threshold in the form of the sum: `PQP alone`, and indented under it `Needed:
@@ -450,8 +458,9 @@ rounded down, so a tier that is short never reads 100%: it reads `(62%, 4,500 PQ
 exactly at its threshold `(100%, exactly met)`. Over a threshold of zero, and for a PQP below zero,
 there is no share. A tier with a combined path has a second list under that one, `PQP with PQF`, with
 the same words after its PQP and after its PQF: `Needed: 5,000 PQP and 15 PQF`, and `Earned: 4,500 PQP
-(90%, 500 PQP low) and 12 PQF (80%, 3 PQF low)`. Only an amount of PQP can be below zero, with the
-minus sign U+2212, and no percentage is. In a year whose thresholds have no combined path there is no
+(90%, 500 PQP low) and 12 PQF (80%, 3 PQF low)`. In the detail only an amount of PQP can be below zero, with
+the minus sign U+2212, and no percentage is. The bar's shares can be below zero too, with the same sign: in
+a year whose total is, its key reads, for example, `Flown or booked: −5%`. In a year whose thresholds have no combined path there is no
 other path, so nothing says `alone`: the verdict is `Silver: met`, and the detail is headed `PQP`.
 The United-operated flights are said once (Terry, 2026-12-16: "Move united operated flights above
 silver. that's part of "where you stand now""; card #147), as a row of check marks after the label
@@ -944,11 +953,19 @@ the guard's test. The date makes the guard fail only when no year from today on 
 `src/lib/qualification-years.json`. CI runs the guard before the build, and its `CI` check fails with it.
 `e2e/pace-rows.e2e.ts` runs with the phone guard under `npm run e2e`, in WebKit against `npm run dev`, and fails when the years on `/pace` come out of their rows at 1024 pixels and wider (card #124), each tier's badge and line included, with a year that has no line for a tier beside one that has (card #141).
 `e2e/pace-bar.e2e.ts` runs with them, on the pace bar, `src/lib/components/PaceBar.svelte` (v1.04), which
-no page uses yet, so it mounts the component itself, with fictional figures. At 320, 402 and 1280 pixels,
+`/years` draws, but it mounts the component itself, with fictional figures that a year need not have. At 320, 402 and 1280 pixels,
 with the text at 100% and at 200%, and at each scale of the bar, it fails when the labels of the bar's two
 marks overlap or leave the bar, when a mark is drawn through its own label, when the bar or a swatch of
-the key has no size, when a fill or a mark is not where its share puts it, or when the page
+the key has no size, when a fill is not as tall as the bar, when a fill or a mark is not where its share puts it, or when the page
 scrolls sideways.
+`e2e/years-bar.e2e.ts` runs with them, on the bars of `/years` (card #155), with fictional years that
+have each badge, a tier met by its combined path, a tier with no PQP, a threshold of zero, a finished year
+and one with no thresholds. At 402 and 1280 pixels it fails when a tier has a bar and should have none, or
+none and should have one, when what a screen reader is given of a tier is not its badge, its line and then the
+bar's text, when the bar is not under them at the tier's left edge, over the detail and as wide as
+the year up to 640 pixels, and, at 320 and 402 pixels with the text at 100% and at 200%, when the page scrolls
+sideways. It also fails when the seed year does not show Silver's bar, which is the one that the contrast
+check judges.
 `e2e/years-sum.e2e.ts` runs with them, on fictional years of each kind at 402 and 1280 pixels (card
 #143). It fails when the numbers of a list on `/years` are not level at their right edges or are moved
 by the words after them, when a digit of one is not at the same place as the digit above it or any other

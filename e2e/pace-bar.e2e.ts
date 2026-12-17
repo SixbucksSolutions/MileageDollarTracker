@@ -3,8 +3,10 @@
 //
 // RFC 2119 keywords; the capitals are load-bearing.
 //
-// - No page uses the component yet, so this mounts it in /pace's `main` in place of the page's own
-//   content, by importing its module from `npm run dev`. Every figure is fictional.
+// - /years draws the bar, and `e2e/years-bar.e2e.ts` checks it there. This mounts the component by
+//   itself, many times on one page, so that it can be given names, shares and thresholds that a year
+//   does not have: in /pace's `main`, in place of the page's own content, by importing its module from
+//   `npm run dev`. Every figure is fictional.
 // - It is measured at 320, 402 and 1280 CSS pixels, with the text at 100% and at 200%, at shares that
 //   give the bar each scale from 130%, where Safe's mark is closest to the bar's end, to 150%, where the
 //   two marks are closest to each other, and with a long tier name, a name that is one long word, and
@@ -15,8 +17,8 @@
 // - Safe's mark starts at the top of the figure, behind its own label, so the label MUST be what is
 //   painted where a mark crosses it. `elementFromPoint` tells it, and passes over an element that takes
 //   no pointer events, so each mark MUST also be what it finds on the bar, or the test shows nothing.
-// - The bar and each swatch of the key MUST have a size, because every other check here would pass
-//   without one.
+// - The bar and each swatch of the key MUST have a size, and each fill MUST be as tall as the bar,
+//   because every other check here would pass without them.
 // - Both ways of placing the labels, in one row and in two, MUST be among the cases, or the test shows
 //   nothing about the other.
 import { expect, test, type Page } from '@playwright/test';
@@ -218,6 +220,11 @@ function check(parts: Parts, { given, scale }: (typeof CASES)[number], what: str
 	for (const mark of [marks.tier, marks.safe]) {
 		expect(mark.top, `${what}: a mark does not cross the bar`).toBeLessThan(track.top);
 		expect(mark.bottom, `${what}: a mark does not cross the bar`).toBeGreaterThan(track.bottom);
+	}
+	for (const fill of [flown, projected]) {
+		if (fill === null) continue;
+		near(fill.top, track.top, 'the top of a fill');
+		near(fill.bottom, track.bottom, 'the foot of a fill');
 	}
 	const start = given.flownOrBookedPercent;
 	const end = given.projectedPercent ?? 0;
