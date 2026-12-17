@@ -59,6 +59,8 @@ export interface StandingActivity {
 	pqpTenths: number;
 	/** The PQF the row earned, a whole number, 0 or 1 in the activity table. */
 	pqf: number;
+	/** The activity as United or Terry wrote it, which only the pace's estimate reads. */
+	description: string;
 	/** True for PQP that comes once a year, which only the pace's estimate tells from the rest. */
 	annualRecurring: boolean;
 }

@@ -362,7 +362,15 @@ function report(year: number, history: number, ...flights: [string, number][]) {
 		flights.map(([day, pqp]) => ({ departureDate: `${year}-${day}`, pqp, pqf: true })),
 		history === 0
 			? []
-			: [{ date: '2097-12-01', pqpTenths: history * 10, pqf: 0, annualRecurring: false }],
+			: [
+					{
+						date: '2097-12-01',
+						description: 'Fictional activity',
+						pqpTenths: history * 10,
+						pqf: 0,
+						annualRecurring: false
+					}
+				],
 		entry,
 		TODAY
 	);

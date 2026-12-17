@@ -20,6 +20,8 @@
 //   So a read of one year MUST give `yearReport` those rows with the year's own, and take their
 //   dates from `lastTwelveMonths` in `src/lib/estimate.ts`. The list reads every row already. Both
 //   MUST give the same report of a year, and each MUST read its rows in one batch.
+// - An activity row's description is read for the estimate alone, which tells Economy Plus rows by it
+//   (card #159). A description MUST NOT reach `yearReportJson`.
 // - `yearReportJson` is the API's JSON of a year, the contract of API version `2026-12-16`: a field
 //   MUST NOT be renamed, removed or given another type under the served date, and a rule of the pace
 //   that `src/lib/years-reads.ts` checks MUST NOT change under it either, as `src/lib/api.ts` says.
@@ -61,13 +63,15 @@ export interface YearsOptions {
 type FlightRow = { departure_date: string; pqp: number; pqf: number };
 type ActivityRow = {
 	activity_date: string;
+	description: string;
 	pqp_tenths: number;
 	pqf: number;
 	annual_recurring: number;
 };
 
 const flightQuery = 'SELECT departure_date, pqp, pqf FROM flights';
-const activityQuery = 'SELECT activity_date, pqp_tenths, pqf, annual_recurring FROM pqp_activity';
+const activityQuery =
+	'SELECT activity_date, description, pqp_tenths, pqf, annual_recurring FROM pqp_activity';
 
 function toFlight(row: FlightRow): StandingFlight {
 	return { departureDate: row.departure_date, pqp: row.pqp, pqf: row.pqf === 1 };
@@ -76,6 +80,7 @@ function toFlight(row: FlightRow): StandingFlight {
 function toActivity(row: ActivityRow): StandingActivity {
 	return {
 		date: row.activity_date,
+		description: row.description,
 		pqpTenths: row.pqp_tenths,
 		pqf: row.pqf,
 		annualRecurring: row.annual_recurring === 1

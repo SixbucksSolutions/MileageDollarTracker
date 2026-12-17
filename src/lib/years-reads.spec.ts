@@ -60,8 +60,24 @@ describe('yearReportFromJson', () => {
 			const tenths = rate * 1200;
 			const rows =
 				rate < 100
-					? [{ date: '2099-01-01', pqpTenths: Math.max(1, tenths), pqf: 0, annualRecurring: true }]
-					: [{ date: '2098-06-01', pqpTenths: 0, pqf: 0, annualRecurring: false }];
+					? [
+							{
+								date: '2099-01-01',
+								description: 'Fictional activity',
+								pqpTenths: Math.max(1, tenths),
+								pqf: 0,
+								annualRecurring: true
+							}
+						]
+					: [
+							{
+								date: '2098-06-01',
+								description: 'Fictional activity',
+								pqpTenths: 0,
+								pqf: 0,
+								annualRecurring: false
+							}
+						];
 			if (rate >= 100) rows[0].pqpTenths = Math.ceil((tenths * 365) / 364) + 10;
 			const sent = yearReport(2099, [], rows, thresholdsOf(2099), '2099-01-01');
 			expect(sent.pace?.tiers[1].projection?.rateHundredths).toBe(rate);
@@ -78,7 +94,15 @@ describe('yearReportFromJson', () => {
 			const sent = yearReport(
 				2099,
 				[{ departureDate: '2098-12-31', pqp: 3650, pqf: false }],
-				[{ date: '2098-12-31', pqpTenths: 36_500, pqf: 0, annualRecurring: false }],
+				[
+					{
+						date: '2098-12-31',
+						description: 'Fictional activity',
+						pqpTenths: 36_500,
+						pqf: 0,
+						annualRecurring: false
+					}
+				],
 				thresholdsOf(2099),
 				dateOfDay(2099, day)
 			);
@@ -88,7 +112,15 @@ describe('yearReportFromJson', () => {
 		const ahead = yearReport(
 			2100,
 			[{ departureDate: '2100-12-31', pqp: 1, pqf: false }],
-			[{ date: '2099-05-01', pqpTenths: 3650, pqf: 0, annualRecurring: false }],
+			[
+				{
+					date: '2099-05-01',
+					description: 'Fictional activity',
+					pqpTenths: 3650,
+					pqf: 0,
+					annualRecurring: false
+				}
+			],
 			thresholdsOf(2100),
 			'2099-06-01'
 		);
@@ -309,6 +341,7 @@ describe('yearReportFromJson', () => {
 		if (!zero.ok) throw new Error(zero.errors.join('\n'));
 		const row = (date: string, pqpTenths: number, annualRecurring: boolean) => ({
 			date,
+			description: 'Fictional activity',
 			pqpTenths,
 			pqf: 0,
 			annualRecurring

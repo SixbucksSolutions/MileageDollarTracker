@@ -18,8 +18,13 @@ function flight(departureDate: string, pqp: number): EstimateFlight {
 	return { departureDate, pqp };
 }
 
-function activity(date: string, pqpTenths: number, annualRecurring = false): EstimateActivity {
-	return { date, pqpTenths, annualRecurring };
+function activity(
+	date: string,
+	pqpTenths: number,
+	annualRecurring = false,
+	description = 'Fictional activity'
+): EstimateActivity {
+	return { date, description, pqpTenths, annualRecurring };
 }
 
 function estimate(input: Partial<EstimateInput>) {
@@ -163,6 +168,106 @@ describe('yearEstimate: the last 12 months', () => {
 			yearEndTenths: 96_000
 		});
 		expect(estimate({ activity: [recurring] }).activity).toBeNull();
+	});
+});
+
+describe('yearEstimate: Economy Plus', () => {
+	const SEAT = 'Economy Plus';
+	const SUBSCRIPTION = 'Fictional words, Economy Plus Subscription, and more';
+	const described = (description: string, date: string, pqpTenths: number, annual = false) =>
+		activity(date, pqpTenths, annual, description);
+
+	// 50 PQP of seats, and 100 of other activity. A fifth of the year is left, so they project 10 and 20.
+	const seats = [described(SEAT, '2098-12-01', 200), described(SEAT, '2099-04-01', 300)];
+	const other = activity('2099-04-01', 1000);
+	const WITH_SEATS = { pqpTenths: 300, monthsTenths: 24 };
+	const WITHOUT_SEATS = { pqpTenths: 200, monthsTenths: 24 };
+
+	/** 2099's activity line, unless `input` names another year, with `rows` beside the seats. */
+	const lineWith = (rows: EstimateActivity[], input: Partial<EstimateInput> = {}) =>
+		estimate({ ...input, activity: [...seats, other, ...rows] }).activity;
+
+	it('keeps seat purchases in the rate of a year without the subscription', () => {
+		expect(lineWith([])).toEqual(WITH_SEATS);
+	});
+
+	it('leaves them out of a year with it, and changes nothing else of the estimate', () => {
+		const input = { currentTenths: 70_000, flights: [flight('2099-02-01', 1000)] };
+		const subscription = described(SUBSCRIPTION, '2099-01-05', 700, true);
+		expect(estimate({ ...input, activity: [...seats, other, subscription] })).toEqual({
+			flights: { pqpTenths: 2000, monthsTenths: 24 },
+			activity: WITHOUT_SEATS,
+			yearEndTenths: 72_200
+		});
+	});
+
+	it('counts a subscription on any date of the year, after today included', () => {
+		for (const date of ['2099-01-01', OCTOBER_19, '2099-10-20', '2099-12-31']) {
+			expect(lineWith([described(SUBSCRIPTION, date, 700, true)]), date).toEqual(WITHOUT_SEATS);
+		}
+	});
+
+	it('takes no notice of a subscription in another year, the last 12 months among them', () => {
+		for (const date of ['2098-10-01', '2098-12-31', '2100-01-01']) {
+			expect(lineWith([described(SUBSCRIPTION, date, 700, true)]), date).toEqual(WITH_SEATS);
+		}
+	});
+
+	it('tells years apart on the same day and the same 12 months', () => {
+		// 2100 has all its months left, so each line is the whole sum of the 12 months.
+		const rows = [described(SUBSCRIPTION, '2100-01-01', 700, true)];
+		expect(lineWith(rows, { year: 2099 })).toEqual(WITH_SEATS);
+		expect(lineWith(rows, { year: 2100 })).toEqual({ pqpTenths: 1000, monthsTenths: 120 });
+		expect(lineWith(rows, { year: 2101 })).toEqual({ pqpTenths: 1500, monthsTenths: 120 });
+	});
+
+	it('needs no annual recurring mark on the subscription, which then stays in the rate itself', () => {
+		// A fifth of 100 and of the subscription’s 70 PQP.
+		expect(lineWith([described(SUBSCRIPTION, '2099-01-05', 700)])).toEqual({
+			pqpTenths: 340,
+			monthsTenths: 24
+		});
+	});
+
+	it.each([
+		'Economy Plus Subscription',
+		'ECONOMY PLUS SUBSCRIPTION',
+		'  economy   plus\tsubscription ',
+		'Fictional words: Economy  Plus  Subscription 2099'
+	])('reads %j as the subscription', (description) => {
+		expect(lineWith([described(description, '2099-01-05', 700, true)])).toEqual(WITHOUT_SEATS);
+	});
+
+	it.each(['Economy Plus', 'Subscription', 'Economy Plus yearly subscription', 'EconomyPlus'])(
+		'does not read %j as the subscription',
+		(description) => {
+			expect(lineWith([described(description, '2099-01-05', 700, true)])).toEqual(WITH_SEATS);
+		}
+	);
+
+	/** The activity line of 2099, with its subscription, from 100 PQP of one description. */
+	const lineOf = (description: string) =>
+		estimate({
+			activity: [
+				described(SUBSCRIPTION, '2099-01-05', 700, true),
+				described(description, '2099-04-01', 1000)
+			]
+		}).activity;
+
+	it.each(['Economy Plus', 'economy plus', 'ECONOMY PLUS', '  Economy Plus ', 'Economy \t Plus'])(
+		'reads %j as a seat purchase, and gives no line when nothing else is left',
+		(description) => {
+			expect(lineOf(description)).toBeNull();
+		}
+	);
+
+	it.each([
+		'Day of departure upgrade',
+		'Economy Plus refund of a fictional kind',
+		'Fictional Economy Plus',
+		'EconomyPlus'
+	])('keeps %j in the rate', (description) => {
+		expect(lineOf(description)).toEqual(WITHOUT_SEATS);
 	});
 });
 
