@@ -418,7 +418,7 @@ export function collectTexts({ kitSource }) {
 
 	// The kit's own source, which `measure` sends, so that the page and Node judge alike.
 	/** @type {ReturnType<typeof contrastKit>} */
-	// eslint-disable-next-line @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-call -- eval is any; the source is contrastKit's
+	// oxlint-disable-next-line typescript/no-unsafe-assignment, typescript/no-unsafe-call -- eval is any; the source is contrastKit's
 	const kit = (0, eval)(`(${kitSource})`)();
 	const { TRANSPARENT, over, fade } = kit;
 
@@ -428,9 +428,9 @@ export function collectTexts({ kitSource }) {
 	 * @param {string} reason
 	 * @returns {never}
 	 */
-	const unjudgeable = (reason) => {
+	function unjudgeable(reason) {
 		throw new Unjudgeable(reason);
-	};
+	}
 
 	/** @type {Record<Reason, number>} */
 	const skipped = { hidden: 0, svg: 0, clipped: 0, covered: 0, behindModal: 0, offPage: 0 };

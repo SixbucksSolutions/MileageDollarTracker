@@ -150,8 +150,8 @@ const WRITE = { origin: ORIGIN, 'content-type': 'application/json' };
 const CASES = [
 	...EXPORT_PATHS.flatMap((path) =>
 		['GET', 'HEAD'].map(
-			(method) =>
-				/** @type {Case} */ ({ label: path, url: path, method, who: 'service', expect: 'admitted' })
+			/** @returns {Case} */
+			(method) => ({ label: path, url: path, method, who: 'service', expect: 'admitted' })
 		)
 	),
 	{ label: 'Lowercase get', url: EXPORT_JSON, method: 'get', who: 'service', expect: 'admitted' },
@@ -215,16 +215,16 @@ const CASES = [
 	{ label: 'The export page', url: '/export', who: 'service', expect: 'refused' },
 	{ label: 'The export page data', url: '/export/__data.json', who: 'service', expect: 'refused' },
 	...['POST', 'PUT', 'DELETE'].map(
-		(method) =>
-			/** @type {Case} */ ({
-				label: `${method} of the export`,
-				url: EXPORT_JSON,
-				method,
-				headers: WRITE,
-				body: '{}',
-				who: 'service',
-				expect: 'refused'
-			})
+		/** @returns {Case} */
+		(method) => ({
+			label: `${method} of the export`,
+			url: EXPORT_JSON,
+			method,
+			headers: WRITE,
+			body: '{}',
+			who: 'service',
+			expect: 'refused'
+		})
 	),
 	{
 		label: 'OPTIONS of the export',
@@ -261,13 +261,13 @@ const CASES = [
 		expect: 'refused'
 	},
 	...['/api/2026-12-18/export', '/api/2026-12-18/export/flights.csv'].map(
-		(url) =>
-			/** @type {Case} */ ({
-				label: `The export of 2026-12-18, retired by ${API_VERSION}`,
-				url,
-				who: 'service',
-				expect: 'refused'
-			})
+		/** @returns {Case} */
+		(url) => ({
+			label: `The export of 2026-12-18, retired by ${API_VERSION}`,
+			url,
+			who: 'service',
+			expect: 'refused'
+		})
 	),
 	{ label: 'A query string', url: `${EXPORT_JSON}?x=1`, who: 'service', expect: 'refused' },
 	{ label: 'An empty query string', url: `${EXPORT_JSON}?`, who: 'service', expect: 'refused' },

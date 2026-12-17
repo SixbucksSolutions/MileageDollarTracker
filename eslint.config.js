@@ -1,39 +1,44 @@
-import prettier from 'eslint-config-prettier';
+// ESLint runs only the Svelte rules of eslint-plugin-svelte here, on .svelte files and on .ts and
+// .js files. Oxlint (.oxlintrc.json) runs every other rule, with type information.
+//
+// RFC 2119 keywords; the capitals are load-bearing.
+//
+// This replaces the ESLint set-up of typescript-eslint's recommendedTypeChecked, because
+// typescript-eslint does not run on TypeScript 7 (card #169). Its parser needs the compiler API of
+// TypeScript 6, which TypeScript 7 does not have, so Babel's parser reads TypeScript here instead.
+// Babel's parser gives no type information, so no rule here MAY need it. Card #170 brings
+// typescript-eslint back once it accepts TypeScript 7.
+import babelParser from '@babel/eslint-parser';
 import path from 'node:path';
-import js from '@eslint/js';
 import svelte from 'eslint-plugin-svelte';
 import { defineConfig, includeIgnoreFile } from 'eslint/config';
 import globals from 'globals';
-import ts from 'typescript-eslint';
 
 const gitignorePath = path.resolve(import.meta.dirname, '.gitignore');
 
+// Babel parses TypeScript syntax alone, with no Babel configuration file and no transform.
+const babelOptions = {
+	requireConfigFile: false,
+	babelOptions: { babelrc: false, configFile: false, parserOpts: { plugins: ['typescript'] } }
+};
+
 export default defineConfig(
 	includeIgnoreFile(gitignorePath),
-	js.configs.recommended,
-	ts.configs.recommendedTypeChecked,
 	svelte.configs.recommended,
-	prettier,
 	svelte.configs.prettier,
 	{
 		languageOptions: {
-			parserOptions: { projectService: true },
 			globals: { ...globals.browser, ...globals.node }
-		},
-		rules: {
-			// typescript-eslint strongly recommend that you do not use the no-undef lint rule on TypeScript projects.
-			// See: https://typescript-eslint.io/troubleshooting/faqs/eslint/#i-get-errors-from-the-no-undef-rule-about-global-variables-not-being-defined-even-though-there-are-no-typescript-errors
-			'no-undef': 'off'
 		}
+	},
+	{
+		files: ['**/*.ts'],
+		languageOptions: { parser: babelParser, parserOptions: babelOptions }
 	},
 	{
 		files: ['**/*.svelte', '**/*.svelte.ts', '**/*.svelte.js'],
 		languageOptions: {
-			parserOptions: {
-				projectService: true,
-				extraFileExtensions: ['.svelte'],
-				parser: ts.parser
-			}
+			parserOptions: { ...babelOptions, parser: { ts: babelParser, typescript: babelParser } }
 		}
 	}
 );

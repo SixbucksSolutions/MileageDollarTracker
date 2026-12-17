@@ -189,6 +189,8 @@ export async function readJson(
 		for (;;) {
 			const chunk = await reader?.read();
 			if (chunk === undefined || chunk.done) break;
+			// The Worker's types give the body's chunks no type, so each one is checked to be bytes.
+			if (!(chunk.value instanceof Uint8Array)) throw new TypeError('A chunk is not bytes.');
 			total += chunk.value.byteLength;
 			if (total > maxBytes) {
 				await reader?.cancel();

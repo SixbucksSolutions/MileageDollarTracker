@@ -230,6 +230,27 @@ describe('readJson', () => {
 		}
 	});
 
+	it('answers 400 for a body whose stream gives something other than bytes', async () => {
+		const stream = new ReadableStream<unknown>({
+			start(controller) {
+				controller.enqueue('[]');
+				controller.close();
+			}
+		});
+		const request = new Request('https://app.example.test/', {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: stream as ReadableStream<Uint8Array>,
+			duplex: 'half'
+		} as RequestInit);
+		const result = await readJson(request);
+		expect(result.ok).toBe(false);
+		if (!result.ok) {
+			expect(result.response.status).toBe(400);
+			expect(await result.response.json()).toMatchObject({ detail: 'The body could not be read.' });
+		}
+	});
+
 	describe('the size limit', () => {
 		const sized = (bytes: number, headers: Record<string, string> = {}) => {
 			// Valid JSON of exactly this many bytes: an empty array padded with spaces.
