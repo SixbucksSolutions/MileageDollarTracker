@@ -218,10 +218,12 @@ RFC 2119 keywords; the capitals are load-bearing.
 - **A page MUST NOT show a projected figure that has nothing behind it.** Where there is nothing to
   project, the figure is left out, with no zero, dash or placeholder in its place (Terry,
   2026-12-15: "If there's nothing to show, don't make it up").
-- **A page that names trips by cabin MUST use United's names, Premium Plus, First and Polaris, and MUST
-  NOT list economy** (Terry, 2026-12-17: "leave aout economy, I legit never fly it anymore", and "if you
-  mean Polaris class, write that"). Polaris is the app's `business`. The flight form's own labels are
-  outside this rule (architect).
+- **A cabin MUST have the same name on every page: Economy, Economy Plus, First and Polaris**, for the stored
+  values `economy`, `premium_economy`, `first` and `business` (Terry, 2026-12-17, at v1.05's demo: "Rename
+  both"; card #167). `premium_economy` MUST NOT be called Premium Plus, a United cabin that he has not
+  flown.
+- **A page that names trips by cabin MUST NOT list economy** (Terry, 2026-12-17: "leave aout economy, I legit
+  never fly it anymore"). Economy Plus is listed.
 - **A projected figure MUST round toward behind**, so that it never looks better than the data
   (Terry, 2026-12-15: "round down is correct -- always be conservative").
 - **The scheme toggle MUST be a sun or moon icon, and a change of scheme MUST cross-fade over the
