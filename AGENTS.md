@@ -156,6 +156,16 @@ either.
   An agent that has checked a card's "Done when" MUST leave it in Ready For Review with a comment
   saying what it checked, and MUST NOT try to get around a refusal. A refused move SHOULD be checked
   against the policy before anyone concludes what the rule is.
+- **A card's lane MUST say who can move its work forward** (Terry, 2026-12-17). This is about the work,
+  not about who may move the card between lanes.
+  - **In Progress** is for a card that agents are working on, or can ("Move it to in progress when being
+    worked").
+  - **Needs Terry** is only for a card on which all work has stopped until Terry acts ("Needs terry is all
+    work hard stopped waiting on me and only me"). A card that waits on another card's work by agents
+    MUST NOT be there.
+  - **Blocked** is only for a card that waits on something outside the project's control, which neither
+    Terry nor an agent can move forward ("blocked means blocked outside our control. Waiting for hardware
+    or something").
 - **Terry approves an epic at a time, not a story at a time** (Terry, 2026-12-09: "i approve an
   epic at a time"). Story cards wait in Ready For Review until the epic's card reaches Ready For
   Review, and Terry then moves the epic and its stories to Completed together. Agents SHOULD NOT
