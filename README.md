@@ -1676,8 +1676,8 @@ browser revalidates, and the two API reads.
   1's own module or lists anything but built stylesheets, when a file was not built, or when
   SvelteKit's `paths.base` or `paths.assets` is set, because the links' hrefs are from the site
   root. A record that lists no stylesheet preloads the module alone. CI's
-  `node scripts/check-built-shell-preload.js` then asks the built Worker for every page's shell, an
-  unknown route's and a missing flight's, and requires each link once in each, outside those
+  `node scripts/check-built-shell-preload.js` then asks the built Worker for every page's shell, a
+  year's, an unknown route's, the old address of a year's and a missing flight's, and requires each link once in each, outside those
   regions, and an answer of the right type from each href. It also requires the preloaded stylesheets to
   be exactly the ones that the client entry every shell loads brings in with the error page's
   module, so that neither a preload the page would not use nor a stylesheet left without its
