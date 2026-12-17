@@ -27,6 +27,17 @@
 //   and the body's background, and every CSS animation that starts, ends or is cancelled, so that
 //   the fade's tests see each frame of it and count its runs. A test that reads the page once it is
 //   stable waits for `pageIsSettled` from src/lib/scheme.ts, which is false until the fade has ended.
+// - The fade is judged by `fadeFaults`, which MUST count the fade's starts and compare its start time
+//   in each frame, and MUST NOT take a falling opacity for a restart by itself (card #157). WebKit
+//   runs the fade off the page's main thread. While it does, the computed opacity is worked out from
+//   the clock, but once the fade's 200 ms are up, and until WebKit has handled the end of the
+//   animation, a script reads the opacity of the fade's first frame again, such as 0.03, though the
+//   picture on screen stays opaque. So `fadeFaults` leaves out an opacity read in that gap. One test
+//   holds the page's thread across the fade's end to bring that reading about, and another restarts
+//   the fade on purpose, so that the judgement is shown to pass the one and fail the other.
+// - The fade's main test holds the 3-second fallback back and watches for about 2 seconds after the
+//   reveal. Another test lets the fallback run and watches until 400 ms after it, so that a fade that
+//   the fallback starts again fails. No test of the fade watches for longer.
 // - The toggle's tests (card #127) check its icon, its name, its size and its contrast on the header
 //   in each scheme, and its cross-fade: a view transition, which this WebKit supports. Each test
 //   that clicks it waits for `pageIsSettled`, which is false while a view transition is under way,
@@ -100,6 +111,13 @@ interface Moment {
 	rootOpacity: string | null;
 	/** The body's computed background colour, or null before it exists. */
 	bodyBackground: string | null;
+	/** The fade on the body, or null when it has none, such as once its end was handled. */
+	fade: {
+		/** When the fade started, on the clock of `at`, or null while it waits to start. */
+		start: number | null;
+		/** `performance.now()` just after `opacity` was read. */
+		readAt: number;
+	} | null;
 }
 
 /** A CSS animation event, as the recorder notes it. */
@@ -123,6 +141,8 @@ interface Record {
 	hides: (Moment & { via: string })[];
 	/** True once the inline script armed its fallback while the recorder held it back. */
 	fallbackHeld: boolean;
+	/** `performance.now()` just before the inline script's fallback ran, or null until it has. */
+	fallbackAt: number | null;
 	/** Every CSS animation that started, ended or was cancelled, in order. */
 	animations: AnimationNote[];
 }
@@ -131,11 +151,13 @@ interface Record {
 function recorder({
 	stored,
 	holdFallback,
-	fallbackMs
+	fallbackMs,
+	fadeAnimation
 }: {
 	stored: string | null;
 	holdFallback: boolean;
 	fallbackMs: number;
+	fadeAnimation: string;
 }) {
 	if (stored !== null) window.localStorage.setItem('mdt-theme', stored);
 	const record = {
@@ -144,6 +166,7 @@ function recorder({
 		reveals: [] as unknown[],
 		hides: [] as unknown[],
 		fallbackHeld: false,
+		fallbackAt: null as number | null,
 		animations: [] as unknown[]
 	};
 	(window as unknown as { __mdtRecord: typeof record }).__mdtRecord = record;
@@ -151,6 +174,11 @@ function recorder({
 	const moment = () => {
 		const root = document.documentElement as HTMLElement | null;
 		const footer = document.querySelector('footer');
+		const opacity = document.body === null ? null : getComputedStyle(document.body).opacity;
+		const readAt = performance.now();
+		const fade = (document.body?.getAnimations() ?? []).find(
+			(animation) => (animation as CSSAnimation).animationName === fadeAnimation
+		);
 		return {
 			root: root !== null,
 			theme: root === null ? null : root.getAttribute('data-theme'),
@@ -163,10 +191,11 @@ function recorder({
 			body: document.body !== null,
 			sheets: document.styleSheets.length,
 			footer: footer !== null && (footer.textContent ?? '').includes('Latest backup:'),
-			opacity: document.body === null ? null : getComputedStyle(document.body).opacity,
+			opacity,
 			rootOpacity: root === null ? null : getComputedStyle(root).opacity,
 			bodyBackground:
-				document.body === null ? null : getComputedStyle(document.body).backgroundColor
+				document.body === null ? null : getComputedStyle(document.body).backgroundColor,
+			fade: fade === undefined ? null : { start: fade.startTime as number | null, readAt }
 		};
 	};
 
@@ -187,8 +216,10 @@ function recorder({
 		);
 	}
 
+	const note = () => record.frames.push(moment());
+	(window as unknown as { __mdtNote: typeof note }).__mdtNote = note;
 	const frame = () => {
-		record.frames.push(moment());
+		note();
 		requestAnimationFrame(frame);
 	};
 	requestAnimationFrame(frame);
@@ -247,24 +278,29 @@ function recorder({
 	}
 	watch(Element.prototype, 'className', 'set');
 
-	if (holdFallback) {
-		// The fallback is the inline script's timer of `REVEAL_FALLBACK_MS`, so only that is held
-		// back, and every other timer runs as usual.
-		const setTimer = window.setTimeout.bind(window);
-		window.setTimeout = ((handler: TimerHandler, ms?: number, ...rest: unknown[]) => {
-			const script = document.currentScript;
-			if (
-				ms === fallbackMs &&
-				script instanceof HTMLScriptElement &&
-				script.src === '' &&
-				script.type === ''
-			) {
+	// The fallback is the inline script's timer of `REVEAL_FALLBACK_MS`, so only that is held back, or
+	// noted when it runs, and every other timer runs as usual.
+	const setTimer = window.setTimeout.bind(window);
+	window.setTimeout = ((handler: TimerHandler, ms?: number, ...rest: unknown[]) => {
+		const script = document.currentScript;
+		if (
+			ms === fallbackMs &&
+			typeof handler === 'function' &&
+			script instanceof HTMLScriptElement &&
+			script.src === '' &&
+			script.type === ''
+		) {
+			if (holdFallback) {
 				record.fallbackHeld = true;
 				return 0;
 			}
-			return setTimer(handler, ms, ...rest);
-		}) as typeof window.setTimeout;
-	}
+			return setTimer(() => {
+				record.fallbackAt = performance.now();
+				(handler as (...args: unknown[]) => void)(...rest);
+			}, ms);
+		}
+		return setTimer(handler, ms, ...rest);
+	}) as typeof window.setTimeout;
 }
 
 async function readRecord(page: Page): Promise<Record> {
@@ -337,7 +373,8 @@ test('a stored light scheme draws light on the first frame, and the page shows o
 	await page.addInitScript(recorder, {
 		stored: 'light',
 		holdFallback: true,
-		fallbackMs: REVEAL_FALLBACK_MS
+		fallbackMs: REVEAL_FALLBACK_MS,
+		fadeAnimation: FADE_ANIMATION
 	});
 	await delayStatus(page);
 	await page.goto('/pace');
@@ -413,7 +450,8 @@ test('the page stays hidden until Inter has loaded, and shows once it has', asyn
 	await page.addInitScript(recorder, {
 		stored: null,
 		holdFallback: true,
-		fallbackMs: REVEAL_FALLBACK_MS
+		fallbackMs: REVEAL_FALLBACK_MS,
+		fadeAnimation: FADE_ANIMATION
 	});
 	await delayStatus(page);
 	await delay(page, '**/*.woff2', FONT_DELAY_MS);
@@ -445,7 +483,8 @@ test('with no stored choice the page draws dark, and the error page shows once d
 	await page.addInitScript(recorder, {
 		stored: null,
 		holdFallback: true,
-		fallbackMs: REVEAL_FALLBACK_MS
+		fallbackMs: REVEAL_FALLBACK_MS,
+		fadeAnimation: FADE_ANIMATION
 	});
 	await delayStatus(page);
 	// A flight that the seed does not have, so its page is the error page.
@@ -473,7 +512,8 @@ test('the page shows after 3 seconds even when the app never loads', async ({ pa
 	await page.addInitScript(recorder, {
 		stored: 'light',
 		holdFallback: false,
-		fallbackMs: REVEAL_FALLBACK_MS
+		fallbackMs: REVEAL_FALLBACK_MS,
+		fadeAnimation: FADE_ANIMATION
 	});
 	// Every script the shell asks for fails, as a failed chunk would.
 	await page.route('**/*', (route) =>
@@ -513,6 +553,57 @@ function fadeStarts(record: Record): AnimationNote[] {
 }
 
 /**
+ * How close to the fade's end an opacity is left out, in milliseconds. WebKit rounds the page's clock
+ * to a millisecond, so a fade that has just ended can look up to that much short of its end at each
+ * of the two times compared.
+ */
+const END_MARGIN_MS = 2;
+
+/** True for a frame whose opacity was read while the fade still had time to run. */
+function readMidFade({ fade }: Moment): boolean {
+	return (
+		fade !== null && (fade.start === null || fade.readAt - fade.start < FADE_MS - END_MARGIN_MS)
+	);
+}
+
+/**
+ * What is wrong with the fade after the reveal, and nothing for one fade that rises to opaque. A
+ * fault about the opacity says how many fades had started, so that a log tells a fade that restarted
+ * from a wrong reading (card #157). An opacity read between the end of the fade's time and WebKit's
+ * handling of that end is not judged, as this file's header says. The fade's starts and its start time
+ * are judged in every frame, so a restart in that gap still shows.
+ */
+function fadeFaults(record: Record): string[] {
+	const reveals = record.reveals.length;
+	if (reveals === 0) return ['The page was never revealed'];
+	const shown = record.frames.filter((frame) => frame.at >= record.reveals[0].at);
+	const starts = fadeStarts(record).length;
+	const faults: string[] = [];
+	if (reveals !== 1) faults.push(`The page was revealed ${reveals} times`);
+	if (starts !== 1) faults.push(`The fade started ${starts} times`);
+	const startTimes = [...new Set(shown.map((frame) => frame.fade?.start ?? null))].filter(
+		(start) => start !== null
+	);
+	if (startTimes.length > 1) {
+		faults.push(`The fade's start time changed: ${startTimes.join(', ')}`);
+	}
+	const judged = shown.filter((frame) => frame.fade === null || readMidFade(frame));
+	for (const [i, frame] of judged.entries()) {
+		const before = i === 0 ? 0 : Number(judged[i - 1].opacity);
+		const ended = frame.fade === null && i > 0;
+		const opacity = Number(frame.opacity);
+		if (opacity < before || (ended && opacity !== 1)) {
+			faults.push(
+				`The opacity was ${before} and then ${opacity}, ` +
+					`${Math.round(frame.at - record.reveals[0].at)} ms after the reveal, ` +
+					`with ${starts} fade(s) started in all`
+			);
+		}
+	}
+	return faults;
+}
+
+/**
  * Shows SvelteKit's new-version notice, as a newer deployment would. `npm run dev` never checks
  * for a new version, so this calls, in the page, the same module instance of SvelteKit's state that
  * the app uses, which a response's `x-sveltekit-version` header calls in production.
@@ -532,50 +623,66 @@ async function showNewVersionNotice(page: Page): Promise<void> {
 	await expect(page.getByText('A newer version of this app is available.')).toBeVisible();
 }
 
-/** How many times the fade's test loads the page again for enough frames mid-fade. */
-const FADE_ATTEMPTS = 3;
+/** The most times a fade's test loads the page. */
+const FADE_LOADS = 13;
 
-/** How many frames after the reveal were drawn before the body was opaque. */
+/** How many frames were drawn while the fade still had time to run. */
 function fadingFrames(record: Record): number {
-	if (record.reveals.length !== 1) return 0;
-	const shown = record.frames.filter((frame) => frame.at >= record.reveals[0].at);
-	const opaque = shown.findIndex((frame) => frame.opacity === '1');
-	return opaque < 0 ? shown.length : opaque;
+	return record.frames.filter(readMidFade).length;
+}
+
+/**
+ * Loads `/pace`, twice or more and at most `FADE_LOADS` times, until the loads' records are `enough` to
+ * judge the fade by, and gives them, the last load's last. A frame is drawn only when the page's
+ * thread is free, so a busy host or a cold cache can leave one load with a single frame, or none,
+ * inside the 200 ms. A test MUST check for itself that the records were enough.
+ */
+async function loadsWithFade(
+	page: Page,
+	enough: (records: Record[]) => boolean
+): Promise<Record[]> {
+	const records: Record[] = [];
+	while (records.length < 2 || (records.length < FADE_LOADS && !enough(records))) {
+		await page.goto('/pace');
+		await expect(page.getByText(FOOTER_LINE)).toBeVisible();
+		await settled(page);
+		await frames(page, FADE_MS);
+		records.push(await readRecord(page));
+	}
+	return records;
+}
+
+/** True when the loads together drew enough frames mid-fade to see it rise. */
+function sawFade(records: Record[]): boolean {
+	return records.reduce((sum, record) => sum + fadingFrames(record), 0) > 5;
 }
 
 test('the page fades in once over 200 ms, on its own colour, and never again', async ({ page }) => {
 	await page.addInitScript(recorder, {
 		stored: null,
 		holdFallback: true,
-		fallbackMs: REVEAL_FALLBACK_MS
+		fallbackMs: REVEAL_FALLBACK_MS,
+		fadeAnimation: FADE_ANIMATION
 	});
-	// A frame is drawn only when the page's thread is free, so a busy host or a cold cache can leave
-	// too few frames inside the 200 ms to judge the fade by. The first visit fills this page's cache,
-	// and the page is loaded again, up to `FADE_ATTEMPTS` times, until it draws enough frames
-	// mid-fade. The fade itself is judged on that load alone.
-	let record: Record | undefined;
-	for (let attempt = 0; attempt <= FADE_ATTEMPTS; attempt += 1) {
-		await page.goto('/pace');
-		await expect(page.getByText(FOOTER_LINE)).toBeVisible();
-		await settled(page);
-		await frames(page, FADE_MS);
-		record = await readRecord(page);
-		if (attempt > 0 && fadingFrames(record) > 2) break;
-	}
-	if (record === undefined) throw new Error('The page was never loaded.');
+	const records = await loadsWithFade(page, sawFade);
+	expect(sawFade(records), 'Too few frames were drawn mid-fade, so the test proved nothing').toBe(
+		true
+	);
 
-	// Below 1 just after the reveal, rising, and exactly 1 from the end of the fade on.
-	const shown = framesAfterReveal(record);
-	const opacities = shown.map((frame) => Number(frame.opacity));
-	expect(opacities[0], 'The first frame after the reveal was not faded').toBeLessThan(1);
-	const opaque = opacities.indexOf(1);
-	expect(opaque, 'No frame after the reveal was opaque').toBeGreaterThan(0);
-	expect(opacities.slice(opaque).filter((value) => value !== 1)).toEqual([]);
-	for (let i = 1; i < opaque; i += 1) expect(opacities[i]).toBeGreaterThanOrEqual(opacities[i - 1]);
-	// The fade lasts FADE_MS from no earlier than the reveal, so the first opaque frame is no sooner.
-	const lasted = shown[opaque].at - record.reveals[0].at;
-	expect(lasted).toBeGreaterThanOrEqual(FADE_MS - 5);
-	expect(lasted).toBeLessThan(FADE_MS + 1000);
+	// In every load, one fade, rising, and exactly 1 from its end on.
+	expect(records.map(fadeFaults)).toEqual(records.map(() => []));
+	for (const { frames: seen, reveals } of records) {
+		expect(Number(reveals[0].opacity), 'The page was not faded at the reveal').toBeLessThan(1);
+		const over = seen.find((frame) => frame.at > reveals[0].at && frame.fade === null);
+		if (over === undefined) throw new Error('No frame came after the fade.');
+		expect(over.at - reveals[0].at).toBeLessThan(FADE_MS + 1000);
+		// The fade lasts FADE_MS on its own clock, which WebKit can start a frame before the reveal.
+		const start = seen.find((frame) => typeof frame.fade?.start === 'number')?.fade?.start;
+		if (typeof start === 'number') {
+			expect(over.at - start).toBeGreaterThanOrEqual(FADE_MS - END_MARGIN_MS);
+		}
+	}
+	let record = records[records.length - 1];
 	expect(fadeStarts(record)).toMatchObject([{ target: 'body' }]);
 	expect(
 		record.animations.filter((note) => note.type === 'animationend' && note.name === FADE_ANIMATION)
@@ -584,10 +691,6 @@ test('the page fades in once over 200 ms, on its own colour, and never again', a
 	// No white frame: in every frame the page colour, the html element's background, is the dark
 	// one and opaque, and the body's own background is the same colour or none, so only the content
 	// fades.
-	const fading = shown.slice(0, opaque);
-	expect(fading.length, 'No frame was drawn mid-fade, so the test proved nothing').toBeGreaterThan(
-		2
-	);
 	for (const frame of record.frames.filter((f) => f.root && f.body)) {
 		expect(frame.background).toBe(BACKGROUND.dark);
 		expect(frame.rootOpacity).toBe('1');
@@ -617,6 +720,114 @@ test('the page fades in once over 200 ms, on its own colour, and never again', a
 	expect(await page.evaluate(() => document.body.getAnimations().length)).toBe(0);
 });
 
+test('the page fades in once, and not again when the 3-second fallback runs later (card #157)', async ({
+	page
+}) => {
+	// Each load is watched for more than 3 seconds, and a busy host can need more than one.
+	test.setTimeout(60_000);
+	await page.addInitScript(recorder, {
+		stored: null,
+		holdFallback: false,
+		fallbackMs: REVEAL_FALLBACK_MS,
+		fadeAnimation: FADE_ANIMATION
+	});
+	// The app's own reveal MUST come first, with its fade over, or the fallback is the reveal itself.
+	const revealedFirst = ({ reveals, fallbackAt }: Record) =>
+		reveals.length > 0 && fallbackAt !== null && fallbackAt - reveals[0].at > 2 * FADE_MS;
+	const records: Record[] = [];
+	while (records.length < 5 && !records.some(revealedFirst)) {
+		await page.goto('/pace');
+		await expect
+			.poll(async () => (await readRecord(page)).fallbackAt, { timeout: 10_000 })
+			.not.toBeNull();
+		await frames(page, 2 * FADE_MS);
+		records.push(await readRecord(page));
+	}
+	expect(
+		records.some(revealedFirst),
+		'In no load did the app show the page before the fallback ran, so the test proved nothing'
+	).toBe(true);
+	expect(records.map(fadeFaults)).toEqual(records.map(() => []));
+	for (const record of records) expect(record.hides).toHaveLength(1);
+});
+
+/**
+ * Runs `act` in the page once, at a frame 20 ms or more into the fade, in every load after this call.
+ * The recorder's own frame callback comes first, so it has noted that frame before `act` runs. It
+ * has the recorder note the moment after `act` as a frame too, in the same task.
+ */
+async function duringFade(page: Page, act: 'restart' | 'hold past its end'): Promise<void> {
+	await page.addInitScript(
+		({ act, fadeAnimation, fadeMs }) => {
+			const look = () => {
+				const fade = (document.body?.getAnimations() ?? []).find(
+					(animation) => (animation as CSSAnimation).animationName === fadeAnimation
+				);
+				const start = fade?.startTime as number | null | undefined;
+				if (typeof start !== 'number' || performance.now() - start < 20) {
+					requestAnimationFrame(look);
+					return;
+				}
+				if (act === 'restart') {
+					document.body.style.animationName = 'none';
+					void getComputedStyle(document.body).animationName;
+					document.body.style.animationName = '';
+				} else {
+					// Nothing else can run in this task, so WebKit cannot have handled the fade's end yet.
+					while (performance.now() - start < fadeMs + 20);
+				}
+				(window as unknown as { __mdtNote: () => void }).__mdtNote();
+			};
+			requestAnimationFrame(look);
+		},
+		{ act, fadeAnimation: FADE_ANIMATION, fadeMs: FADE_MS }
+	);
+}
+
+/** The frames whose opacity was below 1 although the fade's time was up. */
+function misreadFrames(record: Record): Moment[] {
+	return record.frames.filter(
+		(frame) => frame.fade !== null && !readMidFade(frame) && frame.opacity !== '1'
+	);
+}
+
+test('a fade that restarts is a fault, with how many fades started (card #157)', async ({
+	page
+}) => {
+	await page.addInitScript(recorder, {
+		stored: null,
+		holdFallback: true,
+		fallbackMs: REVEAL_FALLBACK_MS,
+		fadeAnimation: FADE_ANIMATION
+	});
+	await duringFade(page, 'restart');
+	const fell = /^The opacity was [\d.]+ and then [\d.]+, \d+ ms after the reveal, with 2 fade/;
+	const found = (record: Record) => fadeFaults(record).some((fault) => fell.test(fault));
+	const records = await loadsWithFade(page, (seen) => seen.some(found));
+	const faults = fadeFaults(records.find(found) ?? records[records.length - 1]);
+	expect(faults).toContain('The fade started 2 times');
+	expect(faults).toContainEqual(expect.stringMatching(fell));
+});
+
+test("WebKit's old opacity at the end of one fade is not taken for a restart (card #157)", async ({
+	page
+}) => {
+	await page.addInitScript(recorder, {
+		stored: null,
+		holdFallback: true,
+		fallbackMs: REVEAL_FALLBACK_MS,
+		fadeAnimation: FADE_ANIMATION
+	});
+	await duringFade(page, 'hold past its end');
+	const misread = (seen: Record[]) => seen.some((record) => misreadFrames(record).length > 0);
+	const records = await loadsWithFade(page, misread);
+	expect(
+		misread(records),
+		'No load read an old opacity. If this WebKit no longer gives one, fadeFaults can judge every frame'
+	).toBe(true);
+	expect(records.map(fadeFaults)).toEqual(records.map(() => []));
+});
+
 test('with reduced motion the page appears at once, and a later change of it starts no fade', async ({
 	page
 }) => {
@@ -624,7 +835,8 @@ test('with reduced motion the page appears at once, and a later change of it sta
 	await page.addInitScript(recorder, {
 		stored: 'light',
 		holdFallback: true,
-		fallbackMs: REVEAL_FALLBACK_MS
+		fallbackMs: REVEAL_FALLBACK_MS,
+		fadeAnimation: FADE_ANIMATION
 	});
 	await page.goto('/pace');
 	await expect(page.getByText(FOOTER_LINE)).toBeVisible();
@@ -637,7 +849,7 @@ test('with reduced motion the page appears at once, and a later change of it sta
 		'The page faded under reduced motion'
 	).toEqual([]);
 
-	// Turning reduced motion off with the page open does not start the fade.
+	// Turning reduced motion off once the fade's time has passed does not start the fade.
 	const before = (await readRecord(page)).frames.length;
 	await page.emulateMedia({ reducedMotion: 'no-preference' });
 	await frames(page, 2 * FADE_MS);

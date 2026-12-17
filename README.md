@@ -1330,7 +1330,8 @@ The app has a dark and a light scheme, dark by default (card #113, epic v1.02).
   in the first-paint style and again in the global stylesheet. A CSS animation starts only when its
   name comes to apply, so a scheme change, a navigation inside the app or the new-version notice
   cannot start it again. Only the body fades, on the html element's background, so the page colour
-  never does. Under `prefers-reduced-motion: reduce` it lasts no time. With JavaScript off, or in a
+  never does. Under `prefers-reduced-motion: reduce` it lasts no time, though turning that setting off
+  within 200 ms of the reveal lets the rest of the fade run. With JavaScript off, or in a
   browser the ES2025 check refuses, nothing sets `data-theme`, so nothing fades. Its keyframes set
   only the start, so it ends, or fails, on the body's own opacity, and no script cleans up. Every
   check that reads a page once it is stable waits for `pageIsSettled` in `src/lib/scheme.ts`, which
@@ -1360,6 +1361,19 @@ reduced motion, without the API, during the fade-in, on load, on a navigation or
 the scheme), a refused browser and a browser with JavaScript off, and requires every
 page's raw HTML, fetched with no JavaScript, to carry the no-JavaScript notice inside `<noscript>`.
 The colours inside the page are the global stylesheet's, and the contrast check covers them.
+
+The fade's tests count how many fades started and compare the fade's start time in each frame, and a
+failure names both (card #157). WebKit runs the fade off the page's main thread, and once the fade's
+200 ms are up, and until WebKit has handled the end of the animation, a script that reads the body's
+opacity gets the value of the fade's first frame again, such as 0.03, though the fade did not
+restart. The tests MUST NOT judge an opacity read in that gap. A fall in the opacity at any other
+time is a fault, even with one start. The test's one failure, on 2026-12-17, fits that reading, and
+no load tried since restarted the fade. Two more tests hold the judgement to it: one restarts the
+fade on purpose and requires the fault, and one holds the page's thread past the fade's end and
+requires none. The main test holds back the 3-second fallback and watches for about 2 seconds after
+the reveal. Another lets the fallback run after the app's own reveal, watches until 400 ms after it,
+and requires one fade. No test of the fade watches for longer. All of this was found in Playwright's WebKit on
+Linux, and no real iPhone was tried.
 
 ### Backups
 

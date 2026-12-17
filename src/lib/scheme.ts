@@ -39,7 +39,9 @@
 //   body's own opacity: a fade that never runs or is cut short leaves the page opaque, and no
 //   script has to clean up.
 // - Under `prefers-reduced-motion: reduce` the animation lasts no time, so the page appears at
-//   once. Its name stays, so that a change of that setting while the page is open cannot start it.
+//   once. Its name stays, so that a change of that setting once `FADE_MS` has passed since the reveal
+//   cannot start it. Turning the setting off sooner gives the animation its full time back, so the
+//   rest of the fade runs on a page already shown (found in review of card #157, and left as it is).
 // - Only the body fades. The page colour is the html element's background, which never fades, so
 //   the fade is of the content on its scheme's colour, never from white.
 //
