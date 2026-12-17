@@ -315,6 +315,20 @@ test('the Years link, pressed at a year, goes to the year of today with no read 
 	await expect(page).toHaveURL(/\/pace$/);
 });
 
+test('the Years link, pressed at a year that was loaded in full, reads the years no second time', async ({
+	page
+}) => {
+	await serve(page, [2099, 2101, 2103]);
+	const reads = countYearsReads(page);
+	await open(page, '/years/2099');
+	await expectShown(page, 2099);
+	await page.getByRole('link', { name: 'Years' }).click();
+	await expectAt(page, '/years/2101');
+	await expectShown(page, 2101);
+	await page.waitForTimeout(QUIET_MS);
+	expect(reads.count(), 'Reads of the years API').toBe(1);
+});
+
 test('a choice shows that year, keeps it in the address, and leaves the focus on the select and the scroll', async ({
 	page
 }) => {

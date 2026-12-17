@@ -8,7 +8,8 @@
 // scripts/shell-preloads.ts writes the preload links into the built Worker's copy of the shell,
 // and fails the build when it cannot. This check runs the built Worker as `npm run preview` does,
 // in workerd with its Access check on, and asks it for every page in scripts/page-paths.js, an
-// unknown route, which MUST answer 404, and a flight that does not exist. The files it expects are
+// unknown route and a year's old address, which MUST answer 404, a year's address, and a flight
+// that does not exist. The files it expects are
 // the ones scripts/shell-preloads.ts chooses from SvelteKit's record of the built error node. With
 // scripts/shell-preload-verdict.js:
 //
@@ -46,6 +47,9 @@ import { hasBuild, startPreview, strayFetches, token } from './fictional-access-
 const TARGETS = [
 	...PATHS.map((path) => ({ path, status: 200 })),
 	{ path: '/no-such-page', status: 404 },
+	// A year's own address, and the old one, which src/hooks.ts refuses (card #160).
+	{ path: '/years/2099', status: 200 },
+	{ path: '/years?year=2099', status: 404 },
 	// With server-side rendering off, a missing flight's page is the shell, and the page shows the
 	// 404 after its read.
 	{ path: '/flights/00000000-0000-4000-8000-000000000001', status: 200 }
