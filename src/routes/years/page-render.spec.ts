@@ -575,7 +575,9 @@ describe('the years page', () => {
 
 	it('gives a year with no booked flights no booked wording and no heading without them', () => {
 		const year = text(section(html([met, short]), 2101)) + text(section(html([short]), 2099));
-		expect(year).not.toMatch(/(?:is|are) booked/);
+		// The key of a tier's bar says `Flown or booked` in every year, so it is taken out first.
+		expect(year).toContain('Flown or booked: ');
+		expect(year.replaceAll('Flown or booked: ', '')).not.toContain('booked');
 		expect(year).not.toContain('Without booked flights');
 	});
 

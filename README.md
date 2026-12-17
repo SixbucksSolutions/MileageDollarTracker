@@ -451,8 +451,9 @@ rounded down, so a tier that is short never reads 100%: it reads `(62%, 4,500 PQ
 exactly at its threshold `(100%, exactly met)`. Over a threshold of zero, and for a PQP below zero,
 there is no share. A tier with a combined path has a second list under that one, `PQP with PQF`, with
 the same words after its PQP and after its PQF: `Needed: 5,000 PQP and 15 PQF`, and `Earned: 4,500 PQP
-(90%, 500 PQP low) and 12 PQF (80%, 3 PQF low)`. Only an amount of PQP can be below zero, with the
-minus sign U+2212, and no percentage is. In a year whose thresholds have no combined path there is no
+(90%, 500 PQP low) and 12 PQF (80%, 3 PQF low)`. In the detail only an amount of PQP can be below zero, with
+the minus sign U+2212, and no percentage is. The bar's shares can be below zero too, with the same sign: in
+a year whose total is, its key reads, for example, `Flown or booked: −5%`. In a year whose thresholds have no combined path there is no
 other path, so nothing says `alone`: the verdict is `Silver: met`, and the detail is headed `PQP`.
 The United-operated flights are said once (Terry, 2026-12-16: "Move united operated flights above
 silver. that's part of "where you stand now""; card #147), as a row of check marks after the label
