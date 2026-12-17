@@ -194,7 +194,9 @@ function section(body: string, year: number): string {
 /** The number lists of a section, each as its heading and then its rows' label, number and words. */
 function lists(part: string): string[][] {
 	return [
-		...part.matchAll(/<dt>([^<]*)<\/dt>\s*<dd>\s*<dl class="numbers(?: words)?">([\s\S]*?)<\/dl>/g)
+		...part.matchAll(
+			/<dt>([^<]*)<\/dt>\s*<dd>\s*<dl class="numbers(?: words| ruled)?">([\s\S]*?)<\/dl>/g
+		)
 	].map((m) => [
 		m[1],
 		...[...m[2].matchAll(/<dt>([^<]*)<\/dt>\s*<dd>([\s\S]*?)<\/dd>/g)].map(
@@ -276,9 +278,37 @@ describe('the years page', () => {
 		const year = section(html([met]), 2101);
 		expect(lists(year)).toEqual([
 			['PQP Earned/Booked', 'Flights: 7,000', 'Activity: 1,234.5', 'Total: 8,234.5'],
+			[
+				'Projected PQP',
+				'Current total as of 2101-06-15: 8,234.5',
+				'Projected flight PQP with 6.5 months remaining: 3,816',
+				'Projected activity PQP with 6.5 months remaining: 673',
+				'Estimated PQP by Dec 31: 12,723.5'
+			],
 			['PQP', 'Needed: 6,000', 'Earned: 8,234.5 (137%, 2,234.5 PQP over)'],
 			['PQP', 'Needed: 12,000', 'Earned: 8,234.5 (68%, 3,765.5 PQP low)']
 		]);
+	});
+
+	it('shows the projected PQP after everything flown or booked, and before the first tier', () => {
+		for (const report of [met, booked]) {
+			const year = section(html([report]), report.year);
+			const list = year.indexOf('<dl class="projected computer-only">');
+			expect(list, `${report.year}`).toBeGreaterThan(year.lastIndexOf('role="img"'));
+			expect(list).toBeGreaterThan(year.lastIndexOf('<div class="count'));
+			expect(list).toBeLessThan(year.indexOf('class="part'));
+			expect(year.match(/Projected PQP/g)).toHaveLength(1);
+		}
+	});
+
+	it('shows nothing of the projected PQP with nothing to project, finished or not paced', () => {
+		expect(noPqp.pace?.estimate).toMatchObject({ flights: null, activity: null });
+		expect([finished.pace, noThresholds.pace]).toEqual([null, null]);
+		for (const report of [noPqp, finished, noThresholds]) {
+			expect(html([report]), `${report.year}`).not.toMatch(
+				/Projected PQP|Current total|Estimated|class="projected|ruled/
+			);
+		}
 	});
 
 	it('says nothing of alone, and gives no words for the standing, in a paced year with one path', () => {
@@ -370,6 +400,11 @@ describe('the years page', () => {
 			['span', 'of which 1 is booked'],
 			['div', 'United-operated flights, Silver:'],
 			['div', 'United-operated flights, Gold:'],
+			[
+				'dl',
+				'Projected PQP Current total as of 2103-04-15: 1,500 ' +
+					'Projected flight PQP with 8.0 months remaining: 534 Estimated PQP by Dec 31: 2,034'
+			],
 			['dl', 'PQP alone Needed: 1,000 Earned: 1,500 (150%, 500 PQP over)'],
 			['span', '(150%, 500 PQP over)'],
 			['dl', 'PQP alone Needed: 2,000 Earned: 1,500 (75%, 500 PQP low)'],
@@ -406,7 +441,9 @@ describe('the years page', () => {
 				rest = rest.slice(0, start.index) + rest.slice(end);
 			}
 			expect(rest.length).toBeLessThan(body.length);
-			expect(rest, `${report.year}`).not.toMatch(/United|[Ww]ithout|is booked|Needed|with PQF/);
+			expect(rest, `${report.year}`).not.toMatch(
+				/United|[Ww]ithout|is booked|Needed|with PQF|Projected (?:PQP|flight|activity)|Estimated/
+			);
 			expect(rest).toContain('standing below.');
 		}
 	});

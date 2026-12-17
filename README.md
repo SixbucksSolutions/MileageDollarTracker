@@ -432,7 +432,13 @@ short sum (Terry, 2026-12-15, cards #143 and #151): `PQP Earned/Booked` on a lin
 indented under it `Flights:`, `Activity:` and `Total:`, with the right
 edges of the three numbers level and the numbers in tabular figures, so that their digits line up (card
 #146). Its PQF, only where a tier has a combined path, and its United-operated flights are rows of
-their own after it, above the rule over Silver (card #147). Under them, each of Silver and Gold has a
+their own after it, above the rule over Silver (card #147). Between them and that rule, in a year whose
+pace has anything to project, is a second sum in the same form (card #154): `Projected PQP`, and under it
+`Current total as of 2097-06-16:`, `Projected flight PQP with 3.5 months remaining:`, `Projected
+activity PQP with 6.5 months remaining:` and, under a rule, `Estimated PQP by Dec 31:`. It comes after
+everything that is flown or booked and next to the tiers, because their badges come from it. Every
+figure is the pace's `estimate`, described above, and the page works none out. A line that the estimate
+gives as null is left out, and with both null, or with no pace, so is the whole list. Under them, each of Silver and Gold has a
 heading. In a year with a pace it is the pace page's, below: the tier's name, its badge and a met
 tier's date, with the badge's line under the heading. It comes from the year's pace by
 `reportTierStatus` in `src/lib/pace-display.ts` and is drawn by the same component. A finished year
@@ -473,7 +479,7 @@ tier, such as `Silver: not met (PQP alone short by 187.5)`, or `PQP short by 187
 no combined path. The page
 says which day it counted as today, in UTC, once at the top, above the select. Below 1024 CSS pixels
 the page leaves out what is for planning on a computer (Terry, 2026-12-15, cards #141 and #143): the
-words that say how much is booked, each tier's detail, the United-operated flights' checks or
+words that say how much is booked, the projected PQP, each tier's detail, the United-operated flights' checks or
 count, the whole part without the booked flights,
 and the words at the top that name that part. Each has the class `computer-only`, which one media
 query hides from the eye and from a screen reader. It is plain definition lists with no
@@ -952,6 +958,12 @@ does not start at the dropdown's left edge (card #145), and when what a screen r
 year, in whole and in order, is not what the test lists. It also fails when the United-operated
 flights are not drawn once between the totals and the rule over Silver, at 1024 and 1280 pixels, or
 leave anything behind at 402 and 1023 (card #147).
+`e2e/years-projection.e2e.ts` runs with them, on the projected PQP of `/years` (card #154), with fictional
+years that have both projected lines, one, or none. At 1280 and 1024 pixels, and with 200% text, it
+fails when the numbers shown do not add up, when their right edges are not level, when a number breaks
+or anything but the numbers is in tabular figures, when the rule above the last row is not under both the
+labels and the numbers, or when the list is not between the United-operated flights and the rule over
+Silver. At 320, 402 and 1023 pixels it fails when the page differs by a pixel from the page without the list.
 
 **The contrast check** (card #114) fails when any text on any page is below WCAG 2.x AAA contrast,
 in either scheme (AGENTS.md, Look and feel).
@@ -1529,8 +1541,8 @@ the field colours, the flight checks' colours and the pace bar's (`--mdt-bar-flo
   and striped body rows) and `dialog`. The body has Inter's proportional figures. Only numbers that a
   reader compares down a column or a list have tabular ones (`font-variant-numeric: tabular-nums`), so
   that their digits line up: the number columns of the flight and activity lists and of the import
-  preview (card #122), and on `/years` the numbers of the PQP sum and of each tier's `Needed` and
-  `Earned` (card #146). Each component sets them on the number itself, because with them Inter draws a
+  preview (card #122), and on `/years` the numbers of the PQP sum, of the projected PQP and of each
+  tier's `Needed` and `Earned` (card #146). Each component sets them on the number itself, because with them Inter draws a
   hyphen at a figure's width, which would widen it in a date or a label.
 - **The loading rule**, `html.mdt-loading body { visibility: hidden }`.
 

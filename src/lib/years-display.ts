@@ -13,6 +13,12 @@
 //     names its path, and the page draws them by one snippet. The words after a number, `of which
 //     700 is booked` or `(62%, 4,500 PQP low)`, are apart from it, so that they cannot move it out of
 //     line.
+//   - The year's projected PQP is a sum of the same form, `Projected PQP`, from the pace's estimate
+//     (card #154): the current total and the day it is as of, the PQP projected for flights and for
+//     activity, each with its months remaining, and the estimate by December 31, under a rule. This
+//     file MUST NOT work out any of its figures. A line that the estimate gives as null is left out,
+//     and so is the whole list when both are null or the year has no pace. Months always have one
+//     decimal place, `3.0`, and always read `months`.
 //   - `Earned` is followed by the share of the PQP needed that the year has, a whole percent rounded
 //     down, so that a tier that is short never reads 100%, and then by how far it is: `(62%, 4,500
 //     PQP low)`, `(125%, 1,500 PQP over)` or `(100%, exactly met)`. Over a threshold of zero, and for
@@ -50,12 +56,13 @@
 // - What is detail for planning shows only on a computer, 1024 CSS pixels and wider (Terry,
 //   2026-12-15: "only show it on PC"; cards #141 and #143): the United-operated flights, as checks
 //   or as a count, how much of each total is booked, what each tier needs and has
-//   earned, and the standing without the booked flights. This file marks the flights' count with
+//   earned, the projected PQP, and the standing without the booked flights. This file marks the flights' count with
 //   `computerOnly` and gives the words after a number, and the words of `asOfText` that name that
 //   standing, apart, and the page hides them all by one rule.
 // - This file MUST stay usable from both the client and the server, so it MUST NOT import anything
 //   from `src/lib/server/`, and it MUST NOT import `airports.ts`.
 import { formatPqp, formatPqpCell } from './activity-display.ts';
+import type { EstimateLine } from './estimate.ts';
 import type { FlightRow } from './pace-display.ts';
 import {
 	yearOf,
@@ -125,6 +132,8 @@ export interface NumberList {
 	heading: string;
 	/** True when each row's value is a number to compare with the others, and false for words. */
 	aligned: boolean;
+	/** True for a rule above the last row, which is what the others add up to. Left out for none. */
+	ruled?: boolean;
 	rows: NumberRow[];
 }
 
@@ -237,6 +246,47 @@ export function pqpSum(report: YearReport): NumberList {
 			{ label: 'Flights', value: formatPqpCell(flights.pqpTenths), note },
 			{ label: 'Activity', value: formatPqpCell(activity.pqpTenths), note: null },
 			{ label: 'Total', value: formatPqpCell(all.pqpTenths), note: null }
+		]
+	};
+}
+
+/** The months of a projected line, which always have one decimal place: `3.5` and `3.0`. */
+function formatMonths(monthsTenths: number): string {
+	return `${floorDiv(monthsTenths, 10)}.${monthsTenths % 10}`;
+}
+
+/**
+ * The PQP that the year is projected to end with, as the sum that the pace's estimate is: the current
+ * total, each line that has something to project, and the estimate by December 31. It is null with
+ * nothing to project, and for a year with no pace.
+ */
+export function pqpProjection(report: YearReport): NumberList | null {
+	if (report.pace === null) return null;
+	const { currentTenths, flights, activity, yearEndTenths } = report.pace.estimate;
+	if (flights === null && activity === null) return null;
+	const projected = (what: string, line: EstimateLine | null): NumberRow[] =>
+		line === null
+			? []
+			: [
+					{
+						label: `Projected ${what} PQP with ${formatMonths(line.monthsTenths)} months remaining`,
+						value: formatPqpCell(line.pqpTenths),
+						note: null
+					}
+				];
+	return {
+		heading: 'Projected PQP',
+		aligned: true,
+		ruled: true,
+		rows: [
+			{
+				label: `Current total as of ${report.asOf}`,
+				value: formatPqpCell(currentTenths),
+				note: null
+			},
+			...projected('flight', flights),
+			...projected('activity', activity),
+			{ label: 'Estimated PQP by Dec 31', value: formatPqpCell(yearEndTenths), note: null }
 		]
 	};
 }
