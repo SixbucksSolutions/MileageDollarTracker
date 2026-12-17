@@ -140,12 +140,13 @@ describe('the pace page', () => {
 			'Projected safety margin: 22%',
 			'Gold: Impossible'
 		]);
-		// Gold's PQP is reached and its flights are one short, which the page does not say.
+		// Gold's PQP is reached and its flights are one short, which the page does not say. Its 12,000 PQP,
+		// and 6,542 in the 199 days after June 15, is 18,542: 154%.
 		expect(paragraphs(body, 2100)).toEqual([
 			'Silver: Met as of 2100-04-05',
 			'Safety margin: 100%',
 			'Gold: On pace',
-			'Projected safety margin: 0%'
+			'Projected safety margin: 54%'
 		]);
 		expect(paragraphs(body, 2097)).toEqual(['Silver: Fly more', 'Gold: Impossible']);
 		for (const year of [2097, 2098, 2099, 2100]) {

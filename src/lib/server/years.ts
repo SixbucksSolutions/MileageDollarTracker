@@ -22,14 +22,15 @@
 //   MUST give the same report of a year, and each MUST read its rows in one batch.
 // - An activity row's description is read for the estimate alone, which tells Economy Plus rows by it
 //   (card #159). A description MUST NOT reach `yearReportJson`.
-// - `yearReportJson` is the API's JSON of a year, the contract of API version `2026-12-16`: a field
+// - `yearReportJson` is the API's JSON of a year, the contract of API version `2026-12-17`: a field
 //   MUST NOT be renamed, removed or given another type under the served date, and a rule of the pace
 //   that `src/lib/years-reads.ts` checks MUST NOT change under it either, as `src/lib/api.ts` says.
 //   Everything but `pace` is as `2026-12-11` set it, and `pace` took its shape with `2026-12-16`
-//   (card #152). PQP is a JSON number of PQP with at most one decimal place, converted from the
-//   exact tenths by `pqpFromTenths`, as the PQP activity resource shows it, so that the API speaks
-//   of PQP one way throughout. A caller that adds PQP SHOULD add the tenths of `yearReport`, as the
-//   years page of card #57 does, and not these numbers.
+//   (card #152) and its margin of a `pqpReached` tier with `2026-12-17` (card #161). PQP is
+//   a JSON number of PQP with at most one decimal place, converted from the exact tenths by
+//   `pqpFromTenths`, as the PQP activity resource shows it, so that the API speaks of PQP one way
+//   throughout. A caller that adds PQP SHOULD add the tenths of `yearReport`, as the years page of
+//   card #57 does, and not these numbers.
 import { lastTwelveMonths, type EstimateLine } from '#lib/estimate.ts';
 import { pqpFromTenths } from '#lib/pqp-activity-rules.ts';
 import { QUALIFICATION_YEARS, type QualificationYear } from '#lib/qualification-years.ts';
@@ -259,8 +260,9 @@ function paceJson(pace: YearPace) {
  *   among the paths whose PQP, and PQF where the path has one, are reached (card #144), which can be
  *   the combined path's when the standing's `path` is `pqp`, and for any other state the PQP-only one.
  *   `bar` is null where that leaves none above zero.
- * - `marginPercent` is a whole number: for `met` and `pqpReached` `flownOrBookedPercent` less 100, and
- *   for `projected` the rate in hundredths less 100. It is null for `noPqp`, and with no such share.
+ * - `marginPercent` is a whole number: for `met` `flownOrBookedPercent` less 100, for `pqpReached`
+ *   `projectedPercent` less 100, or `flownOrBookedPercent` less 100 where that is null, and for
+ *   `projected` the rate in hundredths less 100. It is null for `noPqp`, and with no such share.
  */
 export function yearReportJson(report: YearReport) {
 	const { totals } = report;

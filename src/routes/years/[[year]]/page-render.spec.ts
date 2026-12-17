@@ -400,15 +400,16 @@ describe('the years page', () => {
 				'Gold 12,000 Safe 14,400 Flown or booked: 68% Projected: 106%'
 			]
 		]);
+		// Both tiers are short only of flights, so each margin is the bar's projected share less 100%.
 		expect(tiers(html([reached]))).toEqual([
 			[
 				'Silver: On pace',
-				'Projected safety margin: 100%',
+				'Projected safety margin: 209%',
 				'Silver 6,000 Safe 7,200 Flown or booked: 200% Projected: 309%'
 			],
 			[
 				'Gold: On pace',
-				'Projected safety margin: 0%',
+				'Projected safety margin: 54%',
 				'Gold 12,000 Safe 14,400 Flown or booked: 100% Projected: 154%'
 			]
 		]);

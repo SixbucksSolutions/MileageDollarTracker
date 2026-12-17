@@ -16,10 +16,11 @@
 //   app's own pages were its only caller (Terry, 2026-12-09), and `2026-12-10` was retired the same
 //   way when `2026-12-11` added the PQP activity resources, `2026-12-11` when `2026-12-12` added
 //   the export (card #77), `2026-12-12` when `2026-12-14` added the status read (card #96;
-//   Terry, 2026-12-13), and `2026-12-14` when `2026-12-16` took the straight line's fields out of a
-//   year's pace (card #152). Each answers 404 like any other version the app does not serve.
-//   `2026-12-16` keeps the contract of every other resource of `2026-12-14` unchanged, the order of
-//   each list included, as the README's Status section states.
+//   Terry, 2026-12-13), `2026-12-14` when `2026-12-16` took the straight line's fields out of a
+//   year's pace (card #152), and `2026-12-16` when `2026-12-17` took the margin of a tier short only
+//   of United-operated flights from the estimate (card #161). Each answers 404 like any other version
+//   the app does not serve. `2026-12-17` keeps the contract of every other resource of `2026-12-16`
+//   unchanged, the order of each list included, as the README's Status section states.
 // - `API_VERSION` is the one place the date is written in code. A caller, such as a page or a
 //   test, MUST build a path with the functions here and MUST NOT spell the date out.
 // - The one exception is the name of the folder under `src/routes/api/`, which SvelteKit reads as
@@ -39,7 +40,7 @@
 export const UNSERVED_VERSION_TYPE = 'urn:mileage-dollar-tracker:problem:unserved-api-version';
 
 /** The version of the API this app serves, which is the date its contract was set. */
-export const API_VERSION = '2026-12-16';
+export const API_VERSION = '2026-12-17';
 
 /** The path every call of this version starts with. */
 export const API_BASE = `/api/${API_VERSION}` as const;
