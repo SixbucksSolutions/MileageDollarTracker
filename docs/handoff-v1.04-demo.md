@@ -8,9 +8,11 @@ the state. Its ids, lanes, commands and working knowledge are in
 RFC 2119 keywords; the capitals are load-bearing.
 
 **Overtaken on 2026-12-17:** the demo passed, with two stories that Terry asked for there, #159 and #160, and
-every card of v1.04 is in Ready For Review. He answered the open points: the margin's fix goes to v1.05 as
+Terry approved v1.04 and moved its cards to Completed. He answered the open points: the margin's fix goes to v1.05 as
 card #161, and flights stay projected from the last booked one, with card #158 for the effect of a late
-booking. The dev lead's final report on #108 lists every leftover.
+booking. The dev lead is archived, and its final report on #108 lists every leftover. The restore
+drill passed on schema version 8; its first run that day could not delete its scratch database, and the second
+deleted it, as the drill is built to.
 
 ## Where things stand
 
