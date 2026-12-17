@@ -1299,7 +1299,7 @@ export const TARGETS = [
 			'12,072',
 			'Projected: 201%',
 			'Book 2,538 PQP more to stay Safe, any one of:',
-			'Premium Plus:',
+			'Economy Plus:',
 			'5',
 			'trips, typically 520 PQP each',
 			'First:',

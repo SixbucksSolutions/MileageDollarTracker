@@ -38,9 +38,9 @@
 // - Only a past trip counts: one whose every flight is dated today or earlier. Booked flights take part
 //   in the grouping, so that a trip under way is not counted as a short one. A trip with 0 PQP in all,
 //   such as one on miles, does not count.
-// - A trip's cabin is the best one on any of its flights, in the order economy, premium economy, first,
-//   business. This is not the order of `CABINS` in `flight-format.ts`, which is the form's. A trip with
-//   no cabin on any flight does not count.
+// - A trip's cabin is the best one on any of its flights, in the order `economy`, `premium_economy`,
+//   `first`, `business`. This is not the order of `CABINS` in `flight-format.ts`, which is the form's. A
+//   trip with no cabin on any flight does not count.
 // - A cabin's typical PQP is the median of its trips' PQP. With an even number of trips it is halfway
 //   between the middle two, rounded down to a whole PQP, toward "behind". One trip is enough. A cabin
 //   with no trip is left out, and MUST NOT be given as zero. No typical PQP is ever 0, because every
@@ -255,8 +255,8 @@ function medianDown(values: readonly number[]): number {
 }
 
 /**
- * The typical PQP of a past trip in each cabin, as of `today`, in the order premium economy, first,
- * business. A cabin with no past trip is left out. `flights` MUST be every flight, flown and booked.
+ * The typical PQP of a past trip in each cabin, as of `today`, in the order `premium_economy`, `first`,
+ * `business`. A cabin with no past trip is left out. `flights` MUST be every flight, flown and booked.
  * It throws when `today` or a flight's date is not a real date, when a flight's PQP is not a whole
  * number of zero or more, and when its cabin is not one of the app's.
  */

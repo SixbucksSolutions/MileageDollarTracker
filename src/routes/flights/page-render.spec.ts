@@ -147,6 +147,19 @@ describe('the flight list', () => {
 		]);
 	});
 
+	it('names each cabin as every page does (card #167)', () => {
+		const cabins = ['economy', 'premium_economy', 'business', 'first'] as const;
+		const body = html(
+			cabins.map((cabin, n) => ({ ...flight, id: `${n}${flight.id.slice(1)}`, cabin }))
+		);
+		expect(rows(body).map((row) => text(row.get('Cabin')))).toEqual([
+			'Economy',
+			'Economy Plus',
+			'Polaris',
+			'First'
+		]);
+	});
+
 	it('shows an unknown cabin, fare class and price as blank cells', () => {
 		const body = html([{ ...flight, cabin: null, fareClass: null, priceCents: null }]);
 		expect(['Cabin', 'Fare class', 'Price'].map((name) => first(body, name))).toEqual(['', '', '']);

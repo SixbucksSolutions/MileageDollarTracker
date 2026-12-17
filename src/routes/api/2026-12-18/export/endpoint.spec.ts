@@ -291,6 +291,21 @@ describe(`GET ${exportPath()}`, () => {
 		for (const row of body.activity) expect(Object.keys(row)).toEqual(PQP_ACTIVITY_CSV_FIELDS);
 	});
 
+	it('gives a cabin by its stored value, in the JSON and in the CSV (card #167)', async () => {
+		await createFlight(db, { ...flight, cabin: 'premium_economy' });
+		await createFlight(db, { ...flight, departureDate: '2099-01-02', cabin: 'business' });
+		const { flights } = await (await getJson()).json<ExportBody>();
+		expect(flights.map(({ cabin }) => cabin)).toEqual(['business', 'premium_economy']);
+		const csv = await (await getFlightsCsv()).text();
+		const at = FLIGHT_CSV_FIELDS.indexOf('cabin');
+		expect(
+			csv
+				.split('\r\n')
+				.slice(1, -1)
+				.map((line) => line.split(',')[at])
+		).toEqual(['business', 'premium_economy']);
+	});
+
 	it('answers empty lists from an empty database', async () => {
 		const body = await (await getJson()).json<ExportBody>();
 		expect(body.flights).toEqual([]);

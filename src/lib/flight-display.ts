@@ -44,7 +44,7 @@ export function flightToFormValues(flight: SavedFlightFields): FlightFormValues 
 	};
 }
 
-/** The label the form shows for a cabin, such as `Premium economy`, or blank when it is not known. */
+/** The name every page shows for a cabin, such as `Economy Plus`, or blank when it is not known. */
 export function cabinLabel(cabin: Cabin | null): string {
 	if (cabin === null) return '';
 	return CABINS.find((c) => c.value === cabin)?.label ?? cabin;

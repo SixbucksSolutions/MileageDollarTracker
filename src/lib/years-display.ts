@@ -23,8 +23,8 @@
 //     #166): `Book 2,538 PQP more to reach Safe, any one of:`, or `to stay Safe` for a tier that is on
 //     pace, and under it a row for each cabin, `First: 4`, with the words `trips, typically 710 PQP
 //     each` after the count, or `trip, typically 710 PQP` after a count of one. With one cabin only,
-//     there is nothing to choose from, so the heading ends at `Safe:`. The cabins have United's names,
-//     `Premium Plus`, `First` and `Polaris`, which the flight form does not use. Every figure is the
+//     there is nothing to choose from, so the heading ends at `Safe:`. The cabins have the names that
+//     every page shows, `Economy Plus`, `First` and `Polaris`, from `cabinLabel`. Every figure is the
 //     pace's `toBook`, and this file MUST NOT work one out. Which tiers show the list, and which of the
 //     two words it says, is for `reportTierToBook` in `pace-display.ts` to say.
 //   - `Earned` is followed by the share of the PQP needed that the year has, a whole percent rounded
@@ -72,8 +72,8 @@
 //   from `src/lib/server/`, and it MUST NOT import `airports.ts`.
 import { formatPqp, formatPqpCell } from './activity-display.ts';
 import type { EstimateLine } from './estimate.ts';
+import { cabinLabel } from './flight-display.ts';
 import type { FlightRow, TierToBook } from './pace-display.ts';
-import type { TripCabin } from './trips.ts';
 import {
 	yearOf,
 	type CountMargin,
@@ -301,13 +301,6 @@ export function pqpProjection(report: YearReport): NumberList | null {
 	};
 }
 
-/** United's name for each cabin that a trip is counted in. */
-const CABIN_NAMES: Readonly<Record<TripCabin, string>> = {
-	premium_economy: 'Premium Plus',
-	first: 'First',
-	business: 'Polaris'
-};
-
 /** What is still to book for a tier to reach Safe or stay so: the PQP, and the trips that make it. */
 export function toBookList({ verb, pqpTenths, cabins }: TierToBook): NumberList {
 	const choice = cabins.length > 1 ? ', any one of' : '';
@@ -317,7 +310,7 @@ export function toBookList({ verb, pqpTenths, cabins }: TierToBook): NumberList 
 		rows: cabins.map(({ cabin, trips, typicalPqp }) => {
 			const typically = `typically ${formatCount(typicalPqp)} PQP`;
 			return {
-				label: CABIN_NAMES[cabin],
+				label: cabinLabel(cabin),
 				value: formatCount(trips),
 				note: trips === 1 ? `trip, ${typically}` : `trips, ${typically} each`
 			};

@@ -6,11 +6,17 @@
 // table is large and the flight list MUST NOT load it. `flight-display.ts` imports this file and
 // not `flight-form.ts` or `flight-rules.ts`, which do import the table.
 
-/** The cabins, in the order the form lists them, with the labels it shows. */
+/**
+ * The cabins, in the order the form lists them, each with the name that the app shows for it. This is
+ * the one table of those names: every page MUST take a cabin's name from here, so that two pages cannot
+ * name a cabin differently (Terry, 2026-12-17; card #167). `value` is what is stored and what the API,
+ * the import and the export carry, so a change of name MUST NOT change it. The cabin `Economy Plus` is
+ * not the `Economy Plus` of a PQP activity row, which is the purchase of a seat (`estimate.ts`).
+ */
 export const CABINS = [
 	{ value: 'economy', label: 'Economy' },
-	{ value: 'premium_economy', label: 'Premium economy' },
-	{ value: 'business', label: 'Business' },
+	{ value: 'premium_economy', label: 'Economy Plus' },
+	{ value: 'business', label: 'Polaris' },
 	{ value: 'first', label: 'First' }
 ] as const;
 

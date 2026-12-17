@@ -33,7 +33,7 @@ const FOOTER_LINE = /^Latest backup:/;
 const TODAY = '2098-06-01';
 
 /** What the list MUST NOT leave behind where it does not show. */
-const LIST_WORDS = /\bBook \d|(?:reach|stay) Safe|typically|\btrips?\b|Premium Plus|Polaris/;
+const LIST_WORDS = /\bBook \d|(?:reach|stay) Safe|typically|\btrips?\b|Economy Plus|Polaris/;
 
 // Fictional thresholds: Silver is 6,000 PQP, so its Safe is 7,200, and Gold is 12,000, with 14,400.
 const check = validateQualificationYears({
@@ -122,7 +122,7 @@ const CASES: {
 				tier: 'Silver:',
 				heading: 'Book 2,700 PQP more to reach Safe, any one of:',
 				rows: [
-					['Premium Plus:', '15', 'trips, typically 190 PQP each'],
+					['Economy Plus:', '15', 'trips, typically 190 PQP each'],
 					['First:', '4', 'trips, typically 710 PQP each'],
 					['Polaris:', '2', 'trips, typically 1,450 PQP each']
 				]
@@ -173,7 +173,7 @@ const CASES: {
 				tier: 'Silver:',
 				heading: 'Book 7,200 PQP more to reach Safe, any one of:',
 				rows: [
-					['Premium Plus:', '1,440', 'trips, typically 5 PQP each'],
+					['Economy Plus:', '1,440', 'trips, typically 5 PQP each'],
 					['Polaris:', '1', 'trip, typically 7,200 PQP']
 				]
 			}
@@ -202,7 +202,7 @@ const CASES: {
 				tier: 'Silver:',
 				heading: 'Book 5,200 PQP more to stay Safe, any one of:',
 				rows: [
-					['Premium Plus:', '28', 'trips, typically 190 PQP each'],
+					['Economy Plus:', '28', 'trips, typically 190 PQP each'],
 					['First:', '8', 'trips, typically 710 PQP each'],
 					['Polaris:', '4', 'trips, typically 1,450 PQP each']
 				]
