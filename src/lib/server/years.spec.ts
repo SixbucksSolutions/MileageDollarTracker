@@ -343,6 +343,44 @@ describe('getYearReport', () => {
 		expect(paced).toBe(14);
 	});
 
+	it('reads every flight of the year for its projection, however far after today', async () => {
+		// One PQP a day in the last 12 months. 2099-06-15 leaves 199 of 365 days, and 2099-12-11 leaves 20.
+		await createFlight(db, flight('2099-03-01', 365, true));
+		const options = { today: TODAY, years: YEARS };
+		/** The estimate of a year, the same from the list and from the year's own read. */
+		const estimateOf = async (year: number) => {
+			const report = await getYearReport(db, year, options);
+			expect(await listYearReports(db, options)).toContainEqual(report);
+			return report?.pace?.estimate;
+		};
+		expect(await estimateOf(2099)).toEqual({
+			currentTenths: 3650,
+			flights: { pqpTenths: 1990, monthsTenths: 65 },
+			activity: null,
+			yearEndTenths: 5640
+		});
+
+		// Two small flights, one near and one late, take nothing off the estimate.
+		await createFlight(db, flight('2099-07-01', 5, true));
+		await createFlight(db, flight('2099-12-11', 20, true));
+		expect(await estimateOf(2099)).toEqual({
+			currentTenths: 3900,
+			flights: { pqpTenths: 1740, monthsTenths: 65 },
+			activity: null,
+			yearEndTenths: 5640
+		});
+
+		// 2101 begins more than a year after the last 12 months, and its flights are read all the same.
+		await createFlight(db, flight('2101-01-31', 1, true));
+		await createFlight(db, flight('2101-12-31', 4, true));
+		expect(await estimateOf(2101)).toEqual({
+			currentTenths: 50,
+			flights: { pqpTenths: 3600, monthsTenths: 120 },
+			activity: null,
+			yearEndTenths: 3650
+		});
+	});
+
 	it('gives a year with nothing null, though the last 12 months have rows', async () => {
 		await seed();
 		// 2100-06-15 has rows of 2099 and 2100 behind it, and 2097 and 2102 have none.

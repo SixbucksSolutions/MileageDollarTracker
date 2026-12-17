@@ -12,9 +12,10 @@
 --   there is none, on December 31 of the last year in the file. Only a year with thresholds is
 --   paced, and the day's lead keeps it paced when a run crosses midnight UTC on December 31.
 -- - Nothing is projected, so that every figure of the pace is the same whichever day CI runs
---   (card #152). The latest flight is dated December 31, and flights are projected only from the
---   latest flight on. Every activity row is marked annual recurring, and such a row is left out of
---   the activity projected. Another row that earns PQP MUST keep to both. `seed-year.spec.js` checks it.
+--   (cards #152 and #158). The flights' PQP rises through the year to the last, on December 31, so on
+--   every day the flights still to come earn more than the flights flown by then would project. Every
+--   activity row is marked annual recurring, and such a row is left out of the activity projected.
+--   Another row that earns PQP MUST keep to both. `seed-year.spec.js` checks it.
 -- - Neither page shows a flight's number, airport or carrier, or an activity's description, so
 --   those columns only make the rows valid. What the rows exercise is a paced year with a PQP total
 --   of 10,700.6, over 10,000, so that the years page's longest lines are shown, in which Silver is
@@ -29,16 +30,16 @@ INSERT INTO flights (
 	uuid, departure_date, origin, destination, operating_carrier, marketing_carrier, flight_number,
 	cabin, fare_class, price_cents, pqp, pqf
 ) VALUES
-	('00000000-0000-4000-8000-000000009990', '{{YEAR}}-01-12', 'NRT', 'CDG', 'UA', 'UA', 9990, 'first', 'F', 123456, 40, 1),
-	('00000000-0000-4000-8000-000000009991', '{{YEAR}}-02-20', 'CDG', 'SYD', 'UA', 'UA', 9991, 'business', 'J', 234567, 35, 1),
-	('00000000-0000-4000-8000-000000009992', '{{YEAR}}-03-08', 'SYD', 'GRU', 'UA', 'UA', 9992, 'business', 'J', 234567, 30, 1),
-	('00000000-0000-4000-8000-000000009993', '{{YEAR}}-04-17', 'GRU', 'JNB', 'NH', 'UA', 9993, 'premium_economy', 'W', 98765, 25, 1),
-	('00000000-0000-4000-8000-000000009994', '{{YEAR}}-05-25', 'JNB', 'NRT', 'UA', 'UA', 9994, 'economy', 'Y', 45678, 20, 1),
-	('00000000-0000-4000-8000-000000009995', '{{YEAR}}-06-30', 'NRT', 'SYD', 'UA', 'UA', 9995, 'first', 'F', 345678, 15, 1),
-	('00000000-0000-4000-8000-000000009996', '{{YEAR}}-08-09', 'CDG', 'GRU', 'UA', 'UA', 9996, 'business', 'J', 234567, 12, 1),
-	('00000000-0000-4000-8000-000000009997', '{{YEAR}}-09-14', 'SYD', 'JNB', 'UA', 'UA', 9997, 'economy', 'Y', 56789, 10, 1),
-	('00000000-0000-4000-8000-000000009998', '{{YEAR}}-10-22', 'GRU', 'NRT', 'UA', 'UA', 9998, 'business', 'J', 234567, 8, 1),
-	('00000000-0000-4000-8000-000000009999', '{{YEAR}}-12-31', 'JNB', 'CDG', 'UA', 'UA', 9999, 'first', 'F', 456789, 5, 1);
+	('00000000-0000-4000-8000-000000009990', '{{YEAR}}-01-12', 'NRT', 'CDG', 'UA', 'UA', 9990, 'first', 'F', 123456, 5, 1),
+	('00000000-0000-4000-8000-000000009991', '{{YEAR}}-02-20', 'CDG', 'SYD', 'UA', 'UA', 9991, 'business', 'J', 234567, 8, 1),
+	('00000000-0000-4000-8000-000000009992', '{{YEAR}}-03-08', 'SYD', 'GRU', 'UA', 'UA', 9992, 'business', 'J', 234567, 10, 1),
+	('00000000-0000-4000-8000-000000009993', '{{YEAR}}-04-17', 'GRU', 'JNB', 'NH', 'UA', 9993, 'premium_economy', 'W', 98765, 12, 1),
+	('00000000-0000-4000-8000-000000009994', '{{YEAR}}-05-25', 'JNB', 'NRT', 'UA', 'UA', 9994, 'economy', 'Y', 45678, 15, 1),
+	('00000000-0000-4000-8000-000000009995', '{{YEAR}}-06-30', 'NRT', 'SYD', 'UA', 'UA', 9995, 'first', 'F', 345678, 20, 1),
+	('00000000-0000-4000-8000-000000009996', '{{YEAR}}-08-09', 'CDG', 'GRU', 'UA', 'UA', 9996, 'business', 'J', 234567, 25, 1),
+	('00000000-0000-4000-8000-000000009997', '{{YEAR}}-09-14', 'SYD', 'JNB', 'UA', 'UA', 9997, 'economy', 'Y', 56789, 30, 1),
+	('00000000-0000-4000-8000-000000009998', '{{YEAR}}-10-22', 'GRU', 'NRT', 'UA', 'UA', 9998, 'business', 'J', 234567, 35, 1),
+	('00000000-0000-4000-8000-000000009999', '{{YEAR}}-12-31', 'JNB', 'CDG', 'UA', 'UA', 9999, 'first', 'F', 456789, 40, 1);
 
 INSERT INTO pqp_activity (
 	uuid, activity_date, description, pqp_tenths, pqf, annual_recurring

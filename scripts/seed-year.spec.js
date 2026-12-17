@@ -125,7 +125,10 @@ describe('the seed', () => {
 		[2097, ['2096-12-31', '2097-01-01', '2097-02-28', '2097-03-01', '2097-12-31']]
 	])('has the same pace on any day in %i', async (year, days) => {
 		const db = await seeded(year);
-		for (const day of days) {
+		// The flights flown by a day project the most on the day of a flight, so each of those is tried.
+		const { results } = await db.prepare('SELECT departure_date AS day FROM flights').all();
+		expect(results).toHaveLength(10);
+		for (const day of [...days, ...results.map((row) => String(row.day))]) {
 			const report = await reportAt(db, year, new Date(`${day}T12:00:00Z`));
 			expect(report?.totals, day).toMatchObject({
 				flights: { flights: 10, pqpTenths: 2000 },

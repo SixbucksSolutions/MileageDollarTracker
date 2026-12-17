@@ -19,11 +19,19 @@
 //   recurring. A row of another year MUST NOT count, even one of the last 12 months. Every other
 //   activity stays in the rate, such as a `Day of departure upgrade`, which is a cabin upgrade and
 //   not an Economy Plus seat. `isSubscription` and `isSeatPurchase` hold the words that tell the rows.
-// - Flights are projected from the latest of today, the year's latest flight, flown or booked, and
-//   the December 31 before the year, to the year's December 31, so that months already booked are not
-//   counted twice. Activity is projected from the later of today and the December 31 before the year.
-//   So a year that has not begun never counts a month before its January 1, and a year that is over
-//   has nothing left to project.
+// - Activity is projected from the start, which is the later of today and the December 31 before the
+//   year, to the year's December 31. So a year that has not begun never counts a month before its
+//   January 1, and a year that is over has nothing left to project.
+// - Booking a flight MUST NOT lower the estimate (Terry, 2026-12-17: "Never lower it"; card #158). So
+//   flights have several candidate dates: the start, and each date after it in the year that has a
+//   flight. A candidate's value is the PQP of the year's flights through its date, plus the flight rate
+//   over the days after it. The flights after a candidate MUST be left out of its value, so that no day
+//   is counted twice. The flights' part of the estimate is the highest of these values and of the PQP
+//   of all the year's flights, flown and booked. Another flight of zero PQP or more only adds a
+//   candidate or raises one, so the highest never falls.
+// - The projected flight line is that highest value less the PQP of all the year's flights, so that
+//   the current total and the lines still add up to the estimate. Its months are those after the chosen
+//   candidate, and after the latest one when two are level.
 // - The months remaining are the days left over the days in the year, 365 or 366, times 12. The twelve
 //   cancels the rate's twelfth, so a projected amount is exactly the sum x days left / days in the
 //   year. It MUST be worked out that way, from integers in tenths of a PQP, and MUST NOT be worked out
@@ -31,7 +39,9 @@
 // - Every rounding leans toward "behind": a projected amount rounds down to a whole PQP, and the
 //   months to show round down to a tenth.
 // - A line is null, and MUST NOT be zero, when there is nothing to project: its sum is zero or less,
-//   which a refund can cause, its amount rounds to 0 PQP, or its months round to 0.0.
+//   which a refund can cause, its amount rounds to 0 PQP, or its months round to 0.0. A candidate with
+//   such a line counts as its flights alone. The projected flight line is null too when no candidate's
+//   value is above the PQP of all the year's flights.
 // - The estimate is the current total plus the two rounded amounts, and MUST NOT be worked out a
 //   second way, so that a list of the three adds up to it and the badges use the same figure. With
 //   both lines null it is the current total, which MAY carry a tenth or be negative.
@@ -69,9 +79,10 @@ export interface EstimateInput {
 	year: number;
 	/** The year's flown and booked flights and activity together, annual recurring rows included. */
 	currentTenths: number;
-	/** The latest departure date of a flight in the year, flown or booked, or null when it has none. */
-	latestFlight: string | null;
-	/** Flights of any year, which MUST include every one of the last 12 months. */
+	/**
+	 * Flights of any year, which MUST include every one of the last 12 months and every one of `year`,
+	 * after today included, because each flight booked in the year is a candidate.
+	 */
 	flights: readonly EstimateFlight[];
 	/**
 	 * Activity rows of any year, which MUST include every one of the last 12 months and every one of
@@ -165,16 +176,44 @@ function line(sumTenths: number, left: number, days: number): EstimateLine | nul
 }
 
 /**
+ * The projected flight line of a year, as of `today`: the highest value of its candidates less the PQP of
+ * all the year's flights, or null when that is not above zero. `sumTenths` is the flights' sum over the
+ * last 12 months, and `booked` the year's flights after today. Today stands for the start in a year that
+ * has not begun too, because `daysLeft` gives such a year all of its days.
+ */
+function flightLine(
+	sumTenths: number,
+	booked: readonly EstimateFlight[],
+	today: string,
+	year: number
+): EstimateLine | null {
+	const candidates = [today, ...new Set(booked.map((flight) => flight.departureDate))].sort();
+	let best: EstimateLine | null = null;
+	for (const date of candidates) {
+		const projected = line(sumTenths, daysLeft(year, date), daysInYear(year));
+		// The candidate is then worth its flights alone, which is never above all the year's flights.
+		if (projected === null) continue;
+		// A candidate's value less all the year's flights is its projection less the flights after it. The
+		// flights through it cancel, so no sum of the two is made that could pass the largest safe integer.
+		const later = booked.filter((flight) => flight.departureDate > date);
+		const laterTenths = wholeSum(later.map((flight) => flight.pqp)) * PQP_TENTHS_PER_PQP;
+		const pqpTenths = projected.pqpTenths - laterTenths;
+		// The dates are in order, so the latest of two that are level is kept.
+		if (pqpTenths > 0 && pqpTenths >= (best?.pqpTenths ?? 0)) {
+			best = { pqpTenths, monthsTenths: projected.monthsTenths };
+		}
+	}
+	return best;
+}
+
+/**
  * The estimate of a year's PQP at its December 31, as of `today`. It throws when `today` is not a real
- * date, when `latestFlight` does not fall in the year, and when a row's PQP is not a whole number.
+ * date, and when the PQP of a row that it counts is not a whole number.
  */
 export function yearEstimate(input: EstimateInput): YearEstimate {
-	const { today, year, currentTenths, latestFlight } = input;
+	const { today, year, currentTenths } = input;
 	// `dayOfYear` throws on a date that does not exist, whatever the year.
 	dayOfYear(today);
-	if (latestFlight !== null && dateParts(latestFlight)[0] !== year) {
-		throw new RangeError(`A flight of ${latestFlight} does not fall in ${year}.`);
-	}
 
 	const { after, through } = lastTwelveMonths(today);
 	const inWindow = (date: string) => date > after && date <= through;
@@ -192,8 +231,10 @@ export function yearEstimate(input: EstimateInput): YearEstimate {
 	);
 
 	const days = daysInYear(year);
-	const flightsFrom = latestFlight !== null && latestFlight > today ? latestFlight : today;
-	const flights = line(flightTenths, daysLeft(year, flightsFrom), days);
+	const booked = input.flights.filter(
+		(flight) => flight.departureDate > today && dateParts(flight.departureDate)[0] === year
+	);
+	const flights = flightLine(flightTenths, booked, today, year);
 	const activity = line(activityTenths, daysLeft(year, today), days);
 	return {
 		flights,

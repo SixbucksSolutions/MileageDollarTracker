@@ -81,6 +81,18 @@ const CASES = [
 		]
 	},
 	{
+		what: 'a small flight booked late, which leaves the months before it projected',
+		report: report(2098, [
+			['2098-02-03', 2700],
+			['2098-12-01', 200]
+		]),
+		rows: [
+			['Current total as of 2098-06-16:', '2,900'],
+			['Projected flight PQP with 6.5 months remaining:', '1,264'],
+			['Estimated PQP by Dec 31:', '4,164']
+		]
+	},
+	{
 		what: 'no activity to project',
 		report: report(2098, [['2098-02-03', 2700]], [['2098-01-01', 300, 'annual']]),
 		rows: [

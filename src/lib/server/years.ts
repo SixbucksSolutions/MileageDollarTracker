@@ -17,7 +17,8 @@
 //   here takes one.
 //   Today MUST be read once for an answer, so that one that crosses midnight has one today.
 // - The pace's estimate is projected from the last 12 months, whatever year they fall in (card #152).
-//   So a read of one year MUST give `yearReport` those rows with the year's own, and take their
+//   So a read of one year MUST give `yearReport` those rows with every one of the year's own, booked
+//   flights included, because the estimate reads each of them (card #158), and take the 12 months'
 //   dates from `lastTwelveMonths` in `src/lib/estimate.ts`. The list reads every row already. Both
 //   MUST give the same report of a year, and each MUST read its rows in one batch.
 // - An activity row's description is read for the estimate alone, which tells Economy Plus rows by it

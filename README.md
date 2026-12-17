@@ -180,7 +180,7 @@ What each idea adds:
 | Idempotent add | Done in v1.1 (card #103): an optional `Idempotency-Key` header on the API's flight and PQP activity `POST`, generated once per add form, so that retrying an add whose answer was lost cannot create a duplicate. Optional, so it keeps the API's date. The Status section describes it (review of PR #26, 2026-12-09; Terry, 2026-12-13, on #83) |
 | Single-page app | Done in v1.1 (epic #83, into which card #63 was folded): every page is drawn in the browser from the JSON API, so the API is the app's only way to its data. Server-side rendering is off, no page has a server load, the app shell carries no personal data, and every API route still checks the Access token. A check in CI keeps the shell free of data (Terry, 2026-12-10; Development describes it) |
 | Phone layout for every page | The flight and activity lists, the forms and the import page laid out for a phone, such as a stacked block per row instead of a table. Until then they are desktop pages, and only `/pace` and `/years` are built for the phone (Terry, 2026-12-11) |
-| Pace graph | Settled with Terry from two mockups on 2026-12-15, at v1.03's demo (card #108): "as a visual learner that gives me really actionable data at a glance". `/years` heads its totals `PQP Earned/Booked`, then shows `Projected PQP`: the current total and its date, the projected flight PQP and the projected activity PQP, each with the months remaining, and the estimated PQP by December 31. Under each tier's badge a horizontal bar, for a tier that is not `IMPOSSIBLE`, has what is flown or booked on the left and what is projected stacked on it, with each one's share of the tier's PQP and two marks, the tier's threshold and 120% of it, `Safe`, which is what he strives for. The bar shows on a phone too, and the projected list on a computer only. The architect's choices, which Terry was shown with the mockups: the monthly rates come from his last 12 months; flights are projected from the last booked flight, so that booked months are not counted twice, and activity from today; and the badges use this estimate in place of the straight line, still `ON PACE` from 120%, so that a page never gives two answers. This replaces the plan of 2026-12-09, a graph in place of the pace table on a phone. Settled with Terry on 2026-12-16: PQP activity that comes once a year, such as starter PQP, counts in full from the start of the year and is left out of the monthly rate, which he marks on the row with a checkbox he named `Annual recurring`, entering the rows himself each January; flights and activity have separate rates; a rate is the last 12 months always divided by 12, however little history there is; a line with nothing to project is left out; and a met tier keeps its bar, which is full past 150% while the share under it stays the real one. An epic of its own, v1.04, after the burndown rate (Terry, 2026-12-14) |
+| Pace graph | Settled with Terry from two mockups on 2026-12-15, at v1.03's demo (card #108): "as a visual learner that gives me really actionable data at a glance". `/years` heads its totals `PQP Earned/Booked`, then shows `Projected PQP`: the current total and its date, the projected flight PQP and the projected activity PQP, each with the months remaining, and the estimated PQP by December 31. Under each tier's badge a horizontal bar, for a tier that is not `IMPOSSIBLE`, has what is flown or booked on the left and what is projected stacked on it, with each one's share of the tier's PQP and two marks, the tier's threshold and 120% of it, `Safe`, which is what he strives for. The bar shows on a phone too, and the projected list on a computer only. The architect's choices, which Terry was shown with the mockups: the monthly rates come from his last 12 months; flights are projected from the last booked flight, so that booked months are not counted twice, and activity from today (since card #158, flights are projected from whichever of today and the booked flights gives the most, so that a booking never lowers the estimate); and the badges use this estimate in place of the straight line, still `ON PACE` from 120%, so that a page never gives two answers. This replaces the plan of 2026-12-09, a graph in place of the pace table on a phone. Settled with Terry on 2026-12-16: PQP activity that comes once a year, such as starter PQP, counts in full from the start of the year and is left out of the monthly rate, which he marks on the row with a checkbox he named `Annual recurring`, entering the rows himself each January; flights and activity have separate rates; a rate is the last 12 months always divided by 12, however little history there is; a line with nothing to project is left out; and a met tier keeps its bar, which is full past 150% while the share under it stays the real one. An epic of its own, v1.04, after the burndown rate (Terry, 2026-12-14) |
 
 ## Status
 
@@ -349,11 +349,23 @@ flights a month, and the activity rate a twelfth of the PQP of their activity ro
 annual recurring, however little history there is. In a year that has a row for United's Economy Plus
 subscription, on any of its dates, the activity rate leaves out Economy Plus seat purchases as well
 (card #159), because such a year does not buy seats one at a time; any other activity stays in it.
-Flights are projected from the later of today and the year's latest flight, flown or booked, to
-December 31, so that months already booked do not count twice, and activity from today. A year that has not begun is projected from its own January 1 at the
-earliest, at the rates of the months before today. The months remaining are the days left over 365 or
-366, times 12. A line with nothing to project is null: its rate is zero or less, no time is left, its
-amount rounds down to 0 PQP, or its months round down to 0.0.
+Activity is projected from today to December 31. A year that has not begun is projected from its own
+January 1 at the earliest, at the rates of the months before today.
+
+Booking a flight never lowers the estimate (Terry, 2026-12-17: "Never lower it"; card #158). Flights are
+projected from one of several dates: today, or the start of a year that has not begun, and each later date
+in the year that has a flight. A date's value is the PQP of the year's flights through it, plus the flight rate over the days after it. The flights
+after it are left out, so that no day counts twice. The flights' part of the estimate is the highest of
+these values and of the PQP of all the year's flights, flown and booked. The projected flight line is that
+highest value less the PQP of all the year's flights, so the list on `/years` adds up. For example, with
+6,000 PQP from flights in the last 12 months and nothing booked, June 30 projects 3,024 PQP over the 184 of
+365 days left. A 200 PQP flight then booked for December 1 leaves the estimate the same, with 200 booked
+and 2,824 projected.
+
+The months remaining are the days left over 365 or 366, times 12. For flights they are counted from the
+date that gave the highest value, and from the latest one when two are level. A line with nothing to
+project is null: its rate is zero or less, no time is left, its amount rounds down to 0 PQP, or its months
+round down to 0.0. The flight line is also null when no date's value is above the PQP of all the year's flights.
 
 The pace (card #65) is `yearPace` in `src/lib/pace.ts`, a pure function of one year's report, the
 rows that the estimate is made from, and the year's standing at the end of each date that has a row,
@@ -948,9 +960,10 @@ so the rows exercise a paced year with a PQP total over 10,000. **The seed's yea
 `scripts/seed-year.js` takes the activity year that contains the time a day from now in UTC if
 `src/lib/qualification-years.json` has thresholds for it, and otherwise the earliest later year that
 has them, or today's year when there is none, which is December 31 of the last year in the file.
-The seed script and the checks all use it. The latest seeded flight is dated December
-31, so no flights are projected after it, and the seeded activity is marked annual recurring, so none of
-that is projected either. The pace's figures therefore do not move with the date, which
+The seed script and the checks all use it. The seeded flights' PQP rises through the year to the last,
+on December 31, so on every day the flights still to come earn more than the flights flown by then would
+project, and the seeded activity is marked annual recurring, so nothing is projected. The pace's figures
+therefore do not move with the date, which
 `scripts/seed-year.spec.js` checks with the seed itself. The seed script writes the year it used to `.cloudflare/e2e-seed-year.txt`, and the test reads
 that file instead of working the year out again, so a run that crosses midnight UTC on December 31
 tests the year it seeded. **The day's lead is for that run** (card #134): the server has its own

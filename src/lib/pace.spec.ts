@@ -110,7 +110,7 @@ function estimated(yearEndTenths: number, year = 2099, today = MARCH_14) {
 	return tiersOf(year, today, [], [activity(`${year}-01-02`, yearEndTenths, 0, true)]);
 }
 
-const NO_ROWS: PaceRows = { latestFlight: null, flights: [], activity: [] };
+const NO_ROWS: PaceRows = { flights: [], activity: [] };
 
 const MARCH_14 = '2099-03-14';
 // Day 292 of 365, so 73 days, a fifth of the year or 2.4 months, are left after it.
@@ -147,11 +147,8 @@ describe('yearPace: which years have one', () => {
 		expect(paceOf(2100, '2100-06-01', [flight('2100-02-01', 100)])).toBeNull();
 	});
 
-	it('refuses a latest flight that is not in the year', () => {
+	it('gives a report with no rows the pace that the report carries', () => {
 		const report = yearReport(2099, [], [], entryOf(2099), MARCH_14);
-		expect(() => yearPace(report, { ...NO_ROWS, latestFlight: '2100-01-01' }, [])).toThrow(
-			RangeError
-		);
 		expect(yearPace(report, NO_ROWS, [])).toEqual(report.pace);
 	});
 });
@@ -231,7 +228,7 @@ describe('yearPace: the estimate', () => {
 		});
 	});
 
-	it('counts a booked flight in the current total, and projects flights from its date', () => {
+	it('counts a booked flight in the current total, and projects flights from a large one’s date', () => {
 		// 2099-11-30 is day 334, which leaves 31 days. The booked flight itself is after today, so it
 		// takes no part in the rate.
 		const pace = paceOf(
@@ -246,6 +243,17 @@ describe('yearPace: the estimate', () => {
 			activity: null,
 			yearEndTenths: 6960
 		});
+	});
+
+	it('keeps a tier on pace when a small flight is booked late in the year', () => {
+		// Four fifths of the year are left after 2099-03-14, so 700 PQP projects 560 more. From the booked
+		// flight alone, 11 days before the year ends, it would project 21.
+		const flown = flight('2099-02-01', 700, true);
+		for (const flights of [[flown], [flown, flight('2099-12-20', 10, true)]]) {
+			const pace = paceOf(2099, MARCH_14, flights);
+			expect(pace?.estimate.yearEndTenths).toBe(12_600);
+			expect(pace?.tiers[0].projection).toEqual({ rateHundredths: 126, onPace: true });
+		}
 	});
 });
 
