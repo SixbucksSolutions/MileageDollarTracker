@@ -27,6 +27,16 @@
 //   - Its `marginPercent` is the share that `marginShare` takes it from, less 100, and null where there
 //     is none: the projected rate, a met tier's share flown or booked, or the estimate's share of a
 //     tier with its PQP reached.
+//   - Its `toBook` is null for a tier with nothing to book, as `gapToSafeTenths` tells from the state,
+//     the verdict and the bar. For any other, its PQP and each cabin's trips are the ones that the gap
+//     to Safe and the cabin's typical PQP make, its cabins are in the order of `TRIP_CABINS`, each at
+//     most once, and economy is none of them.
+// - The typical PQP of a trip comes from flights that the JSON does not have, so it is only checked to
+//   be a whole PQP above zero. A null `toBook` of a tier that has something to book is taken to mean
+//   that no cabin has a past trip, because nothing in the year can show that it has one. The typical
+//   trips are the same for every tier, though, so a year whose tiers with something to book do not all
+//   have the same cabins and typical PQP, or all have null, is refused. A tier that lacks the field is
+//   refused too, as one that lacks any other is.
 // - Every value is checked and given back as it came.
 // - `yearReportFromJson` and `parseYearReports` MUST check the shape and throw a `TypeError` for
 //   anything that is not the API's JSON, so that the read fails with SvelteKit's error page and
@@ -39,6 +49,8 @@
 import { isRealDate } from './calendar-date.ts';
 import type { EstimateLine } from './estimate.ts';
 import {
+	bookingsFor,
+	gapToSafeTenths,
 	marginShare,
 	measuredOver,
 	paceProjection,
@@ -50,10 +62,12 @@ import {
 	type PaceState,
 	type PaceTier,
 	type PaceTierBar,
+	type PaceToBook,
 	type YearPace
 } from './pace.ts';
 import { PQP_TENTHS_PER_PQP } from './pqp-activity-rules.ts';
 import { TIERS, type TierId } from './qualification-years.ts';
+import { TRIP_CABINS, type TypicalTrip } from './trips.ts';
 import type {
 	ActivityTotals,
 	CountMargin,
@@ -340,6 +354,47 @@ function marginPercent(value: unknown, share: number | null, where: string): num
 	);
 }
 
+/** A cabin's typical PQP, as far as it can be checked. */
+function typicalTrip(value: unknown, where: string): TypicalTrip {
+	const entry = record(value, where);
+	const typicalPqp = whole(entry.typicalPqp, `${where}.typicalPqp`);
+	if (typicalPqp <= 0) fail(`${where}.typicalPqp`, 'whole PQP above zero');
+	return { cabin: oneOf(entry.cabin, TRIP_CABINS, `${where}.cabin`), typicalPqp };
+}
+
+/**
+ * What is still to book for a tier whose gap to Safe is `gapTenths`, which is null for a tier with
+ * nothing to book. The PQP and the trips MUST be the ones that the gap makes.
+ */
+function toBookOf(value: unknown, gapTenths: number | null, where: string): PaceToBook | null {
+	if (gapTenths === null) {
+		if (value !== null) fail(where, 'null for a tier with nothing to book');
+		return null;
+	}
+	return nullable(value, (each) => {
+		const read = record(each, where);
+		const cabins = list(read.cabins, `${where}.cabins`);
+		const typical = cabins.map((cabin, index) => typicalTrip(cabin, `${where}.cabins[${index}]`));
+		const ranks = typical.map(({ cabin }) => TRIP_CABINS.indexOf(cabin));
+		if (ranks.some((rank, index) => index > 0 && rank <= ranks[index - 1])) {
+			fail(`${where}.cabins`, 'list of cabins in order, each once');
+		}
+		const expected = bookingsFor(gapTenths, typical);
+		if (expected === null) fail(`${where}.cabins`, 'cabin');
+		agree(
+			tenths(read.pqp, `${where}.pqp`),
+			expected.pqpTenths,
+			`${where}.pqp`,
+			'PQP equal to the gap to Safe, rounded up'
+		);
+		for (const [index, { trips }] of expected.cabins.entries()) {
+			const at = `${where}.cabins[${index}].trips`;
+			agree(record(cabins[index], at).trips, trips, at, 'number of trips that makes up the gap');
+		}
+		return expected;
+	});
+}
+
 function paceTier(
 	value: unknown,
 	standings: readonly TierStanding[],
@@ -371,6 +426,7 @@ function paceTier(
 	if (bar === null && thresholdTenths !== null) {
 		fail(`${where}.bar`, 'bar over a threshold above zero');
 	}
+	const gapTenths = gapToSafeTenths({ state, projection, bar }, estimate);
 	return {
 		tier: id,
 		name: text(tier.name, `${where}.name`),
@@ -382,7 +438,8 @@ function paceTier(
 			`${where}.marginPercent`
 		),
 		projection,
-		bar
+		bar,
+		toBook: toBookOf(tier.toBook, gapTenths, `${where}.toBook`)
 	};
 }
 
@@ -401,6 +458,13 @@ function yearPace(
 	const paced = new Set(tiers.map(({ tier }) => tier));
 	if (tiers.length !== standings.length || paced.size !== standings.length) {
 		fail(`${where}.tiers`, 'entry for each of the year’s tiers, once');
+	}
+	// The typical trips as each tier with something to book gives them, which are the same for all.
+	const typical = tiers
+		.filter((tier) => gapToSafeTenths(tier, estimate) !== null)
+		.map(({ toBook }) => toBook && toBook.cabins.map((each) => [each.cabin, each.typicalPqp]));
+	if (new Set(typical.map((each) => JSON.stringify(each))).size > 1) {
+		fail(`${where}.tiers`, 'typical trips that are the same for every tier');
 	}
 	return { estimate, tiers };
 }

@@ -5,6 +5,7 @@
 // - Every flight, activity row and threshold is fictional, on a date far in the future. This file
 //   MUST NOT hold anything from Terry's own data, and a page MUST NOT import it: it is for specs only.
 import { validateQualificationYears } from './qualification-years.ts';
+import type { TypicalTrip } from './trips.ts';
 import { yearReport, type YearReport } from './year-standing.ts';
 
 function entry(activityYear: number, goldFlights = 4) {
@@ -34,10 +35,20 @@ const flight = (departureDate: string, pqp: number, pqf = false) => ({
 	pqf
 });
 
-/** 2097: thresholds and no PQP yet. */
-export const noPqp: YearReport = yearReport(2097, [], [], thresholds(2097), '2097-02-01');
+/** Made-up typical trips, for the years below that have trips to book. */
+const typical: TypicalTrip[] = [
+	{ cabin: 'premium_economy', typicalPqp: 300 },
+	{ cabin: 'first', typicalPqp: 710 },
+	{ cabin: 'business', typicalPqp: 1450 }
+];
 
-/** 2098: a flight booked after today, and a half-PQP row, so both flights and activity are projected. */
+/** 2097: thresholds and no PQP yet, so all of it is to book. */
+export const noPqp: YearReport = yearReport(2097, [], [], thresholds(2097), '2097-02-01', typical);
+
+/**
+ * 2098: a flight booked after today, and a half-PQP row, so both flights and activity are projected, and
+ * both tiers have trips to book.
+ */
 export const booked: YearReport = yearReport(
 	2098,
 	[flight('2098-02-01', 1000, true), flight('2098-08-14', 3000)],
@@ -51,10 +62,11 @@ export const booked: YearReport = yearReport(
 		}
 	],
 	thresholds(2098),
-	'2098-03-03'
+	'2098-03-03',
+	typical
 );
 
-/** 2099: a row of activity that takes PQP away, so only flights are projected. */
+/** 2099: a row of activity that takes PQP away, so only flights are projected, and no past trip. */
 export const dated: YearReport = yearReport(
 	2099,
 	[flight('2099-01-20', 2000)],
@@ -90,7 +102,8 @@ export const met: YearReport = yearReport(
 		}
 	],
 	thresholds(2100),
-	'2100-06-15'
+	'2100-06-15',
+	typical
 );
 
 /** 2095: thresholds, but over by the report's day, so no pace. */

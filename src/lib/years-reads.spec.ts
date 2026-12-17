@@ -401,6 +401,107 @@ describe('yearReportFromJson', () => {
 		refuses(reports[3], 'pace.tiers.0.projection.onPace', [false]);
 	});
 
+	describe('what is still to book', () => {
+		/** Silver's and Gold's lists of trips in the JSON of a year, to change. */
+		const cabinsOf = (report: YearReport) =>
+			(yearReportJson(report).pace?.tiers ?? []).map((tier) => tier.toBook?.cabins ?? []);
+		const tier = (index: number) => `pace.tiers.${index}.toBook`;
+
+		it('is in some of the fictional years and null in others', () => {
+			const given = (report: YearReport) =>
+				yearReportFromJson(wire(yearReportJson(report))).pace?.tiers.map(
+					({ toBook }) => toBook?.pqpTenths ?? null
+				);
+			// 4,012.5 PQP and 10 of activity: 7,200 and 14,400 less both.
+			expect(booked.pace?.estimate.activity?.pqpTenths).toBe(100);
+			expect(given(booked)).toEqual([31_780, 103_780]);
+			expect(given(noPqp)).toEqual([72_000, 144_000]);
+			expect([given(met), given(dated)]).toEqual([
+				[null, null],
+				[null, null]
+			]);
+		});
+
+		it('is refused with a PQP that is not the gap to Safe, rounded up', () => {
+			for (const [report, pqp] of [
+				[booked, [3178, 10_378]],
+				[noPqp, [7200, 14_400]]
+			] as const) {
+				for (const index of [0, 1]) {
+					refuses(report, `${tier(index)}.pqp`, [...NOT_NUMBERS, null, 0]);
+					refuses(report, `${tier(index)}.pqp`, [pqp[index] - 1, pqp[index] + 1, pqp[index] - 0.5]);
+				}
+			}
+		});
+
+		it('is refused with a number of trips that the gap and the typical PQP do not make', () => {
+			for (const report of [booked, noPqp]) {
+				for (const [index, cabins] of cabinsOf(report).entries()) {
+					expect(cabins).toHaveLength(3);
+					for (const [at, { trips, typicalPqp }] of cabins.entries()) {
+						const path = `${tier(index)}.cabins.${at}`;
+						refuses(report, `${path}.trips`, [...NOT_NUMBERS, null, 0, trips - 1, trips + 1]);
+						refuses(report, `${path}.trips`, [trips - 0.5]);
+						refuses(report, `${path}.typicalPqp`, [...NOT_NUMBERS, null, 0, -300, 300.5]);
+						// Another typical PQP that takes another number of trips.
+						refuses(report, `${path}.typicalPqp`, [typicalPqp * 10], `${path}.trips`);
+					}
+				}
+			}
+		});
+
+		it('is refused with economy, with a cabin twice or out of order, and with no cabin', () => {
+			const [cabins] = cabinsOf(booked);
+			const [premium, first, business] = cabins;
+			const at = `${tier(0)}.cabins`;
+			refuses(booked, at, [undefined, null, {}, 'first', []]);
+			refuses(booked, at, [
+				[first, premium, business],
+				[premium, business, first],
+				[premium, premium],
+				[premium, first, first, business]
+			]);
+			refuses(booked, `${at}.0`, [null, 7, []]);
+			refuses(booked, `${at}.0.cabin`, [undefined, null, 'economy', 'Polaris', 2]);
+			refuses(booked, tier(0), [undefined, 7, 'none', []]);
+		});
+
+		it('is refused for a tier with nothing to book', () => {
+			const toBook = { pqp: 1, cabins: [{ cabin: 'first', trips: 1, typicalPqp: 710 }] };
+			refuses(met, tier(0), [toBook, undefined]);
+			refuses(met, tier(1), [toBook, undefined]);
+			const onPace = yearReport(
+				2099,
+				[{ departureDate: '2099-01-20', pqp: 5999, pqf: false }],
+				[],
+				thresholdsOf(2099),
+				'2099-03-03',
+				[{ cabin: 'first', typicalPqp: 710 }]
+			);
+			expect(onPace.pace?.tiers.map((each) => each.projection?.onPace)).toEqual([true, false]);
+			expect(yearReportFromJson(wire(yearReportJson(onPace)))).toEqual(onPace);
+			refuses(onPace, tier(0), [toBook, undefined]);
+		});
+
+		it('may be null in every tier, for want of a past trip, and in no tier alone', () => {
+			refuses(booked, tier(0), [null], 'pace.tiers');
+			refuses(booked, tier(1), [null], 'pace.tiers');
+			const json = tampered(booked, tier(0), null) as { pace: { tiers: { toBook: unknown }[] } };
+			json.pace.tiers[1].toBook = null;
+			const read = yearReportFromJson(json).pace?.tiers.map(({ toBook }) => toBook);
+			expect(read).toEqual([null, null]);
+		});
+
+		it('is refused when the tiers do not have the same typical trips', () => {
+			const [cabins] = cabinsOf(booked);
+			// Each is a list that fits Silver on its own.
+			refuses(booked, `${tier(0)}.cabins`, [cabins.slice(1), cabins.slice(0, 2)], 'pace.tiers');
+			const { trips, typicalPqp } = cabins[2];
+			expect(Math.ceil(31_780 / ((typicalPqp + 1) * 10))).toBe(trips);
+			refuses(booked, `${tier(0)}.cabins.2.typicalPqp`, [typicalPqp + 1], 'pace.tiers');
+		});
+	});
+
 	it('reads the day from the JSON’s asOf, never from the clock', () => {
 		expect(yearReportFromJson(wire(yearReportJson(booked))).asOf).toBe('2098-03-03');
 		expect(yearReportFromJson(wire(yearReportJson(dated))).asOf).toBe('2099-03-03');

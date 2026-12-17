@@ -15,7 +15,9 @@
 --   (cards #152 and #158). The flights' PQP rises through the year to the last, on December 31, so on
 --   every day the flights still to come earn more than the flights flown by then would project. Every
 --   activity row is marked annual recurring, and such a row is left out of the activity projected.
---   Another row that earns PQP MUST keep to both. `seed-year.spec.js` checks it.
+--   Another row that earns PQP MUST keep to both. `seed-year.spec.js` checks it. The trips still to book
+--   alone move with the day, as a trip counts once its last flight is past (card #163). The seed has
+--   them for Gold, whose badge is Impossible, so no page shows them.
 -- - Neither page shows a flight's number, airport or carrier, or an activity's description, so
 --   those columns only make the rows valid. What the rows exercise is a paced year with a PQP total
 --   of 10,700.6, over 10,000, so that the years page's longest lines are shown, in which Silver is

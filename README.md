@@ -338,8 +338,10 @@ them, and `flownTiers` the standing on flown flights and activity alone; each ti
 met }`, where `difference` is the total less the threshold. PQP is a JSON number of PQP, as the PQP
 activity resource gives it, converted from exact tenths. `src/lib/server/years.ts` reads the rows
 and calls `yearReport` and `yearReports` in `src/lib/year-standing.ts`, and the years page below reads the API that serves it.
-For one year it reads that year's rows and those of the last 12 months, whatever year they fall in,
-because the pace projects from them, and only the year's own rows count in its totals and tiers.
+For one year it reads that year's activity and that of the last 12 months, whatever year it falls in,
+because the pace projects from it, and every flight of every year, because the trips below come from all
+of them. Only the year's own rows count in its totals and tiers. Reading every flight costs no more rows
+read than reading some dates did, because the table has no index on the date.
 
 The estimate (card #148) is `yearEstimate` in `src/lib/estimate.ts`, a pure function that gives a
 year's PQP at its December 31: the year's current total, `totals.all`, plus what the last 12 months
@@ -399,12 +401,23 @@ rounding leans toward behind: a projected amount rounds down to a whole PQP, its
 rate to a whole hundredth, and a share and a margin to a whole percent, so that 84.9% of a threshold is
 −16. All of it is integer arithmetic on
 tenths, so a projection exactly at 120% is exact.
+
+A tier that reads `FLY MORE`, which is one that is projected and not on pace or one with no PQP, also has
+what is still to book to reach its Safe PQP, `toBook` (Terry, 2026-12-17; card #163). The PQP to book is
+the Safe PQP, less the year's current total, less the projected activity line. The projected flight line
+takes no part, because the trips are all those still to book. So flights of that much PQP on any dates of
+the year put the tier on pace today, or past it. The trips in each cabin are that PQP over the typical PQP
+of a past trip in it, rounded up, and the PQP to show rounds up to a whole PQP. For example, 2,537.4 PQP
+to book shows as 2,538 PQP, or 4 trips of 710 PQP. `toBook` is null for any other tier, for one with no
+bar, and where no cabin has a past trip. Gold has it even where the pages say `IMPOSSIBLE`, because only
+the pages judge that.
+
 In the years API, `pace` is null or `{ "estimate", "tiers" }`. `estimate` is
 `{ "current", "flights", "activity", "yearEnd" }`: `current` is the headline PQP, `flights` and
 `activity` are each `{ "pqp", "months" }`, a whole PQP and a number of months with at most one decimal
 place, or null when there is nothing to project, and `yearEnd` is exactly the sum of the others. Each
 tier, Silver then Gold, is
-`{ "tier", "name", "state", "metDate", "marginPercent", "projection", "bar" }`: `state` is one of the
+`{ "tier", "name", "state", "metDate", "marginPercent", "projection", "bar", "toBook" }`: `state` is one of the
 four above, `metDate` is `YYYY-MM-DD` for a met tier and null for any other, `marginPercent` is an
 integer, null for `noPqp` and over a threshold of zero, which has no share, and `projection` is
 null unless `state` is `projected`, when it is `{ "rate", "onPace" }`.
@@ -413,11 +426,18 @@ which `src/lib/years-reads.ts` turns back into exact hundredths, or null over a 
 the pages show those hundredths only as the percentage in `FLY MORE`'s line.
 `bar` is `{ "threshold", "safe", "flownOrBookedPercent", "projectedPercent" }`, or null for a tier with
 no threshold above zero. `projectedPercent` is the whole estimate's share, what is flown or booked
-included, and is null when both `flights` and `activity` are. A tier's path, its threshold and its
+included, and is null when both `flights` and `activity` are.
+`toBook` is null or `{ "pqp", "cabins" }`: a whole PQP, and a list of at least one
+`{ "cabin", "trips", "typicalPqp" }`, any one of which is enough, such as
+`{ "cabin": "first", "trips": 4, "typicalPqp": 710 }`. The cabins are `premium_economy`, `first` and
+`business`, in that order, without one that has no past trip. It names no airport and no date.
+A tier's path, its threshold and its
 United-operated flights are in the year's `tiers`, and the day the pace was worked out is `asOf`. A page
 SHOULD show these as they are rather than
 recompute them. `src/lib/years-reads.ts` refuses a pace whose parts do not agree with each other or
-with the year's totals and tiers, so that no page shows a badge, a line and a bar that differ.
+with the year's totals and tiers, so that no page shows a badge, a line and a bar that differ. It cannot
+check a typical PQP, or that a null `toBook` of a tier with something to book is for want of a past trip,
+but it refuses a year whose tiers do not agree on the typical trips. No page shows `toBook` yet; card #164 will.
 
 The trips (card #162) are `typicalTrips` in `src/lib/trips.ts`, a pure function that takes today and
 every flight, flown and booked, and gives the typical PQP of a past trip in premium economy, first and
@@ -428,7 +448,7 @@ with the fewest breaks between them. A trip counts when all of its flights are d
 least one has a cabin and it has PQP, and it counts as the best cabin on any of its flights, with
 business above first. The typical PQP is the median, rounded down to a whole PQP. A cabin with no past
 trip is left out, and economy is never given (Terry, 2026-12-17). The file's header holds every rule and
-tie-break. Nothing calls it yet; card #163 will.
+tie-break. The years API works them out once for an answer, for the pace's `toBook` above.
 
 The years page (card #57) is `/years/<yyyy>`, such as `/years/2027` for the activity year 2027 (Terry,
 2026-12-17, card #160), linked as Years in the main navigation, and shows one year
@@ -673,7 +693,9 @@ new resource), and every other resource kept the contract it had under `2026-12-
 straight line's fields in `GET .../years` and `GET .../years/<yyyy>`, and every other resource kept the
 contract it had under `2026-12-14`. Version `2026-12-17` was set on 2026-12-17 for the margin of a tier
 with its PQP reached and too few United-operated flights (card #161), which the years' reader checks. The
-JSON keeps its shape, and every other resource keeps the contract it had under `2026-12-16`. Versions
+JSON keeps its shape, and every other resource keeps the contract it had under `2026-12-16`. Each tier of
+the pace gained the field `toBook` later that day (card #163), which kept the date, because a tab that
+does not know the field ignores it. Versions
 `2026-12-09`, `2026-12-10`, `2026-12-11`, `2026-12-12`, `2026-12-14` and `2026-12-16` are retired, and answer 404 like any other
 version the app does not serve, with the problem `type` that tells an old tab the app was updated.
 All six were retired because the app's pages were their only caller. Terry has no unattended
@@ -974,8 +996,9 @@ has them, or today's year when there is none, which is December 31 of the last y
 The seed script and the checks all use it. The seeded flights' PQP rises through the year to the last,
 on December 31, so on every day the flights still to come earn more than the flights flown by then would
 project, and the seeded activity is marked annual recurring, so nothing is projected. The pace's figures
-therefore do not move with the date, which
-`scripts/seed-year.spec.js` checks with the seed itself. The seed script writes the year it used to `.cloudflare/e2e-seed-year.txt`, and the test reads
+therefore do not move with the date, except the trips of `toBook`, because a trip counts once its last
+flight is past. The seed has them for Gold alone, whose badge is `IMPOSSIBLE`, so no page shows them.
+`scripts/seed-year.spec.js` checks the rest with the seed itself. The seed script writes the year it used to `.cloudflare/e2e-seed-year.txt`, and the test reads
 that file instead of working the year out again, so a run that crosses midnight UTC on December 31
 tests the year it seeded. **The day's lead is for that run** (card #134): the server has its own
 today and drops the pace of a year that has ended, so on December 31 the seed is in the next year,

@@ -21,6 +21,10 @@
 //   of United-operated flights from the estimate (card #161). Each answers 404 like any other version
 //   the app does not serve. `2026-12-17` keeps the contract of every other resource of `2026-12-16`
 //   unchanged, the order of each list included, as the README's Status section states.
+// - `2026-12-17` gained one field the day it was set, `toBook` in each tier of a year's pace (card
+//   #163). It kept its date, because the field is new and the reader of a tab opened before it ignores
+//   a field that it does not know. The reader checks the field from then on, so a change to its rule
+//   needs a new date, as above. The typical PQP of a trip is not checked, so its rule MAY change.
 // - `API_VERSION` is the one place the date is written in code. A caller, such as a page or a
 //   test, MUST build a path with the functions here and MUST NOT spell the date out.
 // - The one exception is the name of the folder under `src/routes/api/`, which SvelteKit reads as

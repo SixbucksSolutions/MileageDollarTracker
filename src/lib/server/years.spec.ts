@@ -1,5 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Cabin } from '#lib/flight-format.ts';
 import { validateQualificationYears, type QualificationYear } from '#lib/qualification-years.ts';
+import { typicalTrips } from '#lib/trips.ts';
 import { createFlight, type FlightInput } from './flights.ts';
 import { createPqpActivity, type PqpActivityInput } from './pqp-activity.ts';
 import { startTestDb, type TestDb } from './test-support/miniflare-d1.ts';
@@ -381,6 +383,138 @@ describe('getYearReport', () => {
 		});
 	});
 
+	describe('with trips to book', () => {
+		/** A flight from its route, such as `NRT-CDG`, in a cabin. */
+		function leg(
+			departureDate: string,
+			route: string,
+			pqp: number,
+			cabin: Cabin | null = null
+		): FlightInput {
+			const [origin, destination] = route.split('-');
+			return { ...flight(departureDate, pqp, true), origin, destination, cabin };
+		}
+
+		// Trips of 710 PQP in first, 1,450 in business and 90 in economy, long before any 12 months that
+		// a test below projects from, and one in first that is booked.
+		const TRIPS = [
+			leg('2091-02-03', 'NRT-CDG', 400, 'first'),
+			leg('2091-02-09', 'CDG-NRT', 310, 'economy'),
+			leg('2092-05-04', 'NRT-SYD', 700, 'business'),
+			leg('2092-05-17', 'SYD-NRT', 750, 'business'),
+			leg('2093-07-07', 'NRT-GRU', 45, 'economy'),
+			leg('2093-07-21', 'GRU-NRT', 45, 'economy'),
+			leg('2099-08-08', 'NRT-JNB', 100, 'first'),
+			leg('2099-08-28', 'JNB-NRT', 110, 'first')
+		];
+
+		beforeEach(async () => {
+			for (const each of TRIPS) await createFlight(db, each);
+			await createPqpActivity(db, activity('2099-02-01', 125));
+		});
+
+		it('finds them in every flight of every year, in the list and in a year’s own read', async () => {
+			const options = { today: TODAY, years: YEARS };
+			const report = await getYearReport(db, 2099, options);
+			// 222.5 PQP so far, and 199 of 365 days of 12.5 is 6, rounded down. So 1,200 - 222.5 - 6 is
+			// 971.5, and 2,400 less the same is 2,171.5.
+			expect(report?.pace?.estimate).toMatchObject({
+				currentTenths: 2225,
+				activity: { pqpTenths: 60 }
+			});
+			expect(report?.pace?.tiers.map((tier) => tier.toBook)).toEqual([
+				{
+					pqpTenths: 9720,
+					cabins: [
+						{ cabin: 'first', trips: 2, typicalPqp: 710 },
+						{ cabin: 'business', trips: 1, typicalPqp: 1450 }
+					]
+				},
+				{
+					pqpTenths: 21_720,
+					cabins: [
+						{ cabin: 'first', trips: 4, typicalPqp: 710 },
+						{ cabin: 'business', trips: 2, typicalPqp: 1450 }
+					]
+				}
+			]);
+			expect(await listYearReports(db, options)).toContainEqual(report);
+		});
+
+		it('gives the same from both reads on every kind of day, and for every year', async () => {
+			await createFlight(db, leg('2101-04-10', 'NRT-MEL', 50, 'premium_economy'));
+			const seen = new Set<string>();
+			for (const today of [
+				'2091-02-05',
+				'2092-12-31',
+				'2099-01-01',
+				TODAY,
+				// The last day before the booked trip is past, and the day it is.
+				'2099-08-27',
+				'2099-08-28',
+				'2100-06-01',
+				'2101-04-10'
+			]) {
+				const options = { today, years: YEARS };
+				const listed = await listYearReports(db, options);
+				expect(listed).toHaveLength(5);
+				for (const report of listed) {
+					const at = `${report.year}, ${today}`;
+					expect(await getYearReport(db, report.year, options), at).toEqual(report);
+					for (const tier of report.pace?.tiers ?? []) {
+						if (tier.state !== 'noPqp' && tier.projection?.onPace !== false) continue;
+						const typical = tier.toBook?.cabins.map((each) => each.typicalPqp).join() ?? 'none';
+						seen.add(`${today} ${typical}`);
+					}
+				}
+			}
+			// The trips follow the day, and not the year: none is past on the first, and the booked ones
+			// count from their last flight.
+			expect([...seen]).toEqual([
+				'2091-02-05 none',
+				'2092-12-31 710,1450',
+				'2099-01-01 710,1450',
+				'2099-06-15 710,1450',
+				'2099-08-27 710,1450',
+				'2099-08-28 460,1450',
+				'2100-06-01 460,1450',
+				'2101-04-10 50,460,1450'
+			]);
+		});
+
+		it('gives the PQP and the trips by cabin in the JSON, and no trip, airport or date', async () => {
+			const options = { today: TODAY, years: YEARS };
+			const reports = await listYearReports(db, options);
+			const bodies = reports.map(yearReportJson);
+			const body = bodies.find((each) => each.activityYear === 2099);
+			expect(body?.pace?.tiers[0]).toEqual({
+				tier: 'silver',
+				name: 'Silver',
+				state: 'projected',
+				metDate: null,
+				marginPercent: expect.any(Number) as number,
+				projection: expect.objectContaining({ onPace: false }) as object,
+				bar: expect.objectContaining({ threshold: 1000, safe: 1200 }) as object,
+				toBook: {
+					pqp: 972,
+					cabins: [
+						{ cabin: 'first', trips: 2, typicalPqp: 710 },
+						{ cabin: 'business', trips: 1, typicalPqp: 1450 }
+					]
+				}
+			});
+			// What the rest of this test rests on: the trips are of these rows.
+			expect(typicalTrips(TODAY, TRIPS)).toHaveLength(2);
+			const text = JSON.stringify(bodies);
+			for (const { origin, destination, departureDate } of TRIPS) {
+				for (const secret of [origin, destination, departureDate]) {
+					expect(text, secret).not.toContain(secret);
+				}
+			}
+			expect(text).not.toMatch(/economy|origin|destination|departure|flightNumber/i);
+		});
+	});
+
 	it('gives a year with nothing null, though the last 12 months have rows', async () => {
 		await seed();
 		// 2100-06-15 has rows of 2099 and 2100 behind it, and 2097 and 2102 have none.
@@ -522,7 +656,8 @@ describe('yearReportJson', () => {
 					metDate: '2099-09-01',
 					marginPercent: 51,
 					projection: null,
-					bar: { threshold: 1000, safe: 1200, flownOrBookedPercent: 151, projectedPercent: 178 }
+					bar: { threshold: 1000, safe: 1200, flownOrBookedPercent: 151, projectedPercent: 178 },
+					toBook: null
 				},
 				{
 					tier: 'gold',
@@ -532,7 +667,9 @@ describe('yearReportJson', () => {
 					marginPercent: -11,
 					// 1,787.5 of 2,000 is 0.893, rounded down.
 					projection: { rate: 0.89, onPace: false },
-					bar: { threshold: 2000, safe: 2400, flownOrBookedPercent: 75, projectedPercent: 89 }
+					bar: { threshold: 2000, safe: 2400, flownOrBookedPercent: 75, projectedPercent: 89 },
+					// No flight of the seed has a cabin, so there is no past trip to go by.
+					toBook: null
 				}
 			]
 		});

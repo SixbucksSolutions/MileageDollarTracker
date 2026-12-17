@@ -36,10 +36,15 @@
 //   so `yearReport` and `yearReports` take rows of any year. The rows MUST include every one of the
 //   years reported and every one of the last 12 months. Only a year's own rows MAY reach its totals
 //   and its standing, and the rest go to the pace alone.
+// - The pace takes the typical trips of `trips.ts` too, for what is still to book (card #163). They
+//   depend on today and on every flight, and not on the year, so `yearReport` and `yearReports` are
+//   given them, and a caller MUST work them out once for an answer, for the same today. A caller that
+//   gives none gets a pace whose tiers all have a null `toBook`, as with no past trip.
 // - This file MUST stay usable from both the client and the server, so it MUST NOT import anything
 //   from `src/lib/server/`, nor `flight-rules.ts`, which would bring the airport table with it.
 import { yearPace, type DayStanding, type YearPace } from './pace.ts';
 import { TIERS, type QualificationYear, type TierId } from './qualification-years.ts';
+import type { TypicalTrip } from './trips.ts';
 
 /** A saved flight, as far as a year's standing needs it. */
 export interface StandingFlight {
@@ -423,7 +428,8 @@ function reportOf(
 	{ flights, activity }: Rows,
 	all: Rows,
 	entry: QualificationYear | null,
-	today: string
+	today: string,
+	typical: readonly TypicalTrip[]
 ): YearReport {
 	const flown = flights.filter((flight) => !isBooked(flight, today));
 	const booked = flights.filter((flight) => isBooked(flight, today));
@@ -451,26 +457,28 @@ function reportOf(
 		flownTiers: flownStanding.tiers
 	};
 	const days = entry === null ? [] : dayStandings(flights, activity, entry);
-	return { ...report, pace: yearPace(report, all, days) };
+	return { ...report, pace: yearPace(report, all, days, typical) };
 }
 
 /**
  * One year's report as of `today`: its totals with flown and booked flights apart, its headline
  * standing in each tier, which counts both, its standing on flown flights and activity alone, and
  * its pace, whose estimate reads the last 12 months. The rows MAY be of any year, and MUST include
- * every one of `year` and of the last 12 months. `entry` MUST be that of `year` and `today` MUST be
- * written as `YYYY-MM-DD`, or it throws.
+ * every one of `year` and of the last 12 months. `typical` is what `typicalTrips` gives for `today` and
+ * every flight of every year. `entry` MUST be that of `year` and `today` MUST be written as
+ * `YYYY-MM-DD`, or it throws.
  */
 export function yearReport(
 	year: number,
 	flights: readonly StandingFlight[],
 	activity: readonly StandingActivity[],
 	entry: QualificationYear | null,
-	today: string
+	today: string,
+	typical: readonly TypicalTrip[] = []
 ): YearReport {
 	checkToday(today);
 	const own = groupByYear(flights, activity).find((rows) => rows.year === year);
-	return reportOf(year, own ?? NO_ROWS, { flights, activity }, entry, today);
+	return reportOf(year, own ?? NO_ROWS, { flights, activity }, entry, today, typical);
 }
 
 /**
@@ -482,7 +490,8 @@ export function yearReports(
 	flights: readonly StandingFlight[],
 	activity: readonly StandingActivity[],
 	years: readonly QualificationYear[],
-	today: string
+	today: string,
+	typical: readonly TypicalTrip[] = []
 ): YearReport[] {
 	checkToday(today);
 	const grouped = new Map(groupByYear(flights, activity).map((rows) => [rows.year, rows]));
@@ -491,6 +500,7 @@ export function yearReports(
 		.sort((a, b) => a - b)
 		.map((year) => {
 			const entry = years.find((candidate) => candidate.activityYear === year) ?? null;
-			return reportOf(year, grouped.get(year) ?? NO_ROWS, { flights, activity }, entry, today);
+			const own = grouped.get(year) ?? NO_ROWS;
+			return reportOf(year, own, { flights, activity }, entry, today, typical);
 		});
 }
