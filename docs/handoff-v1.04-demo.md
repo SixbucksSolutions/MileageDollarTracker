@@ -7,6 +7,11 @@ the state. Its ids, lanes, commands and working knowledge are in
 
 RFC 2119 keywords; the capitals are load-bearing.
 
+**Overtaken on 2026-12-17:** the demo passed, with two stories that Terry asked for there, #159 and #160, and
+every card of v1.04 is in Ready For Review. He answered the open points: the margin's fix goes to v1.05 as
+card #161, and flights stay projected from the last booked one, with card #158 for the effect of a late
+booking. The dev lead's final report on #108 lists every leftover.
+
 ## Where things stand
 
 - **Nine of v1.04's ten stories are merged, deployed and in Ready For Review:** #140 and #148 to #155.

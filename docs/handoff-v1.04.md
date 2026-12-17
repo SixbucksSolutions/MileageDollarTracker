@@ -55,7 +55,7 @@ are the newest.
   agree. v1.04 changes what they are worked out from, on `/pace` and `/years` together.
 - **A met tier's margin is over the lowest PQP of the paths met** (#144). 2026 is the last year with a
   combined path.
-- **`/years` draws its number lists by one snippet**, `numberList` in `src/routes/years/+page.svelte`,
+- **`/years` draws its number lists by one snippet**, `numberList` in `src/routes/years/[[year]]/+page.svelte`,
   with level right edges and tabular figures. `Projected PQP` SHOULD use it.
 - **`computer-only` hides what a phone leaves out**, below 1024 pixels.
 
