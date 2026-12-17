@@ -11,6 +11,7 @@
 		asOfText,
 		countRows,
 		flownSection,
+		pqpProjection,
 		pqpSum,
 		shownYear,
 		tierHeadline,
@@ -64,13 +65,13 @@
 <!--
 	Rows under a heading, as one term of a definition list: the heading, and under it a list of its own
 	with a row for each number, so that a screen reader is told that the rows belong to the heading.
-	The year's PQP and each tier's detail MUST all be drawn by it.
+	The year's PQP, its projected PQP and each tier's detail MUST all be drawn by it.
 -->
-{#snippet numberList({ heading, aligned, rows }: NumberList)}
+{#snippet numberList({ heading, aligned, ruled, rows }: NumberList)}
 	<div>
 		<dt>{heading}</dt>
 		<dd>
-			<dl class={['numbers', { words: !aligned }]}>
+			<dl class={['numbers', { words: !aligned, ruled }]}>
 				{#each rows as row (row.label)}
 					<dt>{row.label}:</dt>
 					<dd>{@render number(row)}</dd>
@@ -87,6 +88,7 @@
 {:else}
 	{@const flown = flownSection(report)}
 	{@const flights = reportFlightRows(report)}
+	{@const projection = pqpProjection(report)}
 	{@const asOf = asOfText(report.asOf)}
 	<!-- One line with no space between its parts, so that it reads as a sentence without the middle. -->
 	<!-- prettier-ignore -->
@@ -142,6 +144,12 @@
 				<FlightChecks {row} />
 			</div>
 		{/each}
+		<!-- After everything that is flown or booked, and next to the tiers, whose badges it explains. -->
+		{#if projection !== null}
+			<dl class="projection computer-only">
+				{@render numberList(projection)}
+			</dl>
+		{/if}
 
 		{#if report.thresholds === null}
 			<p>This year has no thresholds in the thresholds file, so it has no standing.</p>
@@ -335,6 +343,16 @@
 		}
 	}
 
+	/*
+		The rule between the rows of a sum and what they add up to, under the labels and under the
+		numbers, with the columns' gap between the two. It has the space of a row's gap on each side.
+	*/
+	.ruled dt:last-of-type,
+	.ruled dd:last-of-type .number {
+		padding-block-start: var(--mdt-space-1);
+		border-block-start: 1px solid var(--mdt-muted);
+	}
+
 	/* A list whose rows are words has no numbers to line up, so each takes the whole of its row. */
 	.numbers.words .number {
 		grid-column: 1 / -1;
@@ -375,6 +393,11 @@
 	*/
 	.flights {
 		margin-block-start: calc(var(--mdt-space-1) - var(--mdt-space-3));
+	}
+
+	/* The projected PQP, apart from the totals above it, which are flown or booked. */
+	.projection {
+		margin-block-start: var(--mdt-space-4);
 	}
 
 	/* Each tier and the standing without the booked flights, under a rule. */
@@ -421,9 +444,9 @@
 	/*
 		Detail for planning, which shows only on a computer (AGENTS.md, Look and feel; cards #141 and
 		#143): the United-operated flights, as checks or as a count, the words after a total that say
-		how much of it is booked, each tier's detail, the standing without the booked flights, and the
-		words of the first line that name that standing. This is the one rule that hides them, at the
-		breakpoint where /pace puts its years side by side, and each MUST carry the
+		how much of it is booked, the projected PQP, each tier's detail, the standing without the booked
+		flights, and the words of the first line that name that standing. This is the one rule that
+		hides them, at the breakpoint where /pace puts its years side by side, and each MUST carry the
 		class. `display: none` hides them from a screen reader too, and takes their rules and their
 		space with them.
 	*/

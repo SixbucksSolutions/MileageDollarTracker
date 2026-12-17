@@ -38,9 +38,11 @@
 //   and the PQF where the year has one, and above the rule over Silver, as close to the row above
 //   them as the rows of the sum are to each other. They are checks, a row for each tier where the
 //   minimums differ and none for a minimum of zero, and a count in a year with no checks, which has
-//   no thresholds or no minimum over zero. Nothing MAY stand between Gold and
-//   the next rule, and only the standing without the booked flights MAY name the flights again. The
-//   order is read from where the texts, the checks and the rules are drawn, not from the markup.
+//   no thresholds or no minimum over zero. Under them, and above that rule, stands the projected PQP of
+//   a year that has any, which `e2e/years-projection.e2e.ts` checks (card #154). Nothing MAY
+//   stand between Gold and the next rule, and only the standing without the booked flights MAY name
+//   the flights again. The order is read from where the texts, the checks and the rules are drawn, not
+//   from the markup.
 // - The year's label, such as `2099 Status (2098 Activity)`, MUST be painted once, in the dropdown,
 //   also with one year only, with no thresholds and after a choice. What is painted is judged by the
 //   pixels and not by a class: the page MUST change when the text's colour does. Each test then
@@ -55,7 +57,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { validateQualificationYears } from '../src/lib/qualification-years.ts';
 import { pageIsSettled, SETTLED_NAMES } from '../src/lib/scheme.ts';
 import { yearReportJson } from '../src/lib/server/years.ts';
-import { yearReport } from '../src/lib/year-standing.ts';
+import { yearReport, type YearReport } from '../src/lib/year-standing.ts';
 
 const FOOTER_LINE = /^Latest backup:/;
 
@@ -156,7 +158,9 @@ const LONG_REPORTS = [
 ];
 
 // Years whose numbers are of the narrowest digit and of wide ones, with thresholds to match: 1,111 PQP
-// for Silver and 7,777 for Gold. In 2098 the activity is below zero, and in 2099 the total is.
+// for Silver and 7,777 for Gold. In 2098 the activity is below zero, and in 2099 the total is. A
+// flight of no PQP booked late in 2098 leaves few days to project, so that the projected PQP has narrow
+// digits under wide ones too.
 const digitYears = validateQualificationYears({
 	years: [2097, 2098, 2099].map((activityYear) => ({
 		activityYear,
@@ -178,14 +182,20 @@ const DIGIT_REPORTS = [
 ].map(({ year, flown, activityTenths }) =>
 	yearReport(
 		year,
-		[{ departureDate: `${year}-01-10`, pqp: flown, pqf: true }],
+		[
+			{ departureDate: `${year}-01-10`, pqp: flown, pqf: true },
+			...(year === 2098 ? [{ departureDate: '2098-11-20', pqp: 0, pqf: true }] : [])
+		],
 		[{ date: `${year}-03-01`, pqpTenths: activityTenths, pqf: 0, annualRecurring: false }],
 		DIGIT_YEARS.find((each) => each.activityYear === year) ?? null,
 		TODAY
 	)
 );
 
-/** The numbers of each list of those years: the PQP sum, and on a computer Silver's and Gold's. */
+/**
+ * The numbers of each list of those years: the PQP sum, and on a computer the projected PQP of 2098,
+ * the one that has any, and Silver's and Gold's.
+ */
 const DIGITS = [
 	{
 		year: 2097,
@@ -199,6 +209,7 @@ const DIGITS = [
 		year: 2098,
 		lists: [
 			['9,999', '\u22121,111', '8,888'],
+			['8,888', '1,123', '10,011'],
 			['1,111', '8,888'],
 			['7,777', '8,888']
 		]
@@ -212,6 +223,11 @@ const DIGITS = [
 		]
 	}
 ];
+
+/** True for a year that shows its projected PQP, on a computer. */
+function projects({ pace }: YearReport): boolean {
+	return pace !== null && (pace.estimate.flights !== null || pace.estimate.activity !== null);
+}
 
 /** What a screen reader is given of a year, under its heading: on a phone, and on a computer. */
 const HEARD: Readonly<Record<number, { phone: string[]; computer: string[] }>> = {
@@ -363,6 +379,16 @@ const HEARD: Readonly<Record<number, { phone: string[]; computer: string[] }>> =
 			'  term: Total:',
 			'  definition: 7,500',
 			'img: United-operated flights: 4 of 4, met',
+			'term: Projected PQP',
+			'definition:',
+			'  term: Current total as of 2098-06-01:',
+			'  definition: 7,500',
+			'  term: Projected flight PQP with 3.5 months remaining:',
+			'  definition: 1,390',
+			'  term: Projected activity PQP with 7.0 months remaining:',
+			'  definition: 291',
+			'  term: Estimated PQP by Dec 31:',
+			'  definition: 9,181',
 			'heading 3: Silver: Met as of 2098-09-14',
 			'paragraph: Safety margin: 25%',
 			'paragraph: Silver 6,000',
@@ -425,6 +451,14 @@ const HEARD: Readonly<Record<number, { phone: string[]; computer: string[] }>> =
 			'term: PQF:',
 			'definition: 4 of which 4 are booked',
 			'img: United-operated flights: 4 of 4, met',
+			'term: Projected PQP',
+			'definition:',
+			'  term: Current total as of 2098-06-01:',
+			'  definition: 11,500',
+			'  term: Projected activity PQP with 12.0 months remaining:',
+			'  definition: 4,900',
+			'  term: Estimated PQP by Dec 31:',
+			'  definition: 16,400',
 			'heading 3: Silver: Met as of 2099-09-14',
 			'paragraph: Safety margin: 91%',
 			'paragraph: Silver 6,000',
@@ -696,7 +730,8 @@ test.beforeAll(async ({ browser }) => {
 for (const width of [402, 1280]) {
 	const computer = width >= 1024;
 
-	for (const { year } of REPORTS) {
+	for (const each of REPORTS) {
+		const { year } = each;
 		test(`draws ${year} as numbers that line up and a whole reading order at ${width} pixels`, async ({
 			page
 		}) => {
@@ -707,7 +742,11 @@ for (const width of [402, 1280]) {
 			const lists = await numberLists(page);
 			const combined = year === 2096 || year === 2099;
 			const detail = combined ? [false, true, false, true] : year === 2095 ? [] : [false, false];
-			expect(lists.map((list) => list.words)).toEqual([false, ...(computer ? detail : [])]);
+			expect(lists.map((list) => list.words)).toEqual([
+				false,
+				...(computer && projects(each) ? [false] : []),
+				...(computer ? detail : [])
+			]);
 			for (const list of lists) expectLevel(list);
 			expect(ofSeveralLengths(lists[0].rows), 'The sum shows no level right edge').toBe(true);
 			expect(await otherFigures(page), 'Other text is in tabular figures').toEqual([]);
@@ -716,7 +755,11 @@ for (const width of [402, 1280]) {
 			const notes = lists.map((list) => list.rows.map((row) => row.note !== null));
 			expect(notes).toEqual([
 				[computer && year >= 2098, false, false],
-				...lists.slice(1).map(({ words }) => [false, !words])
+				...lists
+					.slice(1)
+					.map(({ words, rows }, index) =>
+						projects(each) && index === 0 ? rows.map(() => false) : [false, !words]
+					)
 			]);
 			await page.addStyleTag({ content: '.number + span { display: none !important; }' });
 			const numbers = (all: DrawnList[]) => all.map((list) => list.rows.map((row) => row.number));
@@ -875,7 +918,7 @@ async function landmarks(page: Page): Promise<Landmark[]> {
 			const box = element.getBoundingClientRect();
 			const style = getComputedStyle(element);
 			if (box.width > 200) {
-				if (parseFloat(style.borderTopWidth) > 0) {
+				if (parseFloat(style.borderTopWidth) > 0 && element.closest('.ruled') === null) {
 					found.push({ what: 'rule', left: box.left, top: box.top });
 				}
 				if (parseFloat(style.borderBottomWidth) > 0) {
@@ -887,7 +930,8 @@ async function landmarks(page: Page): Promise<Landmark[]> {
 				.map((node) => node.textContent)
 				.join('')
 				.trim();
-			const total = element.matches('dt') && element.closest('.detail') === null;
+			// Of the projected PQP only its heading is a landmark.
+			const total = element.matches('dt') && element.closest('.detail, .ruled') === null;
 			if (!total && !/United|^(?:Silver|Gold|Without)/.test(own)) continue;
 			const range = document.createRange();
 			range.selectNodeContents(element);
@@ -947,6 +991,7 @@ for (const width of [402, 1023, 1024, 1280]) {
 				String(year)
 			).toEqual([
 				...totals,
+				...(computer && projects(report) ? ['Projected PQP'] : []),
 				...(year === 2095 ? [] : ['rule', 'Silver', 'rule', 'Gold']),
 				...(computer && flown ? ['rule', 'Without booked flights', 'Silver', 'Gold'] : [])
 			]);

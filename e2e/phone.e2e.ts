@@ -540,7 +540,7 @@ async function computerParts(page: Page) {
 			checks: shown(section.querySelector('[role="img"]')),
 			without: shown(without) && shown(without?.nextElementSibling),
 			firstLine: (document.querySelector('h1 + p') as HTMLElement).innerText,
-			/** The rules drawn across the year: one above each part. */
+			/** The rules drawn in the year: one above each part, and the projected PQP's. */
 			rules: all.filter((element) => parseFloat(getComputedStyle(element).borderTopWidth) > 0)
 				.length,
 			/** The space under the last value of the totals, inside their list. */
@@ -562,9 +562,9 @@ function computerOnlyTest(width: number): void {
 		await page.setViewportSize({ width, height: 900 });
 		await openFictional(page, '/years?year=2098');
 		expect(await computerParts(page)).toEqual({
-			// The words of the first line and after the PQP from flights, the checks, each tier's detail
-			// and the words after its PQP earned, and the standing.
-			marked: 8,
+			// The words of the first line and after the PQP from flights, the checks, the projected PQP,
+			// each tier's detail and the words after its PQP earned, and the standing.
+			marked: 9,
 			flights: computer ? 1 : 0,
 			booked: computer ? 1 : 0,
 			details: computer ? 2 : 0,
@@ -574,8 +574,9 @@ function computerOnlyTest(width: number): void {
 				`Booked: flights dated after ${TODAY}, which is today in UTC. Booked flights count in ` +
 				'every total and standing below' +
 				(computer ? ', except under the heading that says without them.' : '.'),
-			// Silver and Gold have a rule each, and so does the standing.
-			rules: computer ? 3 : 2,
+			// Silver and Gold have a rule each, and so does the standing. The projected PQP has one above
+			// its last row, in two parts.
+			rules: computer ? 5 : 2,
 			underTotals: 0,
 			underYear: 0
 		});

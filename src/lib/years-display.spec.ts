@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { validateQualificationYears, type QualificationYear } from './qualification-years.ts';
+import type { EstimateLine } from './estimate.ts';
 import { reportFlightRows } from './pace-display.ts';
 import {
 	asOfText,
@@ -9,6 +10,7 @@ import {
 	formatCount,
 	hasCombinedPath,
 	pqpMarginText,
+	pqpProjection,
 	pqpSum,
 	requestedYear,
 	shownYear,
@@ -616,6 +618,122 @@ describe('what a combined path needs and has earned', () => {
 				expect(words).not.toMatch(/delta|[+\u2212-]/);
 			}
 		}
+	});
+});
+
+describe('pqpProjection', () => {
+	const estimate = (
+		currentTenths: number,
+		flights: EstimateLine | null,
+		activity: EstimateLine | null
+	): YearReport => ({
+		...MET,
+		asOf: TODAY,
+		pace: {
+			tiers: [],
+			estimate: {
+				currentTenths,
+				flights,
+				activity,
+				yearEndTenths: currentTenths + (flights?.pqpTenths ?? 0) + (activity?.pqpTenths ?? 0)
+			}
+		}
+	});
+	const FLIGHTS = { pqpTenths: 14500, monthsTenths: 35 };
+	const ACTIVITY = { pqpTenths: 6500, monthsTenths: 65 };
+	const rows = (report: YearReport) => {
+		const list = pqpProjection(report);
+		return list === null ? null : read(list);
+	};
+
+	/** Requires the list's numbers, as they are shown, to add up to the last of them. */
+	function expectSum(report: YearReport): void {
+		const tenths = (pqpProjection(report)?.rows ?? []).map(({ value }) =>
+			Math.round(Number(value.replaceAll(',', '').replace('\u2212', '-')) * 10)
+		);
+		expect(tenths.length).toBeGreaterThan(2);
+		expect(tenths.slice(0, -1).reduce((sum, each) => sum + each, 0)).toBe(tenths.at(-1));
+	}
+
+	it('gives the current total, both projected lines and the estimate, under a rule', () => {
+		const report = estimate(45000, FLIGHTS, ACTIVITY);
+		expect(rows(report)).toEqual([
+			'Projected PQP',
+			'Current total as of 2099-06-15: 4,500',
+			'Projected flight PQP with 3.5 months remaining: 1,450',
+			'Projected activity PQP with 6.5 months remaining: 650',
+			'Estimated PQP by Dec 31: 6,600'
+		]);
+		expect(pqpProjection(report)).toMatchObject({ aligned: true, ruled: true });
+		expectSum(report);
+	});
+
+	it('leaves out the line that has nothing to project, and still adds up', () => {
+		const activity = estimate(45000, null, ACTIVITY);
+		expect(rows(activity)).toEqual([
+			'Projected PQP',
+			'Current total as of 2099-06-15: 4,500',
+			'Projected activity PQP with 6.5 months remaining: 650',
+			'Estimated PQP by Dec 31: 5,150'
+		]);
+		expectSum(activity);
+		const flights = estimate(45000, FLIGHTS, null);
+		expect(rows(flights)).toEqual([
+			'Projected PQP',
+			'Current total as of 2099-06-15: 4,500',
+			'Projected flight PQP with 3.5 months remaining: 1,450',
+			'Estimated PQP by Dec 31: 5,950'
+		]);
+		expectSum(flights);
+	});
+
+	it('is null with nothing to project, in a finished year and in one with no thresholds', () => {
+		expect(rows(estimate(45000, null, null))).toBeNull();
+		const finished = yearReport(2099, [flight('2099-03-01', 700)], [], Y2099, '2100-01-01');
+		for (const report of [finished, NO_THRESHOLDS]) {
+			expect(report.pace).toBeNull();
+			expect(rows(report)).toBeNull();
+		}
+	});
+
+	it('always gives the months one decimal place, and always calls them months', () => {
+		for (const [monthsTenths, text] of [
+			[1, '0.1'],
+			[10, '1.0'],
+			[30, '3.0'],
+			[120, '12.0']
+		] as const) {
+			expect(rows(estimate(0, { pqpTenths: 10, monthsTenths }, null))?.[2]).toBe(
+				`Projected flight PQP with ${text} months remaining: 1`
+			);
+		}
+	});
+
+	it('shows a tenth, a total below zero and a total of seven figures', () => {
+		const negative = estimate(-45005, FLIGHTS, ACTIVITY);
+		expect(rows(negative)).toEqual([
+			'Projected PQP',
+			'Current total as of 2099-06-15: \u22124,500.5',
+			'Projected flight PQP with 3.5 months remaining: 1,450',
+			'Projected activity PQP with 6.5 months remaining: 650',
+			'Estimated PQP by Dec 31: \u22122,400.5'
+		]);
+		expectSum(negative);
+		const large = estimate(12_345_675, FLIGHTS, null);
+		expect(rows(large)?.at(-1)).toBe('Estimated PQP by Dec 31: 1,236,017.5');
+		expectSum(large);
+	});
+
+	it('takes every figure from the pace, and works none out', () => {
+		const report = estimate(45000, FLIGHTS, ACTIVITY);
+		// A sum that does not add up, which no pace has, so that a figure worked out here would differ.
+		report.pace!.estimate.yearEndTenths = 99990;
+		expect(report.totals.all.pqpTenths).not.toBe(45000);
+		expect(
+			rows(report)
+				?.slice(1)
+				.map((row) => row.split(': ')[1])
+		).toEqual(['4,500', '1,450', '650', '9,999']);
 	});
 });
 
