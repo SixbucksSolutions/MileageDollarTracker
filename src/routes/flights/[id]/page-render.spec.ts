@@ -61,8 +61,9 @@ describe('the edit page', () => {
 
 	it.each([
 		['premium_economy', 'Economy Plus'],
+		['premium_plus', 'Premium Plus'],
 		['business', 'Polaris']
-	])('shows a flight saved as %s in the cabin %s (card #167)', (cabin, name) => {
+	])('shows a flight saved as %s in the cabin %s (cards #167 and #168)', (cabin, name) => {
 		const body = html({ cabin });
 		const chosen = [...body.matchAll(/<option\b([^>]*)>([^<]*)<\/option>/g)].filter((match) =>
 			/\sselected/.test(match[1])

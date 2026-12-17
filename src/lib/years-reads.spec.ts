@@ -467,7 +467,7 @@ describe('yearReportFromJson', () => {
 		it('is refused with a number of trips that the gap and the typical PQP do not make', () => {
 			for (const report of [booked, noPqp]) {
 				for (const [index, cabins] of cabinsOf(report).entries()) {
-					expect(cabins).toHaveLength(3);
+					expect(cabins).toHaveLength(4);
 					for (const [at, { trips, typicalPqp }] of cabins.entries()) {
 						const path = `${tier(index)}.cabins.${at}`;
 						refuses(report, `${path}.trips`, [...NOT_NUMBERS, null, 0, trips - 1, trips + 1]);
@@ -482,17 +482,27 @@ describe('yearReportFromJson', () => {
 
 		it('is refused with economy, with a cabin twice or out of order, and with no cabin', () => {
 			const [cabins] = cabinsOf(booked);
-			const [premium, first, business] = cabins;
+			const [premium, plus, first, business] = cabins;
+			expect(cabins.map(({ cabin }) => cabin)).toEqual([
+				'premium_economy',
+				'premium_plus',
+				'first',
+				'business'
+			]);
 			const at = `${tier(0)}.cabins`;
 			refuses(booked, at, [undefined, null, {}, 'first', []]);
 			refuses(booked, at, [
-				[first, premium, business],
-				[premium, business, first],
+				[first, premium, plus, business],
+				[premium, plus, business, first],
+				[plus, premium, first, business],
+				[premium, first, plus, business],
 				[premium, premium],
-				[premium, first, first, business]
+				[premium, plus, plus, first, business],
+				[premium, plus, first, first, business]
 			]);
 			refuses(booked, `${at}.0`, [null, 7, []]);
 			refuses(booked, `${at}.0.cabin`, [undefined, null, 'economy', 'Polaris', 2]);
+			refuses(booked, `${at}.1.cabin`, ['Premium Plus', 'premium plus', 'PREMIUM_PLUS']);
 			refuses(booked, tier(0), [undefined, 7, 'none', []]);
 		});
 

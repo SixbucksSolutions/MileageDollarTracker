@@ -103,7 +103,7 @@ describe(`GET ${statusPath()}`, () => {
 		expect(corsHeaders(response)).toEqual([]);
 		const body = await response.json<Status>();
 		expect(body).toEqual({
-			schemaVersion: 8,
+			schemaVersion: 9,
 			asOf: '2099-06-15T12:00:00.000Z',
 			latestBackup: { state: 'current', takenAt: '2099-06-15T12:00:00Z' }
 		});
@@ -133,7 +133,7 @@ describe(`GET ${statusPath()}`, () => {
 		setWorkerEnv({ DB: db });
 		const body = await status();
 		expect(body.latestBackup).toEqual({ state: 'unknown', takenAt: null });
-		expect(body.schemaVersion).toBe(8);
+		expect(body.schemaVersion).toBe(9);
 	});
 
 	it('is unknown, with a null takenAt, when the list fails', async () => {
@@ -142,7 +142,7 @@ describe(`GET ${statusPath()}`, () => {
 		setWorkerEnv({ DB: db, BACKUPS: failing });
 		const body = await status();
 		expect(body.latestBackup).toEqual({ state: 'unknown', takenAt: null });
-		expect(body.schemaVersion).toBe(8);
+		expect(body.schemaVersion).toBe(9);
 		expect(JSON.stringify(body)).not.toContain('Fictional R2 failure');
 		expect(log).toHaveBeenCalled();
 	});

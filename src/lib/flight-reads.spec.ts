@@ -84,6 +84,17 @@ describe('parseFlight', () => {
 		expect(parseFlight(unknown)).toEqual(unknown);
 	});
 
+	it.each(['economy', 'premium_economy', 'premium_plus', 'business', 'first'])(
+		'reads the cabin %s (card #168)',
+		(cabin) => {
+			expect(parseFlight({ ...apiFlight, cabin })).toEqual({ ...apiFlight, cabin });
+		}
+	);
+
+	it.each(['Premium Plus', 'premium plus', 'PREMIUM_PLUS'])('refuses the cabin %j', (cabin) => {
+		expect(() => parseFlight({ ...apiFlight, cabin })).toThrow(TypeError);
+	});
+
 	it('ignores a key the API adds later, and keeps the ones the pages use', () => {
 		expect(parseFlight({ ...apiFlight, addedLater: 1 })).toEqual(apiFlight);
 	});

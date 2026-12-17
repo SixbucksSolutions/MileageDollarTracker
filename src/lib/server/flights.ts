@@ -22,7 +22,7 @@ import { AIRLINE, CURRENCY } from '#lib/deployment.ts';
 import { addWithKey, bodySha256, type KeyedAddResult } from './idempotency.ts';
 
 /** The cabins the `flights.cabin` column accepts. */
-export type Cabin = 'economy' | 'premium_economy' | 'business' | 'first';
+export type Cabin = 'economy' | 'premium_economy' | 'premium_plus' | 'business' | 'first';
 
 /** The fields of a flight that a caller supplies. */
 export type FlightInput = {

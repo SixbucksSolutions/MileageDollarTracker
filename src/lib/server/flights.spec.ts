@@ -50,11 +50,11 @@ afterAll(async () => {
 });
 
 describe('the migrations', () => {
-	it('record 7 as the newest schema version', async () => {
+	it('record 9 as the newest schema version', async () => {
 		const row = await db
 			.prepare('SELECT version FROM schema_version ORDER BY version DESC LIMIT 1')
 			.first<{ version: number }>();
-		expect(row?.version).toBe(8);
+		expect(row?.version).toBe(9);
 	});
 });
 
@@ -65,7 +65,13 @@ describe('createFlight and getFlight', () => {
 	});
 
 	it('round-trips a false pqf, a null flownMiles and every cabin', async () => {
-		for (const cabin of ['economy', 'premium_economy', 'business', 'first'] as const) {
+		for (const cabin of [
+			'economy',
+			'premium_economy',
+			'premium_plus',
+			'business',
+			'first'
+		] as const) {
 			const input = { ...sample, cabin, pqf: false, flownMiles: null };
 			const id = await createFlight(db, input);
 			expect(await getFlight(db, id)).toEqual({ id, airline: 'UA', currency: 'USD', ...input });

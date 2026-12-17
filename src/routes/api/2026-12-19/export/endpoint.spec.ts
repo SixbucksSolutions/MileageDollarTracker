@@ -306,6 +306,21 @@ describe(`GET ${exportPath()}`, () => {
 		).toEqual(['business', 'premium_economy']);
 	});
 
+	it('gives a Premium Plus flight as premium_plus, beside Economy Plus, in the JSON and the CSV (card #168)', async () => {
+		await createFlight(db, { ...flight, cabin: 'premium_economy' });
+		await createFlight(db, { ...flight, departureDate: '2099-01-02', cabin: 'premium_plus' });
+		const { flights } = await (await getJson()).json<ExportBody>();
+		expect(flights.map(({ cabin }) => cabin)).toEqual(['premium_plus', 'premium_economy']);
+		const csv = await (await getFlightsCsv()).text();
+		const at = FLIGHT_CSV_FIELDS.indexOf('cabin');
+		expect(
+			csv
+				.split('\r\n')
+				.slice(1, -1)
+				.map((line) => line.split(',')[at])
+		).toEqual(['premium_plus', 'premium_economy']);
+	});
+
 	it('answers empty lists from an empty database', async () => {
 		const body = await (await getJson()).json<ExportBody>();
 		expect(body.flights).toEqual([]);

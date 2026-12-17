@@ -189,6 +189,29 @@ describe(`POST ${importsPath()}`, () => {
 		expect(await listFlights(db)).toEqual([]);
 	});
 
+	it('takes and saves a Premium Plus flight as premium_plus, and refuses it by its name (card #168)', async () => {
+		const flights = [
+			{ ...flight, cabin: 'premium_plus' },
+			{ ...other, cabin: 'premium_economy' }
+		];
+		const response = await post({ json: { flights } });
+		expect(response.status).toBe(201);
+		expect(await response.json()).toMatchObject({ flights });
+		const stored = await db
+			.prepare('SELECT cabin FROM flights ORDER BY departure_date')
+			.all<{ cabin: string }>();
+		expect(stored.results).toEqual([{ cabin: 'premium_plus' }, { cabin: 'premium_economy' }]);
+
+		await testDb?.reset();
+		const named = [{ ...flight, cabin: 'Premium Plus' }];
+		const problem = (await expectProblem(
+			await post({ json: { flights: named } }),
+			400
+		)) as ImportProblem;
+		expect(problem.invalid?.map((item) => Object.keys(item.errors))).toEqual([['cabin']]);
+		expect(await listFlights(db)).toEqual([]);
+	});
+
 	it('reads each flight as a POST of one flight does: codes upper-cased, read-only fields ignored', async () => {
 		const response = await post({
 			json: {

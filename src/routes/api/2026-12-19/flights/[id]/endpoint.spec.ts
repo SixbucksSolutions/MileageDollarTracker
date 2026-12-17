@@ -109,6 +109,22 @@ describe(`PUT ${flightsPath()}/<id>`, () => {
 		expect(await listFlights(db)).toHaveLength(1);
 	});
 
+	it('edits a flight into Premium Plus and out of it, and answers it on a GET (card #168)', async () => {
+		const id = await createFlight(db, sample);
+		const plus = { ...replacement, cabin: 'premium_plus' };
+		const response = await call(PUT, id, { method: 'PUT', json: plus });
+		expect(response.status).toBe(200);
+		expect(await response.json()).toMatchObject({ id, cabin: 'premium_plus' });
+		expect(await (await call(GET, id)).json()).toEqual({
+			...plus,
+			id,
+			airline: 'UA',
+			currency: 'USD'
+		});
+		await call(PUT, id, { method: 'PUT', json: { ...plus, cabin: 'premium_economy' } });
+		expect((await getFlight(db, id))?.cabin).toBe('premium_economy');
+	});
+
 	it('turns a missing or null optional field into null', async () => {
 		const id = await createFlight(db, sample);
 		const response = await call(PUT, id, { method: 'PUT', json: omit(replacement, 'flownMiles') });

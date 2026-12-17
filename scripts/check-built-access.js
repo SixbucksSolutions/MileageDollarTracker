@@ -260,10 +260,10 @@ const CASES = [
 		who: 'service',
 		expect: 'refused'
 	},
-	...['/api/2026-12-17/export', '/api/2026-12-17/export/flights.csv'].map(
+	...['/api/2026-12-18/export', '/api/2026-12-18/export/flights.csv'].map(
 		(url) =>
 			/** @type {Case} */ ({
-				label: `The export of 2026-12-17, retired by ${API_VERSION}`,
+				label: `The export of 2026-12-18, retired by ${API_VERSION}`,
 				url,
 				who: 'service',
 				expect: 'refused'

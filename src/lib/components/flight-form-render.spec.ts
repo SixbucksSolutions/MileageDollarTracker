@@ -103,13 +103,14 @@ describe('the flight form', () => {
 		expect(body).not.toContain('Choose a cabin');
 	});
 
-	it('offers each cabin by its name, in order, and sends its stored value (card #167)', () => {
+	it('offers each cabin by its name, in order, and sends its stored value (cards #167 and #168)', () => {
 		const select = /<select\b[^>]*name="cabin"[^>]*>([\s\S]*?)<\/select>/.exec(html())?.[1] ?? '';
 		const options = [...select.matchAll(/<option value="([^"]*)"[^>]*>([^<]*)<\/option>/g)];
 		expect(options.map((match) => [match[1], match[2]])).toEqual([
 			['', 'Not known'],
 			['economy', 'Economy'],
 			['premium_economy', 'Economy Plus'],
+			['premium_plus', 'Premium Plus'],
 			['business', 'Polaris'],
 			['first', 'First']
 		]);
