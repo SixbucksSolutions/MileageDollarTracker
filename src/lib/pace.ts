@@ -4,12 +4,13 @@
 // RFC 2119 keywords; the capitals are load-bearing.
 //
 // - `yearPace` is pure: it takes one year's report from `year-standing.ts`, the rows that the
-//   estimate needs and the year's standing at the end of each date that has a row, and reads no
-//   database, no clock and no file, so that a test can check it against any year, a past one
-//   included. Today is the report's `asOf`.
+//   estimate needs, the year's standing at the end of each date that has a row and the typical trips
+//   of `trips.ts`, and reads no database, no clock and no file, so that a test can check it against
+//   any year, a past one included. Today is the report's `asOf`.
 // - PQP is in whole tenths throughout, as `year-standing.ts` keeps it, in fields whose names end in
-//   `Tenths`. Every comparison and rounding is done in integers, so that an estimate exactly at 120%
-//   of a threshold comes out the same every time.
+//   `Tenths`. A typical trip's `typicalPqp` alone is in whole PQP, as `trips.ts` gives it. Every
+//   comparison and rounding is done in integers, so that an estimate exactly at 120% of a threshold
+//   comes out the same every time.
 // - The pace is null for a year with no thresholds, a year whose December 31 is before today, and a
 //   year that has not started and has no flight in it yet (Terry, 2026-12-10).
 // - `estimate` is the year's PQP at December 31 as `estimate.ts` works it out, which holds its rules:
@@ -53,17 +54,33 @@
 //   it rounded up to a whole PQP, the share of it flown or booked, and the share projected, which is
 //   the whole estimate and not the projection alone. The share projected is null when neither flights
 //   nor activity have anything to project, because the estimate is then what is flown or booked.
+// - `toBook` is what is still to book for a tier to reach Safe (Terry, 2026-12-17; card #163), in PQP
+//   and in trips by cabin. The PQP is the tier's Safe PQP, less the current total, less the projected
+//   activity line, and `gapToSafeTenths` alone works it out. The projected flight line takes no part,
+//   because the trips are all those still to book, and not extras on top of the usual flying. So
+//   flights of that much PQP, on any dates of the year, put the tier on pace today, or past it.
+// - The trips in a cabin are that PQP over the PQP of a typical past trip in it, rounded up, and the
+//   PQP to show rounds up to a whole PQP. Both lean toward "behind". `bookingsFor` alone works them
+//   out, from the gap in tenths. A typical PQP is whole, so rounding the gap up to a whole PQP first
+//   would give the same trips.
+// - A cabin that `trips.ts` leaves out is left out here, and the order is the one it gives.
+// - `toBook` is given for a tier that is projected and not on pace, and for one with no PQP, which
+//   reads `FLY MORE` too. It is null for any other tier, one with no bar, which has no threshold above
+//   zero, and one with no cabin to list. Whether a tier is still possible is for the page to judge, so
+//   Gold has it even where the page calls it impossible.
 // - Every share rounds down, toward "behind", and one below zero rounds away from zero: 84.9% of a
 //   threshold is a margin of -16, and a PQP of -0.5% of it is a share of -1.
 // - The combined PQP and PQF path is never projected; it counts only toward `met` and, once it is
 //   reached, toward the threshold that a tier is measured over. United-operated flights are counted,
 //   not paced.
 // - This file MUST stay usable from both the client and the server, so it MUST NOT import anything
-//   from `src/lib/server/`. It imports only types from `year-standing.ts`, which calls it.
+//   from `src/lib/server/`. It imports only types from `year-standing.ts`, which calls it, and from
+//   `trips.ts`, so that a page does not load the code that finds the trips.
 import { dateOfDay, dateParts } from './calendar-date.ts';
 import { yearEstimate, type EstimateInput, type YearEstimate } from './estimate.ts';
 import { PQP_TENTHS_PER_PQP } from './pqp-activity-rules.ts';
 import type { TierId } from './qualification-years.ts';
+import type { TypicalTrip } from './trips.ts';
 import type { TierStanding, YearReport } from './year-standing.ts';
 
 /** What `yearPace` reads from a year's report. */
@@ -111,6 +128,20 @@ export interface PaceTierBar {
 	projectedPercent: number | null;
 }
 
+/** The trips in one cabin that would reach Safe, each with the cabin's typical PQP. */
+export interface CabinTrips extends TypicalTrip {
+	/** A whole number above zero. */
+	trips: number;
+}
+
+/** What is still to book for a tier to reach Safe. */
+export interface PaceToBook {
+	/** In tenths, rounded up to a whole PQP, and always above zero. */
+	pqpTenths: number;
+	/** The trips by cabin, any one of which is enough: at least one, in the order of `trips.ts`. */
+	cabins: CabinTrips[];
+}
+
 /** A year's pace toward one tier. */
 export interface PaceTier {
 	tier: TierId;
@@ -134,6 +165,11 @@ export interface PaceTier {
 	projection: PaceProjection | null;
 	/** The bar, or null where the tier has no threshold above zero to measure over. */
 	bar: PaceTierBar | null;
+	/**
+	 * What is still to book to reach the bar's Safe PQP, for a tier that is projected and not on pace
+	 * and for `noPqp`. Null for any other, and where the tier has no bar or there is no cabin to list.
+	 */
+	toBook: PaceToBook | null;
 }
 
 /** An unfinished year's pace. */
@@ -157,9 +193,14 @@ export function sharePercent(pqpTenths: number, thresholdTenths: number): number
 	return floorDiv(pqpTenths * 100, thresholdTenths);
 }
 
+/** `numerator / denominator` rounded up, for a positive denominator. */
+function ceilDiv(numerator: number, denominator: number): number {
+	return -floorDiv(-numerator, denominator);
+}
+
 /** The Safe PQP of a threshold: 120% of it, rounded up to a whole PQP. */
 export function safePqpTenths(thresholdTenths: number): number {
-	const wholePqp = -floorDiv(-thresholdTenths * SAFE_PERCENT, 100 * PQP_TENTHS_PER_PQP);
+	const wholePqp = ceilDiv(thresholdTenths * SAFE_PERCENT, 100 * PQP_TENTHS_PER_PQP);
 	return wholePqp * PQP_TENTHS_PER_PQP;
 }
 
@@ -211,6 +252,34 @@ export function marginShare(
 }
 
 /**
+ * The PQP still to book for a tier to reach Safe, exact in tenths, or null for a tier that has nothing
+ * to book: one that is met, has its PQP reached or is on pace, or that has no bar. It is always above
+ * zero, because the current total and the projected activity are never more than the estimate, which
+ * is under Safe.
+ */
+export function gapToSafeTenths(
+	{ state, projection, bar }: Pick<PaceTier, 'state' | 'projection' | 'bar'>,
+	{ currentTenths, activity }: Pick<PaceEstimate, 'currentTenths' | 'activity'>
+): number | null {
+	const isShort = state === 'noPqp' || (state === 'projected' && projection?.onPace === false);
+	if (!isShort || bar === null) return null;
+	return bar.safeTenths - currentTenths - (activity?.pqpTenths ?? 0);
+}
+
+/** What to book for a gap above zero, given the typical trips, or null when there are none. */
+export function bookingsFor(gapTenths: number, typical: readonly TypicalTrip[]): PaceToBook | null {
+	if (typical.length === 0) return null;
+	return {
+		pqpTenths: ceilDiv(gapTenths, PQP_TENTHS_PER_PQP) * PQP_TENTHS_PER_PQP,
+		cabins: typical.map(({ cabin, typicalPqp }) => ({
+			cabin,
+			trips: ceilDiv(gapTenths, typicalPqp * PQP_TENTHS_PER_PQP),
+			typicalPqp
+		}))
+	};
+}
+
+/**
  * The first date of the last unbroken run of dates on which the tier is met, `days` being every date
  * of the year that has a row, in order. The last of them has the year's whole standing, so a tier
  * that the year meets is met on it, and this throws when it is not. A year with no row meets only a
@@ -231,7 +300,8 @@ function paceTier(
 	year: number,
 	standing: TierStanding,
 	dayStandings: readonly DayStanding[],
-	estimate: PaceEstimate
+	estimate: PaceEstimate,
+	typical: readonly TypicalTrip[]
 ): PaceTier {
 	const { currentTenths, yearEndTenths } = estimate;
 	const state = paceState(standing, yearEndTenths);
@@ -251,6 +321,7 @@ function paceTier(
 	const projection =
 		state === 'projected' ? paceProjection(yearEndTenths, standing.pqp.requiredTenths) : null;
 	const share = marginShare(state, projection, bar);
+	const gapTenths = gapToSafeTenths({ state, projection, bar }, estimate);
 	return {
 		tier: standing.tier,
 		name: standing.name,
@@ -258,21 +329,24 @@ function paceTier(
 		metDate: state === 'met' ? metDate(year, standing.tier, dayStandings) : null,
 		marginPercent: share === null ? null : share - 100,
 		projection,
-		bar
+		bar,
+		toBook: gapTenths === null ? null : bookingsFor(gapTenths, typical)
 	};
 }
 
 /**
- * The pace of one year's report as of its `asOf`, given the rows that its estimate reads and the
- * standing at the end of each date of the year that has a flight or an activity row, in order. It is
- * null for a year with no thresholds, one whose December 31 is before `asOf`, and one that has not
- * started with no flight in it. It throws when the report meets a tier that the last of
- * `dayStandings` does not, and where `yearEstimate` throws.
+ * The pace of one year's report as of its `asOf`, given the rows that its estimate reads, the standing
+ * at the end of each date of the year that has a flight or an activity row, in order, and what
+ * `typicalTrips` gives for the same day and every flight, which is the same for every year. It is null
+ * for a year with no thresholds, one whose December 31 is before `asOf`, and one that has not started
+ * with no flight in it. It throws when the report meets a tier that the last of `dayStandings` does
+ * not, and where `yearEstimate` throws.
  */
 export function yearPace(
 	report: PaceReport,
 	rows: PaceRows,
-	dayStandings: readonly DayStanding[]
+	dayStandings: readonly DayStanding[],
+	typical: readonly TypicalTrip[]
 ): YearPace | null {
 	const [todayYear] = dateParts(report.asOf);
 	if (report.thresholds === null) return null;
@@ -286,6 +360,8 @@ export function yearPace(
 	};
 	return {
 		estimate,
-		tiers: report.tiers.map((standing) => paceTier(report.year, standing, dayStandings, estimate))
+		tiers: report.tiers.map((standing) =>
+			paceTier(report.year, standing, dayStandings, estimate, typical)
+		)
 	};
 }

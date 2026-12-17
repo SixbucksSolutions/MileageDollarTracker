@@ -72,7 +72,7 @@ const CABINS_BY_RANK = ['economy', 'premium_economy', 'first', 'business'] as co
 export type TripCabin = Exclude<Cabin, 'economy'>;
 
 /** The cabins that a typical PQP is given for, in the order it is given in. */
-const TRIP_CABINS: readonly TripCabin[] = ['premium_economy', 'first', 'business'];
+export const TRIP_CABINS: readonly TripCabin[] = ['premium_economy', 'first', 'business'];
 
 /** The typical PQP of a past trip in one cabin. */
 export interface TypicalTrip {

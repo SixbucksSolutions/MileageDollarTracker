@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { dateOfDay } from './calendar-date.ts';
 import { yearPace, type PaceRows } from './pace.ts';
+import type { TypicalTrip } from './trips.ts';
 import {
 	validateQualificationYears,
 	type QualificationYear,
@@ -149,7 +150,7 @@ describe('yearPace: which years have one', () => {
 
 	it('gives a report with no rows the pace that the report carries', () => {
 		const report = yearReport(2099, [], [], entryOf(2099), MARCH_14);
-		expect(yearPace(report, NO_ROWS, [])).toEqual(report.pace);
+		expect(yearPace(report, NO_ROWS, [], [])).toEqual(report.pace);
 	});
 });
 
@@ -273,7 +274,8 @@ describe('yearPace: each tier', () => {
 				safeTenths: 12_000,
 				flownOrBookedPercent: 110,
 				projectedPercent: 132
-			}
+			},
+			toBook: null
 		});
 		expect(gold).toEqual({
 			tier: 'gold',
@@ -288,7 +290,9 @@ describe('yearPace: each tier', () => {
 				safeTenths: 24_000,
 				flownOrBookedPercent: 55,
 				projectedPercent: 66
-			}
+			},
+			// No trips are given here, so there is no cabin to list.
+			toBook: null
 		});
 	});
 
@@ -486,6 +490,259 @@ describe('yearPace: the bar', () => {
 	});
 });
 
+describe('yearPace: what is still to book to reach Safe', () => {
+	const TYPICAL: TypicalTrip[] = [
+		{ cabin: 'premium_economy', typicalPqp: 300 },
+		{ cabin: 'first', typicalPqp: 710 },
+		{ cabin: 'business', typicalPqp: 1450 }
+	];
+
+	/** What Silver and Gold have still to book. */
+	function toBookOf(
+		year: number,
+		today: string,
+		flights: StandingFlight[],
+		rows: StandingActivity[],
+		typical: readonly TypicalTrip[] = TYPICAL,
+		entry = entryOf(year)
+	) {
+		const { pace } = yearReport(year, flights, rows, entry, today, typical);
+		return pace?.tiers.map((tier) => tier.toBook);
+	}
+
+	/** What is still to book in a year whose only PQP is so many tenths that come once a year. */
+	const after = (pqpTenths: number, typical?: readonly TypicalTrip[]) =>
+		toBookOf(2099, MARCH_14, [], [activity('2099-01-02', pqpTenths, 0, true)], typical);
+
+	it('is Safe less the current total and the projected activity, and not the projected flights', () => {
+		// 400 flown, 100 booked and 100 of activity. A fifth of each rate is 80 from flights, which takes
+		// no part, and 20 from activity. So 1,200 - 600 - 20 is 580, and 2,400 - 600 - 20 is 1,780.
+		const flights = [flight('2099-02-01', 400, true), flight('2099-10-20', 100, true)];
+		const rows = [activity('2099-03-05', 1000)];
+		const pace = yearReport(2099, flights, rows, entryOf(2099), OCTOBER_19, TYPICAL).pace;
+		expect(pace?.estimate).toMatchObject({
+			currentTenths: 6000,
+			activity: { pqpTenths: 200 }
+		});
+		expect(pace?.estimate.flights?.pqpTenths).toBeGreaterThan(0);
+		expect(pace?.tiers.map((tier) => tier.toBook)).toEqual([
+			{
+				pqpTenths: 5800,
+				cabins: [
+					{ cabin: 'premium_economy', trips: 2, typicalPqp: 300 },
+					{ cabin: 'first', trips: 1, typicalPqp: 710 },
+					{ cabin: 'business', trips: 1, typicalPqp: 1450 }
+				]
+			},
+			{
+				pqpTenths: 17_800,
+				cabins: [
+					{ cabin: 'premium_economy', trips: 6, typicalPqp: 300 },
+					{ cabin: 'first', trips: 3, typicalPqp: 710 },
+					{ cabin: 'business', trips: 2, typicalPqp: 1450 }
+				]
+			}
+		]);
+	});
+
+	it('rounds the trips up, where they divide evenly and a tenth of a PQP to either side', () => {
+		const first = [{ cabin: 'first', typicalPqp: 300 }] as const;
+		/** Silver's PQP in tenths and its trips, with a gap of so many tenths. */
+		const silver = (gapTenths: number) => {
+			const toBook = after(12_000 - gapTenths, first)?.[0];
+			return [toBook?.pqpTenths, toBook?.cabins[0].trips];
+		};
+		expect(silver(5999)).toEqual([6000, 2]);
+		expect(silver(6000)).toEqual([6000, 2]);
+		expect(silver(6001)).toEqual([6010, 3]);
+		// The PQP to show is whole, and any tenth over it is one more.
+		expect(silver(5991)).toEqual([6000, 2]);
+		expect(silver(5990)).toEqual([5990, 2]);
+		expect(silver(3000)).toEqual([3000, 1]);
+		expect(silver(3001)).toEqual([3010, 2]);
+	});
+
+	it('gives the trips that the PQP to show would give, because a typical PQP is whole', () => {
+		for (const typicalPqp of [1, 2, 3, 7, 10, 299, 300]) {
+			for (let gapTenths = 2001; gapTenths <= 12_001; gapTenths += 1) {
+				const toBook = after(12_000 - gapTenths, [{ cabin: 'first', typicalPqp }])?.[0];
+				const wholePqp = (toBook?.pqpTenths ?? NaN) / 10;
+				// Added up in whole numbers, with no code of `pace.ts`: enough trips, and not one too many.
+				const trips = toBook?.cabins[0].trips ?? NaN;
+				const at = `${gapTenths} tenths in trips of ${typicalPqp}`;
+				expect(wholePqp * 10 - gapTenths >= 0 && wholePqp * 10 - gapTenths < 10, at).toBe(true);
+				for (const neededTenths of [gapTenths, wholePqp * 10]) {
+					expect(trips * typicalPqp * 10 >= neededTenths, at).toBe(true);
+					expect((trips - 1) * typicalPqp * 10 < neededTenths, at).toBe(true);
+				}
+			}
+		}
+	});
+
+	it('is to the Safe PQP as it is rounded up, 1,202 and 2,404 in 2098', () => {
+		const rows = [activity('2098-01-02', 5, 0, true)];
+		expect(toBookOf(2098, '2098-03-14', [], rows)?.map((each) => each?.pqpTenths)).toEqual([
+			12_020, 24_040
+		]);
+	});
+
+	it('leaves out a cabin with no past trip, and is null with none at all', () => {
+		const cabins = (typical: TypicalTrip[]) =>
+			after(500, typical)?.map((each) => each?.cabins.map(({ cabin }) => cabin));
+		expect(cabins(TYPICAL)?.[0]).toEqual(['premium_economy', 'first', 'business']);
+		expect(cabins(TYPICAL.slice(1))?.[0]).toEqual(['first', 'business']);
+		expect(cabins(TYPICAL.slice(0, 1))?.[0]).toEqual(['premium_economy']);
+		expect(after(500, [])).toEqual([null, null]);
+	});
+
+	it('is given for a tier with no PQP and none projected, and a total below zero adds to it', () => {
+		expect(after(0)?.map((each) => each?.pqpTenths)).toEqual([12_000, 24_000]);
+		// 1,200 and 1.5 more is 1,201.5, which shows as 1,202.
+		expect(after(-15)?.[0]).toEqual({
+			pqpTenths: 12_020,
+			cabins: [
+				{ cabin: 'premium_economy', trips: 5, typicalPqp: 300 },
+				{ cabin: 'first', trips: 2, typicalPqp: 710 },
+				{ cabin: 'business', trips: 1, typicalPqp: 1450 }
+			]
+		});
+	});
+
+	it('is null for a tier that is met, has its PQP reached or is on pace, and given for Gold then', () => {
+		const tiers = (flights: StandingFlight[], rows: StandingActivity[]) =>
+			yearReport(2099, flights, rows, entryOf(2099), OCTOBER_19, TYPICAL).pace?.tiers.map(
+				({ state, projection, toBook }) => [state, projection?.onPace, toBook?.pqpTenths]
+			);
+		const two = [flight('2099-02-01', 500, true), flight('2099-02-02', 500, true)];
+		expect(tiers(two, [])).toEqual([
+			['met', undefined, undefined],
+			['projected', false, 14_000]
+		]);
+		expect(tiers([flight('2099-02-01', 1000, true)], [])).toEqual([
+			['pqpReached', undefined, undefined],
+			['projected', false, 14_000]
+		]);
+		// 999 and a fifth of 1,005 from the year before is exactly 1,200, and of 1,000 it is a PQP under.
+		const at = (history: number) =>
+			tiers([], [activity('2099-01-02', 9990, 0, true), activity('2098-12-01', history * 10)]);
+		expect(at(1005)?.[0]).toEqual(['projected', true, undefined]);
+		expect(at(1000)?.[0]).toEqual(['projected', false, 10]);
+	});
+
+	it('is null over a threshold of zero, with no PQP too', () => {
+		const zero = entryWith(2099, { pqp: 0, unitedFlights: 1 }, { pqp: 1000, unitedFlights: 1 });
+		const below = activity('2099-01-02', -10, 0, true);
+		expect(toBookOf(2099, MARCH_14, [], [below], TYPICAL, zero)).toEqual([
+			null,
+			expect.objectContaining({ pqpTenths: 12_010 })
+		]);
+		const history = activity('2098-12-01', 100);
+		expect(toBookOf(2099, MARCH_14, [], [below, history], TYPICAL, zero)?.[0]).toBeNull();
+	});
+
+	it('takes off a whole year of activity in a year not yet started', () => {
+		// 2101 has 100 booked, and all 365 days of 730 PQP of activity still to come.
+		const toBook = toBookOf(
+			2101,
+			'2099-06-15',
+			[flight('2099-05-01', 365), flight('2101-04-10', 100)],
+			[activity('2099-05-01', 7300)]
+		);
+		expect(toBook?.map((each) => each?.pqpTenths)).toEqual([3700, 15_700]);
+		expect(toBook?.[0]?.cabins.map(({ trips }) => trips)).toEqual([2, 1, 1]);
+	});
+
+	it('puts the tier on pace or past it when that PQP, or that many trips, is booked', () => {
+		// A generator of fractions from 0 up to 1, the same on every run (mulberry32).
+		let state = 163;
+		const random = () => {
+			state = (state + 0x6d2b79f5) | 0;
+			let t = Math.imul(state ^ (state >>> 15), 1 | state);
+			t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+			return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+		};
+		const whole = (below: number) => Math.floor(random() * below);
+
+		/** Splits so much PQP over one to four flights on any dates of the year. */
+		function bookings(year: number, pqp: number): StandingFlight[] {
+			const dates = Array.from({ length: 1 + whole(4) }, () => dateOfDay(year, 1 + whole(365)));
+			let left = pqp;
+			return dates.map((date, index) => {
+				const part = index === dates.length - 1 ? left : whole(left + 1);
+				left -= part;
+				return flight(date, part, random() < 0.5);
+			});
+		}
+
+		const seen = { onPace: 0, met: 0, pqpReached: 0, noPqp: 0, notBegun: 0, exact: 0, past: 0 };
+		for (let turn = 0; turn < 3000; turn += 1) {
+			const year = [2096, 2098, 2099][turn % 3];
+			const entry = entryOf(year);
+			const inYear = () => dateOfDay(year, 1 + whole(365));
+			const yearBefore = () => dateOfDay(year - 1, 1 + whole(365));
+			const today = random() < 0.2 ? yearBefore() : inYear();
+			const flights = [
+				// A year not yet started has a pace only with a flight in it.
+				flight(inYear(), whole(200), true),
+				...Array.from({ length: whole(4) }, () => flight(inYear(), whole(300), true)),
+				...Array.from({ length: whole(4) }, () => flight(yearBefore(), whole(500)))
+			];
+			const rows = Array.from({ length: whole(5) }, () =>
+				activity(random() < 0.5 ? inYear() : yearBefore(), whole(6000) - 2500, 0, random() < 0.3)
+			);
+			const typical = TYPICAL.map(({ cabin }) => ({ cabin, typicalPqp: 1 + whole(900) }));
+			const paceWith = (booked: StandingFlight[]) =>
+				yearReport(year, [...flights, ...booked], rows, entry, today, typical).pace;
+
+			const before = paceWith([]);
+			if (before === null) throw new Error(`${year} has no pace on ${today}.`);
+			for (const [index, tier] of before.tiers.entries()) {
+				const { toBook } = tier;
+				const isShort =
+					tier.state === 'noPqp' || (tier.state === 'projected' && !tier.projection?.onPace);
+				expect(toBook !== null, `turn ${turn}, ${tier.name}`).toBe(isShort);
+				if (toBook === null) continue;
+				if (tier.state === 'noPqp') seen.noPqp += 1;
+				if (today < `${year}-01-01`) seen.notBegun += 1;
+
+				const pqp = toBook.pqpTenths / 10;
+				const choices = [
+					bookings(year, pqp),
+					bookings(year, pqp),
+					...toBook.cabins.map(({ trips, typicalPqp }) =>
+						Array.from({ length: trips }, () => flight(inYear(), typicalPqp))
+					)
+				];
+				for (const booked of choices) {
+					const then = paceWith(booked);
+					const at = `turn ${turn}, ${tier.name} of ${year} on ${today}, ${JSON.stringify(booked)}`;
+					const result = then?.tiers[index];
+					if (booked.some((each) => each.departureDate <= today)) seen.past += 1;
+					if (result?.state === 'projected') {
+						expect(result.projection?.onPace, at).toBe(true);
+						seen.onPace += 1;
+					} else {
+						expect(['met', 'pqpReached'], at).toContain(result?.state);
+						if (result?.state === 'met') seen.met += 1;
+						else seen.pqpReached += 1;
+					}
+					expect(result?.toBook, at).toBeNull();
+				}
+
+				// The PQP is no more than it has to be: one less, with the projected flights left out, is
+				// short of Safe.
+				const current = before.estimate.currentTenths + (before.estimate.activity?.pqpTenths ?? 0);
+				const safe = tier.bar?.safeTenths ?? NaN;
+				expect(current + toBook.pqpTenths, `turn ${turn}`).toBeGreaterThanOrEqual(safe);
+				expect(current + toBook.pqpTenths - 10, `turn ${turn}`).toBeLessThan(safe);
+				if (current + toBook.pqpTenths === safe) seen.exact += 1;
+			}
+		}
+		// What the test rests on: every kind of year and of outcome came up often.
+		for (const [kind, count] of Object.entries(seen)) expect(count, kind).toBeGreaterThan(20);
+	});
+});
+
 describe('yearPace: a threshold of zero, which the file allows', () => {
 	const ZERO = entryWith(2099, { pqp: 0, unitedFlights: 1 }, { pqp: 1000, unitedFlights: 1 });
 
@@ -605,7 +862,7 @@ describe('yearPace: the date a tier is met', () => {
 	it('refuses dates whose last one does not meet a tier that the year meets', () => {
 		const flights = [flight('2099-01-10', 600, true), flight('2099-02-10', 500, true)];
 		const report = yearReport(2099, flights, [], entryOf(2099), MARCH_14);
-		expect(() => yearPace(report, NO_ROWS, [{ date: '2099-01-10', tiers: [] }])).toThrow(
+		expect(() => yearPace(report, NO_ROWS, [{ date: '2099-01-10', tiers: [] }], [])).toThrow(
 			RangeError
 		);
 	});

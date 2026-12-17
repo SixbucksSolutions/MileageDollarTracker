@@ -103,6 +103,12 @@ describe('the seed', () => {
 		return report;
 	}
 
+	/**
+	 * A tier's pace but for the trips still to book.
+	 * @param {import('../src/lib/pace.ts').PaceTier} tier
+	 */
+	const withoutTrips = (tier) => ({ ...tier, toBook: null });
+
 	/** What e2e/phone.e2e.ts and the checks of the shell rest on. */
 	const PACE = {
 		estimate: { currentTenths: 107_006, flights: null, activity: null, yearEndTenths: 107_006 },
@@ -152,9 +158,15 @@ describe('the seed', () => {
 		const db = await seeded(year);
 		const first = await reportAt(db, year, new Date(start));
 		expect(first?.pace).toMatchObject(PACE);
+		// The trips still to book are left out, because a trip counts once its last flight is past. Silver
+		// never has them, and Gold's badge is Impossible, so no page shows them.
+		expect(first?.pace?.tiers[0].toBook).toBeNull();
 		for (const share of [0.25, 0.5, 0.75, 1]) {
 			const later = await reportAt(db, year, new Date(start + share * DAY_MS - 1));
-			expect(later?.pace).toEqual(first?.pace);
+			expect({ ...later?.pace, tiers: later?.pace?.tiers.map(withoutTrips) }).toEqual({
+				...first?.pace,
+				tiers: first?.pace?.tiers.map(withoutTrips)
+			});
 		}
 	});
 });
