@@ -55,10 +55,11 @@ or 4 in First, or 1 international business round trip", on a computer only.
 - **The app has no trips.** It stores single flights, with an origin, a destination and a date.
 - **A flight's cabin is often missing.** The import leaves `cabin` blank, because United's file does not give
   it, so a flight has one only where Terry typed it. `CABINS` in `src/lib/flight-format.ts` has economy,
-  premium economy, business and first, which read Economy, Economy Plus, Polaris and First since card #167. The architect cannot see how many flights have one.
+  premium economy, business and first, which read Economy, Economy Plus, Polaris and First since card #167, and
+  `premium_plus`, Premium Plus, since card #168. The architect cannot see how many flights have one.
 - **A partner flight is a PQP activity row,** with no cabin and no airports of its own.
 - **`src/lib/years-reads.ts` checks the pace with the tab's own copy of the rules,** so a change to a rule that
-  it checks needs a new API date, `2026-12-18` since card #166. How the two projected lines are worked out is not one.
+  it checks needs a new API date, `2026-12-19` since card #168. How the two projected lines are worked out is not one.
 - **A year's address is `/years/<yyyy>`** (#160), and `/years` goes to the current year's.
 
 ### What to settle with Terry, one question per turn
