@@ -72,9 +72,15 @@ function report(year: number, flights: number, pqp: number, history: number) {
 			pqp,
 			pqf: true
 		})),
-		[{ date: '2097-12-01', pqpTenths: history * 10, pqf: 0, annualRecurring: false }].filter(
-			(row) => row.pqpTenths !== 0
-		),
+		[
+			{
+				date: '2097-12-01',
+				description: 'Fictional activity',
+				pqpTenths: history * 10,
+				pqf: 0,
+				annualRecurring: false
+			}
+		].filter((row) => row.pqpTenths !== 0),
 		thresholds.find((each) => each.activityYear === year) ?? null,
 		TODAY
 	);

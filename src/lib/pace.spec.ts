@@ -64,7 +64,7 @@ function activity(
 	pqf = 0,
 	annualRecurring = false
 ): StandingActivity {
-	return { date, pqpTenths, pqf, annualRecurring };
+	return { date, description: 'Fictional activity', pqpTenths, pqf, annualRecurring };
 }
 
 function paceOf(

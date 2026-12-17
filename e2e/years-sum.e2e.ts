@@ -110,7 +110,12 @@ function report(year: number, activityTenths: number, ...flights: [string, numbe
 	return yearReport(
 		year,
 		flights.map(([day, pqp]) => ({ departureDate: `${year}-${day}`, pqp, pqf: true })),
-		rows.map((row) => ({ ...row, pqf: 0, annualRecurring: false })),
+		rows.map((row) => ({
+			...row,
+			description: 'Fictional activity',
+			pqf: 0,
+			annualRecurring: false
+		})),
 		entry ?? null,
 		TODAY
 	);
@@ -186,7 +191,15 @@ const DIGIT_REPORTS = [
 			{ departureDate: `${year}-01-10`, pqp: flown, pqf: true },
 			...(year === 2098 ? [{ departureDate: '2098-11-20', pqp: 0, pqf: true }] : [])
 		],
-		[{ date: `${year}-03-01`, pqpTenths: activityTenths, pqf: 0, annualRecurring: false }],
+		[
+			{
+				date: `${year}-03-01`,
+				description: 'Fictional activity',
+				pqpTenths: activityTenths,
+				pqf: 0,
+				annualRecurring: false
+			}
+		],
 		DIGIT_YEARS.find((each) => each.activityYear === year) ?? null,
 		TODAY
 	)

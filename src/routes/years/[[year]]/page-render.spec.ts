@@ -89,7 +89,15 @@ const met: YearReport = yearReport(
 		{ departureDate: '2101-03-05', pqp: 1000, pqf: false },
 		{ departureDate: '2101-04-05', pqp: 1000, pqf: false }
 	],
-	[{ date: '2101-05-01', pqpTenths: 12345, pqf: 0, annualRecurring: false }],
+	[
+		{
+			date: '2101-05-01',
+			description: 'Fictional activity',
+			pqpTenths: 12345,
+			pqf: 0,
+			annualRecurring: false
+		}
+	],
 	Y2101,
 	TODAY
 );
@@ -110,7 +118,15 @@ const short: YearReport = yearReport(
 		{ departureDate: '2099-03-01', pqp: 300, pqf: true },
 		{ departureDate: '2099-04-01', pqp: 200, pqf: false }
 	],
-	[{ date: '2099-05-01', pqpTenths: 5, pqf: 0, annualRecurring: false }],
+	[
+		{
+			date: '2099-05-01',
+			description: 'Fictional activity',
+			pqpTenths: 5,
+			pqf: 0,
+			annualRecurring: false
+		}
+	],
 	Y2099,
 	TODAY
 );
@@ -155,7 +171,15 @@ const finished: YearReport = yearReport(
 		pqp: 1750,
 		pqf: false
 	})),
-	[{ date: '2101-05-01', pqpTenths: -4005, pqf: 0, annualRecurring: false }],
+	[
+		{
+			date: '2101-05-01',
+			description: 'Fictional activity',
+			pqpTenths: -4005,
+			pqf: 0,
+			annualRecurring: false
+		}
+	],
 	Y2101,
 	'2102-02-01'
 );

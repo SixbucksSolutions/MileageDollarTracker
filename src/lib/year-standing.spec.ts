@@ -39,7 +39,7 @@ function flight(departureDate: string, pqp: number, pqf = false): StandingFlight
 }
 
 function activity(date: string, pqpTenths: number, pqf = 0): StandingActivity {
-	return { date, pqpTenths, pqf, annualRecurring: false };
+	return { date, description: 'Fictional activity', pqpTenths, pqf, annualRecurring: false };
 }
 
 function silverOf(flights: StandingFlight[], rows: StandingActivity[] = []) {

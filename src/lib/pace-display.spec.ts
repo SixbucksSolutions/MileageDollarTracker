@@ -55,7 +55,7 @@ const flight = (departureDate: string, pqp: number, pqf = false) => ({ departure
  * January 5.
  */
 function half(pqpTenths: number, flights = 4): YearReport {
-	const activity = { pqpTenths, pqf: 0, annualRecurring: false };
+	const activity = { description: 'Fictional activity', pqpTenths, pqf: 0, annualRecurring: false };
 	return yearReport(
 		2096,
 		Array.from({ length: flights }, () => flight('2096-01-05', 0, true)),
@@ -104,7 +104,15 @@ describe('a tier’s badge and line', () => {
 			const report = yearReport(
 				2095,
 				Array.from({ length: flights }, () => flight('2095-01-05', 0, true)),
-				[{ date: '2095-02-01', pqpTenths: pqp * 10, pqf: pqf - flights, annualRecurring: false }],
+				[
+					{
+						date: '2095-02-01',
+						description: 'Fictional activity',
+						pqpTenths: pqp * 10,
+						pqf: pqf - flights,
+						annualRecurring: false
+					}
+				],
 				entry(2095),
 				'2095-06-01'
 			);
@@ -188,7 +196,15 @@ describe('a tier’s badge and line', () => {
 		const report = yearReport(
 			2099,
 			[],
-			[{ date: '2099-01-02', pqpTenths: 51_000, pqf: 0, annualRecurring: true }],
+			[
+				{
+					date: '2099-01-02',
+					description: 'Fictional activity',
+					pqpTenths: 51_000,
+					pqf: 0,
+					annualRecurring: true
+				}
+			],
 			entry(2099),
 			'2099-03-03'
 		);

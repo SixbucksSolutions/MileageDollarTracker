@@ -12,6 +12,13 @@
 //   their activity rows that are not annual recurring, because PQP that comes once a year counts in
 //   full in the year's current total and says nothing about a month (Terry, 2026-12-16). Each is
 //   ALWAYS a twelfth of its sum a month, however little history there is (Terry, 2026-12-16).
+// - In a year with United's Economy Plus subscription, the activity rate leaves out Economy Plus seat
+//   purchases too, because a year with the subscription does not buy seats one at a time, and the two
+//   MUST NOT both be priced in (Terry, 2026-12-17; card #159). The year has the subscription when it
+//   has a row for it on any of its dates, after today included, whether or not the row is annual
+//   recurring. A row of another year MUST NOT count, even one of the last 12 months. Every other
+//   activity stays in the rate, such as a `Day of departure upgrade`, which is a cabin upgrade and
+//   not an Economy Plus seat. `isSubscription` and `isSeatPurchase` hold the words that tell the rows.
 // - Flights are projected from the latest of today, the year's latest flight, flown or booked, and
 //   the December 31 before the year, to the year's December 31, so that months already booked are not
 //   counted twice. Activity is projected from the later of today and the December 31 before the year.
@@ -48,6 +55,8 @@ export interface EstimateActivity {
 	date: string;
 	/** PQP in whole tenths. MAY be negative. */
 	pqpTenths: number;
+	/** The activity as United or Terry wrote it, which tells Economy Plus rows from the rest. */
+	description: string;
 	/** True for PQP that comes once a year, which takes no part in the rate. */
 	annualRecurring: boolean;
 }
@@ -64,7 +73,10 @@ export interface EstimateInput {
 	latestFlight: string | null;
 	/** Flights of any year, which MUST include every one of the last 12 months. */
 	flights: readonly EstimateFlight[];
-	/** Activity rows of any year, which MUST include every one of the last 12 months. */
+	/**
+	 * Activity rows of any year, which MUST include every one of the last 12 months and every one of
+	 * `year`, after today included, because a subscription on any date of the year counts.
+	 */
 	activity: readonly EstimateActivity[];
 }
 
@@ -100,6 +112,24 @@ function floorDiv(numerator: number, denominator: number): number {
 export function lastTwelveMonths(today: string): { after: string; through: string } {
 	const year = String(dateParts(today)[0] - 1).padStart(4, '0');
 	return { after: `${year}${today.slice(4)}`, through: today };
+}
+
+/**
+ * A description to compare with the words below: in lower case, with no space at its ends and one
+ * between words, because Terry types rows himself.
+ */
+function plainWords(description: string): string {
+	return description.trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+/** True for the Economy Plus subscription, whose words United's file writes among others. */
+function isSubscription(row: EstimateActivity): boolean {
+	return plainWords(row.description).includes('economy plus subscription');
+}
+
+/** True for the purchase of an Economy Plus seat, whose whole description is these words. */
+function isSeatPurchase(row: EstimateActivity): boolean {
+	return plainWords(row.description) === 'economy plus';
 }
 
 /** The days of `year` after `date`, up to and including December 31: all of them for an earlier date. */
@@ -152,10 +182,13 @@ export function yearEstimate(input: EstimateInput): YearEstimate {
 		wholeSum(
 			input.flights.filter((flight) => inWindow(flight.departureDate)).map((flight) => flight.pqp)
 		) * PQP_TENTHS_PER_PQP;
+	const subscribed = input.activity.some(
+		(row) => dateParts(row.date)[0] === year && isSubscription(row)
+	);
+	const inActivityRate = (row: EstimateActivity) =>
+		!row.annualRecurring && inWindow(row.date) && !(subscribed && isSeatPurchase(row));
 	const activityTenths = wholeSum(
-		input.activity
-			.filter((row) => !row.annualRecurring && inWindow(row.date))
-			.map((row) => row.pqpTenths)
+		input.activity.filter(inActivityRate).map((row) => row.pqpTenths)
 	);
 
 	const days = daysInYear(year);
