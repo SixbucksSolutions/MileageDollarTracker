@@ -41,7 +41,15 @@ export const noPqp: YearReport = yearReport(2097, [], [], thresholds(2097), '209
 export const booked: YearReport = yearReport(
 	2098,
 	[flight('2098-02-01', 1000, true), flight('2098-08-14', 3000)],
-	[{ date: '2098-02-10', pqpTenths: 125, pqf: 1, annualRecurring: false }],
+	[
+		{
+			date: '2098-02-10',
+			description: 'Fictional activity',
+			pqpTenths: 125,
+			pqf: 1,
+			annualRecurring: false
+		}
+	],
 	thresholds(2098),
 	'2098-03-03'
 );
@@ -50,7 +58,15 @@ export const booked: YearReport = yearReport(
 export const dated: YearReport = yearReport(
 	2099,
 	[flight('2099-01-20', 2000)],
-	[{ date: '2099-02-01', pqpTenths: -37, pqf: 0, annualRecurring: false }],
+	[
+		{
+			date: '2099-02-01',
+			description: 'Fictional activity',
+			pqpTenths: -37,
+			pqf: 0,
+			annualRecurring: false
+		}
+	],
 	thresholds(2099),
 	'2099-03-03'
 );
@@ -64,7 +80,15 @@ export const met: YearReport = yearReport(
 		flight('2100-03-05', 3000),
 		flight('2100-04-05', 3000)
 	],
-	[{ date: '2100-05-01', pqpTenths: 12345, pqf: 0, annualRecurring: false }],
+	[
+		{
+			date: '2100-05-01',
+			description: 'Fictional activity',
+			pqpTenths: 12345,
+			pqf: 0,
+			annualRecurring: false
+		}
+	],
 	thresholds(2100),
 	'2100-06-15'
 );

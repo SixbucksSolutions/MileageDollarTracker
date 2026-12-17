@@ -46,11 +46,12 @@ function flight(departureDate: string, pqp: number, pqf: boolean): FlightInput {
 function activity(
 	activityDate: string,
 	pqpTenths: number,
-	annualRecurring = false
+	annualRecurring = false,
+	description = 'Fictional seat purchase'
 ): PqpActivityInput {
 	return {
 		activityDate,
-		description: 'Fictional seat purchase',
+		description,
 		pqpTenths,
 		pqf: false,
 		annualRecurring
@@ -230,6 +231,83 @@ describe('getYearReport', () => {
 		expect(report?.pace?.tiers.map((tier) => tier.state)).toEqual(['projected', 'projected']);
 		expect(report?.totals.all.pqpTenths).toBe(0);
 		expect(await listYearReports(db, options)).toContainEqual(report);
+	});
+
+	describe('with Economy Plus seat purchases', () => {
+		/** Every year's report from the list, each checked to be the one that its own read gives. */
+		async function reportsOn(today: string) {
+			const options = { today, years: YEARS };
+			const listed = await listYearReports(db, options);
+			for (const report of listed) {
+				expect(await getYearReport(db, report.year, options), `${report.year}`).toEqual(report);
+			}
+			return new Map(listed.map((report) => [report.year, report]));
+		}
+
+		/**
+		 * The reports of a day before and after a row of `date` is named as the subscription. Nothing else
+		 * of the row changes, so only the rule can change a report.
+		 */
+		async function beforeAndAfter(date: string, today: string) {
+			await createPqpActivity(db, activity(date, 700, true, 'Fictional words'));
+			const before = await reportsOn(today);
+			const named = await db
+				.prepare('UPDATE pqp_activity SET description = ? WHERE description = ?')
+				.bind('Fictional words, Economy Plus Subscription', 'Fictional words')
+				.run();
+			expect(named.meta.changes).toBe(1);
+			return { before, after: await reportsOn(today) };
+		}
+
+		beforeEach(async () => {
+			await createFlight(db, flight('2099-03-01', 600, true));
+			await createFlight(db, flight('2099-09-01', 700, true));
+			await createFlight(db, flight('2101-04-10', 100, true));
+			// Both are in the 12 months through `TODAY`, one of them in the year before.
+			await createPqpActivity(db, activity('2099-06-01', 3650, false, 'Economy Plus'));
+			await createPqpActivity(db, activity('2098-08-01', 3650, false, 'Economy Plus'));
+		});
+
+		it('projects none of them in a year with the subscription, and counts them everywhere else', async () => {
+			// After today, so only a read of the whole year finds it.
+			const { before, after } = await beforeAndAfter('2099-12-31', TODAY);
+			const [was, is] = [before.get(2099), after.get(2099)];
+			// 199 of 365 days are left, at 2 PQP a day.
+			expect(was?.pace?.estimate.activity).toEqual({ pqpTenths: 3980, monthsTenths: 65 });
+			expect(is?.pace?.estimate).toEqual({
+				...was?.pace?.estimate,
+				activity: null,
+				yearEndTenths: (was?.pace?.estimate.yearEndTenths ?? 0) - 3980
+			});
+			expect({ ...is, pace: null }).toEqual({ ...was, pace: null });
+			const shares = (report = is) =>
+				report?.pace?.tiers.map((tier) => [tier.metDate, tier.bar?.flownOrBookedPercent]);
+			expect(shares()).toEqual(shares(was));
+			expect(shares()).toHaveLength(2);
+
+			// The same day and the same 12 months, in a year without the subscription.
+			expect(before.get(2101)?.pace?.estimate.activity?.pqpTenths).toBe(7300);
+			expect(after.get(2101)).toEqual(before.get(2101));
+		});
+
+		it('projects them in a year whose last 12 months hold another year’s subscription', async () => {
+			const { before, after } = await beforeAndAfter('2098-12-31', TODAY);
+			expect(after.get(2099)?.pace?.estimate.activity?.pqpTenths).toBe(3980);
+			expect(after).toEqual(before);
+		});
+
+		it('leaves a finished year as it was', async () => {
+			const { before, after } = await beforeAndAfter('2099-02-01', '2100-01-01');
+			expect(after.get(2099)?.pace).toBeNull();
+			expect(after).toEqual(before);
+		});
+
+		it('gives no description in the API’s answer', async () => {
+			const { after } = await beforeAndAfter('2099-02-01', TODAY);
+			const answer = JSON.stringify([...after.values()].map(yearReportJson));
+			expect(answer).toContain('"activity":null');
+			expect(answer).not.toMatch(/description|economy|fictional words/i);
+		});
 	});
 
 	it('gives the list’s report of every year, on days all through the years it has', async () => {

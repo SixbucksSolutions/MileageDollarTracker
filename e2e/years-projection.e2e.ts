@@ -52,6 +52,7 @@ function report(
 		flights.map(([departureDate, pqp]) => ({ departureDate, pqp, pqf: true })),
 		activity.map(([date, pqp, annual]) => ({
 			date,
+			description: 'Fictional activity',
 			pqpTenths: Math.round(pqp * 10),
 			pqf: 0,
 			annualRecurring: annual !== undefined

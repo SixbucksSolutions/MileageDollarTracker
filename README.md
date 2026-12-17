@@ -346,9 +346,11 @@ year's PQP at its December 31: the year's current total, `totals.all`, plus what
 project for flights and for activity. The last 12 months are the dates after the same day a year before
 today, through today, in whatever year they fall. The flight rate is a twelfth of the PQP of their
 flights a month, and the activity rate a twelfth of the PQP of their activity rows that are not marked
-annual recurring, however little history there is. Flights are projected from the later of today and
-the year's latest flight, flown or booked, to December 31, so that months already booked do not count
-twice, and activity from today. A year that has not begun is projected from its own January 1 at the
+annual recurring, however little history there is. In a year that has a row for United's Economy Plus
+subscription, on any of its dates, the activity rate leaves out Economy Plus seat purchases as well
+(card #159), because such a year does not buy seats one at a time; any other activity stays in it.
+Flights are projected from the later of today and the year's latest flight, flown or booked, to
+December 31, so that months already booked do not count twice, and activity from today. A year that has not begun is projected from its own January 1 at the
 earliest, at the rates of the months before today. The months remaining are the days left over 365 or
 366, times 12. A line with nothing to project is null: its rate is zero or less, no time is left, its
 amount rounds down to 0 PQP, or its months round down to 0.0.
