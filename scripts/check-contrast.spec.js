@@ -146,7 +146,7 @@ describe('the verdict on a colour pair', () => {
 });
 
 describe('the pages it visits', () => {
-	it('imports every page from scripts/page-paths.js, then adds a Fly more tier, the 404 page and the dialog', () => {
+	it('imports every page from scripts/page-paths.js, then adds a year with trips to book, the 404 page and the dialog', () => {
 		expect(PATHS_CHECKED).toBe(PATHS);
 		expect(TARGETS.map((t) => t.path)).toEqual([
 			...PATHS,
@@ -198,19 +198,26 @@ describe('the fictional year that shows what the seed cannot', () => {
 	/** @type {(text: string) => { text: string, ratio: number, need: number, fg: string, bg: string }} */
 	const judged = (text) => ({ text, ratio: 21, need: 7, fg: '#000000', bg: '#ffffff' });
 
-	it('is an answer that the app reads, whose Silver has what to book and a projection', () => {
+	it('is an answer that the app reads, whose tiers have what to book under each badge that lists it, and a projection', () => {
 		const [year] = parseYearReports(target.years?.());
-		const silver = year.pace?.tiers[0];
-		expect(reportTierStatus(year, 'silver')?.badge).toBe('flyMore');
-		expect(silver?.toBook?.cabins).toHaveLength(3);
-		expect(silver?.bar?.projectedPercent).toBe(91);
+		expect(
+			year.pace?.tiers.map(({ tier, toBook, bar }) => [
+				reportTierStatus(year, tier)?.badge,
+				toBook?.cabins.length,
+				bar?.projectedPercent
+			])
+		).toEqual([
+			['onPace', 3, 201],
+			['flyMore', 3, 100]
+		]);
 		expect(`/years/${year.year}`).toBe(target.path);
 	});
 
 	it('fails a run at a computer’s width that did not judge one of its texts', () => {
-		expect(texts).toContain('Book 2,538 PQP more to reach Safe, any one of:');
+		expect(texts).toContain('Book 2,538 PQP more to stay Safe, any one of:');
+		expect(texts).toContain('Book 9,738 PQP more to reach Safe, any one of:');
 		expect(texts).toContain('Projected PQP');
-		expect(texts).toContain('Projected: 91%');
+		expect(texts).toContain('Projected: 201%');
 		expect(
 			unjudgedTexts(
 				target,

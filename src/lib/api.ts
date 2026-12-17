@@ -9,22 +9,28 @@
 //   the date.
 // - A change to a rule that the pages' reader checks MUST get a new date too, though the JSON keeps
 //   its shape. `src/lib/years-reads.ts` works out each pace tier's state, rate, verdict, Safe PQP,
-//   shares and margin again with the tab's own copy of `src/lib/pace.ts`, and refuses any difference.
-//   So under the same date, a new percentage in place of 120, for example, would break every tab
-//   already open, with the message for an unexpected answer and not the one that the app was updated.
+//   shares, margin and trips to book again with the tab's own copy of `src/lib/pace.ts`, and refuses
+//   any difference. So under the same date, a new percentage in place of 120, for example, would break
+//   every tab already open, with the message for an unexpected answer and not the one that the app was
+//   updated.
 // - The app serves one version. `2026-12-09` was retired when `2026-12-10` replaced it, because the
 //   app's own pages were its only caller (Terry, 2026-12-09), and `2026-12-10` was retired the same
 //   way when `2026-12-11` added the PQP activity resources, `2026-12-11` when `2026-12-12` added
 //   the export (card #77), `2026-12-12` when `2026-12-14` added the status read (card #96;
 //   Terry, 2026-12-13), `2026-12-14` when `2026-12-16` took the straight line's fields out of a
-//   year's pace (card #152), and `2026-12-16` when `2026-12-17` took the margin of a tier short only
-//   of United-operated flights from the estimate (card #161). Each answers 404 like any other version
-//   the app does not serve. `2026-12-17` keeps the contract of every other resource of `2026-12-16`
-//   unchanged, the order of each list included, as the README's Status section states.
+//   year's pace (card #152), `2026-12-16` when `2026-12-17` took the margin of a tier short only of
+//   United-operated flights from the estimate (card #161), and `2026-12-17` when `2026-12-18` gave a
+//   tier on pace what is still to book (card #166). `2026-12-18` was set a day ahead of its date in UTC,
+//   because `2026-12-17` was taken, and nothing compares the date with the clock. Each answers
+//   404 like any other version the app does not serve. `2026-12-18` keeps the contract of every other
+//   resource of `2026-12-17` unchanged, the order of each list included, as the README's Status section
+//   states.
 // - `2026-12-17` gained one field the day it was set, `toBook` in each tier of a year's pace (card
 //   #163). It kept its date, because the field is new and the reader of a tab opened before it ignores
 //   a field that it does not know. The reader checks the field from then on, so a change to its rule
-//   needs a new date, as above. The typical PQP of a trip is not checked, so its rule MAY change.
+//   needs a new date, as above. Card #166 is such a change: a tab on `2026-12-17` refuses a `toBook` for
+//   a tier on pace, which the API gives from `2026-12-18`. The typical PQP of a trip is not checked, so
+//   its rule MAY change.
 // - `API_VERSION` is the one place the date is written in code. A caller, such as a page or a
 //   test, MUST build a path with the functions here and MUST NOT spell the date out.
 // - The one exception is the name of the folder under `src/routes/api/`, which SvelteKit reads as
@@ -44,7 +50,7 @@
 export const UNSERVED_VERSION_TYPE = 'urn:mileage-dollar-tracker:problem:unserved-api-version';
 
 /** The version of the API this app serves, which is the date its contract was set. */
-export const API_VERSION = '2026-12-17';
+export const API_VERSION = '2026-12-18';
 
 /** The path every call of this version starts with. */
 export const API_BASE = `/api/${API_VERSION}` as const;

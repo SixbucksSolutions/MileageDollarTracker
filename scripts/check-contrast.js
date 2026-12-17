@@ -5,7 +5,7 @@
 // Usage: node scripts/check-contrast.js (or npm run contrast)
 //
 // It starts Vite's dev server on a free port, which needs no Access token, and opens in WebKit every
-// page in `PATHS` of scripts/page-paths.js, `/years` on a fictional year with a Fly more tier, a missing
+// page in `PATHS` of scripts/page-paths.js, `/years` on a fictional year with trips to book, a missing
 // flight's 404 page and `/flights` with its delete dialog open, with `/years` in `PATHS` at the seed's
 // year. Each is checked in both schemes, set by `data-theme` on the html element (and
 // by the stored choice `mdt-theme`), at the phone's 402 by 874 and at 1280 by 800, once the page is
@@ -16,10 +16,11 @@
 // (`npm run db:migrate:local`, then `npm run e2e:seed`), because the pages' text comes from the seed.
 //
 // The seed has nothing to project and no Fly more tier, so that its figures are the same on every day.
-// So the fictional year, `flyMoreYear` below, is served to one page in place of the years API's answer
-// (card #164), and shows what the seed cannot: what is to book to reach Safe, the projected PQP and the
-// projected share in a bar's key. At the desktop's width the check MUST have judged each text of that
-// target's `computerTexts`, or it fails, so that it cannot pass for want of seeing them.
+// So the fictional year, `toBookYear` below, is served to one page in place of the years API's answer
+// (card #164), and shows what the seed cannot: what is to book for an On pace tier to stay Safe and for a
+// Fly more tier to reach it (card #166), the projected PQP and the projected share in a bar's key. At the
+// desktop's width the check MUST have judged each text of that target's `computerTexts`, or it fails, so
+// that it cannot pass for want of seeing them.
 //
 // What it measures, in `collectTexts` below:
 //
@@ -1223,25 +1224,27 @@ export const HEADINGS = {
 	'/export': 'Export'
 };
 
-/** The fictional year that `flyMoreYear` gives, far in the future. */
-const FLY_MORE_YEAR = 2098;
+/** The fictional year that `toBookYear` gives, far in the future. */
+const TO_BOOK_YEAR = 2098;
 
 /**
- * The years API's answer for a fictional year whose Silver is Fly more, with three cabins to choose from
- * and both projected lines. Every flight, activity row, threshold and typical PQP is made up.
+ * The years API's answer for a fictional year whose Silver is On pace and whose Gold is Fly more, each with
+ * three cabins to choose from, and with both projected lines. Every flight, activity row, threshold and
+ * typical PQP is made up.
  */
-export function flyMoreYear() {
+export function toBookYear() {
 	const activity = { description: 'Fictional activity', pqf: 0, annualRecurring: false };
 	const report = yearReport(
-		FLY_MORE_YEAR,
+		TO_BOOK_YEAR,
 		[
-			{ departureDate: `${FLY_MORE_YEAR}-02-03`, pqp: 2700, pqf: true },
-			{ departureDate: `${FLY_MORE_YEAR}-09-14`, pqp: 1500, pqf: true }
+			{ departureDate: `${TO_BOOK_YEAR - 1}-12-03`, pqp: 13725, pqf: true },
+			{ departureDate: `${TO_BOOK_YEAR}-02-03`, pqp: 2700, pqf: true },
+			{ departureDate: `${TO_BOOK_YEAR}-09-14`, pqp: 1500, pqf: true }
 		],
-		[{ ...activity, date: `${FLY_MORE_YEAR}-03-01`, pqpTenths: 3000 }],
+		[{ ...activity, date: `${TO_BOOK_YEAR}-03-01`, pqpTenths: 3000 }],
 		{
-			activityYear: FLY_MORE_YEAR,
-			statusYear: FLY_MORE_YEAR + 1,
+			activityYear: TO_BOOK_YEAR,
+			statusYear: TO_BOOK_YEAR + 1,
 			source: 'https://example.com/fictional-thresholds',
 			checked: '2095-01-01',
 			tiers: {
@@ -1249,7 +1252,7 @@ export function flyMoreYear() {
 				gold: { pqp: 12000, combined: null, unitedFlights: 4 }
 			}
 		},
-		`${FLY_MORE_YEAR}-06-16`,
+		`${TO_BOOK_YEAR}-06-16`,
 		[
 			{ cabin: 'premium_economy', typicalPqp: 520 },
 			{ cabin: 'first', typicalPqp: 710 },
@@ -1274,28 +1277,28 @@ export function flyMoreYear() {
  */
 
 /**
- * Every page the check visits: each of `PATHS`, then `/years` with a Fly more tier, the 404 page and the
+ * Every page the check visits: each of `PATHS`, then `/years` with trips to book, the 404 page and the
  * open delete dialog.
  * @type {Target[]}
  */
 export const TARGETS = [
 	...PATHS.map((path) => ({ path, label: path, heading: HEADINGS[path] })),
 	{
-		path: `/years/${FLY_MORE_YEAR}`,
-		label: '/years with a Fly more tier',
+		path: `/years/${TO_BOOK_YEAR}`,
+		label: '/years with trips to book',
 		heading: HEADINGS['/years'],
-		years: flyMoreYear,
+		years: toBookYear,
 		computerTexts: [
 			'Projected PQP',
 			'Current total as of 2098-06-16:',
-			'Projected flight PQP with 3.5 months remaining:',
-			'798',
+			'Projected flight PQP with 6.5 months remaining:',
+			'7,410',
 			'Projected activity PQP with 6.5 months remaining:',
 			'162',
 			'Estimated PQP by Dec 31:',
-			'5,460',
-			'Projected: 91%',
-			'Book 2,538 PQP more to reach Safe, any one of:',
+			'12,072',
+			'Projected: 201%',
+			'Book 2,538 PQP more to stay Safe, any one of:',
 			'Premium Plus:',
 			'5',
 			'trips, typically 520 PQP each',
@@ -1304,7 +1307,12 @@ export const TARGETS = [
 			'trips, typically 710 PQP each',
 			'Polaris:',
 			'2',
-			'trips, typically 1,450 PQP each'
+			'trips, typically 1,450 PQP each',
+			'Projected: 100%',
+			'Book 9,738 PQP more to reach Safe, any one of:',
+			'19',
+			'14',
+			'7'
 		]
 	},
 	{

@@ -19,13 +19,14 @@
 //     file MUST NOT work out any of its figures. A line that the estimate gives as null is left out,
 //     and so is the whole list when both are null or the year has no pace. Months always have one
 //     decimal place, `3.0`, and always read `months`.
-//   - What is still to book for a tier to reach Safe is a list of the same form (Terry, 2026-12-17; card
-//     #164): `Book 2,538 PQP more to reach Safe, any one of:`, and under it a row for each cabin,
-//     `First: 4`, with the words `trips, typically 710 PQP each` after the count, or `trip, typically
-//     710 PQP` after a count of one. With one cabin only, there is nothing to choose from, so the
-//     heading ends at `Safe:`. The cabins have United's names, `Premium Plus`, `First` and `Polaris`,
-//     which the flight form does not use. Every figure is the pace's `toBook`, and this file MUST NOT
-//     work one out. Which tiers show the list is for `reportTierToBook` in `pace-display.ts` to say.
+//   - What is still to book for a tier is a list of the same form (Terry, 2026-12-17; cards #164 and
+//     #166): `Book 2,538 PQP more to reach Safe, any one of:`, or `to stay Safe` for a tier that is on
+//     pace, and under it a row for each cabin, `First: 4`, with the words `trips, typically 710 PQP
+//     each` after the count, or `trip, typically 710 PQP` after a count of one. With one cabin only,
+//     there is nothing to choose from, so the heading ends at `Safe:`. The cabins have United's names,
+//     `Premium Plus`, `First` and `Polaris`, which the flight form does not use. Every figure is the
+//     pace's `toBook`, and this file MUST NOT work one out. Which tiers show the list, and which of the
+//     two words it says, is for `reportTierToBook` in `pace-display.ts` to say.
 //   - `Earned` is followed by the share of the PQP needed that the year has, a whole percent rounded
 //     down, so that a tier that is short never reads 100%, and then by how far it is: `(62%, 4,500
 //     PQP low)`, `(125%, 1,500 PQP over)` or `(100%, exactly met)`. Over a threshold of zero, and for
@@ -71,8 +72,7 @@
 //   from `src/lib/server/`, and it MUST NOT import `airports.ts`.
 import { formatPqp, formatPqpCell } from './activity-display.ts';
 import type { EstimateLine } from './estimate.ts';
-import type { FlightRow } from './pace-display.ts';
-import type { PaceToBook } from './pace.ts';
+import type { FlightRow, TierToBook } from './pace-display.ts';
 import type { TripCabin } from './trips.ts';
 import {
 	yearOf,
@@ -308,11 +308,11 @@ const CABIN_NAMES: Readonly<Record<TripCabin, string>> = {
 	business: 'Polaris'
 };
 
-/** What is still to book for a tier to reach Safe: the PQP, and the trips of each cabin that make it. */
-export function toBookList({ pqpTenths, cabins }: PaceToBook): NumberList {
+/** What is still to book for a tier to reach Safe or stay so: the PQP, and the trips that make it. */
+export function toBookList({ verb, pqpTenths, cabins }: TierToBook): NumberList {
 	const choice = cabins.length > 1 ? ', any one of' : '';
 	return {
-		heading: `Book ${formatPqp(pqpTenths)} PQP more to reach Safe${choice}:`,
+		heading: `Book ${formatPqp(pqpTenths)} PQP more to ${verb} Safe${choice}:`,
 		aligned: true,
 		rows: cabins.map(({ cabin, trips, typicalPqp }) => {
 			const typically = `typically ${formatCount(typicalPqp)} PQP`;

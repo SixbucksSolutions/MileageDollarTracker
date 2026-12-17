@@ -448,8 +448,8 @@
 	}
 
 	/*
-		What is to book for a tier to reach Safe, under the bar whose mark it names, and then what each path
-		of the tier needs and has, each path under the one before it.
+		What is to book for a tier to reach Safe or stay so, under the bar whose mark it names, and then
+		what each path of the tier needs and has, each path under the one before it.
 	*/
 	.to-book,
 	.detail {
