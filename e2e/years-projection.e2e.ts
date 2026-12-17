@@ -210,7 +210,7 @@ for (const { width, percent } of [
 			const last = drawn.at(-1)!;
 			const above = drawn.at(-2)!;
 			expect(drawn.map(({ rules }) => rules.map((rule) => [rule.width, rule.below]))).toEqual(
-				drawn.map((row) => Array(2).fill([row === last ? '1px' : '0px', '0px']))
+				drawn.map((row) => [0, 1].map(() => [row === last ? '1px' : '0px', '0px']))
 			);
 			const [underLabels, underNumbers] = last.rules;
 			expect(Math.abs(underLabels.top - underNumbers.top)).toBeLessThan(0.1);

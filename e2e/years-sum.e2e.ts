@@ -156,7 +156,9 @@ const LONG_REPORTS = [
 ];
 
 // Years whose numbers are of the narrowest digit and of wide ones, with thresholds to match: 1,111 PQP
-// for Silver and 7,777 for Gold. In 2098 the activity is below zero, and in 2099 the total is.
+// for Silver and 7,777 for Gold. In 2098 the activity is below zero, and in 2099 the total is. A
+// flight of no PQP booked late in 2098 leaves few days to project, so that the projected PQP has narrow
+// digits under wide ones too.
 const digitYears = validateQualificationYears({
 	years: [2097, 2098, 2099].map((activityYear) => ({
 		activityYear,
@@ -178,7 +180,10 @@ const DIGIT_REPORTS = [
 ].map(({ year, flown, activityTenths }) =>
 	yearReport(
 		year,
-		[{ departureDate: `${year}-01-10`, pqp: flown, pqf: true }],
+		[
+			{ departureDate: `${year}-01-10`, pqp: flown, pqf: true },
+			...(year === 2098 ? [{ departureDate: '2098-11-20', pqp: 0, pqf: true }] : [])
+		],
 		[{ date: `${year}-03-01`, pqpTenths: activityTenths, pqf: 0, annualRecurring: false }],
 		DIGIT_YEARS.find((each) => each.activityYear === year) ?? null,
 		TODAY
@@ -202,7 +207,7 @@ const DIGITS = [
 		year: 2098,
 		lists: [
 			['9,999', '\u22121,111', '8,888'],
-			['8,888', '5,835', '14,723'],
+			['8,888', '1,123', '10,011'],
 			['1,111', '8,888'],
 			['7,777', '8,888']
 		]
