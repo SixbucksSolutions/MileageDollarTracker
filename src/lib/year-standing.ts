@@ -430,12 +430,6 @@ function reportOf(
 
 	const headline = yearStanding(year, flights, activity, entry);
 	const flownStanding = yearStanding(year, flown, activity, entry);
-	let latestFlight: string | null = null;
-	for (const flight of flights) {
-		if (latestFlight === null || flight.departureDate > latestFlight) {
-			latestFlight = flight.departureDate;
-		}
-	}
 
 	const report: Omit<YearReport, 'pace'> = {
 		year,
@@ -457,7 +451,7 @@ function reportOf(
 		flownTiers: flownStanding.tiers
 	};
 	const days = entry === null ? [] : dayStandings(flights, activity, entry);
-	return { ...report, pace: yearPace(report, { ...all, latestFlight }, days) };
+	return { ...report, pace: yearPace(report, all, days) };
 }
 
 /**
