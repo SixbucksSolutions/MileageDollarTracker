@@ -45,7 +45,8 @@ function fail(message) {
  */
 async function api(path, init) {
 	const response = await fetch(`${explorer}${path}`, init);
-	const body = /** @type {{ success?: unknown, result?: unknown }} */ (await response.json());
+	/** @type {{ success?: unknown, result?: unknown }} */
+	const body = await response.json();
 	if (!response.ok || body.success !== true) {
 		throw new Error(`${init?.method ?? 'GET'} ${path} answered ${response.status}.`);
 	}

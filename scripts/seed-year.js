@@ -54,7 +54,7 @@ export function missingYearMessage(todayYear, activityYears) {
 function committedYears() {
 	const file = new URL('../src/lib/qualification-years.json', import.meta.url);
 	/** @type {{ years: { activityYear: number }[] }} */
-	// eslint-disable-next-line @typescript-eslint/no-unsafe-assignment -- JSON.parse is any, and the file is checked by qualification-years.ts
+	// oxlint-disable-next-line typescript/no-unsafe-assignment -- JSON.parse is any, and the file is checked by qualification-years.ts
 	const data = JSON.parse(readFileSync(file, 'utf8'));
 	return data.years.map((entry) => entry.activityYear);
 }

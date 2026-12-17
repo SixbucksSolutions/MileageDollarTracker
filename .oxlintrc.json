@@ -1,0 +1,399 @@
+// Oxlint runs every lint rule of this project except the Svelte ones, which eslint.config.js runs.
+// It lints .ts and .js files and the <script> of each .svelte file, and with "typeAware" it runs
+// the rules that need type information through oxlint-tsgolint, on TypeScript 7.
+//
+// RFC 2119 keywords; the capitals are load-bearing.
+//
+// It replaces ESLint's @eslint/js recommended set and typescript-eslint's recommendedTypeChecked,
+// because typescript-eslint does not run on TypeScript 7 (card #169). The rules below are those two
+// sets as they stood, under Oxlint's names, with the same options. Every option is written out,
+// because some of Oxlint's defaults differ from ESLint's, such as no-unused-vars ignoring names
+// that start with "_". The one exception is preserve-caught-error's errorClassNames, which Oxlint
+// does not have and which was empty. Two rules, no-dupe-args and no-octal, have no Oxlint rule,
+// because Oxlint's parser already refuses both in a module.
+//
+// Two kinds of rule do not reach a .svelte file's <script>. oxlint-tsgolint reads no .svelte file,
+// so no rule that needs type information runs there. And Oxlint does not run no-unused-vars,
+// no-unassigned-vars, no-unused-labels or getter-return there, though it does in .ts and .js files.
+// eslint.config.js runs the last three on .svelte files; no-unused-vars is lost there. Card #170
+// lists every rule this set lost and brings ESLint back.
+//
+// The categories are off, so that only the rules listed here run. A rule MUST NOT be turned off,
+// here or in a comment, to make the lint pass: a finding is fixed in the code.
+{
+	"$schema": "./node_modules/oxlint/configuration_schema.json",
+	"plugins": ["eslint", "typescript"],
+	"categories": {
+		"correctness": "off"
+	},
+	"options": {
+		"typeAware": true,
+		"reportUnusedDisableDirectives": "warn"
+	},
+	"env": {
+		"builtin": true,
+		"browser": true,
+		"node": true
+	},
+	"rules": {
+		"no-array-constructor": "error",
+		"no-unused-expressions": [
+			"error",
+			{
+				"allowShortCircuit": false,
+				"allowTaggedTemplates": false,
+				"allowTernary": false
+			}
+		],
+		"no-unused-vars": [
+			"error",
+			{
+				"vars": "all",
+				"args": "after-used",
+				"caughtErrors": "all",
+				"ignoreRestSiblings": false,
+				"ignoreClassWithStaticInitBlock": false,
+				"reportUsedIgnorePattern": false,
+				"varsIgnorePattern": "^$",
+				"argsIgnorePattern": "^$",
+				"destructuredArrayIgnorePattern": "^$",
+				"caughtErrorsIgnorePattern": "^$"
+			}
+		],
+		"constructor-super": "error",
+		"for-direction": "error",
+		"getter-return": [
+			"error",
+			{
+				"allowImplicit": false
+			}
+		],
+		"no-async-promise-executor": "error",
+		"no-case-declarations": "error",
+		"no-class-assign": "error",
+		"no-compare-neg-zero": "error",
+		"no-cond-assign": ["error", "except-parens"],
+		"no-const-assign": "error",
+		"no-constant-binary-expression": [
+			"error",
+			{
+				"checkRelationalComparisons": false
+			}
+		],
+		"no-constant-condition": [
+			"error",
+			{
+				"checkLoops": "allExceptWhileTrue"
+			}
+		],
+		"no-control-regex": "error",
+		"no-debugger": "error",
+		"no-delete-var": "error",
+		"no-dupe-class-members": "error",
+		"no-dupe-else-if": "error",
+		"no-dupe-keys": "error",
+		"no-duplicate-case": "error",
+		"no-empty": [
+			"error",
+			{
+				"allowEmptyCatch": false
+			}
+		],
+		"no-empty-character-class": "error",
+		"no-empty-pattern": [
+			"error",
+			{
+				"allowObjectPatternsAsParameters": false
+			}
+		],
+		"no-empty-static-block": "error",
+		"no-ex-assign": "error",
+		"no-extra-boolean-cast": "error",
+		"no-fallthrough": [
+			"error",
+			{
+				"allowEmptyCase": false,
+				"reportUnusedFallthroughComment": false
+			}
+		],
+		"no-func-assign": "error",
+		"no-global-assign": [
+			"error",
+			{
+				"exceptions": []
+			}
+		],
+		"no-import-assign": "error",
+		"no-invalid-regexp": "error",
+		"no-irregular-whitespace": [
+			"error",
+			{
+				"skipComments": false,
+				"skipJSXText": false,
+				"skipRegExps": false,
+				"skipStrings": true,
+				"skipTemplates": false
+			}
+		],
+		"no-loss-of-precision": "error",
+		"no-misleading-character-class": [
+			"error",
+			{
+				"allowEscape": false
+			}
+		],
+		"no-new-native-nonconstructor": "error",
+		"no-nonoctal-decimal-escape": "error",
+		"no-obj-calls": "error",
+		"no-prototype-builtins": "error",
+		"no-redeclare": [
+			"error",
+			{
+				"builtinGlobals": true
+			}
+		],
+		"no-regex-spaces": "error",
+		"no-self-assign": [
+			"error",
+			{
+				"props": true
+			}
+		],
+		"no-setter-return": "error",
+		"no-shadow-restricted-names": [
+			"error",
+			{
+				"reportGlobalThis": true
+			}
+		],
+		"no-sparse-arrays": "error",
+		"no-this-before-super": "error",
+		"no-unassigned-vars": "error",
+		"no-unreachable": "error",
+		"no-unsafe-finally": "error",
+		"no-unsafe-negation": [
+			"error",
+			{
+				"enforceForOrderingRelations": false
+			}
+		],
+		"no-unsafe-optional-chaining": [
+			"error",
+			{
+				"disallowArithmeticOperators": false
+			}
+		],
+		"no-unused-labels": "error",
+		"no-unused-private-class-members": "error",
+		"no-useless-assignment": "error",
+		"no-useless-backreference": "error",
+		"no-useless-catch": "error",
+		"no-useless-escape": [
+			"error",
+			{
+				"allowRegexCharacters": []
+			}
+		],
+		"no-var": "error",
+		"no-with": "error",
+		"prefer-const": [
+			"error",
+			{
+				"destructuring": "any",
+				"ignoreReadBeforeAssign": false
+			}
+		],
+		"prefer-rest-params": "error",
+		"prefer-spread": "error",
+		"preserve-caught-error": [
+			"error",
+			{
+				"requireCatchParameter": false
+			}
+		],
+		"require-yield": "error",
+		"use-isnan": [
+			"error",
+			{
+				"enforceForIndexOf": false,
+				"enforceForSwitchCase": true
+			}
+		],
+		"valid-typeof": [
+			"error",
+			{
+				"requireStringLiterals": false
+			}
+		],
+		"typescript/await-thenable": [
+			"error",
+			{
+				"allowMixedPromiseArrays": false
+			}
+		],
+		"typescript/ban-ts-comment": [
+			"error",
+			{
+				"minimumDescriptionLength": 3,
+				"ts-check": false,
+				"ts-expect-error": "allow-with-description",
+				"ts-ignore": true,
+				"ts-nocheck": true
+			}
+		],
+		"typescript/no-array-delete": "error",
+		"typescript/no-base-to-string": [
+			"error",
+			{
+				"checkUnknown": false,
+				"ignoredTypeNames": ["Error", "RegExp", "URL", "URLSearchParams"]
+			}
+		],
+		"typescript/no-duplicate-enum-values": "error",
+		"typescript/no-duplicate-type-constituents": [
+			"error",
+			{
+				"ignoreIntersections": false,
+				"ignoreUnions": false
+			}
+		],
+		"typescript/no-empty-object-type": [
+			"error",
+			{
+				"allowInterfaces": "never",
+				"allowObjectTypes": "never"
+			}
+		],
+		"typescript/no-explicit-any": [
+			"error",
+			{
+				"fixToUnknown": false,
+				"ignoreRestArgs": false
+			}
+		],
+		"typescript/no-extra-non-null-assertion": "error",
+		"typescript/no-floating-promises": [
+			"error",
+			{
+				"allowForKnownSafeCalls": [],
+				"allowForKnownSafePromises": [],
+				"checkThenables": false,
+				"ignoreIIFE": false,
+				"ignoreVoid": true
+			}
+		],
+		"typescript/no-for-in-array": "error",
+		"typescript/no-implied-eval": "error",
+		"typescript/no-misused-new": "error",
+		"typescript/no-misused-promises": [
+			"error",
+			{
+				"checksConditionals": true,
+				"checksSpreads": true,
+				"checksVoidReturn": true
+			}
+		],
+		"typescript/no-namespace": [
+			"error",
+			{
+				"allowDeclarations": false,
+				"allowDefinitionFiles": true
+			}
+		],
+		"typescript/no-non-null-asserted-optional-chain": "error",
+		"typescript/no-redundant-type-constituents": "error",
+		"typescript/no-require-imports": [
+			"error",
+			{
+				"allow": [],
+				"allowAsImport": false
+			}
+		],
+		"typescript/no-this-alias": [
+			"error",
+			{
+				"allowDestructuring": true,
+				"allowedNames": []
+			}
+		],
+		"typescript/no-unnecessary-type-assertion": "error",
+		"typescript/no-unnecessary-type-constraint": "error",
+		"typescript/no-unsafe-argument": "error",
+		"typescript/no-unsafe-assignment": "error",
+		"typescript/no-unsafe-call": "error",
+		"typescript/no-unsafe-declaration-merging": "error",
+		"typescript/no-unsafe-enum-comparison": "error",
+		"typescript/no-unsafe-function-type": "error",
+		"typescript/no-unsafe-member-access": [
+			"error",
+			{
+				"allowOptionalChaining": false
+			}
+		],
+		"typescript/no-unsafe-return": "error",
+		"typescript/no-unsafe-unary-minus": "error",
+		"typescript/no-wrapper-object-types": "error",
+		"typescript/only-throw-error": [
+			"error",
+			{
+				"allow": [],
+				"allowRethrowing": true,
+				"allowThrowingAny": true,
+				"allowThrowingUnknown": true
+			}
+		],
+		"typescript/prefer-as-const": "error",
+		"typescript/prefer-namespace-keyword": "error",
+		"typescript/prefer-promise-reject-errors": [
+			"error",
+			{
+				"allow": [],
+				"allowEmptyReject": false,
+				"allowThrowingAny": false,
+				"allowThrowingUnknown": false
+			}
+		],
+		"typescript/require-await": "error",
+		"typescript/restrict-plus-operands": [
+			"error",
+			{
+				"allowAny": true,
+				"allowBoolean": true,
+				"allowNullish": true,
+				"allowNumberAndString": true,
+				"allowRegExp": true,
+				"skipCompoundAssignments": false
+			}
+		],
+		"typescript/restrict-template-expressions": [
+			"error",
+			{
+				"allow": [
+					{
+						"name": ["Error", "URL", "URLSearchParams"],
+						"from": "lib"
+					}
+				],
+				"allowAny": true,
+				"allowBoolean": true,
+				"allowNullish": true,
+				"allowNumber": true,
+				"allowRegExp": true
+			}
+		],
+		"typescript/triple-slash-reference": [
+			"error",
+			{
+				"lib": "always",
+				"path": "never",
+				"types": "prefer-import"
+			}
+		],
+		"typescript/unbound-method": [
+			"error",
+			{
+				"ignoreStatic": false
+			}
+		]
+	}
+}
