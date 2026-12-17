@@ -204,6 +204,14 @@ const CASES = [
 		expect: 'refused'
 	},
 	{ label: 'A page', url: '/pace', who: 'service', expect: 'refused' },
+	{ label: 'The years page', url: '/years', who: 'service', expect: 'refused' },
+	{ label: "A year's page", url: '/years/2099', who: 'service', expect: 'refused' },
+	{
+		label: "Terry's main token on a year's page",
+		url: '/years/2099',
+		who: 'mainPerson',
+		expect: 'admitted'
+	},
 	{ label: 'The export page', url: '/export', who: 'service', expect: 'refused' },
 	{ label: 'The export page data', url: '/export/__data.json', who: 'service', expect: 'refused' },
 	...['POST', 'PUT', 'DELETE'].map(

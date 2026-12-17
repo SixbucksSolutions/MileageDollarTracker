@@ -156,7 +156,7 @@ describe('the pages it visits', () => {
 	it('opens /years at the seed year, and every other page as it is (card #128)', () => {
 		const year = () => 2026;
 		expect(PATHS.map((path) => seededAddress(path, year))).toEqual(
-			PATHS.map((path) => (path === '/years' ? '/years?year=2026' : path))
+			PATHS.map((path) => (path === '/years' ? '/years/2026' : path))
 		);
 		// The year is read for /years alone, so the other pages need no seed year file.
 		const never = () => {

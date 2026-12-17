@@ -749,7 +749,7 @@ for (const width of [402, 1280]) {
 			page
 		}) => {
 			await page.setViewportSize({ width, height: 874 });
-			await open(page, `/years?year=${year}`);
+			await open(page, `/years/${year}`);
 			expect(await heard(page)).toEqual(HEARD[year][computer ? 'computer' : 'phone']);
 
 			const lists = await numberLists(page);
@@ -788,7 +788,7 @@ for (const width of [402, 1280]) {
 	for (const { year, lists } of DIGITS) {
 		test(`lines up every digit of ${lists[0].join(', ')} at ${width} pixels`, async ({ page }) => {
 			await page.setViewportSize({ width, height: 874 });
-			await open(page, `/years?year=${year}`, DIGIT_REPORTS);
+			await open(page, `/years/${year}`, DIGIT_REPORTS);
 			const drawn = await placedNumbers(page);
 			expect(drawn.map((list) => list.map(({ text }) => text))).toEqual(
 				computer ? lists : lists.slice(0, 1)
@@ -828,7 +828,7 @@ for (const width of [402, 1280]) {
 		// 7,500 PQP is 150% of the combined path's 5,000, and 125% of the 6,000 alone.
 		expect(pace[2][0].map((part) => part.text)).toContain('Safety margin: 50%');
 		for (const [index, year] of [2098, 2099, 2100].entries()) {
-			await open(page, `/years?year=${year}`, reports);
+			await open(page, `/years/${year}`, reports);
 			expect(await drawnTiers(page, year)).toEqual(pace[index]);
 		}
 	});
@@ -842,7 +842,7 @@ for (const { year, whole } of [
 		page
 	}) => {
 		await page.setViewportSize({ width: 402, height: 874 });
-		await open(page, `/years?year=${year}`, LONG_REPORTS);
+		await open(page, `/years/${year}`, LONG_REPORTS);
 		await page.addStyleTag({ content: 'html { font-size: 175%; }' });
 		const numbers = await page.locator('dl.numbers .number:visible').evaluateAll((all) =>
 			all.map((number) => {
@@ -876,7 +876,7 @@ for (const { year, whole } of [
 
 test('leaves nothing behind on a phone of what only a computer shows', async ({ page }) => {
 	for (const { year } of REPORTS) {
-		await open(page, `/years?year=${year}`);
+		await open(page, `/years/${year}`);
 		const left = await page.locator('section').evaluate((section) => {
 			const all = [...section.querySelectorAll('*')].filter(
 				(element) => element.getClientRects().length > 0
@@ -995,7 +995,7 @@ for (const width of [402, 1023, 1024, 1280]) {
 		const reports = DRAWN.map((each) => each.report);
 		for (const { report, pqf, flights, flown } of DRAWN) {
 			const { year } = report;
-			await open(page, `/years?year=${year}`, reports);
+			await open(page, `/years/${year}`, reports);
 			const drawn = await landmarks(page);
 			const sum = ['PQP Earned/Booked', 'Flights:', 'Activity:', 'Total:'];
 			const totals = [...sum, ...pqf, ...(computer ? flights : [])];
@@ -1145,7 +1145,7 @@ for (const { width, percent } of [
 			page
 		}) => {
 			await page.setViewportSize({ width, height: 874 });
-			await open(page, `/years?year=${year}`, reports);
+			await open(page, `/years/${year}`, reports);
 			await page.addStyleTag({ content: `html { font-size: ${percent}%; }` });
 			await expectYearOnce(page, year);
 			await expectLinedUp(page, year === 2095 ? 0 : 2);
@@ -1173,7 +1173,7 @@ for (const { width, percent } of [
 			page
 		}) => {
 			await page.setViewportSize({ width, height: 874 });
-			await open(page, '/years?year=2098');
+			await open(page, '/years/2098');
 			await page.getByLabel('Year').selectOption('2099');
 			await expect(page.getByRole('status')).toHaveText('2100 Status (2099 Activity)');
 			await expectYearOnce(page, 2099);

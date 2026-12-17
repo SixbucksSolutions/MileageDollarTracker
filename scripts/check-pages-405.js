@@ -46,6 +46,8 @@ const PATHS = [
 	'/activity/new?/delete',
 	'/years',
 	'/years?/update',
+	'/years/2099',
+	'/years/2099?/update',
 	'/pace',
 	'/pace?/update',
 	'/export',

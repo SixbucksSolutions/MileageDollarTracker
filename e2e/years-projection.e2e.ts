@@ -130,7 +130,7 @@ const NOTHING = [
 /** Opens /years on one fictional year and waits until it is settled, with its footer drawn. */
 async function open(page: Page, only: ReturnType<typeof report>): Promise<void> {
 	await page.route('**/api/*/years', (route) => route.fulfill({ json: [yearReportJson(only)] }));
-	await page.goto(`/years?year=${only.year}`);
+	await page.goto(`/years/${only.year}`);
 	await expect(page.locator('section').first()).toBeVisible();
 	await expect(page.getByText(FOOTER_LINE)).toBeVisible();
 	await page.waitForFunction(pageIsSettled, SETTLED_NAMES);

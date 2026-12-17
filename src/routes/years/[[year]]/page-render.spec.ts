@@ -7,13 +7,13 @@ import { yearReport, type YearReport } from '#lib/year-standing.ts';
 
 // Every row and threshold is fictional: made-up flights on dates far in the future.
 
-// The address the page reads its `?year=` from, which each test sets. SvelteKit gives `page` only
+// The part of the address after `/years/`, which each test sets. SvelteKit gives `page` only
 // inside its own app, so the render reads this one.
-const address = vi.hoisted(() => ({ url: new URL('http://localhost/years') }));
+const address = vi.hoisted((): { params: { year?: string } } => ({ params: {} }));
 vi.mock('$app/state', () => ({
 	page: {
-		get url() {
-			return address.url;
+		get params() {
+			return address.params;
 		},
 		shallow: null,
 		state: {}
@@ -21,12 +21,12 @@ vi.mock('$app/state', () => ({
 }));
 
 beforeEach(() => {
-	address.url = new URL('http://localhost/years');
+	address.params = {};
 });
 
-/** Sets the address's `?year=`. */
+/** Opens the page at `/years/<year>`. */
 function at(year: string): void {
-	address.url = new URL(`http://localhost/years?year=${year}`);
+	address.params = { year };
 }
 
 const check = validateQualificationYears({
@@ -256,7 +256,7 @@ describe('the years page', () => {
 		expect(headings(html([noThresholds, short]))).toEqual([['2100', '2100 Activity']]);
 	});
 
-	it('shows the year that ?year= names', () => {
+	it('shows the year that the address names', () => {
 		at('2099');
 		expect(headings(html([met, noThresholds, short]))).toEqual([
 			['2099', '2100 Status (2099 Activity)']
@@ -264,7 +264,7 @@ describe('the years page', () => {
 	});
 
 	it('falls back to the default for a year it does not have, or any other text', () => {
-		for (const value of ['2102', 'abc', '']) {
+		for (const value of ['2102', 'abc', '99999']) {
 			at(value);
 			expect(headings(html([met, noThresholds, short])), value).toEqual([
 				['2101', '2102 Status (2101 Activity)']

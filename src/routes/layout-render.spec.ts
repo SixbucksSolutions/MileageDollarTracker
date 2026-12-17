@@ -187,10 +187,23 @@ describe('the layout', () => {
 
 	it('links Years to /years and marks only it as the current page there', () => {
 		const body = html(undefined, '/years');
-		expect(body).toMatch(/<a href="\/years" aria-current="page">Years<\/a>/);
+		expect(body).toMatch(/<a href="\/years" aria-current="page"[^>]*>Years<\/a>/);
 		expect(body).toMatch(/<a href="\/flights">Flights<\/a>/);
 		expect(body).toMatch(/<a href="\/activity">Activity<\/a>/);
 		expect(html(undefined, '/flights')).not.toMatch(/aria-current="page">Years/);
+	});
+
+	it('marks Years as the current page at a year’s address too, and at no other address', () => {
+		for (const path of ['/years', '/years/2027', '/years/abcd']) {
+			// The link replaces the history entry there, as a choice of year does (card #160).
+			expect(html(undefined, path), path).toMatch(
+				/<a href="\/years" aria-current="page" data-sveltekit-replacestate="">Years<\/a>/
+			);
+			expect(html(undefined, path).match(/aria-current/g), path).toHaveLength(1);
+		}
+		for (const path of ['/pace', '/years/2027/extra', '/yearsago']) {
+			expect(html(undefined, path), path).toMatch(/<a href="\/years">Years<\/a>/);
+		}
 	});
 
 	it('links Export to /export and marks only it as the current page there', () => {

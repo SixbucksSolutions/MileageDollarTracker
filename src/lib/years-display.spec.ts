@@ -765,7 +765,7 @@ describe('the year shown and the Year select', () => {
 		expect(shownYear([...later].reverse(), null)?.year).toBe(2103);
 	});
 
-	it('shows the year that ?year= names, when the page has it', () => {
+	it('shows the year that the address names, when the page has it', () => {
 		expect(shownYear(years, '2099')?.year).toBe(2099);
 		expect(shownYear(years, '2103')?.year).toBe(2103);
 	});
@@ -776,7 +776,7 @@ describe('the year shown and the Year select', () => {
 		}
 	});
 
-	it('reads only four digits from ?year=', () => {
+	it('reads only four digits from the address', () => {
 		expect(requestedYear('2099')).toBe(2099);
 		expect(requestedYear(null)).toBeNull();
 		expect(requestedYear('-2099')).toBeNull();

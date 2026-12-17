@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { replaceState } from '$app/navigation';
+	import { afterNavigate, replaceState } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { APP_NAME } from '#lib/app-name.ts';
@@ -25,29 +25,41 @@
 
 	let { data }: PageProps = $props();
 
-	// The address the page is at. After a choice of year it is the target of the shallow
-	// `replaceState`, and after the back button returns to such an entry SvelteKit gives it there
-	// too, while `page.url` keeps the address the page was loaded at.
-	let address = $derived(page.shallow?.url ?? page.url);
+	// Where the page is. After a shallow `replaceState` it is that call's target, and after the back
+	// button returns to such an entry SvelteKit gives it there too, while `page.url` and `page.params`
+	// keep the address the page was loaded at. So the year MUST be read from here, not from them.
+	let place = $derived(page.shallow ?? page);
 
-	let report = $derived(shownYear(data.years, address.searchParams.get('year')));
+	let report = $derived(shownYear(data.years, place.params?.year ?? null));
 	let options = $derived(yearOptions(data.years));
 
 	// What the polite live region says: nothing when the page is first shown, and the new year's
 	// heading after each choice, so that a screen reader hears which year is now shown.
 	let announcement = $state('');
 
-	// A choice of year shows that year at once, from the reports already loaded, and keeps it in the
-	// address as `?year=` (card #128), so that a reload, a link and a return by the back button keep
-	// it. SvelteKit's shallow `replaceState` writes the address: it runs no load, so the API is not
-	// read again; it runs no navigation hook, so the layout's new-version hook cannot turn a choice
-	// into a full page load; it leaves the focus on the select and the scroll where they are; and it
-	// adds no history entry, so the back button leaves the page rather than step back through years.
+	// A year's address is `/years/<yyyy>` (card #160). SvelteKit's shallow `replaceState` writes it: it
+	// runs no load, so the API is not read again; it runs no navigation hook, so the layout's
+	// new-version hook cannot turn it into a full page load; it leaves the focus and the scroll where
+	// they are; and it adds no history entry, so the back button leaves the page rather than step back
+	// through years, or from `/years/<yyyy>` to a `/years` that would send it forward again.
+	function putAddress(year: number) {
+		void replaceState(resolve('/years/[[year]]', { year: String(year) }), page.state);
+	}
+
+	// `/years`, and an address whose year the page does not have, go to the address of the year they
+	// show. It runs after a navigation, because SvelteKit takes no `replaceState` before its first.
+	afterNavigate(() => {
+		announcement = '';
+		if (report !== null && place.params?.year !== String(report.year)) putAddress(report.year);
+	});
+
+	// A choice of year shows that year at once, from the reports already loaded, and puts it in the
+	// address (card #128), so that a reload, a link and a return by the back button keep it.
 	function choose(event: Event & { currentTarget: HTMLSelectElement }) {
 		const year = Number(event.currentTarget.value);
 		const chosen = data.years.find((each) => each.year === year);
 		if (!chosen) return;
-		void replaceState(resolve(`/years?year=${year}`), page.state);
+		putAddress(year);
 		announcement = yearHeading(chosen);
 	}
 </script>

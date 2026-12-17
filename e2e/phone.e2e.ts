@@ -26,7 +26,7 @@
 //   as of April 17 of the seed year, the date of the seed's fourth flight, with a safety margin of
 //   78%, the seed's total over Silver's 6,000 PQP. An unseeded paced year has no PQP, so it says
 //   neither. `/years` shows one year at a time, the year of today first (card #128),
-//   so the test opens it at the seed year, `/years?year=<seed year>`, by `seededAddress` of
+//   so the test opens it at the seed year, `/years/<seed year>`, by `seededAddress` of
 //   scripts/page-paths.js, and does not depend on today's date. There it says `10,700.6` for the
 //   year's total PQP. The thresholds alone give the seed year's section, so a heading proves nothing.
 //   Each test also waits for the footer's `Latest backup:` line before it measures, because the
@@ -429,7 +429,7 @@ async function expectNoSidewaysScroll(page: Page, address: string): Promise<void
 
 /** Opens a page on the fictional years and requires every tier of `years` as it should be drawn. */
 async function expectTiers(page: Page, path: string, years: number[]): Promise<void> {
-	const address = path === '/years' ? `/years?year=${years[0]}` : path;
+	const address = path === '/years' ? `/years/${years[0]}` : path;
 	await openFictional(page, address);
 	await expectNoSidewaysScroll(page, address);
 
@@ -501,7 +501,7 @@ for (const { path, width, percent } of [
 		page
 	}) => {
 		await page.setViewportSize({ width, height: 874 });
-		const address = path === '/years' ? '/years?year=2098' : path;
+		const address = path === '/years' ? '/years/2098' : path;
 		await openFictional(page, address);
 		await page.addStyleTag({ content: `html { font-size: ${percent}%; }` });
 		await expectNoSidewaysScroll(page, address);
@@ -568,7 +568,7 @@ function computerOnlyTest(width: number): void {
 		page
 	}) => {
 		await page.setViewportSize({ width, height: 900 });
-		await openFictional(page, '/years?year=2098');
+		await openFictional(page, '/years/2098');
 		expect(await computerParts(page)).toEqual({
 			// The words of the first line and after the PQP from flights, the checks, the projected PQP,
 			// each tier's detail and the words after its PQP earned, and the standing.

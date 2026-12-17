@@ -67,11 +67,11 @@ export function seededYear() {
 
 /**
  * The address a check opens for a page of `PATHS`: `/years` at the seeded year, as
- * `/years?year=2026`, and any other page as it is. The year is read only for `/years`.
+ * `/years/2026`, and any other page as it is. The year is read only for `/years`.
  * @param {string} path
  * @param {() => number} [year] Gives the seeded year; a test MAY pass its own.
  * @returns {string}
  */
 export function seededAddress(path, year = seededYear) {
-	return path === '/years' ? `/years?year=${year()}` : path;
+	return path === '/years' ? `/years/${year()}` : path;
 }
