@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { validateQualificationYears, type QualificationYear } from './qualification-years.ts';
 import type { EstimateLine } from './estimate.ts';
-import { reportFlightRows } from './pace-display.ts';
-import type { PaceToBook } from './pace.ts';
+import { reportFlightRows, type TierToBook } from './pace-display.ts';
 import {
 	asOfText,
 	countMarginText,
@@ -745,7 +744,11 @@ describe('toBookList', () => {
 	const PREMIUM_PLUS = { cabin: 'premium_economy', trips: 5, typicalPqp: 520 } as const;
 
 	it('gives the PQP to book, and the trips of each cabin under United’s names, as it gets them', () => {
-		const list = toBookList({ pqpTenths: 25380, cabins: [PREMIUM_PLUS, FIRST, POLARIS] });
+		const list = toBookList({
+			verb: 'reach',
+			pqpTenths: 25380,
+			cabins: [PREMIUM_PLUS, FIRST, POLARIS]
+		});
 		expect(read(list)).toEqual([
 			'Book 2,538 PQP more to reach Safe, any one of:',
 			'Premium Plus: 5 trips, typically 520 PQP each',
@@ -757,16 +760,28 @@ describe('toBookList', () => {
 	});
 
 	it('offers a choice only with two cabins or more', () => {
-		const heading = (...cabins: PaceToBook['cabins']) =>
-			toBookList({ pqpTenths: 25380, cabins }).heading;
-		expect(heading(FIRST)).toBe('Book 2,538 PQP more to reach Safe:');
-		expect(heading(FIRST, POLARIS)).toBe('Book 2,538 PQP more to reach Safe, any one of:');
+		const heading = (verb: TierToBook['verb'], ...cabins: TierToBook['cabins']) =>
+			toBookList({ verb, pqpTenths: 25380, cabins }).heading;
+		expect(heading('reach', FIRST)).toBe('Book 2,538 PQP more to reach Safe:');
+		expect(heading('reach', FIRST, POLARIS)).toBe('Book 2,538 PQP more to reach Safe, any one of:');
+		expect(heading('stay', FIRST)).toBe('Book 2,538 PQP more to stay Safe:');
+		expect(heading('stay', FIRST, POLARIS)).toBe('Book 2,538 PQP more to stay Safe, any one of:');
+	});
+
+	it('changes nothing but the heading for a tier that is to stay Safe', () => {
+		const toBook = { pqpTenths: 25380, cabins: [PREMIUM_PLUS, FIRST] };
+		const { heading, ...rest } = toBookList({ verb: 'stay', ...toBook });
+		expect(toBookList({ verb: 'reach', ...toBook })).toEqual({
+			heading: heading.replace('stay', 'reach'),
+			...rest
+		});
 	});
 
 	it('says trip for one, with no each, and trips for any other number', () => {
 		expect(
 			read(
 				toBookList({
+					verb: 'reach',
 					pqpTenths: 5000,
 					cabins: [
 						{ ...FIRST, trips: 1 },
@@ -780,7 +795,7 @@ describe('toBookList', () => {
 	it('puts commas in a large PQP and a large count, and works no figure out', () => {
 		// Figures that do not agree, which no pace has, so that one worked out here would differ.
 		const cabins = [{ ...FIRST, trips: 12345, typicalPqp: 1 }];
-		expect(read(toBookList({ pqpTenths: 72000, cabins }))).toEqual([
+		expect(read(toBookList({ verb: 'reach', pqpTenths: 72000, cabins }))).toEqual([
 			'Book 7,200 PQP more to reach Safe:',
 			'First: 12,345 trips, typically 1 PQP each'
 		]);

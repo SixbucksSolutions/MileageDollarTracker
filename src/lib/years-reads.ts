@@ -28,9 +28,9 @@
 //     is none: the projected rate, a met tier's share flown or booked, or the estimate's share of a
 //     tier with its PQP reached.
 //   - Its `toBook` is null for a tier with nothing to book, as `gapToSafeTenths` tells from the state,
-//     the verdict and the bar. For any other, its PQP and each cabin's trips are the ones that the gap
-//     to Safe and the cabin's typical PQP make, its cabins are in the order of `TRIP_CABINS`, each at
-//     most once, and economy is none of them.
+//     the bar and the estimate. For any other, on pace or not, its PQP and each cabin's trips are the
+//     ones that the gap to Safe and the cabin's typical PQP make, its cabins are in the order of
+//     `TRIP_CABINS`, each at most once, and economy is none of them.
 // - The typical PQP of a trip comes from flights that the JSON does not have, so it is only checked to
 //   be a whole PQP above zero. A null `toBook` of a tier that has something to book is taken to mean
 //   that no cabin has a past trip, because nothing in the year can show that it has one. The typical
@@ -426,7 +426,7 @@ function paceTier(
 	if (bar === null && thresholdTenths !== null) {
 		fail(`${where}.bar`, 'bar over a threshold above zero');
 	}
-	const gapTenths = gapToSafeTenths({ state, projection, bar }, estimate);
+	const gapTenths = gapToSafeTenths({ state, bar }, estimate);
 	return {
 		tier: id,
 		name: text(tier.name, `${where}.name`),

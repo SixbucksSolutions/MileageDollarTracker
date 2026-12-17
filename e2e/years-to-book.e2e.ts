@@ -1,14 +1,17 @@
-// Checks the list of what is still to book under a FLY MORE tier of /years on a computer, and that a
-// phone shows nothing of it, in WebKit (card #164).
+// Checks the list of what is still to book under a FLY MORE or an ON PACE tier of /years on a computer,
+// and that a phone shows nothing of it, in WebKit (cards #164 and #166).
 //
 // RFC 2119 keywords; the capitals are load-bearing.
 //
 // - The years come from fictional reports on dates far in the future, served in place of the years
 //   API's answer, so nothing here depends on today's date or on the seed. Between them they have each of
-//   the four badges, a list of three rows, of two and of one, a FLY MORE tier with no past trip to list,
-//   one with no PQP, a FLY MORE Gold, a finished year and a year with no thresholds.
-// - Only a tier whose badge is Fly more MAY have the list. An Impossible Gold MUST have none, though the
-//   pace gives what to book for it, which the test requires of its own years first.
+//   the four badges, a list of three rows, of two and of one under each of the two badges that have it, a
+//   FLY MORE tier with no past trip to list, one with no PQP, a year with the list under both tiers, a
+//   finished year and a year with no thresholds.
+// - Only a tier whose badge is Fly more or On pace MAY have the list, which says `to reach Safe` for the
+//   first and `to stay Safe` for the second. An Impossible Gold MUST have none, though the pace gives what
+//   to book for it, which the test requires of its own years first. Nor MAY an On pace tier whose Safe is
+//   covered, exactly or past it, or whose PQP is reached.
 // - From 1024 pixels the list MUST say the PQP to book and each cabin's trips in the words the card
 //   gives, and a screen reader MUST be given the heading as a term, and in its definition each row as a
 //   term with its count and words.
@@ -30,43 +33,50 @@ const FOOTER_LINE = /^Latest backup:/;
 const TODAY = '2098-06-01';
 
 /** What the list MUST NOT leave behind where it does not show. */
-const LIST_WORDS = /\bBook \d|reach Safe|typically|\btrips?\b|Premium Plus|Polaris/;
+const LIST_WORDS = /\bBook \d|(?:reach|stay) Safe|typically|\btrips?\b|Premium Plus|Polaris/;
 
 // Fictional thresholds: Silver is 6,000 PQP, so its Safe is 7,200, and Gold is 12,000, with 14,400.
 const check = validateQualificationYears({
-	years: [2097, 2099, 2100, 2101, 2102, 2103, 2104].map((activityYear) => ({
-		activityYear,
-		statusYear: activityYear + 1,
-		source: 'https://example.com/fictional-thresholds',
-		checked: '2095-01-01',
-		tiers: {
-			silver: { pqp: 6000, unitedFlights: 4 },
-			gold: { pqp: 12000, unitedFlights: 4 }
-		}
-	}))
+	years: [2097, 2099, 2100, 2101, 2102, 2103, 2104, 2105, 2106, 2107, 2109, 2110].map(
+		(activityYear) => ({
+			activityYear,
+			statusYear: activityYear + 1,
+			source: 'https://example.com/fictional-thresholds',
+			checked: '2095-01-01',
+			tiers: {
+				silver: { pqp: 6000, unitedFlights: 4 },
+				gold: { pqp: 12000, unitedFlights: 4 }
+			}
+		})
+	)
 });
 if (!check.ok) throw new Error(check.errors.join('\n'));
 const { years: thresholds } = check;
 
 /**
  * A fictional year with so many made-up flights of so much PQP each, so much PQP from activity in the
- * last 12 months but before the year, and the typical PQP of a past trip in each cabin. A year after 2098
- * has all its months left for activity, so all of that activity's PQP is projected for it.
+ * last 12 months but before the year, the typical PQP of a past trip in each cabin, and so much PQP from a
+ * flight in those 12 months. A year after 2098 has all its months left for activity, so all of that
+ * activity's PQP is projected for it. The flight's is projected for the days after the year's last flight.
  */
 function report(
 	year: number,
 	flights: number,
 	pqp: number,
 	history: number,
-	typical: [TripCabin, number][]
+	typical: [TripCabin, number][],
+	flown = 0
 ) {
 	return yearReport(
 		year,
-		Array.from({ length: flights }, (_, index) => ({
-			departureDate: `${year}-02-${index + 10}`,
-			pqp,
-			pqf: true
-		})),
+		[
+			...(flown > 0 ? [{ departureDate: '2097-12-02', pqp: flown, pqf: true }] : []),
+			...Array.from({ length: flights }, (_, index) => ({
+				departureDate: `${year}-02-${index + 10}`,
+				pqp,
+				pqf: true
+			}))
+		],
 		[
 			{
 				date: '2097-12-01',
@@ -88,32 +98,36 @@ const THREE: [TripCabin, number][] = [
 	['business', 1450]
 ];
 
-/** A list as it reads: its heading, then each row's cabin, count and words. */
+/** A list as it reads: the tier it is under, its heading, then each row's cabin, count and words. */
 interface Listed {
+	tier: 'Silver:' | 'Gold:';
 	heading: string;
 	rows: [string, string, string][];
 }
 
-/** Each year's badges, Silver's and then Gold's, and the one list that the year shows, if any. */
+/** Each year's badges, Silver's and then Gold's, and the lists that the year shows, in order. */
 const CASES: {
 	what: string;
 	report: ReturnType<typeof report>;
 	badges: string[];
-	list: Listed | null;
+	lists: Listed[];
 }[] = [
 	{
 		// 7,200 less 4,500 is 2,700.
 		what: 'three rows, and an Impossible Gold',
 		report: report(2099, 1, 4500, 0, THREE),
 		badges: ['Fly more', 'Impossible'],
-		list: {
-			heading: 'Book 2,700 PQP more to reach Safe, any one of:',
-			rows: [
-				['Premium Plus:', '15', 'trips, typically 190 PQP each'],
-				['First:', '4', 'trips, typically 710 PQP each'],
-				['Polaris:', '2', 'trips, typically 1,450 PQP each']
-			]
-		}
+		lists: [
+			{
+				tier: 'Silver:',
+				heading: 'Book 2,700 PQP more to reach Safe, any one of:',
+				rows: [
+					['Premium Plus:', '15', 'trips, typically 190 PQP each'],
+					['First:', '4', 'trips, typically 710 PQP each'],
+					['Polaris:', '2', 'trips, typically 1,450 PQP each']
+				]
+			}
+		]
 	},
 	{
 		// 14,400 less 10,000 and less the 2,500 projected is 1,900.
@@ -123,23 +137,29 @@ const CASES: {
 			['business', 1900]
 		]),
 		badges: ['Met', 'Fly more'],
-		list: {
-			heading: 'Book 1,900 PQP more to reach Safe, any one of:',
-			rows: [
-				['First:', '11', 'trips, typically 180 PQP each'],
-				['Polaris:', '1', 'trip, typically 1,900 PQP']
-			]
-		}
+		lists: [
+			{
+				tier: 'Gold:',
+				heading: 'Book 1,900 PQP more to reach Safe, any one of:',
+				rows: [
+					['First:', '11', 'trips, typically 180 PQP each'],
+					['Polaris:', '1', 'trip, typically 1,900 PQP']
+				]
+			}
+		]
 	},
 	{
 		// 7,200 less 4,500 and less the 2,100 projected is 600.
 		what: 'one row',
 		report: report(2101, 1, 4500, 2100, [['first', 310]]),
 		badges: ['Fly more', 'Impossible'],
-		list: {
-			heading: 'Book 600 PQP more to reach Safe:',
-			rows: [['First:', '2', 'trips, typically 310 PQP each']]
-		}
+		lists: [
+			{
+				tier: 'Silver:',
+				heading: 'Book 600 PQP more to reach Safe:',
+				rows: [['First:', '2', 'trips, typically 310 PQP each']]
+			}
+		]
 	},
 	{
 		what: 'no PQP, and a count of four digits',
@@ -148,28 +168,127 @@ const CASES: {
 			['business', 7200]
 		]),
 		badges: ['Fly more', 'Impossible'],
-		list: {
-			heading: 'Book 7,200 PQP more to reach Safe, any one of:',
-			rows: [
-				['Premium Plus:', '1,440', 'trips, typically 5 PQP each'],
-				['Polaris:', '1', 'trip, typically 7,200 PQP']
-			]
-		}
+		lists: [
+			{
+				tier: 'Silver:',
+				heading: 'Book 7,200 PQP more to reach Safe, any one of:',
+				rows: [
+					['Premium Plus:', '1,440', 'trips, typically 5 PQP each'],
+					['Polaris:', '1', 'trip, typically 7,200 PQP']
+				]
+			}
+		]
 	},
 	{
 		what: 'no past trip to list',
 		report: report(2104, 1, 4500, 2100, []),
 		badges: ['Fly more', 'Impossible'],
-		list: null
+		lists: []
 	},
 	{
-		what: 'both tiers On pace',
+		// 5,700 and the 8,700 projected is exactly Gold's 14,400, and past Silver's 7,200.
+		what: 'both tiers On pace with Safe covered',
 		report: report(2102, 1, 5700, 8700, THREE),
 		badges: ['On pace', 'On pace'],
-		list: null
+		lists: []
 	},
-	{ what: 'a finished year', report: report(2097, 1, 4500, 0, THREE), badges: [], list: null },
-	{ what: 'no thresholds', report: report(2095, 1, 4500, 0, THREE), badges: [], list: null }
+	{
+		// 7,200 less 2,000 is 5,200. The flights project 324 of 365 days of 20 PQP, 6,480.
+		what: 'three rows under an On pace Silver, and an Impossible Gold',
+		report: report(2105, 1, 2000, 0, THREE, 7300),
+		badges: ['On pace', 'Impossible'],
+		lists: [
+			{
+				tier: 'Silver:',
+				heading: 'Book 5,200 PQP more to stay Safe, any one of:',
+				rows: [
+					['Premium Plus:', '28', 'trips, typically 190 PQP each'],
+					['First:', '8', 'trips, typically 710 PQP each'],
+					['Polaris:', '4', 'trips, typically 1,450 PQP each']
+				]
+			}
+		]
+	},
+	{
+		// 7,200 and 14,400 less 4,000. The flights project 8,100, which puts Gold at 100%.
+		what: 'one row under an On pace Silver, and one under a Fly more Gold',
+		report: report(2106, 1, 4000, 0, [['first', 710]], 9125),
+		badges: ['On pace', 'Fly more'],
+		lists: [
+			{
+				tier: 'Silver:',
+				heading: 'Book 3,200 PQP more to stay Safe:',
+				rows: [['First:', '5', 'trips, typically 710 PQP each']]
+			},
+			{
+				tier: 'Gold:',
+				heading: 'Book 10,400 PQP more to reach Safe:',
+				rows: [['First:', '15', 'trips, typically 710 PQP each']]
+			}
+		]
+	},
+	{
+		// 7,200 and 14,400 less 5,000. The flights project 9,720, which puts Gold at 122%.
+		what: 'two rows under an On pace Silver and an On pace Gold, one of them one trip',
+		report: report(
+			2107,
+			1,
+			5000,
+			0,
+			[
+				['first', 180],
+				['business', 2200]
+			],
+			10950
+		),
+		badges: ['On pace', 'On pace'],
+		lists: [
+			{
+				tier: 'Silver:',
+				heading: 'Book 2,200 PQP more to stay Safe, any one of:',
+				rows: [
+					['First:', '13', 'trips, typically 180 PQP each'],
+					['Polaris:', '1', 'trip, typically 2,200 PQP']
+				]
+			},
+			{
+				tier: 'Gold:',
+				heading: 'Book 9,400 PQP more to stay Safe, any one of:',
+				rows: [
+					['First:', '53', 'trips, typically 180 PQP each'],
+					['Polaris:', '5', 'trips, typically 2,200 PQP each']
+				]
+			}
+		]
+	},
+	{
+		// 4,500 and the 2,700 projected from activity is exactly Silver's 7,200, with 6,480 from flights.
+		what: 'an On pace Silver whose Safe is covered exactly, and a Fly more Gold',
+		report: report(2109, 1, 4500, 2700, [['first', 710]], 7300),
+		badges: ['On pace', 'Fly more'],
+		lists: [
+			{
+				tier: 'Gold:',
+				heading: 'Book 7,200 PQP more to reach Safe:',
+				rows: [['First:', '11', 'trips, typically 710 PQP each']]
+			}
+		]
+	},
+	{
+		// 7,500 PQP on three of Silver's four flights, and 8,050 projected for the 322 days after them.
+		what: 'an On pace Silver whose PQP is reached, and an On pace Gold',
+		report: report(2110, 3, 2500, 0, [['first', 710]], 9125),
+		badges: ['On pace', 'On pace'],
+		lists: [
+			{
+				tier: 'Gold:',
+				heading: 'Book 6,900 PQP more to stay Safe:',
+				rows: [['First:', '10', 'trips, typically 710 PQP each']]
+			}
+		]
+	},
+	{ what: 'a finished year', report: report(2097, 1, 4500, 0, THREE), badges: [], lists: [] },
+	{ what: 'no thresholds', report: report(2095, 1, 4500, 0, THREE), badges: [], lists: [] }
 ];
 
 /** Opens /years on one of the fictional years, with its text enlarged, and waits until it is settled. */
@@ -248,55 +367,56 @@ test('has years whose pace gives what to book where the page does not show it', 
 
 for (const width of [1024, 1280]) {
 	for (const percent of [100, 200]) {
-		test(`lists what to book under a Fly more tier alone at ${width} pixels with ${percent}% text`, async ({
+		test(`lists what to book under a Fly more or On pace tier alone at ${width} pixels with ${percent}% text`, async ({
 			page
 		}) => {
 			test.setTimeout(60_000);
 			await page.setViewportSize({ width, height: 900 });
 			const space = (8 * percent) / 100;
-			for (const { what, report, badges, list } of CASES) {
+			for (const { what, report, badges, lists } of CASES) {
 				await open(page, report.year, percent);
 				expect(await page.locator('.badge').allTextContents(), what).toEqual(badges);
 				await expectNoSidewaysScroll(page, width, what);
 
 				const drawn = await drawnLists(page);
-				expect(drawn, what).toHaveLength(list === null ? 0 : 1);
-				if (list === null) {
-					expect(await page.locator('body').innerText(), what).not.toMatch(LIST_WORDS);
-					continue;
-				}
-				const [{ tier, heading, over, under, rows }] = drawn;
-				expect(tier, what).toBe(badges[0] === 'Fly more' ? 'Silver:' : 'Gold:');
-				expect(heading.says, what).toBe(list.heading);
 				expect(
-					rows.map(({ label, count, words }) => [label.says, count.says, words.says]),
+					drawn.map(({ tier, heading, rows }) => ({
+						tier,
+						heading: heading.says,
+						rows: rows.map(({ label, count, words }) => [label.says, count.says, words.says])
+					})),
 					what
-				).toEqual(list.rows);
-				expect(over, `The space over the list with ${what}`).toBeCloseTo(space, 0);
-				expect(under, `The space under the list with ${what}`).toBeCloseTo(space, 0);
+				).toEqual(lists);
+				if (lists.length === 0) {
+					expect(await page.locator('body').innerText(), what).not.toMatch(LIST_WORDS);
+				}
+				for (const { heading, over, under, rows } of drawn) {
+					expect(over, `The space over the list with ${what}`).toBeCloseTo(space, 0);
+					expect(under, `The space under the list with ${what}`).toBeCloseTo(space, 0);
 
-				const spread = (edges: number[]) => Math.max(...edges) - Math.min(...edges);
-				expect(spread(rows.map(({ count }) => count.right)), what).toBeLessThanOrEqual(1);
-				expect(spread(rows.map(({ words }) => words.left)), what).toBeLessThanOrEqual(1);
-				expect(spread(rows.map(({ label }) => label.left)), what).toBeLessThanOrEqual(1);
-				if (rows.length > 1) {
-					expect(
-						spread(rows.map(({ count }) => count.left)),
-						`The counts with ${what} have one length, so they show no level right edge`
-					).toBeGreaterThan(1);
+					const spread = (edges: number[]) => Math.max(...edges) - Math.min(...edges);
+					expect(spread(rows.map(({ count }) => count.right)), what).toBeLessThanOrEqual(1);
+					expect(spread(rows.map(({ words }) => words.left)), what).toBeLessThanOrEqual(1);
+					expect(spread(rows.map(({ label }) => label.left)), what).toBeLessThanOrEqual(1);
+					if (rows.length > 1) {
+						expect(
+							spread(rows.map(({ count }) => count.left)),
+							`The counts with ${what} have one length, so they show no level right edge`
+						).toBeGreaterThan(1);
+					}
+					for (const { label, count, words } of rows) {
+						expect(label.left, 'A cabin is not indented').toBeGreaterThan(heading.left + 16);
+						expect(count.left, `${count.says} is not after its cabin`).toBeGreaterThan(label.right);
+						expect(words.left, 'The words are not after the count').toBeGreaterThan(count.right);
+						expect([label.lines, count.lines, words.lines], 'A row is broken').toEqual([1, 1, 1]);
+						expect([label.figures, count.figures, words.figures]).toEqual([
+							'normal',
+							'tabular-nums',
+							'normal'
+						]);
+					}
+					expect(heading.figures, 'The heading is in tabular figures').toBe('normal');
 				}
-				for (const { label, count, words } of rows) {
-					expect(label.left, 'A cabin is not indented').toBeGreaterThan(heading.left + 16);
-					expect(count.left, `${count.says} is not after its cabin`).toBeGreaterThan(label.right);
-					expect(words.left, 'The words are not after the count').toBeGreaterThan(count.right);
-					expect([label.lines, count.lines, words.lines], 'A row is broken').toEqual([1, 1, 1]);
-					expect([label.figures, count.figures, words.figures]).toEqual([
-						'normal',
-						'tabular-nums',
-						'normal'
-					]);
-				}
-				expect(heading.figures, 'The heading is in tabular figures').toBe('normal');
 			}
 		});
 	}
@@ -306,19 +426,23 @@ test('gives a screen reader the heading as a term, and each row as a term with i
 	page
 }) => {
 	await page.setViewportSize({ width: 1280, height: 900 });
-	for (const { what, report, list } of CASES) {
-		if (list === null) continue;
+	for (const { what, report, lists } of CASES) {
+		if (lists.length === 0) continue;
 		await open(page, report.year);
-		const snapshot = await page.locator('.to-book').ariaSnapshot();
-		const heard = snapshot.split('\n').map((line) => line.replaceAll('"', ''));
-		expect(heard, what).toEqual([
-			`- term: ${list.heading}`,
-			'- definition:',
-			...list.rows.flatMap(([cabin, count, words]) => [
-				`  - term: ${cabin}`,
-				`  - definition: ${count} ${words}`
-			])
-		]);
+		const shown = page.locator('.to-book');
+		await expect(shown, what).toHaveCount(lists.length);
+		for (const [index, { heading, rows }] of lists.entries()) {
+			const snapshot = await shown.nth(index).ariaSnapshot();
+			const heard = snapshot.split('\n').map((line) => line.replaceAll('"', ''));
+			expect(heard, what).toEqual([
+				`- term: ${heading}`,
+				'- definition:',
+				...rows.flatMap(([cabin, count, words]) => [
+					`  - term: ${cabin}`,
+					`  - definition: ${count} ${words}`
+				])
+			]);
+		}
 	}
 });
 
@@ -330,10 +454,10 @@ for (const width of [402, 1023]) {
 			test.setTimeout(60_000);
 			await page.setViewportSize({ width, height: 874 });
 			const shot = () => page.screenshot({ fullPage: true, animations: 'disabled' });
-			for (const { what, report, badges, list } of CASES) {
+			for (const { what, report, badges, lists } of CASES) {
 				await open(page, report.year, percent);
 				expect(await page.locator('.badge').allTextContents(), what).toEqual(badges);
-				await expect(page.locator('.to-book')).toHaveCount(list === null ? 0 : 1);
+				await expect(page.locator('.to-book')).toHaveCount(lists.length);
 				await expectNoSidewaysScroll(page, width, what);
 				for (const given of [
 					await page.locator('body').innerText(),
@@ -342,10 +466,10 @@ for (const width of [402, 1023]) {
 					expect(given, what).toContain('PQP Earned/Booked');
 					expect(given, what).not.toMatch(LIST_WORDS);
 				}
-				if (list === null) continue;
+				if (lists.length === 0) continue;
 				const whole = await shot();
-				await page.locator('.to-book').evaluate((each) => {
-					each.remove();
+				await page.locator('.to-book').evaluateAll((all) => {
+					for (const each of all) each.remove();
 				});
 				expect(whole.equals(await shot()), `The list leaves something behind with ${what}`).toBe(
 					true

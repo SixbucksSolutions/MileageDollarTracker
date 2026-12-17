@@ -419,7 +419,7 @@ describe('the years page', () => {
 		]);
 	});
 
-	it('lists what is to book for a Fly more tier between its bar and its detail, for a computer', () => {
+	it('lists what is to book for a Fly more or On pace tier between its bar and its detail, for a computer', () => {
 		const flights = [{ departureDate: '2101-02-05', pqp: 3900, pqf: false }];
 		const typical = [
 			{ cabin: 'first', typicalPqp: 710 },
@@ -436,6 +436,15 @@ describe('the years page', () => {
 		const list = year.indexOf('<dl class="to-book computer-only">');
 		expect(list).toBeGreaterThan(year.indexOf('<div class="bar">'));
 		expect(list).toBeLessThan(year.indexOf('<dl class="detail computer-only">'));
+		// With 7,300 PQP of flights in the year before, 199 days of 30.68 are 6,106, so Silver is on pace.
+		const before = [{ departureDate: '2100-09-05', pqp: 7300, pqf: false }, ...flights];
+		const onPace = section(html([yearReport(2101, before, [], Y2101, TODAY, typical)]), 2101);
+		expect(lists(onPace)).toContainEqual([
+			'Book 3,300 PQP more to stay Safe, any one of:',
+			'First: 5 trips, typically 710 PQP each',
+			'Polaris: 2 trips, typically 1,650 PQP each'
+		]);
+		expect(onPace.match(/Book [^<]*Safe/g)).toHaveLength(1);
 		// With no past trip there is nothing to list, and no list, heading or placeholder.
 		expect(html([projected])).not.toMatch(/to-book|Book |trips/);
 	});

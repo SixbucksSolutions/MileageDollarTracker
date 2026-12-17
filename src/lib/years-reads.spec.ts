@@ -406,6 +406,36 @@ describe('yearReportFromJson', () => {
 		const cabinsOf = (report: YearReport) =>
 			(yearReportJson(report).pace?.tiers ?? []).map((tier) => tier.toBook?.cabins ?? []);
 		const tier = (index: number) => `pace.tiers.${index}.toBook`;
+		/**
+		 * 2099 on March 3 with 5,999 PQP flown, which puts Silver on pace, and so much from the year before
+		 * in flights and in activity. Of each, 303 of 365 days are projected.
+		 */
+		const staying = (flights: number, activity: number) =>
+			yearReport(
+				2099,
+				[
+					{ departureDate: '2098-12-01', pqp: flights, pqf: false },
+					{ departureDate: '2099-01-20', pqp: 5999, pqf: false }
+				],
+				[
+					{
+						date: '2098-12-01',
+						description: 'Fictional activity',
+						pqpTenths: activity * 10,
+						pqf: 0,
+						annualRecurring: false
+					}
+				],
+				thresholdsOf(2099),
+				'2099-03-03',
+				[{ cabin: 'first', typicalPqp: 710 }]
+			);
+		/** Whether each tier is on pace, and its PQP to book. */
+		const verdicts = (report: YearReport) =>
+			report.pace?.tiers.map(({ projection, toBook }) => [
+				projection?.onPace,
+				toBook?.pqpTenths ?? null
+			]);
 
 		it('is in some of the fictional years and null in others', () => {
 			const given = (report: YearReport) =>
@@ -470,17 +500,38 @@ describe('yearReportFromJson', () => {
 			const toBook = { pqp: 1, cabins: [{ cabin: 'first', trips: 1, typicalPqp: 710 }] };
 			refuses(met, tier(0), [toBook, undefined]);
 			refuses(met, tier(1), [toBook, undefined]);
-			const onPace = yearReport(
-				2099,
-				[{ departureDate: '2099-01-20', pqp: 5999, pqf: false }],
-				[],
-				thresholdsOf(2099),
-				'2099-03-03',
-				[{ cabin: 'first', typicalPqp: 710 }]
-			);
-			expect(onPace.pace?.tiers.map((each) => each.projection?.onPace)).toEqual([true, false]);
-			expect(yearReportFromJson(wire(yearReportJson(onPace)))).toEqual(onPace);
-			refuses(onPace, tier(0), [toBook, undefined]);
+			// 5,999 PQP and 1,660 of activity cover Silver's 7,200, and Gold has 6,741 to book. A Silver with
+			// nothing to book has no trips that could differ from Gold's, so the year is not refused.
+			const covered = staying(0, 2000);
+			expect(verdicts(covered)).toEqual([
+				[true, null],
+				[false, 67_410]
+			]);
+			expect(yearReportFromJson(wire(yearReportJson(covered)))).toEqual(covered);
+			refuses(covered, tier(0), [toBook, undefined]);
+			const { pace } = yearReportJson(covered);
+			refuses(covered, tier(0), [pace?.tiers[1].toBook], tier(0));
+		});
+
+		it('is read for a tier on pace as for any other, and its trips MUST be the other tier’s', () => {
+			const [withGoldShort, withGoldOnPace] = [staying(0, 0), staying(4200, 0)];
+			expect(verdicts(withGoldShort)).toEqual([
+				[true, 12_010],
+				[false, 84_010]
+			]);
+			expect(verdicts(withGoldOnPace)).toEqual([
+				[true, 12_010],
+				[true, 84_010]
+			]);
+			for (const report of [withGoldShort, withGoldOnPace]) {
+				expect(yearReportFromJson(wire(yearReportJson(report)))).toEqual(report);
+				refuses(report, `${tier(0)}.pqp`, [1200, 1200.1, 1202, 0, null]);
+				refuses(report, `${tier(0)}.cabins.0.trips`, [1, 3]);
+				refuses(report, tier(0), [undefined]);
+				// With no trips for Silver alone, or with others that fit Silver, the tiers do not agree.
+				refuses(report, tier(0), [null], 'pace.tiers');
+				refuses(report, `${tier(0)}.cabins.0.typicalPqp`, [711], 'pace.tiers');
+			}
 		});
 
 		it('may be null in every tier, for want of a past trip, and in no tier alone', () => {

@@ -33,10 +33,13 @@
 //   `reportTierBar` alone decides which tiers have one, and it MUST decide it from the badge that
 //   `tierStatus` gives, so that the two cannot disagree: every badge has a bar but `Impossible`,
 //   whose bar in the pace is left out. A year with no pace has none, nor has a tier whose bar is null.
-// - Under the bar, on a computer, the years page lists what is still to book for a `Fly more` tier
-//   (Terry, 2026-12-17, card #164). `reportTierToBook` alone decides which tiers have the list, and it
-//   MUST decide it from the badge too: `Fly more` and no other, so an `Impossible` tier has none,
-//   though the pace gives its `toBook`. The words are `toBookList`'s in `years-display.ts`.
+// - Under the bar, on a computer, the years page lists what is still to book for a `Fly more` tier to
+//   reach Safe (Terry, 2026-12-17, card #164), and for an `On pace` tier to stay Safe (Terry, 2026-12-17:
+//   "Show it there too"; card #166). `reportTierToBook` alone decides which tiers have the list and
+//   which of the two words it says, and it MUST decide both from the badge, by `TO_BOOK_VERB`. So an
+//   `Impossible` tier has none, though the pace gives its `toBook`. A tier with nothing to book, such as
+//   an `On pace` one whose PQP is reached, has none because its `toBook` is null. The other words are
+//   `toBookList`'s in `years-display.ts`.
 // - The badges' words are in normal case, and CSS puts them in capitals, so that a screen reader is
 //   given words.
 // - The burndown rate MUST NOT be shown as a number, such as `1.10` (AGENTS.md, Look and feel). Only
@@ -156,15 +159,28 @@ export function reportTierBar(report: YearReport, tier: TierId): TierBar | null 
 	return { name: paced.name, ...paced.bar };
 }
 
+/** What booking does for a tier with each badge that has the list, as its heading says it. */
+const TO_BOOK_VERB: Readonly<Partial<Record<TierBadge, TierToBook['verb']>>> = {
+	onPace: 'stay',
+	flyMore: 'reach'
+};
+
+/** What is still to book for a tier, as the years page lists it: the pace's own, with the word for it. */
+export interface TierToBook extends PaceToBook {
+	/** `reach` for a tier that is not on pace to be Safe, and `stay` for one that is. */
+	verb: 'reach' | 'stay';
+}
+
 /**
- * What is still to book for one tier of a year's report to reach Safe, as the years page lists it under
- * the tier's bar, or null for a tier whose badge is not `Fly more`, one with nothing to list in the pace,
- * and a year with no pace.
+ * What is still to book for one tier of a year's report, as the years page lists it under the tier's bar,
+ * or null for a tier whose badge is neither `Fly more` nor `On pace`, one with nothing to list in the
+ * pace, and a year with no pace.
  */
-export function reportTierToBook(report: YearReport, tier: TierId): PaceToBook | null {
+export function reportTierToBook(report: YearReport, tier: TierId): TierToBook | null {
 	const paced = pacedTier(report, tier);
-	if (paced === undefined || tierStatus(paced).badge !== 'flyMore') return null;
-	return paced.toBook;
+	if (paced === undefined || paced.toBook === null) return null;
+	const verb = TO_BOOK_VERB[tierStatus(paced).badge];
+	return verb === undefined ? null : { verb, ...paced.toBook };
 }
 
 /** The label in front of a row's checks, and the start of its accessible text. */

@@ -58,16 +58,21 @@
 //   and in trips by cabin. The PQP is the tier's Safe PQP, less the current total, less the projected
 //   activity line, and `gapToSafeTenths` alone works it out. The projected flight line takes no part,
 //   because the trips are all those still to book, and not extras on top of the usual flying. So
-//   flights of that much PQP, on any dates of the year, put the tier on pace today, or past it.
+//   flights of that much PQP, on any dates of the year, put the tier on pace today, or past it, and
+//   leave it nothing to book.
 // - The trips in a cabin are that PQP over the PQP of a typical past trip in it, rounded up, and the
 //   PQP to show rounds up to a whole PQP. Both lean toward "behind". `bookingsFor` alone works them
 //   out, from the gap in tenths. A typical PQP is whole, so rounding the gap up to a whole PQP first
 //   would give the same trips.
 // - A cabin that `trips.ts` leaves out is left out here, and the order is the one it gives.
-// - `toBook` is given for a tier that is projected and not on pace, and for one with no PQP, which
-//   reads `FLY MORE` too. It is null for any other tier, one with no bar, which has no threshold above
-//   zero, and one with no cabin to list. Whether a tier is still possible is for the page to judge, so
-//   Gold has it even where the page calls it impossible.
+// - `toBook` is given for a projected tier, on pace or not, and for one with no PQP, which reads
+//   `FLY MORE` too. A tier on pace has it because its estimate counts the usual flying of the months
+//   with no booking, so most of its year can still be to book (Terry, 2026-12-17: "Show it there too";
+//   card #166). It is null where Safe is covered, which is when the PQP above is zero or less. It is
+//   null too for a tier that is met, for one with its PQP reached, which needs flights and not PQP, for
+//   one with no bar, which has no threshold above zero, and for one with no cabin to list. Whether a
+//   tier is still possible is for the page to judge, so Gold has it even where the page calls it
+//   impossible.
 // - Every share rounds down, toward "behind", and one below zero rounds away from zero: 84.9% of a
 //   threshold is a margin of -16, and a PQP of -0.5% of it is a share of -1.
 // - The combined PQP and PQF path is never projected; it counts only toward `met` and, once it is
@@ -166,8 +171,9 @@ export interface PaceTier {
 	/** The bar, or null where the tier has no threshold above zero to measure over. */
 	bar: PaceTierBar | null;
 	/**
-	 * What is still to book to reach the bar's Safe PQP, for a tier that is projected and not on pace
-	 * and for `noPqp`. Null for any other, and where the tier has no bar or there is no cabin to list.
+	 * What is still to book to reach the bar's Safe PQP, for `projected`, on pace or not, and for
+	 * `noPqp`. Null for any other, and where Safe is covered, the tier has no bar or there is no cabin
+	 * to list.
 	 */
 	toBook: PaceToBook | null;
 }
@@ -252,18 +258,17 @@ export function marginShare(
 }
 
 /**
- * The PQP still to book for a tier to reach Safe, exact in tenths, or null for a tier that has nothing
- * to book: one that is met, has its PQP reached or is on pace, or that has no bar. It is always above
- * zero, because the current total and the projected activity are never more than the estimate, which
- * is under Safe.
+ * The PQP still to book for a tier to reach Safe, exact in tenths and always above zero, or null for a
+ * tier that has nothing to book: one that is met or has its PQP reached, one with no bar, and one whose
+ * current total and projected activity cover Safe, which can only be a projected tier on pace.
  */
 export function gapToSafeTenths(
-	{ state, projection, bar }: Pick<PaceTier, 'state' | 'projection' | 'bar'>,
+	{ state, bar }: Pick<PaceTier, 'state' | 'bar'>,
 	{ currentTenths, activity }: Pick<PaceEstimate, 'currentTenths' | 'activity'>
 ): number | null {
-	const isShort = state === 'noPqp' || (state === 'projected' && projection?.onPace === false);
-	if (!isShort || bar === null) return null;
-	return bar.safeTenths - currentTenths - (activity?.pqpTenths ?? 0);
+	if ((state !== 'projected' && state !== 'noPqp') || bar === null) return null;
+	const gapTenths = bar.safeTenths - currentTenths - (activity?.pqpTenths ?? 0);
+	return gapTenths > 0 ? gapTenths : null;
 }
 
 /** What to book for a gap above zero, given the typical trips, or null when there are none. */
@@ -321,7 +326,7 @@ function paceTier(
 	const projection =
 		state === 'projected' ? paceProjection(yearEndTenths, standing.pqp.requiredTenths) : null;
 	const share = marginShare(state, projection, bar);
-	const gapTenths = gapToSafeTenths({ state, projection, bar }, estimate);
+	const gapTenths = gapToSafeTenths({ state, bar }, estimate);
 	return {
 		tier: standing.tier,
 		name: standing.name,

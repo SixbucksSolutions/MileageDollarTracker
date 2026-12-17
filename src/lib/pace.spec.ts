@@ -608,7 +608,7 @@ describe('yearPace: what is still to book to reach Safe', () => {
 		});
 	});
 
-	it('is null for a tier that is met, has its PQP reached or is on pace, and given for Gold then', () => {
+	it('is null for a tier that is met, has its PQP reached or is covered, and given for Gold then', () => {
 		const tiers = (flights: StandingFlight[], rows: StandingActivity[]) =>
 			yearReport(2099, flights, rows, entryOf(2099), OCTOBER_19, TYPICAL).pace?.tiers.map(
 				({ state, projection, toBook }) => [state, projection?.onPace, toBook?.pqpTenths]
@@ -627,6 +627,40 @@ describe('yearPace: what is still to book to reach Safe', () => {
 			tiers([], [activity('2099-01-02', 9990, 0, true), activity('2098-12-01', history * 10)]);
 		expect(at(1005)?.[0]).toEqual(['projected', true, undefined]);
 		expect(at(1000)?.[0]).toEqual(['projected', false, 10]);
+	});
+
+	it('is given for a tier on pace until what is booked and the projected activity cover Safe', () => {
+		// Silver has so many tenths of its own, and a fifth of so much activity and of so many flights'
+		// PQP from the year before.
+		const silver = (ownTenths: number, activityPqp: number, flightPqp: number) => {
+			const rows = [
+				activity('2099-01-02', ownTenths, 0, true),
+				...(activityPqp > 0 ? [activity('2098-12-01', activityPqp * 10)] : [])
+			];
+			const flights = [flight('2098-12-02', flightPqp, true)];
+			const tier = yearReport(2099, flights, rows, entryOf(2099), OCTOBER_19, TYPICAL).pace
+				?.tiers[0];
+			expect([tier?.state, tier?.projection?.onPace]).toEqual(['projected', true]);
+			return tier?.toBook ?? null;
+		};
+		// 400 and 1,000 projected from flights is 1,400, so most of Safe is still to book.
+		expect(silver(4000, 0, 5000)).toEqual({
+			pqpTenths: 8000,
+			cabins: [
+				{ cabin: 'premium_economy', trips: 3, typicalPqp: 300 },
+				{ cabin: 'first', trips: 2, typicalPqp: 710 },
+				{ cabin: 'business', trips: 1, typicalPqp: 1450 }
+			]
+		});
+		// The projected activity comes off, as it does for a tier that is not on pace.
+		expect(silver(4000, 500, 5000)?.pqpTenths).toBe(7000);
+		// 999.9 and 200 is a tenth of a PQP short of 1,200, and 999 and 201 is exactly on it.
+		expect(silver(9999, 1000, 500)).toMatchObject({
+			pqpTenths: 10,
+			cabins: [{ trips: 1 }, { trips: 1 }, { trips: 1 }]
+		});
+		expect(silver(9990, 1005, 500)).toBeNull();
+		expect(silver(9999, 1005, 500)).toBeNull();
 	});
 
 	it('is null over a threshold of zero, with no PQP too', () => {
@@ -652,7 +686,7 @@ describe('yearPace: what is still to book to reach Safe', () => {
 		expect(toBook?.[0]?.cabins.map(({ trips }) => trips)).toEqual([2, 1, 1]);
 	});
 
-	it('puts the tier on pace or past it when that PQP, or that many trips, is booked', () => {
+	it('covers Safe, and so leaves nothing to book, when that PQP, or that many trips, is booked', () => {
 		// A generator of fractions from 0 up to 1, the same on every run (mulberry32).
 		let state = 163;
 		const random = () => {
@@ -674,7 +708,11 @@ describe('yearPace: what is still to book to reach Safe', () => {
 			});
 		}
 
-		const seen = { onPace: 0, met: 0, pqpReached: 0, noPqp: 0, notBegun: 0, exact: 0, past: 0 };
+		const seen = {
+			...{ onPace: 0, met: 0, pqpReached: 0, noPqp: 0, notBegun: 0, exact: 0, past: 0 },
+			// Already on pace before anything more is booked, with something to book and with nothing.
+			...{ staying: 0, covered: 0 }
+		};
 		for (let turn = 0; turn < 3000; turn += 1) {
 			const year = [2096, 2098, 2099][turn % 3];
 			const entry = entryOf(year);
@@ -687,9 +725,13 @@ describe('yearPace: what is still to book to reach Safe', () => {
 				...Array.from({ length: whole(4) }, () => flight(inYear(), whole(300), true)),
 				...Array.from({ length: whole(4) }, () => flight(yearBefore(), whole(500)))
 			];
-			const rows = Array.from({ length: whole(5) }, () =>
-				activity(random() < 0.5 ? inYear() : yearBefore(), whole(6000) - 2500, 0, random() < 0.3)
-			);
+			const rows = [
+				...Array.from({ length: whole(5) }, () =>
+					activity(random() < 0.5 ? inYear() : yearBefore(), whole(6000) - 2500, 0, random() < 0.3)
+				),
+				// Now and then enough activity is projected to cover Safe.
+				...(random() < 0.2 ? [activity(yearBefore(), whole(40_000))] : [])
+			];
 			const typical = TYPICAL.map(({ cabin }) => ({ cabin, typicalPqp: 1 + whole(900) }));
 			const paceWith = (booked: StandingFlight[]) =>
 				yearReport(year, [...flights, ...booked], rows, entry, today, typical).pace;
@@ -698,9 +740,11 @@ describe('yearPace: what is still to book to reach Safe', () => {
 			if (before === null) throw new Error(`${year} has no pace on ${today}.`);
 			for (const [index, tier] of before.tiers.entries()) {
 				const { toBook } = tier;
-				const isShort =
-					tier.state === 'noPqp' || (tier.state === 'projected' && !tier.projection?.onPace);
+				const current = before.estimate.currentTenths + (before.estimate.activity?.pqpTenths ?? 0);
+				const safe = tier.bar?.safeTenths ?? NaN;
+				const isShort = (tier.state === 'noPqp' || tier.state === 'projected') && current < safe;
 				expect(toBook !== null, `turn ${turn}, ${tier.name}`).toBe(isShort);
+				if (tier.projection?.onPace) seen[toBook === null ? 'covered' : 'staying'] += 1;
 				if (toBook === null) continue;
 				if (tier.state === 'noPqp') seen.noPqp += 1;
 				if (today < `${year}-01-01`) seen.notBegun += 1;
@@ -731,8 +775,6 @@ describe('yearPace: what is still to book to reach Safe', () => {
 
 				// The PQP is no more than it has to be: one less, with the projected flights left out, is
 				// short of Safe.
-				const current = before.estimate.currentTenths + (before.estimate.activity?.pqpTenths ?? 0);
-				const safe = tier.bar?.safeTenths ?? NaN;
 				expect(current + toBook.pqpTenths, `turn ${turn}`).toBeGreaterThanOrEqual(safe);
 				expect(current + toBook.pqpTenths - 10, `turn ${turn}`).toBeLessThan(safe);
 				if (current + toBook.pqpTenths === safe) seen.exact += 1;
