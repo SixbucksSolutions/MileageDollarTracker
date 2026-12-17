@@ -137,7 +137,7 @@ async function open(page: Page, only: ReturnType<typeof report>): Promise<void> 
 
 /** The projected list as it is drawn: each row's texts and their edges, and the rules of its cells. */
 async function drawnList(page: Page) {
-	return page.locator('.projected').evaluate((list) => {
+	return page.locator('.projection').evaluate((list) => {
 		const text = (element: Element) => {
 			const range = document.createRange();
 			range.selectNodeContents(element);
@@ -247,7 +247,7 @@ for (const { width, percent } of [
 			const places = await page.locator('section').evaluate((section) => {
 				const box = (selector: string) =>
 					[...section.querySelectorAll(selector)].map((each) => each.getBoundingClientRect());
-				const [list] = box('.projected');
+				const [list] = box('.projection');
 				const before = [...box('.count'), ...box('.flights')];
 				return {
 					before: before.length,
@@ -274,7 +274,7 @@ test('has no list, heading or gap of it with nothing to project or in a finished
 	await page.setViewportSize({ width: 1280, height: 900 });
 	for (const { what, report } of NOTHING) {
 		await open(page, report);
-		await expect(page.locator('.projected, .ruled'), what).toHaveCount(0);
+		await expect(page.locator('.projection, .ruled'), what).toHaveCount(0);
 		expect(await page.locator('body').innerText(), what).not.toMatch(
 			/Projected PQP|Current total|Estimated PQP/
 		);
@@ -292,7 +292,7 @@ for (const width of [320, 402, 1023]) {
 		const shot = () => page.screenshot({ fullPage: true, animations: 'disabled' });
 		for (const { what, report } of CASES) {
 			await open(page, report);
-			await expect(page.locator('.projected')).toHaveCount(1);
+			await expect(page.locator('.projection')).toHaveCount(1);
 			for (const given of [
 				await page.locator('body').innerText(),
 				await page.locator('body').ariaSnapshot()
@@ -303,7 +303,7 @@ for (const width of [320, 402, 1023]) {
 				);
 			}
 			const whole = await shot();
-			await page.locator('.projected').evaluate((list) => {
+			await page.locator('.projection').evaluate((list) => {
 				list.remove();
 			});
 			expect(whole.equals(await shot()), `The list leaves something behind with ${what}`).toBe(

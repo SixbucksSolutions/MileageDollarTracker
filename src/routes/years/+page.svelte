@@ -146,7 +146,7 @@
 		{/each}
 		<!-- After everything that is flown or booked, and next to the tiers, whose badges it explains. -->
 		{#if projection !== null}
-			<dl class="projected computer-only">
+			<dl class="projection computer-only">
 				{@render numberList(projection)}
 			</dl>
 		{/if}
@@ -396,7 +396,7 @@
 	}
 
 	/* The projected PQP, apart from the totals above it, which are flown or booked. */
-	.projected {
+	.projection {
 		margin-block-start: var(--mdt-space-4);
 	}
 

@@ -293,7 +293,7 @@ describe('the years page', () => {
 	it('shows the projected PQP after everything flown or booked, and before the first tier', () => {
 		for (const report of [met, booked]) {
 			const year = section(html([report]), report.year);
-			const list = year.indexOf('<dl class="projected computer-only">');
+			const list = year.indexOf('<dl class="projection computer-only">');
 			expect(list, `${report.year}`).toBeGreaterThan(year.lastIndexOf('role="img"'));
 			expect(list).toBeGreaterThan(year.lastIndexOf('<div class="count'));
 			expect(list).toBeLessThan(year.indexOf('class="part'));
@@ -306,7 +306,7 @@ describe('the years page', () => {
 		expect([finished.pace, noThresholds.pace]).toEqual([null, null]);
 		for (const report of [noPqp, finished, noThresholds]) {
 			expect(html([report]), `${report.year}`).not.toMatch(
-				/Projected PQP|Current total|Estimated|class="projected|ruled/
+				/Projected PQP|Current total|Estimated|class="projection|ruled/
 			);
 		}
 	});
