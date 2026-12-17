@@ -15,18 +15,26 @@
 //   after it. Without the last, a trip that came home on another airline would take in a later flight
 //   that has nothing to do with it. A trip with no way back, or with no way out, has the flights it has.
 // - Flights have a date and no time, so `dayOrder` puts the flights of one date in order, starting from
-//   where the last flight of the date before arrived. It looks back and not ahead to the next date. Of
-//   all the orders it takes the one with, in turn:
+//   where the last flight of the date before arrived. Of all the orders it takes the one with, in turn:
 //   1. The fewest breaks. A break is a flight that does not leave from where the one before it arrived.
-//   2. The fewest breaks right after a flight that reached home, because each one starts a trip that
+//   2. A last flight that reaches an airport which some flight of the next date leaves from. The next
+//      date is the next one that has a flight, booked or flown, however long after. So a way back is
+//      not cut off from its trip by a flight that reached home on the date of the way out.
+//   3. The fewest breaks right after a flight that reached home, because each one starts a trip that
 //      has no way out. So a flight that cannot be joined to the others goes before the way home.
-//   3. The first difference, flight by flight, decided for a flight with no break, then for one that
-//      leaves home, then by origin, destination, cabin and PQP. So a loop on one date that no earlier
-//      flight leads into starts at home. Flights that are the same in all of these are
-//      interchangeable, so nothing is left for the order of the input to decide.
-// - The search for that order is exact, and no chain is taken that strands a flight another order would
-//   use. Its cost doubles with each flight of a date, so a date with more than `EXACT_ORDER_LIMIT`
-//   flights, which nobody flies, takes the third rule alone and MAY have more breaks than it needs.
+//   4. The first difference, flight by flight, decided for a flight with no break, then for one that
+//      leaves home, then by origin, destination, cabin and PQP. So a loop on one date that neither the
+//      date before nor the next one settles starts at home. Flights that are the same in all of these
+//      are interchangeable, so nothing is left for the order of the input to decide.
+// - The dates are put in order one after another, and not all together. Where a date has a break, the
+//   second rule looks no further than the next date, and that date MAY still begin with another flight
+//   than the one that the rule saw. So the breaks over the whole history can be more than the fewest
+//   possible. Where several orders do as well, nothing in the flights says which one was flown, and
+//   the rules choose one.
+// - The search for the order of a date is exact, and no chain is taken that strands a flight another
+//   order would use. Its cost doubles with each flight of a date, so a date with more than
+//   `EXACT_ORDER_LIMIT` flights, which nobody flies, takes the fourth rule alone: it does not look at
+//   the next date, and MAY have more breaks than it needs.
 // - Only a past trip counts: one whose every flight is dated today or earlier. Booked flights take part
 //   in the grouping, so that a trip under way is not counted as a short one. A trip with 0 PQP in all,
 //   such as one on miles, does not count.
@@ -119,11 +127,16 @@ function homeAirport(flights: readonly TripFlight[]): string | null {
 
 /**
  * The flights of one date in the order that the rules above give. `from` is where the flight before
- * them arrived, or null when there is none.
+ * them arrived, or null when there is none, and `next` is the flights of the next date, if any.
  */
-function dayOrder(flights: readonly TripFlight[], from: string | null, home: string): TripFlight[] {
+function dayOrder(
+	flights: readonly TripFlight[],
+	from: string | null,
+	next: readonly TripFlight[],
+	home: string
+): TripFlight[] {
 	if (flights.length === 1) return [...flights];
-	// The third rule, apart from the breaks: of two flights that do as well, the earlier here goes first.
+	// The fourth rule, apart from the breaks: of two flights that do as well, the earlier here goes first.
 	const sorted = flights.toSorted(
 		(a, b) =>
 			Number(b.origin === home) - Number(a.origin === home) ||
@@ -134,7 +147,7 @@ function dayOrder(flights: readonly TripFlight[], from: string | null, home: str
 	);
 	return sorted.length > EXACT_ORDER_LIMIT
 		? orderOfMany(sorted, from)
-		: orderOfFew(sorted, from, home);
+		: orderOfFew(sorted, from, new Set(next.map((flight) => flight.origin)), home);
 }
 
 /** The order of more flights than `EXACT_ORDER_LIMIT`: each time the first that is joined, or the first. */
@@ -148,10 +161,11 @@ function orderOfMany(sorted: readonly TripFlight[], from: string | null): TripFl
 	return order;
 }
 
-/** The order of up to `EXACT_ORDER_LIMIT` flights, by all three rules. */
+/** The order of up to `EXACT_ORDER_LIMIT` flights, by all four rules. `onward` is where the next date leaves from. */
 function orderOfFew(
 	sorted: readonly TripFlight[],
 	from: string | null,
+	onward: ReadonlySet<string>,
 	home: string
 ): TripFlight[] {
 	/** The cost of the best order of some of the flights, and the one it begins with. */
@@ -162,17 +176,21 @@ function orderOfFew(
 		/** The flight's position in `sorted`, or -1 when none is left. */
 		next: number;
 	}
-	// One break costs more than every break after home that the date can have.
-	const breakCost = sorted.length + 1;
+	// An end that the next date does not leave from costs more than every break after home that the date
+	// can have, and one break costs more than both together.
+	const endCost = sorted.length + 1;
+	const breakCost = 2 * endCost;
 	const known = new Map<number, Step>();
 
 	/** The best step with the flights in the bits of `left` to go, after `last`, or -1 for `from`. */
 	const step = (left: number, last: number): Step => {
-		if (left === 0) return { cost: 0, joined: true, next: -1 };
+		const at = last === -1 ? from : sorted[last].destination;
+		if (left === 0) {
+			return { cost: at !== null && onward.has(at) ? 0 : endCost, joined: true, next: -1 };
+		}
 		const key = left * (sorted.length + 1) + last + 1;
 		const found = known.get(key);
 		if (found) return found;
-		const at = last === -1 ? from : sorted[last].destination;
 		let best: Step = { cost: Infinity, joined: false, next: -1 };
 		for (let next = 0; next < sorted.length; next += 1) {
 			if ((left & (1 << next)) === 0) continue;
@@ -203,13 +221,14 @@ function orderOfFew(
 export function flightTrips(flights: readonly TripFlight[]): TripFlight[][] {
 	const home = homeAirport(flights);
 	if (home === null) return [];
-	const dates = Map.groupBy(flights, (flight) => flight.departureDate);
-
+	const byDate = Map.groupBy(flights, (flight) => flight.departureDate);
+	const dates = [...byDate].sort(([a], [b]) => compareText(a, b));
 	const order: TripFlight[] = [];
-	for (const date of [...dates.keys()].sort()) {
+	for (const [index, [date, ofDate]] of dates.entries()) {
 		// `dayOfYear` throws on a date that does not exist.
 		dayOfYear(date);
-		order.push(...dayOrder(dates.get(date) ?? [], order.at(-1)?.destination ?? null, home));
+		const [, next = []] = dates.at(index + 1) ?? [];
+		order.push(...dayOrder(ofDate, order.at(-1)?.destination ?? null, next, home));
 	}
 
 	const trips: TripFlight[][] = [];

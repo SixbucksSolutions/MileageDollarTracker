@@ -180,9 +180,13 @@ describe('flightTrips: a gap', () => {
 });
 
 describe('flightTrips: home', () => {
-	/** Home shows as the airport that a same-day loop, which nothing leads into, starts from. */
+	/**
+	 * Home shows as the airport that the last trip leaves from when the history ends with a loop over
+	 * every airport that could be home: in whatever order the loop is flown, one flight of it leaves home.
+	 */
 	const homeOf = (...flights: TripFlight[]) =>
-		flightTrips([...day('2080-01-01', 'CDG-NRT', 'NRT-SYD', 'SYD-CDG'), ...flights])[0][0].origin;
+		flightTrips([...flights, ...day('2100-01-01', 'CDG-NRT', 'NRT-SYD', 'SYD-CDG')]).at(-1)?.[0]
+			.origin;
 
 	it('is the airport that the most flights leave from, though more reach another', () => {
 		expect(
@@ -293,7 +297,45 @@ describe('flightTrips: the order of one date', () => {
 		]);
 	});
 
-	it('has the fewest breaks, then the fewest after home, of every order', () => {
+	it('reaches home before it leaves when the next date comes back from there', () => {
+		expect(
+			routesFromHome(...day('2099-01-01', 'CDG-NRT', 'NRT-SYD'), flight('2099-01-05', 'SYD-NRT'))
+		).toEqual(['CDG-NRT', 'NRT-SYD SYD-NRT']);
+		expect(
+			routesFromHome(
+				...day('2099-01-01', 'GRU-CDG', 'CDG-NRT', 'NRT-SYD'),
+				flight('2099-01-05', 'SYD-NRT')
+			)
+		).toEqual(['GRU-CDG CDG-NRT', 'NRT-SYD SYD-NRT']);
+	});
+
+	it('looks at every flight of the next date, however long after', () => {
+		expect(
+			routesFromHome(
+				...day('2099-01-01', 'CDG-NRT', 'NRT-SYD'),
+				...day('2099-06-01', 'GRU-NRT', 'SYD-GRU')
+			)
+		).toEqual(['CDG-NRT', 'NRT-SYD SYD-GRU GRU-NRT']);
+	});
+
+	it('does not take a break more to end where the next date leaves from', () => {
+		// The date ends at GRU with no break, and at CDG only with one.
+		expect(
+			routesFromHome(...day('2099-01-01', 'CDG-GRU', 'NRT-CDG'), flight('2099-01-05', 'CDG-NRT'))
+		).toEqual(['NRT-CDG CDG-GRU CDG-NRT']);
+	});
+
+	it('orders a date of 8 flights with the fewest breaks', () => {
+		// CDG-AAA joins first in the alphabet, and would leave the loop of the other seven behind.
+		const loop = ['BBB', 'DDD', 'EEE', 'GRU', 'JNB', 'MEL', 'CDG'].map(
+			(airport, index, all) => `${index === 0 ? 'CDG' : all[index - 1]}-${airport}`
+		);
+		expect(
+			routesFromHome(flight('2099-03-01', 'NRT-CDG'), ...day('2099-03-02', 'CDG-AAA', ...loop))
+		).toEqual([['NRT-CDG', ...loop, 'CDG-AAA'].join(' ')]);
+	});
+
+	it('has the fewest breaks, then an end that goes on, then the fewest after home', () => {
 		const whole = generator(162);
 		const airports = ['NRT', 'CDG', 'SYD', 'GRU'];
 		for (let round = 0; round < 400; round += 1) {
@@ -303,6 +345,9 @@ describe('flightTrips: the order of one date', () => {
 				return flight('2099-03-02', `${airports[origin]}-${airports[destination]}`);
 			});
 			const from = airports[1 + whole(3)];
+			// The next date has no flight, one or two, each from an airport of its own.
+			const onward = shuffled(whole, airports).slice(0, whole(3));
+			const next = onward.map((airport) => flight('2099-03-03', `${airport}-JNB`));
 			const before = [...HOME_IS_NRT, ...HOME_IS_NRT, flight('2099-03-01', `NRT-${from}`)];
 			const cost = (order: readonly TripFlight[]) => {
 				let [breaks, afterHome, at] = [0, 0, from];
@@ -313,11 +358,11 @@ describe('flightTrips: the order of one date', () => {
 					}
 					at = destination;
 				}
-				return breaks * 100 + afterHome;
+				return breaks * 10_000 + (onward.includes(at) ? 0 : 100) + afterHome;
 			};
-			const order = flightTrips([...before, ...flights])
+			const order = flightTrips([...before, ...flights, ...next])
 				.flat()
-				.slice(before.length);
+				.slice(before.length, before.length + flights.length);
 			expect(order).toHaveLength(flights.length);
 			expect(cost(order), order.map(routeOf).join(' ')).toBe(
 				Math.min(...permutations(flights).map(cost))
@@ -475,6 +520,21 @@ describe('typicalTrips: past trips', () => {
 		expect(until(TODAY)).toEqual([{ cabin: 'first', typicalPqp: 1300 }]);
 		// The flight already flown is not counted as a short trip of its own.
 		expect(until('2099-10-20')).toEqual([{ cabin: 'first', typicalPqp: 600 }]);
+	});
+
+	it('does not count a trip under way that began on the date of another way home', () => {
+		const flights = [
+			...past,
+			flight('2099-10-15', 'CDG-NRT', 300),
+			flight('2099-10-15', 'NRT-SYD', 5000),
+			flight('2099-10-25', 'SYD-NRT', 5000)
+		];
+		// Today is between the two dates, so the way back is booked. CDG-NRT is a trip of its own.
+		expect(typicalFromHome(...flights)).toEqual([{ cabin: 'first', typicalPqp: 450 }]);
+		// Once it is flown, the trip counts whole.
+		expect(typicalTrips('2099-10-25', [...HOME_IS_NRT, ...flights])).toEqual([
+			{ cabin: 'first', typicalPqp: 600 }
+		]);
 	});
 
 	it('leaves out a trip that is only booked', () => {
