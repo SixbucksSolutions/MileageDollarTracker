@@ -419,6 +419,17 @@ SHOULD show these as they are rather than
 recompute them. `src/lib/years-reads.ts` refuses a pace whose parts do not agree with each other or
 with the year's totals and tiers, so that no page shows a badge, a line and a bar that differ.
 
+The trips (card #162) are `typicalTrips` in `src/lib/trips.ts`, a pure function that takes today and
+every flight, flown and booked, and gives the typical PQP of a past trip in premium economy, first and
+business, in that order. A trip runs from leaving home to reaching home, and home is the airport that the
+most flights leave from. A flight that leaves from another airport than the last one reached, more than
+21 days after it, starts a new trip too. Flights have no time, so those of one date are put in the order
+with the fewest breaks between them. A trip counts when all of its flights are dated today or earlier, at
+least one has a cabin and it has PQP, and it counts as the best cabin on any of its flights, with
+business above first. The typical PQP is the median, rounded down to a whole PQP. A cabin with no past
+trip is left out, and economy is never given (Terry, 2026-12-17). The file's header holds every rule and
+tie-break. Nothing calls it yet; card #163 will.
+
 The years page (card #57) is `/years/<yyyy>`, such as `/years/2027` for the activity year 2027 (Terry,
 2026-12-17, card #160), linked as Years in the main navigation, and shows one year
 at a time, such as `2027 Status (2026 Activity)`, chosen by a select labelled `Year`
