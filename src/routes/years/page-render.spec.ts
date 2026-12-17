@@ -310,37 +310,66 @@ describe('the years page', () => {
 		]);
 	});
 
-	/** Each tier's heading, and the line under it, outside it, up to its detail. */
+	/** Each tier's heading, the line under it, outside it, and its bar's text, up to its detail. */
 	function tiers(body: string): string[][] {
 		return [
 			...section(body, 2101).matchAll(
 				/<h3 class="status">([\s\S]*?)<\/h3>([\s\S]*?)<dl class="detail computer-only">/g
 			)
-		].map((m) => [m[1].replace(/<[^>]*>/g, ''), text(m[2])].filter((part) => part !== ''));
+		].map((m) =>
+			[m[1].replace(/<[^>]*>/g, ''), ...m[2].split('<div class="bar">').map(text)].filter(
+				(part) => part !== ''
+			)
+		);
 	}
 
-	it('heads each tier of a paced year with its name, its badge and its date, over its line', () => {
+	it('heads each tier of a paced year with its name, its badge and its date, over its line and bar', () => {
 		// 3,900 PQP, and 2,126 in the 199 days after June 15, is 6,026.
 		expect(tiers(html([projected]))).toEqual([
-			['Silver: Fly more', 'Projected: 100% of required PQP'],
+			[
+				'Silver: Fly more',
+				'Projected: 100% of required PQP',
+				'Silver 6,000 Safe 7,200 Flown or booked: 65% Projected: 100%'
+			],
 			['Gold: Impossible']
 		]);
 		// 8,234.5 PQP, with 3,816 from its flights and 673 from its activity, is 12,723.5.
 		expect(tiers(html([met]))).toEqual([
-			['Silver: Met as of 2101-04-05', 'Safety margin: 37%'],
-			['Gold: Fly more', 'Projected: 106% of required PQP']
+			[
+				'Silver: Met as of 2101-04-05',
+				'Safety margin: 37%',
+				'Silver 6,000 Safe 7,200 Flown or booked: 137% Projected: 212%'
+			],
+			[
+				'Gold: Fly more',
+				'Projected: 106% of required PQP',
+				'Gold 12,000 Safe 14,400 Flown or booked: 68% Projected: 106%'
+			]
 		]);
 		expect(tiers(html([reached]))).toEqual([
-			['Silver: On pace', 'Projected safety margin: 100%'],
-			['Gold: On pace', 'Projected safety margin: 0%']
+			[
+				'Silver: On pace',
+				'Projected safety margin: 100%',
+				'Silver 6,000 Safe 7,200 Flown or booked: 200% Projected: 309%'
+			],
+			[
+				'Gold: On pace',
+				'Projected safety margin: 0%',
+				'Gold 12,000 Safe 14,400 Flown or booked: 100% Projected: 154%'
+			]
 		]);
-		expect(tiers(html([noPqp]))).toEqual([['Silver: Fly more'], ['Gold: Impossible']]);
+		expect(tiers(html([noPqp]))).toEqual([
+			['Silver: Fly more', 'Silver 6,000 Safe 7,200 Flown or booked: 0%'],
+			['Gold: Impossible']
+		]);
 	});
 
-	it('shows no badge, line or placeholder for a finished year or one with no thresholds', () => {
+	it('shows no badge, line, bar or placeholder for a finished year or one with no thresholds', () => {
 		expect([short.pace, noThresholds.pace]).toEqual([null, null]);
 		for (const report of [short, noThresholds]) {
-			expect(html([report]), `${report.year}`).not.toMatch(/class="(?:badge|status|line|as-of)/);
+			expect(html([report]), `${report.year}`).not.toMatch(
+				/class="(?:badge|status|line|as-of|bar|pace-bar)/
+			);
 		}
 		expect(
 			[
@@ -546,7 +575,9 @@ describe('the years page', () => {
 
 	it('gives a year with no booked flights no booked wording and no heading without them', () => {
 		const year = text(section(html([met, short]), 2101)) + text(section(html([short]), 2099));
-		expect(year).not.toContain('booked');
+		// The key of a tier's bar says `Flown or booked` in every year, so it is taken out first.
+		expect(year).toContain('Flown or booked: ');
+		expect(year.replaceAll('Flown or booked: ', '')).not.toContain('booked');
 		expect(year).not.toContain('Without booked flights');
 	});
 
