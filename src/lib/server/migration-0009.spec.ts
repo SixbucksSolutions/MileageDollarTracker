@@ -250,7 +250,7 @@ describe('the rebuilt table', () => {
 		await testDb!.applyMigration(9);
 	});
 
-	const cabinOf = (cabin: unknown) => insertRow(ECONOMY, { ...full, cabin }).run();
+	const cabinOf = (cabin: string | number | null) => insertRow(ECONOMY, { ...full, cabin }).run();
 
 	it.each(['economy', 'premium_economy', 'premium_plus', 'business', 'first', null])(
 		'accepts the cabin %s',

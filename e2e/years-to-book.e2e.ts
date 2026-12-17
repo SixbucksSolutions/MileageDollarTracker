@@ -372,7 +372,7 @@ test.beforeAll(async ({ browser }) => {
 
 test('has years whose pace gives what to book where the page does not show it', () => {
 	const gold = CASES[0].report.pace?.tiers.find(({ tier }) => tier === 'gold');
-	expect(gold?.toBook?.cabins).toHaveLength(3);
+	expect(gold?.toBook?.cabins).toHaveLength(4);
 });
 
 for (const width of [1024, 1280]) {
