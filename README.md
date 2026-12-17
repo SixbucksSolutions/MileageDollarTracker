@@ -435,7 +435,14 @@ edges of the three numbers level and the numbers in tabular figures, so that the
 their own after it, above the rule over Silver (card #147). Under them, each of Silver and Gold has a
 heading. In a year with a pace it is the pace page's, below: the tier's name, its badge and a met
 tier's date, with the badge's line under the heading. It comes from the year's pace by
-`reportTierStatus` in `src/lib/pace-display.ts` and is drawn by the same component. A finished year
+`reportTierStatus` in `src/lib/pace-display.ts` and is drawn by the same component. Under the badge and
+its line, on a phone too, is the tier's bar (Terry, 2026-12-15, card #155), `PaceBar.svelte` in
+`src/lib/components/`: the share flown or booked, the projection stacked on it, marks at the tier's threshold
+and at `Safe`, and a key with the two shares. It is the pace's `bar` as it is, so the page works out no
+figure, and a tier met by its combined path is drawn over that path's PQP. `reportTierBar`, beside
+`reportTierStatus`, leaves it out where the badge is `IMPOSSIBLE`, though the pace gives a bar there too, and
+there is none where the pace's is null. It is at most 40rem wide, and on a computer it comes before the
+tier's detail. A finished year
 and any other year with no pace have no badge, and the heading is a verdict in words, `Silver: met by
 PQP alone`, `Silver: met by PQP and PQF` or `Silver: not met`. Under the heading is the tier's detail,
 its PQP against its threshold in the form of the sum: `PQP alone`, and indented under it `Needed:
@@ -937,11 +944,19 @@ the guard's test. The date makes the guard fail only when no year from today on 
 `src/lib/qualification-years.json`. CI runs the guard before the build, and its `CI` check fails with it.
 `e2e/pace-rows.e2e.ts` runs with the phone guard under `npm run e2e`, in WebKit against `npm run dev`, and fails when the years on `/pace` come out of their rows at 1024 pixels and wider (card #124), each tier's badge and line included, with a year that has no line for a tier beside one that has (card #141).
 `e2e/pace-bar.e2e.ts` runs with them, on the pace bar, `src/lib/components/PaceBar.svelte` (v1.04), which
-no page uses yet, so it mounts the component itself, with fictional figures. At 320, 402 and 1280 pixels,
+`/years` draws, but it mounts the component itself, with fictional figures that a year need not have. At 320, 402 and 1280 pixels,
 with the text at 100% and at 200%, and at each scale of the bar, it fails when the labels of the bar's two
 marks overlap or leave the bar, when a mark is drawn through its own label, when the bar or a swatch of
-the key has no size, when a fill or a mark is not where its share puts it, or when the page
+the key has no size, when a fill is not as tall as the bar, when a fill or a mark is not where its share puts it, or when the page
 scrolls sideways.
+`e2e/years-bar.e2e.ts` runs with them, on the bars of `/years` (card #155), with fictional years that
+have each badge, a tier met by its combined path, a tier with no PQP, a threshold of zero, a finished year
+and one with no thresholds. At 402 and 1280 pixels it fails when a tier has a bar and should have none, or
+none and should have one, when what a screen reader is given of a tier is not its badge, its line and then the
+bar's text, when the bar is not under them at the tier's left edge, over the detail and as wide as
+the year up to 640 pixels, and, at 320 and 402 pixels with the text at 100% and at 200%, when the page scrolls
+sideways. It also fails when the seed year does not show Silver's bar, which is the one that the contrast
+check judges.
 `e2e/years-sum.e2e.ts` runs with them, on fictional years of each kind at 402 and 1280 pixels (card
 #143). It fails when the numbers of a list on `/years` are not level at their right edges or are moved
 by the words after them, when a digit of one is not at the same place as the digit above it or any other
