@@ -29,8 +29,9 @@
 //   out once, from all of its rows, and not once a year.
 // - Both reads MUST give the same report of a year, and each MUST read its rows in one batch.
 // - An activity row's description is read for the estimate alone, which tells Economy Plus rows by it
-//   (card #159), and a flight's origin, destination and cabin for the trips alone. A description, a
-//   trip, an airport or the date of a trip MUST NOT reach `yearReportJson`.
+//   (card #159), and a flight's origin, destination and cabin for the trips alone. `yearReportJson`
+//   MUST NOT give a description, an airport or a trip, and `toBook` MUST NOT give a date. The one date
+//   of a row that the JSON gives is a met tier's `metDate` (card #141).
 // - `yearReportJson` is the API's JSON of a year, the contract of API version `2026-12-17`: a field
 //   MUST NOT be renamed, removed or given another type under the served date, and a rule of the pace
 //   that `src/lib/years-reads.ts` checks MUST NOT change under it either, as `src/lib/api.ts` says.
