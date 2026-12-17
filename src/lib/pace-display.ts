@@ -12,7 +12,8 @@
 //   - A met tier is `Met`, with `as of 2097-09-14` beside the badge, its `metDate`, and the line
 //     `Safety margin: 25%`.
 //   - A tier whose PQP is reached and whose United-operated flights are short is `On pace`, with the
-//     line `Projected safety margin: 25%`, and nothing said of the flights.
+//     line `Projected safety margin: 25%`, from the estimate as a projected tier's is (card #161), and
+//     nothing said of the flights.
 //   - A projected tier is `On pace` when the pace says so, at a rate of 1.20 or more, with the same
 //     line. Under that it is `Fly more`, with the share of the required PQP that the year is
 //     estimated to reach, `Projected: 85% of required PQP` or `Projected: 110% of required PQP`

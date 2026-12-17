@@ -43,8 +43,10 @@
 //   the standing's `path` is `pqp`. The United-operated flights take no part in it. For any other tier
 //   it is the PQP-only threshold. No share can be taken of a threshold of zero, so it is passed over,
 //   and where no other is left the tier has no bar and no margin.
-// - `marginPercent` is the PQP over that threshold, less 100%, in whole percents, for a met tier and
-//   one with its PQP reached (card #141). A projected tier's is its rate in hundredths less 100, and
+// - `marginPercent` is a share of that threshold less 100, in whole percents, and `marginShare` alone
+//   decides which share. For a met tier it is the PQP flown or booked (card #141). For a tier with its
+//   PQP reached it is the estimate, or what is flown or booked when there is nothing to project (card
+//   #161), so that the margin and the bar agree. A projected tier's is its rate in hundredths, and
 //   MUST NOT be worked out a second way, so that the two never disagree. A tier with no PQP has none.
 // - `bar` is what `src/lib/components/PaceBar.svelte` draws, under the names and in the units of its
 //   props, so that a page hands it over as it is: the threshold above, the Safe PQP, which is 120% of
@@ -122,9 +124,10 @@ export interface PaceTier {
 	 */
 	metDate: string | null;
 	/**
-	 * In whole percents, rounded down: for `met` and `pqpReached` the PQP over the bar's threshold,
-	 * less 100, and for `projected` the projection's `rateHundredths` less 100. Null for `noPqp`, and
-	 * where the tier has no bar.
+	 * In whole percents, rounded down: for `met` the bar's `flownOrBookedPercent` less 100, for
+	 * `pqpReached` its `projectedPercent`, or `flownOrBookedPercent` where that is null, less 100, and
+	 * for `projected` the projection's `rateHundredths` less 100. Null for `noPqp`, and where the tier
+	 * has no bar.
 	 */
 	marginPercent: number | null;
 	/** The projection, for `projected` only, and null otherwise. */
@@ -189,6 +192,24 @@ export function paceProjection(yearEndTenths: number, thresholdTenths: number): 
 	return { rateHundredths, onPace: rateHundredths >= SAFE_PERCENT };
 }
 
+/** The share of its threshold that a tier's margin is taken from, or null for a tier with no margin. */
+export function marginShare(
+	state: PaceState,
+	projection: PaceProjection | null,
+	bar: PaceTierBar | null
+): number | null {
+	switch (state) {
+		case 'met':
+			return bar?.flownOrBookedPercent ?? null;
+		case 'pqpReached':
+			return bar?.projectedPercent ?? bar?.flownOrBookedPercent ?? null;
+		case 'noPqp':
+			return null;
+		case 'projected':
+			return projection?.rateHundredths ?? null;
+	}
+}
+
 /**
  * The first date of the last unbroken run of dates on which the tier is met, `days` being every date
  * of the year that has a row, in order. The last of them has the year's whole standing, so a tier
@@ -229,14 +250,13 @@ function paceTier(
 				};
 	const projection =
 		state === 'projected' ? paceProjection(yearEndTenths, standing.pqp.requiredTenths) : null;
-	const share =
-		projection === null ? (bar?.flownOrBookedPercent ?? null) : projection.rateHundredths;
+	const share = marginShare(state, projection, bar);
 	return {
 		tier: standing.tier,
 		name: standing.name,
 		state,
 		metDate: state === 'met' ? metDate(year, standing.tier, dayStandings) : null,
-		marginPercent: state === 'noPqp' || share === null ? null : share - 100,
+		marginPercent: share === null ? null : share - 100,
 		projection,
 		bar
 	};
