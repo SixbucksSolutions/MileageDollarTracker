@@ -420,7 +420,7 @@ describe('tabular figures (cards #122 and #146)', () => {
 		'routes/flights/import/+page.svelte': ['table.bad :is(th, td).num'],
 		// The numbers that line up in a list on /years: the PQP sum, and each tier's Needed and Earned
 		// (card #146). A list whose rows are words has the class words, and a count is in no such list.
-		'routes/years/+page.svelte': ['.numbers:not(.words) .number']
+		'routes/years/[[year]]/+page.svelte': ['.numbers:not(.words) .number']
 	};
 
 	/**
@@ -481,13 +481,13 @@ describe('tabular figures (cards #122 and #146)', () => {
 		['tbody th', 'routes/activity/+page.svelte'],
 		['table.bad', 'routes/flights/import/+page.svelte'],
 		['td.num', 'routes/flights/+page.svelte'],
-		['dd', 'routes/years/+page.svelte'],
-		['.number', 'routes/years/+page.svelte'],
-		['.numbers', 'routes/years/+page.svelte'],
-		['.numbers .number', 'routes/years/+page.svelte'],
-		['.numbers.words .number', 'routes/years/+page.svelte'],
-		['.count .number', 'routes/years/+page.svelte'],
-		['.computer-only', 'routes/years/+page.svelte'],
+		['dd', 'routes/years/[[year]]/+page.svelte'],
+		['.number', 'routes/years/[[year]]/+page.svelte'],
+		['.numbers', 'routes/years/[[year]]/+page.svelte'],
+		['.numbers .number', 'routes/years/[[year]]/+page.svelte'],
+		['.numbers.words .number', 'routes/years/[[year]]/+page.svelte'],
+		['.count .number', 'routes/years/[[year]]/+page.svelte'],
+		['.computer-only', 'routes/years/[[year]]/+page.svelte'],
 		['dd', 'lib/components/DeleteActivityDialog.svelte'],
 		['.label', 'lib/components/FlightChecks.svelte']
 	])('refuses tabular figures on %s in %s', (selector, path) => {
@@ -509,7 +509,7 @@ describe('tabular figures (cards #122 and #146)', () => {
 	it('sets them on exactly the named numbers, in every stylesheet', () => {
 		const sheets = stylesheets(src);
 		expect(sheets.map(([path]) => path)).toContain('lib/styles/global.css');
-		expect(sheets.map(([path]) => path)).toContain('routes/years/+page.svelte');
+		expect(sheets.map(([path]) => path)).toContain('routes/years/[[year]]/+page.svelte');
 		const found = Object.fromEntries(
 			sheets
 				.map(([path, style]): [string, string[]] => [path, tabularSelectors(style)])

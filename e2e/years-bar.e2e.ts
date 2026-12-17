@@ -194,7 +194,7 @@ async function settled(page: Page): Promise<void> {
 async function open(page: Page, year: number): Promise<void> {
 	const body = [...REPORTS].reverse().map(yearReportJson);
 	await page.route('**/api/*/years', (route) => route.fulfill({ json: body }));
-	await page.goto(`/years?year=${year}`);
+	await page.goto(`/years/${year}`);
 	await settled(page);
 }
 

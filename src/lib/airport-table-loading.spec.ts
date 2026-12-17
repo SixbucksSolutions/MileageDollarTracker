@@ -185,7 +185,7 @@ describe('the pace page', () => {
 
 describe('the years page', () => {
 	it('does not reach airports.ts or the airport table from the page or its wording', () => {
-		for (const file of ['src/routes/years/+page.svelte', 'src/lib/years-display.ts']) {
+		for (const file of ['src/routes/years/[[year]]/+page.svelte', 'src/lib/years-display.ts']) {
 			const reached = reach(resolve(ROOT, file));
 			expect(reached.has(resolve(ROOT, 'src/lib/activity-display.ts'))).toBe(true);
 			expect(reached.has(resolve(ROOT, 'src/lib/airports.ts'))).toBe(false);
@@ -194,19 +194,19 @@ describe('the years page', () => {
 	});
 
 	it('does not reach the flight form or the flight rules, which import the table', () => {
-		const reached = reach(resolve(ROOT, 'src/routes/years/+page.svelte'));
+		const reached = reach(resolve(ROOT, 'src/routes/years/[[year]]/+page.svelte'));
 		expect(reached.has(resolve(ROOT, 'src/lib/flight-form.ts'))).toBe(false);
 		expect(reached.has(resolve(ROOT, 'src/lib/flight-rules.ts'))).toBe(false);
 	});
 
 	it('reaches the shared read and the read module from the page’s load, so this check can find them', () => {
-		const reached = reach(resolve(ROOT, 'src/routes/years/+page.ts'));
+		const reached = reach(resolve(ROOT, 'src/routes/years/[[year]]/+page.ts'));
 		expect(reached.has(resolve(ROOT, 'src/lib/api-client.ts'))).toBe(true);
 		expect(reached.has(resolve(ROOT, 'src/lib/years-reads.ts'))).toBe(true);
 	});
 
 	it('does not reach it from the page’s load or its read module either', () => {
-		for (const file of ['src/routes/years/+page.ts', 'src/lib/years-reads.ts']) {
+		for (const file of ['src/routes/years/[[year]]/+page.ts', 'src/lib/years-reads.ts']) {
 			const reached = reach(resolve(ROOT, file));
 			expect(reached.has(resolve(ROOT, 'src/lib/airports.ts'))).toBe(false);
 			expect(reached.has(resolve(ROOT, 'src/lib/airports-data.ts'))).toBe(false);
@@ -220,13 +220,13 @@ describe('the years page', () => {
 	});
 
 	it('imports nothing under src/lib/server/ into the page’s load', () => {
-		const reached = reach(resolve(ROOT, 'src/routes/years/+page.ts'));
+		const reached = reach(resolve(ROOT, 'src/routes/years/[[year]]/+page.ts'));
 		const server = resolve(ROOT, 'src/lib/server') + '/';
 		expect([...reached].filter((file) => file.startsWith(server))).toEqual([]);
 	});
 
 	it('imports nothing under src/lib/server/ into the page', () => {
-		const reached = reach(resolve(ROOT, 'src/routes/years/+page.svelte'));
+		const reached = reach(resolve(ROOT, 'src/routes/years/[[year]]/+page.svelte'));
 		const server = resolve(ROOT, 'src/lib/server') + '/';
 		expect([...reached].filter((file) => file.startsWith(server))).toEqual([]);
 	});

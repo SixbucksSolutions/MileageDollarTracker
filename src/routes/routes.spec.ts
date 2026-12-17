@@ -24,7 +24,7 @@ describe('the routes', () => {
 	});
 
 	it('include the years page', () => {
-		expect(routes).toEqual(expect.arrayContaining(['/years']));
+		expect(routes).toEqual(expect.arrayContaining(['/years/[[year]]']));
 	});
 
 	it('include the pace page', () => {

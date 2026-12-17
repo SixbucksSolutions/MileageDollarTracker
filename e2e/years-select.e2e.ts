@@ -1,4 +1,5 @@
-// Checks /years's Year select in WebKit: one year at a time, chosen without a reload (card #128).
+// Checks /years's addresses and its Year select in WebKit: one year at a time, at `/years/<yyyy>`
+// (card #160), chosen without a reload (card #128).
 //
 // RFC 2119 keywords; the capitals are load-bearing.
 //
@@ -9,10 +10,14 @@
 //   of the years API's answer, as `e2e/pace-rows.e2e.ts` does. Every other test opens `/years` at a
 //   year it names: the two oldest years of the thresholds file, which `/years` always lists, or the
 //   seed's year, read by `seededAddress` of scripts/page-paths.js.
-// - The year shown first MUST be the year of today when the page has it, and otherwise the newest.
-//   A `?year=` the page lacks MUST show that year, with no error.
-// - A choice MUST show the chosen year's section, keep it in the address as `?year=`, leave the
-//   focus on the select, and tell a screen reader the new heading through the page's polite live
+// - `/years` MUST go to the address of the year of today when the page has it, and otherwise of the
+//   newest, and so MUST an address whose year the page lacks, with no error. Each such move MUST
+//   replace the history entry, and the page MUST read the years once, however many addresses it is at.
+// - An address of the page with a `year` in its query, `/years?year=<yyyy>`, the form before card
+//   #160, MUST show the `Error 404` page, answer 404 and read no years.
+// - The navigation's Years link MUST be the current page at every one of these addresses.
+// - A choice MUST show the chosen year's section, put its address, `/years/<yyyy>`, in
+//   the address bar, leave the focus on the select and the scroll where it is, and tell a screen reader the new heading through the page's polite live
 //   region. It MUST NOT reload the page, which a mark left on `window` would not survive, and MUST
 //   NOT read the API, which the test counts by every request whose path starts `/api/`.
 // - A reload and a return by the back button MUST show the chosen year, and the back button MUST
@@ -141,45 +146,192 @@ test.beforeAll(async ({ browser }) => {
 	await page.close();
 });
 
-test('shows the year of today first, though a newer one exists, with no ?year= in the address', async ({
+/** Counts the reads of the list of years, which `serve` MAY answer, from now on. */
+function countYearsReads(page: Page): { count: () => number } {
+	let reads = 0;
+	page.on('request', (request: Request) => {
+		if (/^\/api\/[^/]+\/years$/.test(new URL(request.url()).pathname)) reads += 1;
+	});
+	return { count: () => reads };
+}
+
+/** Requires the page to be at `path`, its query included, with Years the one current link. */
+async function expectAt(page: Page, path: string): Promise<void> {
+	await expect(page).toHaveURL((url) => url.pathname + url.search === path);
+	await expect(page.locator('nav a[aria-current]')).toHaveText(['Years']);
+}
+
+/** Time for a read or a move that should not happen to be made. */
+const QUIET_MS = 500;
+
+test('/years goes to the address of the year of today, though a newer one exists, with one read', async ({
 	page
 }) => {
 	await serve(page, [2099, 2101, 2103]);
+	const reads = countYearsReads(page);
 	await open(page, '/years');
+	await expectAt(page, '/years/2101');
 	expect((await options(page)).map((option) => option.year)).toEqual([2103, 2101, 2099]);
 	await expectShown(page, 2101);
-	expect(new URL(page.url()).search).toBe('');
 	await expect(page.getByRole('status')).toHaveText('');
+	await page.waitForTimeout(QUIET_MS);
+	expect(reads.count(), 'Reads of the years API').toBe(1);
+	expect((await historyEntry(page)).shallow, 'The move was a SvelteKit navigation').toBe(true);
 });
 
-test('shows the newest year first when it does not have the year of today', async ({ page }) => {
+test('/years goes to the newest year when it does not have the year of today', async ({ page }) => {
 	await serve(page, [2099, 2103]);
 	await open(page, '/years');
+	await expectAt(page, '/years/2103');
 	await expectShown(page, 2103);
 });
 
-test('a ?year= the page lacks shows the year it would show first, with no error', async ({
+test('/years stays at its address when there is no year at all', async ({ page }) => {
+	await serve(page, []);
+	await open(page, '/years');
+	await expect(page.getByText('No flights, PQP activity or thresholds yet.')).toBeVisible();
+	await expectAt(page, '/years');
+});
+
+test('an address with a year shows that year and keeps its address, with one read', async ({
 	page
 }) => {
 	await serve(page, [2099, 2101, 2103]);
-	for (const value of ['1999', '2102', 'abc', '']) {
-		await open(page, `/years?year=${value}`);
+	const reads = countYearsReads(page);
+	for (const path of ['/years/2099', '/years/2103', '/years/2099?x=1']) {
+		const before = reads.count();
+		await open(page, path);
+		await expectShown(page, Number(path.slice(7, 11)));
+		await expect(page.getByRole('status')).toHaveText('');
+		await page.waitForTimeout(QUIET_MS);
+		await expectAt(page, path);
+		expect(reads.count() - before, `Reads of the years API at ${path}`).toBe(1);
+	}
+	// An escaped digit is that digit.
+	await open(page, '/years/%32099');
+	await expectShown(page, 2099);
+});
+
+test('a year the page lacks, or anything but four digits, goes where /years goes, with no error', async ({
+	page
+}) => {
+	await serve(page, [2099, 2101, 2103]);
+	const reads = countYearsReads(page);
+	const parts = ['', '1999', '2102', '99999', '02099', '2099.0', 'abcd', '%20', 'a%2Fb'];
+	for (const part of parts) {
+		const before = reads.count();
+		await open(page, `/years/${part}`);
+		await expectAt(page, '/years/2101');
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Years');
 		await expectShown(page, 2101);
+		expect(reads.count() - before, `Reads of the years API at /years/${part}`).toBe(1);
 	}
 });
 
-test('a choice shows that year, keeps it in the address, and leaves the focus on the select', async ({
+test('an old address, with a year in its query, is not found and reads no years', async ({
 	page
 }) => {
-	await open(page, `/years?year=${OLDER}`);
+	await serve(page, [2099, 2101, 2103]);
+	const reads = countYearsReads(page);
+	for (const path of [
+		'/years?year=2099',
+		'/years?year=2101',
+		'/years?year=abcd',
+		'/years?year=',
+		'/years/2099?year=2103',
+		'/years/2099?year=2099'
+	]) {
+		const response = await page.goto(path);
+		expect(response?.status(), path).toBe(404);
+		await settle(page);
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Error 404');
+		await page.waitForTimeout(QUIET_MS);
+		await expectAt(page, path);
+		await expect(page.locator('#year-choice')).toHaveCount(0);
+	}
+	expect(reads.count(), 'Reads of the years API').toBe(0);
+
+	// The Years link leaves the error for the year of today.
+	await page.getByRole('link', { name: 'Years' }).click();
+	await expectAt(page, '/years/2101');
+	await expectShown(page, 2101);
+	await expect(page.getByRole('heading', { level: 1 })).toHaveText('Years');
+});
+
+test('an address below a year is not found', async ({ page }) => {
+	expect((await page.goto('/years/2099/extra'))?.status()).toBe(404);
+	await settle(page);
+	await expect(page.getByRole('heading', { level: 1 })).toHaveText('Error 404');
+	await expect(page.locator('nav a[aria-current]')).toHaveCount(0);
+});
+
+test('the back button leaves the page from every address that moves, and never bounces', async ({
+	page
+}) => {
+	await serve(page, [2099, 2101, 2103]);
+	// By a full load, and by the navigation's link.
+	for (const path of ['/years', '/years/2102', '/years/abcd', null]) {
+		await open(page, '/pace');
+		if (path === null) await page.getByRole('link', { name: 'Years' }).click();
+		else await open(page, path);
+		await expectAt(page, '/years/2101');
+		await page.goBack();
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Pace');
+		await expect(page).toHaveURL(/\/pace$/);
+		await page.goForward();
+		await expectAt(page, '/years/2101');
+		await expectShown(page, 2101);
+		await page.goBack();
+		await expect(page).toHaveURL(/\/pace$/);
+	}
+});
+
+test('the Years link, pressed at a year, goes to the year of today with no read and no new entry', async ({
+	page
+}) => {
+	await serve(page, [2099, 2101, 2103]);
+	await open(page, '/pace');
+	const years = countYearsReads(page);
+	await page.getByRole('link', { name: 'Years' }).click();
+	await expectAt(page, '/years/2101');
+	expect(years.count(), 'Reads of the years API').toBe(1);
+
+	const reads = countApiReads(page);
+	const length = await page.evaluate(() => history.length);
+	await page.getByLabel('Year').selectOption('2099');
+	await expectAt(page, '/years/2099');
+	await expect(page.getByRole('status')).not.toHaveText('');
+	// From another year, and then from the year of today itself.
+	for (let press = 0; press < 2; press += 1) {
+		await page.getByRole('link', { name: 'Years' }).click();
+		await expectAt(page, '/years/2101');
+		await expectShown(page, 2101);
+		await expect(page.getByRole('status')).toHaveText('');
+	}
+	await page.waitForTimeout(QUIET_MS);
+	expect(reads.count(), 'The Years link read the API').toBe(0);
+	expect(await page.evaluate(() => history.length)).toBe(length);
+	await page.goBack();
+	await expect(page).toHaveURL(/\/pace$/);
+});
+
+test('a choice shows that year, keeps it in the address, and leaves the focus on the select and the scroll', async ({
+	page
+}) => {
+	// Low enough for the page to scroll with the select in view.
+	await page.setViewportSize({ width: 402, height: 400 });
+	await open(page, `/years/${OLDER}`);
 	await expectShown(page, OLDER);
 	const select = page.getByLabel('Year');
 	await select.focus();
+	const scrollY = () => page.evaluate(() => window.scrollY);
+	await page.evaluate(() => window.scrollTo(0, 30));
+	expect(await scrollY(), 'The page did not scroll, so this shows nothing').toBe(30);
 	await select.selectOption(String(NEWER));
 	await expectShown(page, NEWER);
-	await expect(page).toHaveURL(new RegExp(`/years\\?year=${NEWER}$`));
+	await expectAt(page, `/years/${NEWER}`);
 	await expect(select).toBeFocused();
+	expect(await scrollY(), 'A choice moved the scroll').toBe(30);
 });
 
 /**
@@ -198,7 +350,7 @@ async function historyEntry(page: Page): Promise<{ navigationIndex: unknown; sha
 }
 
 test('a choice neither reloads the page, navigates, nor reads the API', async ({ page }) => {
-	await open(page, `/years?year=${OLDER}`);
+	await open(page, `/years/${OLDER}`);
 	await page.evaluate(() => {
 		(window as unknown as { yearsMark: boolean }).yearsMark = true;
 	});
@@ -225,7 +377,7 @@ test('a choice neither reloads the page, navigates, nor reads the API', async ({
 });
 
 test('a choice is announced: the live region says the new year’s heading', async ({ page }) => {
-	await open(page, `/years?year=${OLDER}`);
+	await open(page, `/years/${OLDER}`);
 	const status = page.getByRole('status');
 	await expect(status).toHaveText('');
 	await expect(status).toHaveAttribute('class', /visually-hidden/);
@@ -236,14 +388,14 @@ test('a choice is announced: the live region says the new year’s heading', asy
 	await expect(status).toHaveText(heading);
 });
 
-test('?year= keeps the year on a reload', async ({ page }) => {
-	await open(page, `/years?year=${OLDER}`);
+test('the address keeps the year chosen on a reload', async ({ page }) => {
+	await open(page, `/years/${OLDER}`);
 	await page.getByLabel('Year').selectOption(String(NEWER));
-	await expect(page).toHaveURL(new RegExp(`\\?year=${NEWER}$`));
+	await expectAt(page, `/years/${NEWER}`);
 	await page.reload();
 	await settle(page);
 	await expectShown(page, NEWER);
-	await expect(page).toHaveURL(new RegExp(`\\?year=${NEWER}$`));
+	await expectAt(page, `/years/${NEWER}`);
 });
 
 test('the back button leaves the page, and a return to it keeps the year chosen', async ({
@@ -251,7 +403,7 @@ test('the back button leaves the page, and a return to it keeps the year chosen'
 }) => {
 	await open(page, '/pace');
 	await page.getByRole('link', { name: 'Years' }).click();
-	await expect(page).toHaveURL(/\/years$/);
+	await expect(page).toHaveURL(/\/years\/\d{4}$/);
 	await settle(page);
 	for (const year of [OLDER, NEWER, OLDER]) {
 		await page.getByLabel('Year').selectOption(String(year));
@@ -265,13 +417,13 @@ test('the back button leaves the page, and a return to it keeps the year chosen'
 
 	// Forward, and back from another page, both return to the year chosen.
 	await page.goForward();
-	await expect(page).toHaveURL(new RegExp(`/years\\?year=${OLDER}$`));
+	await expectAt(page, `/years/${OLDER}`);
 	await expectShown(page, OLDER);
 	await page.getByRole('link', { name: 'Flights' }).click();
 	await expect(page).toHaveURL(/\/flights$/);
 	await expect(page.getByRole('heading', { level: 1 })).toHaveText('Flights');
 	await page.goBack();
-	await expect(page).toHaveURL(new RegExp(`/years\\?year=${OLDER}$`));
+	await expectAt(page, `/years/${OLDER}`);
 	await expectShown(page, OLDER);
 });
 
@@ -335,7 +487,7 @@ for (const width of [402, 320]) {
 		}) => {
 			await page.setViewportSize({ width, height: 874 });
 			await serve(page, [2099, 2101, 2103]);
-			await open(page, '/years?year=2099');
+			await open(page, '/years/2099');
 			await page.addStyleTag({ content: `html { font-size: ${percent}%; }` });
 			const label = '2100 Status (2099 Activity)';
 			const select = page.getByLabel('Year');

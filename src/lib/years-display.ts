@@ -51,7 +51,7 @@
 //     `countRows` takes those rows, so that the page MUST NOT show both or neither.
 //   - The page shows one year at a time, chosen by a select (Terry, 2026-12-14: "Have year be a
 //     dropdown, never need to show more than one a time"). `yearOptions` lists the years newest
-//     first under their headings, and `shownYear` picks the year from the address's `?year=`, or,
+//     first under their headings, and `shownYear` picks the year from the address, `/years/<yyyy>`, or,
 //     when it names no year the page has, the year of today's date, or else the newest year.
 // - What is detail for planning shows only on a computer, 1024 CSS pixels and wider (Terry,
 //   2026-12-15: "only show it on PC"; cards #141 and #143): the United-operated flights, as checks
@@ -403,17 +403,17 @@ export function yearOptions(reports: readonly YearReport[]): YearOption[] {
 }
 
 /**
- * The year that the address asks for, from the text of its `?year=`: four digits and nothing else,
- * or null for any other text and for none.
+ * The year that the address asks for, from the text of its part after `/years/`: four digits and
+ * nothing else, or null for any other text and for none.
  */
 export function requestedYear(text: string | null): number | null {
 	return text !== null && /^\d{4}$/.test(text) ? Number(text) : null;
 }
 
 /**
- * The year the page shows: the one `?year=` names, when the page has it; otherwise the year of
+ * The year the page shows: the one the address names, when the page has it; otherwise the year of
  * today's date, each report's `asOf`, when the page has that; otherwise the newest year. It is null
- * only when there is no year at all. A `?year=` that names no year of the page falls back without
+ * only when there is no year at all. An address that names no year of the page falls back without
  * an error.
  */
 export function shownYear(

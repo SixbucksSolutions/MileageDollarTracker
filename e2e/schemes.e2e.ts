@@ -400,7 +400,7 @@ test('a stored light scheme draws light on the first frame, and the page shows o
 	await delay(page, '**/api/*/years*');
 	const before = record.frames.length;
 	await page.getByRole('link', { name: 'Years' }).click();
-	await expect(page).toHaveURL(/\/years$/);
+	await expect(page).toHaveURL(/\/years\/\d{4}$/);
 	await expect(page.getByText(FOOTER_LINE)).toBeAttached();
 	await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(resolve)));
 	const after = (await readRecord(page)).frames.slice(before);
@@ -601,7 +601,7 @@ test('the page fades in once over 200 ms, on its own colour, and never again', a
 	await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
 	await frames(page, 2 * FADE_MS);
 	await page.getByRole('link', { name: 'Years' }).click();
-	await expect(page).toHaveURL(/\/years$/);
+	await expect(page).toHaveURL(/\/years\/\d{4}$/);
 	await expect(page.getByText(FOOTER_LINE)).toBeVisible();
 	await frames(page, 2 * FADE_MS);
 	await showNewVersionNotice(page);
@@ -976,7 +976,7 @@ test('no transition runs on page load, on a navigation, or when a check sets dat
 	const calls = async () => (await watched(page)).transitions;
 	await openPace(page);
 	await page.getByRole('link', { name: 'Years' }).click();
-	await expect(page).toHaveURL(/\/years$/);
+	await expect(page).toHaveURL(/\/years\/\d{4}$/);
 	await expect(page.getByText(FOOTER_LINE)).toBeVisible();
 	await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'light'));
 	await frames(page, 2 * FADE_MS);
@@ -985,7 +985,7 @@ test('no transition runs on page load, on a navigation, or when a check sets dat
 	await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'));
 	await page.getByRole('button', { name: 'Switch to light' }).click();
 	await settled(page);
-	expect(await calls()).toEqual(['/years']);
+	expect(await calls()).toEqual([new URL(page.url()).pathname]);
 });
 
 /**

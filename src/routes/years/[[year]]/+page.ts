@@ -15,6 +15,9 @@ export const prerender = false;
 // SvelteKit's `error` for a failure, which this load MUST NOT catch. The day the page counts as
 // today is each report's `asOf`, which the API gives, and this load MUST NOT read the browser's
 // clock.
+//
+// This load MUST NOT read `params`, `url` or `route`. SvelteKit would then run it, and read the API,
+// again on a move between `/years` and `/years/<yyyy>`, and the list it has serves both (card #160).
 export const load: PageLoad = async ({ fetch }) => {
 	return { years: await readJson(fetch, yearsPath(), { parse: parseYearReports }) };
 };

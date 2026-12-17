@@ -404,27 +404,36 @@ SHOULD show these as they are rather than
 recompute them. `src/lib/years-reads.ts` refuses a pace whose parts do not agree with each other or
 with the year's totals and tiers, so that no page shows a badge, a line and a bar that differ.
 
-The years page (card #57) is `/years`, linked as Years in the main navigation, and shows one year
+The years page (card #57) is `/years/<yyyy>`, such as `/years/2027` for the activity year 2027 (Terry,
+2026-12-17, card #160), linked as Years in the main navigation, and shows one year
 at a time, such as `2027 Status (2026 Activity)`, chosen by a select labelled `Year`
 (card #128). Only the select says the year to the eye, at every width: the year's heading is in the page
 for a screen reader and visually hidden, and the year has no tab and no navy rule, so its text starts at
 the select's left edge (Terry, 2026-12-15, card #145: "Dropdown is only version we need as we don't
 show multiple years at a time now"). It is drawn in the browser from
 `GET /api/2026-12-16/years`: its universal load,
-`src/routes/years/+page.ts`, reads the list
+`src/routes/years/[[year]]/+page.ts`, reads the list
 through `readJson` and turns each year back into a `YearReport` with `parseYearReports` in
 `src/lib/years-reads.ts`, which converts every PQP from the API's number of PQP back to exact tenths
 with `Math.round(pqp * 10)`, so the page shows what it showed when it was drawn on the Worker. The
 day it counts as today is each year's `asOf`, never the browser's clock. The page is not prerendered, exports no `actions` and so answers a `POST` with 405, which
 `scripts/check-pages-405.js` checks. The select's options are the years' headings, newest first,
-and it shows even when there is one year. The year shown first is the year of today's date, the
-reports' `asOf`, when the page has it, and otherwise the newest. A choice shows that year at once
-from the years already loaded and keeps it in the address as `?year=2026`, so that a reload, a link
-and a return by the back button keep it; a `?year=` the page lacks shows the year it would show
-first, with no error. The address is written with SvelteKit's shallow `replaceState`, which runs no
+and it shows even when there is one year. **`/years` goes to the current year's address**:
+the year of today's date, the reports' `asOf`, when the page has it, and otherwise the newest. So does
+an address whose year the page does not have, or whose last part is not four digits, such as
+`/years/abcd`, with no error. One route, `src/routes/years/[[year]]`, serves both addresses, and its
+load reads neither the address nor its parameter, so the years are read once, whichever way the page
+gets to its year. **An old address, `/years?year=2027`, is not found**, and neither is any other
+address of the page with a `year` in its query (Terry, 2026-12-17: "I don't have any bookmarks so 404
+the old format"). `src/hooks.ts` sends it to a path that no route has, so the Worker answers 404, the page
+shows `Error 404`, and no years are read. A choice shows that year at once
+from the years already loaded and puts its address in the address bar, so that a reload, a link
+and a return by the back button keep it. Both the move from `/years` and a choice write the address
+with SvelteKit's shallow `replaceState`, which runs no
 load, so the API is not read again, runs no navigation hook, so the new-version notice cannot turn
-a choice into a full page load, keeps the focus on the select, and adds no history entry, so the
-back button leaves the page. A polite live region then says the new year's heading for a screen
+either into a full page load, keeps the focus and the scroll, and adds no history entry, so the
+back button leaves the page. The navigation's Years link is marked as the current page at each of
+these addresses, and replaces the history entry there too. After a choice a polite live region says the new year's heading for a screen
 reader. `e2e/years-select.e2e.ts` checks all of this in WebKit with the phone guard, counting the
 API reads. With enlarged text the closed select wraps its label rather than cut it, up to 200% at 402
 and 320 pixels, which the same test checks by the label's pixels (card #151). Each year shows its PQP as a
@@ -944,7 +953,7 @@ today and drops the pace of a year that has ended, so on December 31 the seed is
 which the server paces on both sides of midnight because it has a flight. Nothing sets the server's
 today, so there is nothing to keep out of a build. The test requires that year's section on each page. On `/years` it also
 requires `10,700.6`, a figure only the seed produces, and it opens `/years` at the seed's year,
-`/years?year=<seed year>`, because the page shows today's year first. On `/pace` it requires Silver's
+`/years/<seed year>`, because `/years` goes to today's year. On `/pace` it requires Silver's
 date, `as of <seed year>-04-17`, and its margin, `Safety margin: 78%`, which only the seed's rows
 give, so a database the seed did not reach fails. It does not count an overflow
 that `overflow-x: clip` or an inner scroller hides, because only the page's own sideways scroll is

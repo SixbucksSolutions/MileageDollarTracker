@@ -31,6 +31,12 @@
 	onMount(() => {
 		void revealWhenStable(document.documentElement, document.fonts);
 	});
+
+	// The years page has two addresses, `/years` and `/years/<yyyy>` (card #160). Its link is the
+	// current page at both. It replaces the history entry there, as a choice of year does, because
+	// `/years` goes on to the current year's address, and a new entry for the address the page is
+	// already at would make the back button do nothing.
+	let onYears = $derived(/^\/years(\/[^/]+)?$/.test(page.url.pathname));
 </script>
 
 <svelte:head>
@@ -78,7 +84,11 @@
 		>
 			Activity
 		</a>
-		<a href={resolve('/years')} aria-current={page.url.pathname === '/years' ? 'page' : undefined}>
+		<a
+			href={resolve('/years/[[year]]', {})}
+			aria-current={onYears ? 'page' : undefined}
+			data-sveltekit-replacestate={onYears ? '' : undefined}
+		>
 			Years
 		</a>
 		<a
