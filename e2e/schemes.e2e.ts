@@ -35,6 +35,9 @@
 //   picture on screen stays opaque. So `fadeFaults` leaves out an opacity read in that gap. One test
 //   holds the page's thread across the fade's end to bring that reading about, and another restarts
 //   the fade on purpose, so that the judgement is shown to pass the one and fail the other.
+// - The fade's main test holds the 3-second fallback back and watches for about 2 seconds after the
+//   reveal. Another test lets the fallback run and watches until 400 ms after it, so that a fade that
+//   the fallback starts again fails. No test of the fade watches for longer.
 // - The toggle's tests (card #127) check its icon, its name, its size and its contrast on the header
 //   in each scheme, and its cross-fade: a view transition, which this WebKit supports. Each test
 //   that clicks it waits for `pageIsSettled`, which is false while a view transition is under way,
@@ -138,6 +141,8 @@ interface Record {
 	hides: (Moment & { via: string })[];
 	/** True once the inline script armed its fallback while the recorder held it back. */
 	fallbackHeld: boolean;
+	/** `performance.now()` just before the inline script's fallback ran, or null until it has. */
+	fallbackAt: number | null;
 	/** Every CSS animation that started, ended or was cancelled, in order. */
 	animations: AnimationNote[];
 }
@@ -161,6 +166,7 @@ function recorder({
 		reveals: [] as unknown[],
 		hides: [] as unknown[],
 		fallbackHeld: false,
+		fallbackAt: null as number | null,
 		animations: [] as unknown[]
 	};
 	(window as unknown as { __mdtRecord: typeof record }).__mdtRecord = record;
@@ -272,24 +278,29 @@ function recorder({
 	}
 	watch(Element.prototype, 'className', 'set');
 
-	if (holdFallback) {
-		// The fallback is the inline script's timer of `REVEAL_FALLBACK_MS`, so only that is held
-		// back, and every other timer runs as usual.
-		const setTimer = window.setTimeout.bind(window);
-		window.setTimeout = ((handler: TimerHandler, ms?: number, ...rest: unknown[]) => {
-			const script = document.currentScript;
-			if (
-				ms === fallbackMs &&
-				script instanceof HTMLScriptElement &&
-				script.src === '' &&
-				script.type === ''
-			) {
+	// The fallback is the inline script's timer of `REVEAL_FALLBACK_MS`, so only that is held back, or
+	// noted when it runs, and every other timer runs as usual.
+	const setTimer = window.setTimeout.bind(window);
+	window.setTimeout = ((handler: TimerHandler, ms?: number, ...rest: unknown[]) => {
+		const script = document.currentScript;
+		if (
+			ms === fallbackMs &&
+			typeof handler === 'function' &&
+			script instanceof HTMLScriptElement &&
+			script.src === '' &&
+			script.type === ''
+		) {
+			if (holdFallback) {
 				record.fallbackHeld = true;
 				return 0;
 			}
-			return setTimer(handler, ms, ...rest);
-		}) as typeof window.setTimeout;
-	}
+			return setTimer(() => {
+				record.fallbackAt = performance.now();
+				(handler as (...args: unknown[]) => void)(...rest);
+			}, ms);
+		}
+		return setTimer(handler, ms, ...rest);
+	}) as typeof window.setTimeout;
 }
 
 async function readRecord(page: Page): Promise<Record> {
@@ -709,6 +720,37 @@ test('the page fades in once over 200 ms, on its own colour, and never again', a
 	expect(await page.evaluate(() => document.body.getAnimations().length)).toBe(0);
 });
 
+test('the page fades in once, and not again when the 3-second fallback runs later (card #157)', async ({
+	page
+}) => {
+	// Each load is watched for more than 3 seconds, and a busy host can need more than one.
+	test.setTimeout(60_000);
+	await page.addInitScript(recorder, {
+		stored: null,
+		holdFallback: false,
+		fallbackMs: REVEAL_FALLBACK_MS,
+		fadeAnimation: FADE_ANIMATION
+	});
+	// The app's own reveal MUST come first, with its fade over, or the fallback is the reveal itself.
+	const revealedFirst = ({ reveals, fallbackAt }: Record) =>
+		reveals.length > 0 && fallbackAt !== null && fallbackAt - reveals[0].at > 2 * FADE_MS;
+	const records: Record[] = [];
+	while (records.length < 5 && !records.some(revealedFirst)) {
+		await page.goto('/pace');
+		await expect
+			.poll(async () => (await readRecord(page)).fallbackAt, { timeout: 10_000 })
+			.not.toBeNull();
+		await frames(page, 2 * FADE_MS);
+		records.push(await readRecord(page));
+	}
+	expect(
+		records.some(revealedFirst),
+		'In no load did the app show the page before the fallback ran, so the test proved nothing'
+	).toBe(true);
+	expect(records.map(fadeFaults)).toEqual(records.map(() => []));
+	for (const record of records) expect(record.hides).toHaveLength(1);
+});
+
 /**
  * Runs `act` in the page once, at a frame 20 ms or more into the fade, in every load after this call.
  * The recorder's own frame callback comes first, so it has noted that frame before `act` runs. It
@@ -807,7 +849,7 @@ test('with reduced motion the page appears at once, and a later change of it sta
 		'The page faded under reduced motion'
 	).toEqual([]);
 
-	// Turning reduced motion off with the page open does not start the fade.
+	// Turning reduced motion off once the fade's time has passed does not start the fade.
 	const before = (await readRecord(page)).frames.length;
 	await page.emulateMedia({ reducedMotion: 'no-preference' });
 	await frames(page, 2 * FADE_MS);
