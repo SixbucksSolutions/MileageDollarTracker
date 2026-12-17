@@ -59,6 +59,18 @@ describe('the edit page', () => {
 		expect(body).toContain('value="4321"');
 	});
 
+	it.each([
+		['premium_economy', 'Economy Plus'],
+		['business', 'Polaris']
+	])('shows a flight saved as %s in the cabin %s (card #167)', (cabin, name) => {
+		const body = html({ cabin });
+		const chosen = [...body.matchAll(/<option\b([^>]*)>([^<]*)<\/option>/g)].filter((match) =>
+			/\sselected/.test(match[1])
+		);
+		expect(chosen.map((match) => match[2])).toEqual([name]);
+		expect(chosen[0][1]).toContain(`value="${cabin}"`);
+	});
+
 	it('shows an unknown cabin, fare class and price as blank fields', () => {
 		const body = html({ cabin: '', fareClass: '', priceCents: '' });
 		/** The opening tag of the element whose name is `name`. */

@@ -46,11 +46,28 @@ holds the detail, which is checked against United's own page before it is entere
 | Route | Origin and destination airports |
 | Airline | Always `UA`, a deployment setting: Terry's status is with United, and another airline would be a code change. United Express flights are `UA` |
 | Flight number | From 1 to 9999, shown after the airline, such as `UA 1234` |
-| Cabin and fare class | For example `Y`, `K` or `J` |
+| Cabin | `Economy`, `Economy Plus`, `Polaris` or `First`, as the table below says |
+| Fare class | One letter, for example `Y`, `K` or `J` |
 | Price paid | The base airfare, without taxes or fees: the fare share that earns PQP. A ticket with several flights has its airfare split across them in proportion to the PQP United posted for each, with any leftover cent on the last flight, so that the parts add up to the ticket's airfare (Terry, 2026-12-10). Optional; only the flight ratios after v1.0 use it |
 | PQP earned | As posted to the MileagePlus account |
 | PQF | Whether it counted as a Premier qualifying flight; from 2027 activity on, United no longer counts PQF |
 | Miles flown | Distance flown, for the dollars-per-mile comparison. Optional and typed by hand until after v1.0, when it is worked out from the airport table |
+
+A cabin MUST have the same name on every page: the flight form, the flight list, a flight's own page and
+the trips on `/years` (Terry, 2026-12-17: "Rename both"; card #167). The names are in one table, `CABINS`
+in `src/lib/flight-format.ts`, and every page takes them from it. The database, the API's JSON, the import
+and the export carry the stored value and never the name:
+
+| Stored value | Name on every page |
+|---|---|
+| `economy` | Economy |
+| `premium_economy` | Economy Plus |
+| `business` | Polaris |
+| `first` | First |
+
+`premium_economy` MUST NOT be called Premium Plus, which is another United cabin. The cabin Economy Plus is
+also not the `Economy Plus` in the description of a PQP activity row, which is the purchase of a seat and
+has no cabin.
 
 ## Privacy
 
@@ -176,7 +193,7 @@ What each idea adds:
 | Flight ratios | PQP per dollar, dollars per flown mile and PQP per flight, for each flight and on average. Moved out of v0.04 (Terry, 2026-12-09: "We need MVP basic data in 1.0, cute stats and all is after it Works"). They bring a ticket record: one airfare with its flights linked to it, which the app splits across them by PQP, as "Data per flight" says, instead of Terry splitting it by hand (Terry, 2026-12-10). Splitting by PQP follows United's own split of the fare without knowing its rule, so every flight of a ticket has the same PQP per dollar. A cabin upgrade bought with money is a separate purchase, not part of a flight's price: its PQP, if United posts any, is PQP activity. Seats bought with miles carry no price and no PQP |
 | What-ifs | One more trip at the average rate, or a cabin upgrade, and how each would change the projection. Moved out of v0.07 on the same day |
 | Recovery estimate | What it would take to get back on target from today: the PQP rate needed for the rest of the year, set against Terry's own history, such as "You need 84% of your highest PQP-a-year rate, from today, to reach Silver", so that he knows whether to book much more travel or a premium cabin (Terry, 2026-12-09). On 2026-12-17 he left the rate out ("Trips alone"), so v1.05 shows the recovery by cabin only |
-| Recovery by cabin | The recovery estimate broken out by how Terry flies: his typical PQP per trip in economy, Premium Plus (United's premium economy), First and Polaris (United's lie-flat business cabin, on international flights and some long domestic ones such as Hawaii), from his own history. The cabin entered for each flight sets its tier, not whether the route is domestic. It turns the gap into trips, such as "9 more economy trips, or 4 in First, or 1 international business round trip", so that it says when only premium cabins can close it (Terry, 2026-12-09). Settled with Terry on 2026-12-17 (card #84): the trips aim for `Safe`, 120%; a trip is "Home to home", every flight from leaving home until he is back; a booking never lowers the estimate ("Never lower it", card #158); economy is never listed ("I legit never fly it anymore"); and the cabins carry United's names, Premium Plus, First and Polaris. The architect's choices, which Terry was shown with the mockup: the trips are all those still to book, not extras on top of his usual flying; a cabin's PQP is the median of his past trips in it; a trip counts as the best cabin on any of its flights; and a cabin he has never flown is left out |
+| Recovery by cabin | The recovery estimate broken out by how Terry flies: his typical PQP per trip in economy, Economy Plus, First and Polaris (United's lie-flat business cabin, on international flights and some long domestic ones such as Hawaii), from his own history. The cabin entered for each flight sets its tier, not whether the route is domestic. It turns the gap into trips, such as "9 more economy trips, or 4 in First, or 1 international business round trip", so that it says when only premium cabins can close it (Terry, 2026-12-09). Settled with Terry on 2026-12-17 (card #84): the trips aim for `Safe`, 120%; a trip is "Home to home", every flight from leaving home until he is back; a booking never lowers the estimate ("Never lower it", card #158); economy is never listed ("I legit never fly it anymore"); and the cabins have the names that every page shows, Economy Plus, First and Polaris (card #167). The architect's choices, which Terry was shown with the mockup: the trips are all those still to book, not extras on top of his usual flying; a cabin's PQP is the median of his past trips in it; a trip counts as the best cabin on any of its flights; and a cabin he has never flown is left out |
 | Idempotent add | Done in v1.1 (card #103): an optional `Idempotency-Key` header on the API's flight and PQP activity `POST`, generated once per add form, so that retrying an add whose answer was lost cannot create a duplicate. Optional, so it keeps the API's date. The Status section describes it (review of PR #26, 2026-12-09; Terry, 2026-12-13, on #83) |
 | Single-page app | Done in v1.1 (epic #83, into which card #63 was folded): every page is drawn in the browser from the JSON API, so the API is the app's only way to its data. Server-side rendering is off, no page has a server load, the app shell carries no personal data, and every API route still checks the Access token. A check in CI keeps the shell free of data (Terry, 2026-12-10; Development describes it) |
 | Phone layout for every page | The flight and activity lists, the forms and the import page laid out for a phone, such as a stacked block per row instead of a table. Until then they are desktop pages, and only `/pace` and `/years` are built for the phone (Terry, 2026-12-11) |
@@ -443,13 +460,13 @@ but it refuses a year whose tiers do not agree on the typical trips. The years p
 of a `FLY MORE` or an `ON PACE` tier, as below.
 
 The trips (card #162) are `typicalTrips` in `src/lib/trips.ts`, a pure function that takes today and
-every flight, flown and booked, and gives the typical PQP of a past trip in premium economy, first and
-business, in that order. A trip runs from leaving home to reaching home, and home is the airport that the
+every flight, flown and booked, and gives the typical PQP of a past trip in Economy Plus, First and
+Polaris, in that order. A trip runs from leaving home to reaching home, and home is the airport that the
 most flights leave from. A flight that leaves from another airport than the last one reached, more than
 21 days after it, starts a new trip too. Flights have no time, so those of one date are put in the order
 with the fewest breaks between them. A trip counts when all of its flights are dated today or earlier, at
 least one has a cabin and it has PQP, and it counts as the best cabin on any of its flights, with
-business above first. The typical PQP is the median, rounded down to a whole PQP. A cabin with no past
+Polaris above First. The typical PQP is the median, rounded down to a whole PQP. A cabin with no past
 trip is left out, and economy is never given (Terry, 2026-12-17). The file's header holds every rule and
 tie-break. The years API works them out once for an answer, for the pace's `toBook` above.
 
@@ -513,8 +530,8 @@ reach Safe, any one of:`, and indented under it a row for each cabin, such as `F
 PQP each` or, for one, `Polaris: 1 trip, typically 2,600 PQP`. With one cabin only, the heading ends at `to reach
 Safe:`. Under a tier whose badge is `ON PACE` it shows the same list with the word `stay`, `Book 2,538 PQP
 more to stay Safe, any one of:`, until what is flown or booked and the projected activity cover `Safe` (Terry,
-2026-12-17: "Show it there too"; card #166). The cabins have United's names, `Premium Plus`, `First` and
-`Polaris`, which the flight form does not use. Every figure is the pace's `toBook`, described above, and the page works none out. `reportTierToBook`,
+2026-12-17: "Show it there too"; card #166). The cabins have the names that every page shows,
+`Economy Plus`, `First` and `Polaris`. Every figure is the pace's `toBook`, described above, and the page works none out. `reportTierToBook`,
 beside `reportTierBar`, decides from the badge whether there is a list and which word it has, so an
 `IMPOSSIBLE` Gold has no list though the pace gives it one. There is none where the pace's is null, as it is for
 a `MET` tier and for one that reads `ON PACE` because its PQP is reached. A finished year
@@ -857,7 +874,8 @@ the import send none. The logic is in `src/lib/server/idempotency.ts` and
 fixed clock.
 
 For the flights, `cabin`, `fareClass` and `priceCents` are optional: a missing or `null` one is saved and returned as `null`,
-and any other value is checked by the same rule as before. An origin or destination that is not a
+and any other value is checked by the same rule as before. A `cabin` is a stored value, such as `premium_economy`, and a
+name that a page shows, such as `Economy Plus`, is refused. An origin or destination that is not a
 code in the airport table is refused, and a known code in lower case is saved in capitals. The
 import takes `{ "flights": [ ... ] }`, each flight as a `POST` takes it, and saves every flight in
 one D1 batch or none: a 400 lists each invalid flight's index and field errors under `invalid`, and

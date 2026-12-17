@@ -20,9 +20,9 @@
 //   Terry, 2026-12-13), `2026-12-14` when `2026-12-16` took the straight line's fields out of a
 //   year's pace (card #152), `2026-12-16` when `2026-12-17` took the margin of a tier short only of
 //   United-operated flights from the estimate (card #161), and `2026-12-17` when `2026-12-18` gave a
-//   tier on pace what is still to book (card #166). `2026-12-18` was set a day ahead of its date in UTC,
-//   because `2026-12-17` was taken, and nothing compares the date with the clock. Each answers
-//   404 like any other version the app does not serve. `2026-12-18` keeps the contract of every other
+//   tier on pace what is still to book (card #166). Each answers 404 like any other version the app does
+//   not serve. `2026-12-18` was set a day ahead of its date in UTC, because `2026-12-17` was taken, and
+//   nothing compares the date with the clock. `2026-12-18` keeps the contract of every other
 //   resource of `2026-12-17` unchanged, the order of each list included, as the README's Status section
 //   states.
 // - `2026-12-17` gained one field the day it was set, `toBook` in each tier of a year's pace (card

@@ -289,13 +289,21 @@ describe('cabin', () => {
 		expect(valueOf({ cabin }).cabin).toBeNull();
 	});
 
-	it.each(['Economy', 'coach', 'premium economy', 'economy,first'])('rejects %j', (cabin) => {
-		expect(errorsOf({ cabin }).cabin).toBe('Choose a cabin.');
-	});
+	// A name that a page shows is not a stored value, so the form does not take it (card #167).
+	it.each(['Economy', 'Economy Plus', 'Polaris', 'coach', 'premium economy', 'economy,first'])(
+		'rejects %j',
+		(cabin) => {
+			expect(errorsOf({ cabin }).cabin).toBe('Choose a cabin.');
+		}
+	);
 
-	it('lists the four cabins with labels', () => {
-		expect(CABINS.map((c) => c.value)).toEqual(['economy', 'premium_economy', 'business', 'first']);
-		for (const cabin of CABINS) expect(cabin.label).toMatch(/^[A-Z]/);
+	it('lists the four cabins in the form’s order, each stored value with its name (card #167)', () => {
+		expect(CABINS.map(({ value, label }) => [value, label])).toEqual([
+			['economy', 'Economy'],
+			['premium_economy', 'Economy Plus'],
+			['business', 'Polaris'],
+			['first', 'First']
+		]);
 	});
 });
 

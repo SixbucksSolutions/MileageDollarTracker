@@ -75,8 +75,10 @@ describe('formatCount', () => {
 });
 
 describe('cabinLabel', () => {
-	it('returns the label the form shows', () => {
-		expect(cabinLabel('premium_economy')).toBe('Premium economy');
+	it('gives each cabin the one name that every page shows (card #167)', () => {
+		expect(cabinLabel('economy')).toBe('Economy');
+		expect(cabinLabel('premium_economy')).toBe('Economy Plus');
+		expect(cabinLabel('business')).toBe('Polaris');
 		expect(cabinLabel('first')).toBe('First');
 	});
 });
