@@ -9,6 +9,7 @@ import {
 	reportFlightRows,
 	reportTierBar,
 	reportTierStatus,
+	reportTierToBook,
 	tierStatus
 } from './pace-display.ts';
 import { TIERS, validateQualificationYears, type TierId } from './qualification-years.ts';
@@ -376,6 +377,72 @@ describe('paceSection', () => {
 			expect(reportTierStatus(report, 'silver')).toBeNull();
 			expect(reportTierStatus(report, 'gold')).toBeNull();
 		}
+	});
+});
+
+describe('what is to book for a tier on the years page', () => {
+	const TYPICAL = [{ cabin: 'first', typicalPqp: 710 }] as const;
+	const paced = (report: YearReport, tier: TierId) =>
+		report.pace?.tiers.find((each) => each.tier === tier);
+	/** 2099 before it begins, with so much PQP booked and so much projected from last year's activity. */
+	const ahead = (booked: number, history: number, flights = 1) =>
+		yearReport(
+			2099,
+			Array.from({ length: flights }, (_, day) => flight(`2099-02-${day + 10}`, booked, true)),
+			[
+				{
+					date: '2097-12-01',
+					description: 'Fictional activity',
+					pqpTenths: history * 10,
+					pqf: 0,
+					annualRecurring: false
+				}
+			].filter(({ pqpTenths }) => pqpTenths > 0),
+			entry(2099),
+			'2098-06-01',
+			TYPICAL
+		);
+	const seen = (report: YearReport) =>
+		TIERS.map(({ id }) => [
+			reportTierStatus(report, id)?.badge,
+			reportTierToBook(report, id)?.pqpTenths ?? null
+		]);
+
+	it('is the pace’s own for a Fly more tier, Silver or Gold, and with no PQP', () => {
+		const silver = ahead(4500, 0);
+		expect(reportTierToBook(silver, 'silver')).toBe(paced(silver, 'silver')?.toBook);
+		expect(seen(silver)[0]).toEqual(['flyMore', 27000]);
+		expect(seen(ahead(2500, 2500, 4))[1]).toEqual(['flyMore', 19000]);
+		expect(seen(ahead(0, 0))[0]).toEqual(['flyMore', 72000]);
+	});
+
+	it('is none for an Impossible tier, though the pace has it', () => {
+		for (const report of [ahead(4500, 0), ahead(0, 0)]) {
+			expect(paced(report, 'gold')?.toBook).not.toBeNull();
+			expect(seen(report)[1]).toEqual(['impossible', null]);
+		}
+	});
+
+	it('is none for any other badge, even if the pace had it', () => {
+		const report = ahead(2800, 3600, 4);
+		expect(seen(report)).toEqual([
+			['met', null],
+			['onPace', null]
+		]);
+		const toBook = paced(ahead(4500, 0), 'silver')?.toBook ?? null;
+		expect(toBook).not.toBeNull();
+		for (const tier of report.pace?.tiers ?? []) tier.toBook = toBook;
+		expect(seen(report)).toEqual([
+			['met', null],
+			['onPace', null]
+		]);
+	});
+
+	it('is none for a Fly more tier where the pace has none, and for a year with no pace', () => {
+		expect(seen(half(33000))[0]).toEqual(['flyMore', null]);
+		const finished = yearReport(2098, [], [], entry(2098), '2099-02-01', TYPICAL);
+		expect(finished.pace).toBeNull();
+		expect(reportTierToBook(finished, 'silver')).toBeNull();
 	});
 });
 

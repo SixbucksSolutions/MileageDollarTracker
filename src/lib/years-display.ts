@@ -19,6 +19,13 @@
 //     file MUST NOT work out any of its figures. A line that the estimate gives as null is left out,
 //     and so is the whole list when both are null or the year has no pace. Months always have one
 //     decimal place, `3.0`, and always read `months`.
+//   - What is still to book for a tier to reach Safe is a list of the same form (Terry, 2026-12-17; card
+//     #164): `Book 2,538 PQP more to reach Safe, any one of:`, and under it a row for each cabin,
+//     `First: 4`, with the words `trips, typically 710 PQP each` after the count, or `trip, typically
+//     710 PQP` after a count of one. With one cabin only, there is nothing to choose from, so the
+//     heading ends at `Safe:`. The cabins have United's names, `Premium Plus`, `First` and `Polaris`,
+//     which the flight form does not use. Every figure is the pace's `toBook`, and this file MUST NOT
+//     work one out. Which tiers show the list is for `reportTierToBook` in `pace-display.ts` to say.
 //   - `Earned` is followed by the share of the PQP needed that the year has, a whole percent rounded
 //     down, so that a tier that is short never reads 100%, and then by how far it is: `(62%, 4,500
 //     PQP low)`, `(125%, 1,500 PQP over)` or `(100%, exactly met)`. Over a threshold of zero, and for
@@ -56,7 +63,8 @@
 // - What is detail for planning shows only on a computer, 1024 CSS pixels and wider (Terry,
 //   2026-12-15: "only show it on PC"; cards #141 and #143): the United-operated flights, as checks
 //   or as a count, how much of each total is booked, what each tier needs and has earned, the
-//   projected PQP, and the standing without the booked flights. This file marks the flights' count
+//   projected PQP, what is to book for a tier, and the standing without the booked flights. This file
+//   marks the flights' count
 //   with `computerOnly` and gives the words after a number, and the words of `asOfText` that name
 //   that standing, apart, and the page hides them all by one rule.
 // - This file MUST stay usable from both the client and the server, so it MUST NOT import anything
@@ -64,6 +72,8 @@
 import { formatPqp, formatPqpCell } from './activity-display.ts';
 import type { EstimateLine } from './estimate.ts';
 import type { FlightRow } from './pace-display.ts';
+import type { PaceToBook } from './pace.ts';
+import type { TripCabin } from './trips.ts';
 import {
 	yearOf,
 	type CountMargin,
@@ -288,6 +298,30 @@ export function pqpProjection(report: YearReport): NumberList | null {
 			...projected('activity', activity),
 			{ label: 'Estimated PQP by Dec 31', value: formatPqpCell(yearEndTenths), note: null }
 		]
+	};
+}
+
+/** United's name for each cabin that a trip is counted in. */
+const CABIN_NAMES: Readonly<Record<TripCabin, string>> = {
+	premium_economy: 'Premium Plus',
+	first: 'First',
+	business: 'Polaris'
+};
+
+/** What is still to book for a tier to reach Safe: the PQP, and the trips of each cabin that make it. */
+export function toBookList({ pqpTenths, cabins }: PaceToBook): NumberList {
+	const choice = cabins.length > 1 ? ', any one of' : '';
+	return {
+		heading: `Book ${formatPqp(pqpTenths)} PQP more to reach Safe${choice}:`,
+		aligned: true,
+		rows: cabins.map(({ cabin, trips, typicalPqp }) => {
+			const typically = `typically ${formatCount(typicalPqp)} PQP`;
+			return {
+				label: CABIN_NAMES[cabin],
+				value: formatCount(trips),
+				note: trips === 1 ? `trip, ${typically}` : `trips, ${typically} each`
+			};
+		})
 	};
 }
 

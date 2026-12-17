@@ -18,7 +18,8 @@
 //   year, up to 640 CSS pixels, the approved mockup's width. On a computer it MUST be over the detail.
 // - /years MUST NOT scroll sideways at 320 or 402 pixels, at 100% or at 200% text.
 // - The seed year MUST show Silver's bar, because the contrast check (`scripts/check-contrast.js`) opens
-//   that year and judges only what it shows. The seed projects nothing, so its key has one entry.
+//   that year and judges only what it shows. The seed projects nothing, so its key has one entry. The
+//   check sees the other, `Projected`, in a fictional year of its own.
 // - `e2e/pace-bar.e2e.ts` measures the inside of the bar, and `e2e/years-sum.e2e.ts` the whole reading
 //   order of a year.
 import { expect, test, type Page } from '@playwright/test';

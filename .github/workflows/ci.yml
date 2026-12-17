@@ -126,10 +126,11 @@ jobs:
         run: node scripts/check-shell.js
       - name: Run the phone guard, the schemes test and the figure-width test in WebKit
         run: npm run e2e
-      # The contrast check (card #114): WebKit opens every page in scripts/page-paths.js, a missing
-      # flight's 404 page and /flights with its delete dialog open, on "npm run dev" with the seed, in
-      # both schemes and at 402 and 1280 CSS pixels, and fails on any text below WCAG AAA. It first
-      # requires its own fixture of one known failure to fail. It reads no secret.
+      # The contrast check (card #114): WebKit opens every page in scripts/page-paths.js, /years on a
+      # fictional year with a Fly more tier, a missing flight's 404 page and /flights with its delete
+      # dialog open, on "npm run dev" with the seed, in both schemes and at 402 and 1280 CSS pixels, and
+      # fails on any text below WCAG AAA. It first requires its own fixture of one known failure to fail.
+      # It reads no secret.
       - name: Check that every text meets WCAG AAA contrast
         run: npm run contrast
       - run: npm run build

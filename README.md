@@ -437,7 +437,8 @@ SHOULD show these as they are rather than
 recompute them. `src/lib/years-reads.ts` refuses a pace whose parts do not agree with each other or
 with the year's totals and tiers, so that no page shows a badge, a line and a bar that differ. It cannot
 check a typical PQP, or that a null `toBook` of a tier with something to book is for want of a past trip,
-but it refuses a year whose tiers do not agree on the typical trips. No page shows `toBook` yet; card #164 will.
+but it refuses a year whose tiers do not agree on the typical trips. The years page lists `toBook` under a
+`FLY MORE` tier's bar, as below.
 
 The trips (card #162) are `typicalTrips` in `src/lib/trips.ts`, a pure function that takes today and
 every flight, flown and booked, and gives the typical PQP of a past trip in premium economy, first and
@@ -504,7 +505,14 @@ and at `Safe`, and a key with the two shares. It is the pace's `bar` as it is, s
 figure, and a tier met by its combined path is drawn over that path's PQP. `reportTierBar`, beside
 `reportTierStatus`, leaves it out where the badge is `IMPOSSIBLE`, though the pace gives a bar there too, and
 there is none where the pace's is null. It is at most 40rem wide, and on a computer it comes before the
-tier's detail. A finished year
+tier's detail. Between the two, under a tier whose badge is `FLY MORE` and no other, a computer shows what is
+still to book to reach `Safe` (Terry, 2026-12-17, card #164), in the form of the sum: `Book 2,538 PQP more to
+reach Safe, any one of:`, and indented under it a row for each cabin, such as `First: 4 trips, typically 710
+PQP each` or, for one, `Polaris: 1 trip, typically 2,600 PQP`. With one cabin only, the heading ends at `to reach
+Safe:`. The cabins have United's names, `Premium Plus`, `First` and `Polaris`, which the flight form does not
+use. Every figure is the pace's `toBook`, described above, and the page works none out. `reportTierToBook`,
+beside `reportTierBar`, decides from the badge, so an `IMPOSSIBLE` Gold has no list though the pace gives it
+one, and there is none where the pace's is null. A finished year
 and any other year with no pace have no badge, and the heading is a verdict in words, `Silver: met by
 PQP alone`, `Silver: met by PQP and PQF` or `Silver: not met`. Under the heading is the tier's detail,
 its PQP against its threshold in the form of the sum: `PQP alone`, and indented under it `Needed:
@@ -544,7 +552,7 @@ no combined path. The page
 says which day it counted as today, in UTC, at the top, above the select, and the projected PQP names
 that day again as the date of its current total. Below 1024 CSS pixels
 the page leaves out what is for planning on a computer (Terry, 2026-12-15, cards #141 and #143): the
-words that say how much is booked, the projected PQP, each tier's detail, the
+words that say how much is booked, the projected PQP, what is to book for a tier, each tier's detail, the
 United-operated flights' checks or count, the whole part without the booked flights,
 and the words at the top that name that part. Each has the class `computer-only`, which one media
 query hides from the eye and from a screen reader. It is plain definition lists with no
@@ -1025,8 +1033,8 @@ and one with no thresholds. At 402 and 1280 pixels it fails when a tier has a ba
 none and should have one, when what a screen reader is given of a tier is not its badge, its line and then the
 bar's text, when the bar is not under them at the tier's left edge, over the detail and as wide as
 the year up to 640 pixels, and, at 320 and 402 pixels with the text at 100% and at 200%, when the page scrolls
-sideways. It also fails when the seed year does not show Silver's bar, which is the one that the contrast
-check judges.
+sideways. It also fails when the seed year does not show Silver's bar, which the contrast check judges with
+the bar of its own fictional year.
 `e2e/years-sum.e2e.ts` runs with them, on fictional years of each kind at 402 and 1280 pixels (card
 #143). It fails when the numbers of a list on `/years` are not level at their right edges or are moved
 by the words after them, when a digit of one is not at the same place as the digit above it or any other
@@ -1043,14 +1051,25 @@ fails when the numbers shown do not add up, when their right edges are not level
 or anything but the numbers is in tabular figures, when the rule above the last row is not under both the
 labels and the numbers, or when the list is not between the United-operated flights and the rule over
 Silver. At 320, 402 and 1023 pixels it fails when the page differs by a pixel from the page without the list.
+`e2e/years-to-book.e2e.ts` runs with them, on what is to book under a tier of `/years` (card #164), with
+fictional years that have each badge, and a list of three rows, two, one or none. At 1024 and 1280 pixels,
+with the text at 100% and at 200%, it fails when any tier but a `FLY MORE` one has the list, when its words
+are not the ones above, when the counts are not level at their right edges or are not in tabular figures,
+when the words after them do not start level, when the list is not between the bar and the detail, or when
+the page scrolls sideways. It fails too when a screen reader is not given the heading and each row as terms. At
+402 and 1023 pixels, at both text sizes, it fails when the page differs by a pixel from the page without
+the list, or scrolls sideways.
 
 **The contrast check** (card #114) fails when any text on any page is below WCAG 2.x AAA contrast,
 in either scheme (AGENTS.md, Look and feel).
 
 - **`scripts/check-contrast.js`** (`npm run contrast`) starts Vite's dev server on a free port, which
   needs no Access token, and opens in WebKit every page in `PATHS` of `scripts/page-paths.js`, which
-  the shell check imports too, then a missing flight's 404 page and `/flights` with its delete dialog
-  open. A new page MUST be added to `PATHS`, so that both checks visit it. Each page is checked in
+  the shell check imports too, then `/years` on a fictional year, a missing flight's 404 page and `/flights`
+  with its delete dialog open. The seed has nothing to project and no `FLY MORE` tier, so the fictional year,
+  served in place of the years API's answer, shows what is to book, the projected PQP and a bar's projected
+  share (card #164), and at 1280 pixels the check fails unless it judged each of their texts.
+  A new page MUST be added to `PATHS`, so that both checks visit it. Each page is checked in
   both schemes, set by `data-theme` on the html element and by the stored choice `mdt-theme`, at the
   phone's 402 by 874 and at 1280 by 800, once it is stable: the footer's `Latest backup:` line is
   visible, no `mdt-loading` class remains, the network is idle and the fonts have loaded. A run fails
@@ -1635,7 +1654,8 @@ the field colours, the flight checks' colours and the pace bar's (`--mdt-bar-flo
   reader compares down a column or a list have tabular ones (`font-variant-numeric: tabular-nums`), so
   that their digits line up: the number columns of the flight and activity lists and of the import
   preview (card #122), and on `/years` the numbers of the PQP sum, of the projected PQP and of each
-  tier's `Needed` and `Earned` (card #146). Each component sets them on the number
+  tier's `Needed` and `Earned` (card #146), and the trips to book (card #164).
+  Each component sets them on the number
   itself, because with them Inter draws a hyphen at a figure's width, which would widen it in a date or a
   label.
 - **The loading rule**, `html.mdt-loading body { visibility: hidden }`.

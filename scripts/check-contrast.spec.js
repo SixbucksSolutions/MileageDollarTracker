@@ -28,9 +28,12 @@ import {
 	judgePair,
 	measure,
 	parseColor,
-	shortText
+	shortText,
+	unjudgedTexts
 } from './check-contrast.js';
 import { readFileSync } from 'node:fs';
+import { reportTierStatus } from '../src/lib/pace-display.ts';
+import { parseYearReports } from '../src/lib/years-reads.ts';
 import { PATHS, SEED_YEAR_FILE, seededAddress } from './page-paths.js';
 
 describe('the verdict on a colour pair', () => {
@@ -143,10 +146,11 @@ describe('the verdict on a colour pair', () => {
 });
 
 describe('the pages it visits', () => {
-	it('imports every page from scripts/page-paths.js, then adds the 404 page and the dialog', () => {
+	it('imports every page from scripts/page-paths.js, then adds a Fly more tier, the 404 page and the dialog', () => {
 		expect(PATHS_CHECKED).toBe(PATHS);
 		expect(TARGETS.map((t) => t.path)).toEqual([
 			...PATHS,
+			'/years/2098',
 			'/flights/00000000-0000-4000-8000-000000000404',
 			'/flights'
 		]);
@@ -184,6 +188,47 @@ describe('the pages it visits', () => {
 	it('knows the heading of every page it visits', () => {
 		for (const path of PATHS) expect(HEADINGS[path], path).toMatch(/^[A-Z]/);
 		for (const target of TARGETS) expect(target.heading, target.label).toBeTypeOf('string');
+	});
+});
+
+describe('the fictional year that shows what the seed cannot', () => {
+	const target = TARGETS.find(({ computerTexts }) => computerTexts !== undefined);
+	if (target === undefined) throw new Error('No target names the texts it MUST judge.');
+	const texts = target.computerTexts ?? [];
+	/** @type {(text: string) => { text: string, ratio: number, need: number, fg: string, bg: string }} */
+	const judged = (text) => ({ text, ratio: 21, need: 7, fg: '#000000', bg: '#ffffff' });
+
+	it('is an answer that the app reads, whose Silver has what to book and a projection', () => {
+		const [year] = parseYearReports(target.years?.());
+		const silver = year.pace?.tiers[0];
+		expect(reportTierStatus(year, 'silver')?.badge).toBe('flyMore');
+		expect(silver?.toBook?.cabins).toHaveLength(3);
+		expect(silver?.bar?.projectedPercent).toBe(91);
+		expect(`/years/${year.year}`).toBe(target.path);
+	});
+
+	it('fails a run at a computer’s width that did not judge one of its texts', () => {
+		expect(texts).toContain('Book 2,538 PQP more to reach Safe, any one of:');
+		expect(texts).toContain('Projected PQP');
+		expect(texts).toContain('Projected: 91%');
+		expect(
+			unjudgedTexts(
+				target,
+				1280,
+				texts.map((text) => judged(`\n\t${text} `))
+			)
+		).toEqual([]);
+		for (const missing of texts) {
+			const others = texts.filter((text) => text !== missing).map(judged);
+			expect(unjudgedTexts(target, 1280, others)).toEqual([
+				`it did not judge "${missing}", which the page MUST show at this width`
+			]);
+		}
+	});
+
+	it('asks nothing of a phone’s width, which hides them, or of any other page', () => {
+		expect(unjudgedTexts(target, 402, [])).toEqual([]);
+		expect(unjudgedTexts(TARGETS[0], 1280, [])).toEqual([]);
 	});
 });
 
