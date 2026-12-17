@@ -33,7 +33,8 @@ const FOOTER_LINE = /^Latest backup:/;
 const TODAY = '2098-06-01';
 
 /** What the list MUST NOT leave behind where it does not show. */
-const LIST_WORDS = /\bBook \d|(?:reach|stay) Safe|typically|\btrips?\b|Economy Plus|Polaris/;
+const LIST_WORDS =
+	/\bBook \d|(?:reach|stay) Safe|typically|\btrips?\b|Economy Plus|Premium Plus|Polaris/;
 
 // Fictional thresholds: Silver is 6,000 PQP, so its Safe is 7,200, and Gold is 12,000, with 14,400.
 const check = validateQualificationYears({
@@ -98,6 +99,14 @@ const THREE: [TripCabin, number][] = [
 	['business', 1450]
 ];
 
+/** Every cabin that a trip can be listed in, Premium Plus included (card #168). */
+const FOUR: [TripCabin, number][] = [
+	['premium_economy', 190],
+	['premium_plus', 520],
+	['first', 710],
+	['business', 1450]
+];
+
 /** A list as it reads: the tier it is under, its heading, then each row's cabin, count and words. */
 interface Listed {
 	tier: 'Silver:' | 'Gold:';
@@ -114,8 +123,8 @@ const CASES: {
 }[] = [
 	{
 		// 7,200 less 4,500 is 2,700.
-		what: 'three rows, and an Impossible Gold',
-		report: report(2099, 1, 4500, 0, THREE),
+		what: 'four rows, Premium Plus among them, and an Impossible Gold',
+		report: report(2099, 1, 4500, 0, FOUR),
 		badges: ['Fly more', 'Impossible'],
 		lists: [
 			{
@@ -123,6 +132,7 @@ const CASES: {
 				heading: 'Book 2,700 PQP more to reach Safe, any one of:',
 				rows: [
 					['Economy Plus:', '15', 'trips, typically 190 PQP each'],
+					['Premium Plus:', '6', 'trips, typically 520 PQP each'],
 					['First:', '4', 'trips, typically 710 PQP each'],
 					['Polaris:', '2', 'trips, typically 1,450 PQP each']
 				]

@@ -592,7 +592,7 @@ describe('createAccessHandle and the export', () => {
 		["a retired date's export", { url: retired, routeId: '/api/[...rest]' }],
 		[
 			'the export of the date before the served one',
-			{ url: '/api/2026-12-17/export', routeId: '/api/[...rest]' }
+			{ url: '/api/2026-12-18/export', routeId: '/api/[...rest]' }
 		],
 		['a query string', { url: `${EXPORT_JSON}?x=1`, routeId: EXPORT_JSON }],
 		// `event.url.search` is empty for a bare `?`, so only the request's own URL shows it.

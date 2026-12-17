@@ -19,12 +19,18 @@
 //   the export (card #77), `2026-12-12` when `2026-12-14` added the status read (card #96;
 //   Terry, 2026-12-13), `2026-12-14` when `2026-12-16` took the straight line's fields out of a
 //   year's pace (card #152), `2026-12-16` when `2026-12-17` took the margin of a tier short only of
-//   United-operated flights from the estimate (card #161), and `2026-12-17` when `2026-12-18` gave a
-//   tier on pace what is still to book (card #166). Each answers 404 like any other version the app does
-//   not serve. `2026-12-18` was set a day ahead of its date in UTC, because `2026-12-17` was taken, and
-//   nothing compares the date with the clock. `2026-12-18` keeps the contract of every other
-//   resource of `2026-12-17` unchanged, the order of each list included, as the README's Status section
-//   states.
+//   United-operated flights from the estimate (card #161), `2026-12-17` when `2026-12-18` gave a
+//   tier on pace what is still to book (card #166), and `2026-12-18` when `2026-12-19` added the cabin
+//   `premium_plus` (card #168). Each answers 404 like any other version the app does not serve.
+//   `2026-12-18` and `2026-12-19` were set ahead of their dates in UTC, because the dates before them
+//   were taken, and nothing compares the date with the clock. `2026-12-19` keeps the contract of every
+//   resource of `2026-12-18` unchanged, the order of each list included, as the README's Status section
+//   states, apart from the one new value of a flight's `cabin` and of a cabin in a year's `toBook`.
+// - A new value of a field that the pages' reader checks against a list, such as a flight's `cabin`,
+//   MUST get a new date as well. `src/lib/flight-reads.ts` and `src/lib/years-reads.ts` refuse a cabin
+//   that they do not know, so under `2026-12-18` one `premium_plus` flight would turn every open tab's
+//   flight list, and its `/years` once that cabin had a past trip, into the page for an unexpected
+//   answer.
 // - `2026-12-17` gained one field the day it was set, `toBook` in each tier of a year's pace (card
 //   #163). It kept its date, because the field is new and the reader of a tab opened before it ignores
 //   a field that it does not know. The reader checks the field from then on, so a change to its rule
@@ -50,7 +56,7 @@
 export const UNSERVED_VERSION_TYPE = 'urn:mileage-dollar-tracker:problem:unserved-api-version';
 
 /** The version of the API this app serves, which is the date its contract was set. */
-export const API_VERSION = '2026-12-18';
+export const API_VERSION = '2026-12-19';
 
 /** The path every call of this version starts with. */
 export const API_BASE = `/api/${API_VERSION}` as const;

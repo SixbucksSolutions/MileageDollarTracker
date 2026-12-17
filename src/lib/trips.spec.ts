@@ -462,17 +462,38 @@ describe('typicalTrips: the median', () => {
 });
 
 describe('typicalTrips: cabins', () => {
-	it('gives premium economy, first and business in that order, and never economy', () => {
-		const cabins: Cabin[] = ['business', 'economy', 'first', 'premium_economy'];
+	it('gives Economy Plus, Premium Plus, First and Polaris in that order, and never economy', () => {
+		const cabins: Cabin[] = ['business', 'economy', 'first', 'premium_plus', 'premium_economy'];
 		const flights = cabins.flatMap((cabin, index) => [
 			flight(`2099-0${index + 1}-01`, 'NRT-CDG', 100 * (index + 1), cabin),
 			flight(`2099-0${index + 1}-05`, 'CDG-NRT', 0, cabin)
 		]);
 		expect(cabins.toSorted()).toEqual(CABINS.map(({ value }) => value).toSorted());
 		expect(typicalFromHome(...flights)).toEqual([
-			{ cabin: 'premium_economy', typicalPqp: 400 },
+			{ cabin: 'premium_economy', typicalPqp: 500 },
+			{ cabin: 'premium_plus', typicalPqp: 400 },
 			{ cabin: 'first', typicalPqp: 300 },
 			{ cabin: 'business', typicalPqp: 100 }
+		]);
+	});
+
+	it('gives Premium Plus only once it has a past trip (card #168)', () => {
+		const others = roundTrips('premium_economy', 300, 500);
+		expect(typicalFromHome(...others)).toEqual([{ cabin: 'premium_economy', typicalPqp: 400 }]);
+		const booked = [
+			flight('2099-11-01', 'NRT-SYD', 900, 'premium_plus'),
+			flight('2099-11-09', 'SYD-NRT', 900, 'premium_plus')
+		];
+		expect(typicalFromHome(...others, ...booked)).toEqual([
+			{ cabin: 'premium_economy', typicalPqp: 400 }
+		]);
+		const flown = [
+			flight('2097-05-10', 'NRT-SYD', 300, 'premium_plus'),
+			flight('2097-05-15', 'SYD-NRT', 400, 'premium_plus')
+		];
+		expect(typicalFromHome(...others, ...flown, ...booked)).toEqual([
+			{ cabin: 'premium_economy', typicalPqp: 400 },
+			{ cabin: 'premium_plus', typicalPqp: 700 }
 		]);
 	});
 
@@ -485,6 +506,11 @@ describe('typicalTrips: cabins', () => {
 
 	it.each<[Cabin | null, Cabin | null, Cabin | null]>([
 		['economy', 'premium_economy', 'premium_economy'],
+		['premium_economy', 'premium_plus', 'premium_plus'],
+		['premium_plus', 'first', 'first'],
+		['premium_plus', 'business', 'business'],
+		['economy', 'premium_plus', 'premium_plus'],
+		[null, 'premium_plus', 'premium_plus'],
 		['premium_economy', 'first', 'first'],
 		['first', 'business', 'business'],
 		['economy', 'business', 'business'],

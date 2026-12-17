@@ -1,9 +1,12 @@
-// How a saved flight is shown in the flight list and on the edit form.
+// How a saved flight is shown in the flight list and on the edit form, and the name of a cabin, which
+// `/years` shows too, through `cabinLabel` in `years-display.ts`.
 //
 // RFC 2119 keywords; the capitals are load-bearing.
 //
 // This file MUST stay usable from both the client and the server, so it MUST NOT import anything
-// from `src/lib/server/`. Money MUST be formatted from integer cents with `formatCents`, and a
+// from `src/lib/server/`. It MUST NOT import a value from `flight-form.ts` or `flight-rules.ts`, only
+// a type, because they import the airport table, and a value would pull that table into `/years` and
+// the flight list. Money MUST be formatted from integer cents with `formatCents`, and a
 // departure date MUST be shown as the text it was stored as, never through a `Date`, which would
 // shift it by the time zone. A saved flight's cabin, fare class and price can be unknown, from
 // migration 0005 on, and each MUST then be shown blank, in the list and on the edit form.

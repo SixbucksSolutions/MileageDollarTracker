@@ -24,7 +24,7 @@
 //     pace, and under it a row for each cabin, `First: 4`, with the words `trips, typically 710 PQP
 //     each` after the count, or `trip, typically 710 PQP` after a count of one. With one cabin only,
 //     there is nothing to choose from, so the heading ends at `Safe:`. The cabins have the names that
-//     every page shows, `Economy Plus`, `First` and `Polaris`, from `cabinLabel`. Every figure is the
+//     every page shows, `Economy Plus`, `Premium Plus`, `First` and `Polaris`, from `cabinLabel`. Every figure is the
 //     pace's `toBook`, and this file MUST NOT work one out. Which tiers show the list, and which of the
 //     two words it says, is for `reportTierToBook` in `pace-display.ts` to say.
 //   - `Earned` is followed by the share of the PQP needed that the year has, a whole percent rounded

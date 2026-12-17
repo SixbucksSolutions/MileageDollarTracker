@@ -75,9 +75,10 @@ describe('formatCount', () => {
 });
 
 describe('cabinLabel', () => {
-	it('gives each cabin the one name that every page shows (card #167)', () => {
+	it('gives each cabin the one name that every page shows (cards #167 and #168)', () => {
 		expect(cabinLabel('economy')).toBe('Economy');
 		expect(cabinLabel('premium_economy')).toBe('Economy Plus');
+		expect(cabinLabel('premium_plus')).toBe('Premium Plus');
 		expect(cabinLabel('business')).toBe('Polaris');
 		expect(cabinLabel('first')).toBe('First');
 	});

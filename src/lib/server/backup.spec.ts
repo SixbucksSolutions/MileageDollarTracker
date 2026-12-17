@@ -36,8 +36,8 @@ beforeEach(async () => {
 });
 
 /**
- * Fictional rows: flights from SFO to ORD and NRT in 2099, two PQP activity rows, the first
- * annual recurring, and the idempotency key of its add.
+ * Fictional rows: flights from SFO to ORD and NRT in 2099, the first in Premium Plus, two PQP activity
+ * rows, the first annual recurring, and the idempotency key of its add.
  */
 async function addFictionalRows(): Promise<void> {
 	await db.batch([
@@ -50,7 +50,7 @@ async function addFictionalRows(): Promise<void> {
 			`INSERT INTO flights (uuid, departure_date, origin, destination, flight_number, cabin,
 				fare_class, price_cents, pqp, pqf, created_at, updated_at)
 			VALUES ('00000000-0000-4000-8000-00000000000b', '2099-01-01', 'SFO', 'ORD', 1234,
-				'economy', 'K', 23456, 2345, 1, '2099-01-01 09:00:00', '2099-01-02 10:00:00')`
+				'premium_plus', 'K', 23456, 2345, 1, '2099-01-01 09:00:00', '2099-01-02 10:00:00')`
 		),
 		// Every optional column NULL, and the carrier and currency columns explicitly NULL too.
 		db.prepare(
@@ -92,7 +92,7 @@ describe('reading the database', () => {
 	it('reads every table the migrations make, with every column, and the schema version', async () => {
 		await addFictionalRows();
 		const content = await readBackupContent(db);
-		expect(content.schemaVersion).toBe(8);
+		expect(content.schemaVersion).toBe(9);
 		expect(content.tables.map((t) => t.name)).toEqual([
 			'flights',
 			'idempotency_keys',
@@ -148,7 +148,7 @@ describe('reading the database', () => {
 				'UA',
 				'UA',
 				1234,
-				'economy',
+				'premium_plus',
 				'K',
 				23456,
 				'USD',
@@ -183,7 +183,7 @@ describe('reading the database', () => {
 			]
 		]);
 		expect(table(content, 'schema_version').rows.map((row) => row[0])).toEqual([
-			1, 2, 3, 4, 5, 6, 7, 8
+			1, 2, 3, 4, 5, 6, 7, 8, 9
 		]);
 	});
 
@@ -255,8 +255,8 @@ describe('a backup run', () => {
 		expect(summary).toMatchObject({
 			key: 'backups/2099-01-01T09-17-00Z.json',
 			tables: 4,
-			rows: 5 + 8,
-			schemaVersion: 8,
+			rows: 5 + 9,
+			schemaVersion: 9,
 			deleted: 0
 		});
 
@@ -268,7 +268,7 @@ describe('a backup run', () => {
 		const file = await parseBackup(text);
 		expect(file.takenAt).toBe('2099-01-01T09:17:00Z');
 		expect(file.sha256).toBe(summary.sha256);
-		expect(object.customMetadata).toEqual({ contentSha256: file.sha256, schemaVersion: '8' });
+		expect(object.customMetadata).toEqual({ contentSha256: file.sha256, schemaVersion: '9' });
 		expect(file.content).toEqual(await readBackupContent(db));
 	});
 

@@ -301,9 +301,9 @@ beforeAll(async () => {
 	await db.batch([
 		db.prepare(
 			`INSERT INTO flights (uuid, departure_date, origin, destination, operating_carrier,
-				marketing_carrier, currency, price_cents, pqp, pqf, created_at, updated_at)
+				marketing_carrier, currency, cabin, price_cents, pqp, pqf, created_at, updated_at)
 			VALUES ('00000000-0000-4000-8000-00000000000b', '2099-01-01', 'QQQ', 'ZZZ', NULL, NULL,
-				NULL, 86753091, 4815162, 1, '2099-01-01 09:00:00', '2099-01-02 10:00:00')`
+				NULL, 'premium_plus', 86753091, 4815162, 1, '2099-01-01 09:00:00', '2099-01-02 10:00:00')`
 		),
 		db.prepare(
 			`INSERT INTO flights (uuid, departure_date, origin, destination, operating_carrier,

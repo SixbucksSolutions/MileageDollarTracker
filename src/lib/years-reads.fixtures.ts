@@ -38,6 +38,7 @@ const flight = (departureDate: string, pqp: number, pqf = false) => ({
 /** Made-up typical trips, for the years below that have trips to book. */
 const typical: TypicalTrip[] = [
 	{ cabin: 'premium_economy', typicalPqp: 300 },
+	{ cabin: 'premium_plus', typicalPqp: 520 },
 	{ cabin: 'first', typicalPqp: 710 },
 	{ cabin: 'business', typicalPqp: 1450 }
 ];

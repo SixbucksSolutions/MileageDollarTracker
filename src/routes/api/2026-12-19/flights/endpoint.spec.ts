@@ -181,6 +181,21 @@ describe(`POST ${flightsPath()}`, () => {
 		expect(listed.map((f) => f.id)).toEqual([created.id]);
 	});
 
+	it('saves a Premium Plus flight as premium_plus, and refuses the cabin by its name (card #168)', async () => {
+		const response = await post({ json: { ...body, cabin: 'premium_plus' } });
+		expect(response.status).toBe(201);
+		const created = await response.json<{ id: string; cabin: string }>();
+		expect(created.cabin).toBe('premium_plus');
+		expect(await getFlight(db, created.id)).toMatchObject({ cabin: 'premium_plus' });
+		const listed = await (await get()).json<{ cabin: string }[]>();
+		expect(listed.map((flight) => flight.cabin)).toEqual(['premium_plus']);
+		for (const cabin of ['Premium Plus', 'premium plus', 'PREMIUM_PLUS']) {
+			const problem = await expectProblem(await post({ json: { ...body, cabin } }), 400);
+			expect(problem.errors).toEqual({ cabin: 'Choose a cabin.' });
+		}
+		expect(await listFlights(db)).toHaveLength(1);
+	});
+
 	it('stores a missing or null flownMiles as null', async () => {
 		const first = await (
 			await post({ json: omit(body, 'flownMiles') })

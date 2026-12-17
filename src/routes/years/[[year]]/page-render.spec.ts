@@ -423,6 +423,7 @@ describe('the years page', () => {
 		const flights = [{ departureDate: '2101-02-05', pqp: 3900, pqf: false }];
 		const typical = [
 			{ cabin: 'premium_economy', typicalPqp: 520 },
+			{ cabin: 'premium_plus', typicalPqp: 900 },
 			{ cabin: 'first', typicalPqp: 710 },
 			{ cabin: 'business', typicalPqp: 1650 }
 		] as const;
@@ -431,6 +432,7 @@ describe('the years page', () => {
 		expect(lists(year)).toContainEqual([
 			'Book 3,300 PQP more to reach Safe, any one of:',
 			'Economy Plus: 7 trips, typically 520 PQP each',
+			'Premium Plus: 4 trips, typically 900 PQP each',
 			'First: 5 trips, typically 710 PQP each',
 			'Polaris: 2 trips, typically 1,650 PQP each'
 		]);
@@ -444,6 +446,7 @@ describe('the years page', () => {
 		expect(lists(onPace)).toContainEqual([
 			'Book 3,300 PQP more to stay Safe, any one of:',
 			'Economy Plus: 7 trips, typically 520 PQP each',
+			'Premium Plus: 4 trips, typically 900 PQP each',
 			'First: 5 trips, typically 710 PQP each',
 			'Polaris: 2 trips, typically 1,650 PQP each'
 		]);

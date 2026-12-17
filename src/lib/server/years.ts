@@ -32,15 +32,16 @@
 //   (card #159), and a flight's origin, destination and cabin for the trips alone. `yearReportJson`
 //   MUST NOT give a description, an airport or a trip, and `toBook` MUST NOT give a date. The one date
 //   of a row that the JSON gives is a met tier's `metDate` (card #141).
-// - `yearReportJson` is the API's JSON of a year, the contract of API version `2026-12-18`: a field
+// - `yearReportJson` is the API's JSON of a year, the contract of API version `2026-12-19`: a field
 //   MUST NOT be renamed, removed or given another type under the served date, and a rule of the pace
 //   that `src/lib/years-reads.ts` checks MUST NOT change under it either, as `src/lib/api.ts` says.
 //   Everything but `pace` is as `2026-12-11` set it, and `pace` took its shape with `2026-12-16`
 //   (card #152) and its margin of a `pqpReached` tier with `2026-12-17` (card #161). `toBook` was
 //   added under that date (card #163), because a tab that does not know the field ignores it, and is
-//   given for a tier on pace from `2026-12-18` (card #166). PQP is a JSON number of PQP with at most one
-//   decimal place, converted from the exact tenths by `pqpFromTenths`, as the PQP activity resource
-//   shows it, so that the API speaks of PQP one way throughout. A caller that adds PQP SHOULD add the
+//   given for a tier on pace from `2026-12-18` (card #166). A cabin in it MAY be `premium_plus` from
+//   `2026-12-19` (card #168). PQP is a JSON number of PQP with at most one decimal place, converted
+//   from the exact tenths by `pqpFromTenths`, as the PQP activity resource shows it, so that the API
+//   speaks of PQP one way throughout. A caller that adds PQP SHOULD add the
 //   tenths of `yearReport`, as the years page of card #57 does, and not these numbers.
 import { lastTwelveMonths, type EstimateLine } from '#lib/estimate.ts';
 import type { Cabin } from '#lib/flight-format.ts';
@@ -309,7 +310,7 @@ function paceJson(pace: YearPace) {
  * - `toBook` is `{ pqp, cabins }`, what is still to book to reach the bar's `safe`: `pqp` is `safe` less
  *   `current` and less the activity line's `pqp`, rounded up to a whole PQP, and `cabins` is a list of at
  *   least one `{ cabin, trips, typicalPqp }`, any one of which is enough. `cabin` is `premium_economy`,
- *   `first` or `business`, in that order, each at most once. `trips` is how many past trips of
+ *   `premium_plus`, `first` or `business`, in that order, each at most once. `trips` is how many past trips of
  *   `typicalPqp`, a whole PQP above zero, make up that PQP, rounded up. A cabin with no past trip is left
  *   out, and economy always is. `toBook` is for a tier that is `projected`, with `onPace` true or false,
  *   and for `noPqp`, and it is null for any other tier, where that `pqp` would be zero or less, where

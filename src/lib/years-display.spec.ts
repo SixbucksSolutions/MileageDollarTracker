@@ -742,16 +742,18 @@ describe('toBookList', () => {
 	const FIRST = { cabin: 'first', trips: 4, typicalPqp: 710 } as const;
 	const POLARIS = { cabin: 'business', trips: 2, typicalPqp: 1450 } as const;
 	const ECONOMY_PLUS = { cabin: 'premium_economy', trips: 5, typicalPqp: 520 } as const;
+	const PREMIUM_PLUS = { cabin: 'premium_plus', trips: 3, typicalPqp: 900 } as const;
 
 	it('gives the PQP to book, and the trips of each cabin under its name, as it gets them', () => {
 		const list = toBookList({
 			verb: 'reach',
 			pqpTenths: 25380,
-			cabins: [ECONOMY_PLUS, FIRST, POLARIS]
+			cabins: [ECONOMY_PLUS, PREMIUM_PLUS, FIRST, POLARIS]
 		});
 		expect(read(list)).toEqual([
 			'Book 2,538 PQP more to reach Safe, any one of:',
 			'Economy Plus: 5 trips, typically 520 PQP each',
+			'Premium Plus: 3 trips, typically 900 PQP each',
 			'First: 4 trips, typically 710 PQP each',
 			'Polaris: 2 trips, typically 1,450 PQP each'
 		]);
