@@ -1334,6 +1334,15 @@ the scheme), a refused browser and a browser with JavaScript off, and requires e
 page's raw HTML, fetched with no JavaScript, to carry the no-JavaScript notice inside `<noscript>`.
 The colours inside the page are the global stylesheet's, and the contrast check covers them.
 
+The fade's test counts how many fades started and compares the fade's start time in each frame, and
+a failure names both (card #157). It MUST NOT take a falling opacity for a restart by itself. WebKit
+runs the fade off the page's main thread, and once the fade's 200 ms are up, and until WebKit has
+handled the end of the animation, a script that reads the body's opacity gets the value of the
+fade's first frame again, such as 0.03, though the fade did not restart. The test's one failure, on
+2026-12-17, fits that reading, and no load tried since restarted the fade. The test leaves out an
+opacity read in that gap. Two more tests hold the judgement to it: one restarts the fade on purpose
+and requires the fault, and one holds the page's thread past the fade's end and requires none.
+
 ### Backups
 
 The Worker backs up the database once a day (card #75), so that a bad import or a mistaken delete
