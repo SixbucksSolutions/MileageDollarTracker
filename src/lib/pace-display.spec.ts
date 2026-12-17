@@ -110,7 +110,8 @@ describe('a tier’s badge and line', () => {
 						description: 'Fictional activity',
 						pqpTenths: pqp * 10,
 						pqf: pqf - flights,
-						annualRecurring: false
+						// So that nothing is projected, and each margin is over the PQP it has.
+						annualRecurring: true
 					}
 				],
 				entry(2095),
@@ -226,13 +227,25 @@ describe('a tier’s badge and line', () => {
 		expect(shown(from(7300), 'silver')).toEqual(['On pace', null, 'Projected safety margin: 21%']);
 	});
 
-	it('is On pace, from the PQP it has and with no word of flights, with its PQP reached', () => {
+	it('is On pace, from the estimate and with no word of flights, with its PQP reached', () => {
+		// The estimate is the PQP twice: 250% of Silver's 6,000, and 205% of Gold's 12,000.
 		const report = half(75000, 1);
 		expect(report.pace?.tiers[0].state).toBe('pqpReached');
-		expect(shown(report, 'silver')).toEqual(['On pace', null, 'Projected safety margin: 25%']);
+		expect(shown(report, 'silver')).toEqual(['On pace', null, 'Projected safety margin: 150%']);
 		const gold = half(123000, 3);
 		expect(gold.pace?.tiers[1].state).toBe('pqpReached');
-		expect(shown(gold, 'gold')).toEqual(['On pace', null, 'Projected safety margin: 2%']);
+		expect(shown(gold, 'gold')).toEqual(['On pace', null, 'Projected safety margin: 105%']);
+	});
+
+	it('is On pace, from the PQP it has, with its PQP reached and nothing to project', () => {
+		// A flight on December 31 leaves no day to project over.
+		const flights = [flight('2099-12-31', 7500, true)];
+		const report = yearReport(2099, flights, [], entry(2099), '2099-03-03');
+		expect(report.pace?.tiers[0]).toMatchObject({
+			state: 'pqpReached',
+			bar: { projectedPercent: null }
+		});
+		expect(shown(report, 'silver')).toEqual(['On pace', null, 'Projected safety margin: 25%']);
 	});
 
 	it('is Fly more for Silver with no PQP and Impossible for Gold, with no line for either', () => {

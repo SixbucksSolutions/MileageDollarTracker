@@ -24,8 +24,9 @@
 //   - Its `bar` is over the threshold that the tier is measured over, with the Safe PQP of that
 //     threshold and the shares of it that the current total and the estimate are. It is null only
 //     where there is no such threshold, and its projected share only where the estimate has no line.
-//   - Its `marginPercent` is the projected rate, or a met or reached tier's share flown or booked,
-//     less 100, and null where there is none.
+//   - Its `marginPercent` is the share that `marginShare` takes it from, less 100, and null where there
+//     is none: the projected rate, a met tier's share flown or booked, or the estimate's share of a
+//     tier with its PQP reached.
 // - Every value is checked and given back as it came.
 // - `yearReportFromJson` and `parseYearReports` MUST check the shape and throw a `TypeError` for
 //   anything that is not the API's JSON, so that the read fails with SvelteKit's error page and
@@ -38,6 +39,7 @@
 import { isRealDate } from './calendar-date.ts';
 import type { EstimateLine } from './estimate.ts';
 import {
+	marginShare,
 	measuredOver,
 	paceProjection,
 	paceState,
@@ -369,8 +371,6 @@ function paceTier(
 	if (bar === null && thresholdTenths !== null) {
 		fail(`${where}.bar`, 'bar over a threshold above zero');
 	}
-	const share =
-		projection === null ? (bar?.flownOrBookedPercent ?? null) : projection.rateHundredths;
 	return {
 		tier: id,
 		name: text(tier.name, `${where}.name`),
@@ -378,7 +378,7 @@ function paceTier(
 		metDate: metDate(tier.metDate, state, `${where}.metDate`),
 		marginPercent: marginPercent(
 			tier.marginPercent,
-			state === 'noPqp' ? null : share,
+			marginShare(state, projection, bar),
 			`${where}.marginPercent`
 		),
 		projection,

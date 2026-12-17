@@ -454,12 +454,12 @@ describe('yearPace: the bar', () => {
 		expect(silverOf(2, 10)).toMatchObject({ state: 'met', marginPercent: 50, bar: combined });
 		expect(silverOf(1, 10)).toMatchObject({
 			state: 'pqpReached',
-			marginPercent: 50,
+			marginPercent: 80,
 			bar: combined
 		});
 		const alone = { thresholdTenths: 10_000, flownOrBookedPercent: 120, projectedPercent: 144 };
 		expect(silverOf(2, 9)).toMatchObject({ state: 'met', marginPercent: 20, bar: alone });
-		expect(silverOf(1, 9)).toMatchObject({ state: 'pqpReached', marginPercent: 20, bar: alone });
+		expect(silverOf(1, 9)).toMatchObject({ state: 'pqpReached', marginPercent: 44, bar: alone });
 	});
 
 	it('is over the PQP-only threshold for a tier that is projected, though the year has the PQF', () => {
@@ -722,13 +722,20 @@ describe('yearPace: the date a tier is met, against a count day by day', () => {
 });
 
 describe('yearPace: the margin', () => {
-	/** Silver's and Gold's states and margins from activity alone, after flights of no PQP. */
-	function marginsOf(pqpTenths: number, flights = 3, year = 2099, today = MARCH_14) {
+	/**
+	 * Silver's and Gold's states and margins from activity alone, after flights of no PQP. The activity is
+	 * projected, unless it is annual recurring.
+	 */
+	function marginsOf(
+		pqpTenths: number,
+		flights = 3,
+		year = 2099,
+		today = MARCH_14,
+		recurring = false
+	) {
 		const flown = Array.from({ length: flights }, () => flight(`${year}-01-02`, 0, true));
-		return tiersWithPath(year, today, flown, [activity(`${year}-01-02`, pqpTenths)]).map((tier) => [
-			tier.state,
-			tier.marginPercent
-		]);
+		const rows = [activity(`${year}-01-02`, pqpTenths, 0, recurring)];
+		return tiersWithPath(year, today, flown, rows).map((tier) => [tier.state, tier.marginPercent]);
 	}
 
 	it('is the PQP over the threshold of a tier met by PQP alone, rounded down', () => {
@@ -749,15 +756,54 @@ describe('yearPace: the margin', () => {
 	});
 
 	it('is over the PQP-only threshold when the PQP is reached and the flights are short', () => {
-		expect(marginsOf(12599, 1)[0]).toEqual(['pqpReached', 25]);
-		expect(marginsOf(10000, 1)[0]).toEqual(['pqpReached', 0]);
+		const silverOf = (pqpTenths: number) => marginsOf(pqpTenths, 1, 2099, MARCH_14, true)[0];
+		expect(silverOf(12599)).toEqual(['pqpReached', 25]);
+		expect(silverOf(10000)).toEqual(['pqpReached', 0]);
+	});
+
+	it('is from the estimate when the PQP is reached and the flights are short (card #161)', () => {
+		// 1,660 PQP that comes once a year, and a fifth of 3,000 from the year before: 600.
+		const year = (flights: number, history: StandingActivity[]) =>
+			tiersOf(
+				2099,
+				OCTOBER_19,
+				Array.from({ length: flights }, () => flight('2099-01-02', 0, true)),
+				[activity('2099-01-02', 16_600, 0, true), ...history]
+			)[0];
+		const history = [activity('2098-12-01', 30_000)];
+		expect(year(1, history)).toMatchObject({
+			state: 'pqpReached',
+			marginPercent: 126,
+			bar: { flownOrBookedPercent: 166, projectedPercent: 226 }
+		});
+		// With nothing to project it is from what is flown or booked, as the estimate then is.
+		expect(year(1, [])).toMatchObject({
+			state: 'pqpReached',
+			marginPercent: 66,
+			bar: { flownOrBookedPercent: 166, projectedPercent: null }
+		});
+		// The margin of a met tier is from what is flown or booked, whatever is projected.
+		for (const rows of [history, []]) {
+			expect(year(2, rows)).toMatchObject({ state: 'met', marginPercent: 66 });
+		}
+	});
+
+	it('rounds the estimate’s share down, when the PQP is reached and the flights are short', () => {
+		// Silver is 1,001 PQP in 2098, and on December 31 no day is left to project over.
+		const silverOf = (pqpTenths: number, today: string) =>
+			marginsOf(pqpTenths, 1, 2098, today, false)[0];
+		expect(silverOf(12512, '2098-12-31')).toEqual(['pqpReached', 24]);
+		expect(silverOf(12513, '2098-12-31')).toEqual(['pqpReached', 25]);
+		// Day 292: 1,042 PQP and a fifth of it, 208, is 1,250, which is 124.8% of Silver.
+		expect(silverOf(10420, '2098-10-19')).toEqual(['pqpReached', 24]);
+		expect(silverOf(10440, '2098-10-19')).toEqual(['pqpReached', 25]);
 	});
 
 	/** Silver with its PQP and PQF from activity alone, after so many United-operated flights. */
-	function silverOf(pqpTenths: number, pqf: number, flights = 2) {
+	function silverOf(pqpTenths: number, pqf: number, flights = 2, recurring = false) {
 		const flown = Array.from({ length: flights }, () => flight('2099-01-02', 0, true));
 		// Each flight earns a PQF, and activity the rest.
-		const rows = [activity('2099-01-03', pqpTenths, pqf - flights)];
+		const rows = [activity('2099-01-03', pqpTenths, pqf - flights, recurring)];
 		return tiersWithPath(2099, MARCH_14, flown, rows)[0];
 	}
 
@@ -785,13 +831,16 @@ describe('yearPace: the margin', () => {
 	});
 
 	it('is over the lower threshold too when the flights are short, once the PQF is reached', () => {
-		expect(silverOf(12500, 10, 1)).toMatchObject({
+		expect(silverOf(12500, 10, 1, true)).toMatchObject({
 			state: 'pqpReached',
 			path: null,
 			metDate: null,
 			marginPercent: 56
 		});
-		expect(silverOf(12500, 9, 1)).toMatchObject({ state: 'pqpReached', marginPercent: 25 });
+		expect(silverOf(12500, 9, 1, true)).toMatchObject({ state: 'pqpReached', marginPercent: 25 });
+		// 292 of 365 days' worth of 1,250 PQP is 1,000 more: 281.25% of 800, and 225% of 1,000.
+		expect(silverOf(12500, 10, 1)).toMatchObject({ state: 'pqpReached', marginPercent: 181 });
+		expect(silverOf(12500, 9, 1)).toMatchObject({ state: 'pqpReached', marginPercent: 125 });
 	});
 
 	it('is over Gold’s own lower threshold when Gold reaches both paths, met or a flight short', () => {
@@ -806,7 +855,7 @@ describe('yearPace: the margin', () => {
 				yearReport(
 					2099,
 					Array.from({ length: flights }, () => flight('2099-01-02', 0, true)),
-					[activity('2099-01-03', 24000, pqf - flights)],
+					[activity('2099-01-03', 24000, pqf - flights, true)],
 					entry,
 					MARCH_14
 				)
@@ -856,9 +905,15 @@ describe('yearPace: the margin', () => {
 			{ pqp: 1000, combined: { pqp: 0, pqf: 1 }, unitedFlights: 2 }
 		);
 		const tiers = (pqp: number) =>
-			withPath(yearReport(2099, [flight('2099-01-02', pqp, true)], [], entry, MARCH_14)).map(
-				(tier) => [tier.state, tier.path, tier.marginPercent]
-			);
+			withPath(
+				yearReport(
+					2099,
+					[flight('2099-01-02', 0, true)],
+					[activity('2099-01-02', pqp * 10, 0, true)],
+					entry,
+					MARCH_14
+				)
+			).map((tier) => [tier.state, tier.path, tier.marginPercent]);
 		expect(tiers(1250)).toEqual([
 			['met', 'pqp', 25],
 			['pqpReached', null, 25]

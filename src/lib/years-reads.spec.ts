@@ -267,13 +267,36 @@ describe('yearReportFromJson', () => {
 		const tiers = yearReportFromJson(wire(yearReportJson(met))).pace?.tiers;
 		expect(tiers?.map((tier) => [tier.state, tier.metDate, tier.marginPercent])).toEqual([
 			['met', '2100-04-05', 120],
-			['pqpReached', null, 10]
+			['pqpReached', null, 70]
 		]);
 		// 1,996.3 PQP, and 303 of 365 days of the 2,000 flown, is 3,656.3 of Gold's 12,000.
 		const behind = yearReportFromJson(wire(yearReportJson(dated))).pace?.tiers[1];
 		expect(behind).toMatchObject({ state: 'projected', metDate: null, marginPercent: -70 });
 		const empty = yearReportFromJson(wire(yearReportJson(noPqp))).pace?.tiers[0];
 		expect(empty).toMatchObject({ state: 'noPqp', metDate: null, marginPercent: null });
+	});
+
+	it('reads the margin of a tier short only of flights from the estimate, and no other', () => {
+		// 13,234.5 PQP is 110% of Gold's 12,000, and what the year is estimated to reach is 170%.
+		expect(met.pace?.tiers[1]).toMatchObject({
+			state: 'pqpReached',
+			bar: { flownOrBookedPercent: 110, projectedPercent: 170 }
+		});
+		refuses(met, 'pace.tiers.1.marginPercent', [10]);
+		// The margin of a met tier is from what is flown or booked, and not from the estimate.
+		const projected = met.pace?.tiers[0].bar?.projectedPercent ?? NaN;
+		refuses(met, 'pace.tiers.0.marginPercent', [projected - 100]);
+
+		// With nothing to project, it is from what is flown or booked.
+		const last = [{ departureDate: '2100-12-31', pqp: 13_000, pqf: false }];
+		const reached = yearReport(2100, last, [], thresholdsOf(2100), '2100-06-15');
+		expect(reached.pace?.tiers[1]).toMatchObject({
+			state: 'pqpReached',
+			marginPercent: 8,
+			bar: { flownOrBookedPercent: 108, projectedPercent: null }
+		});
+		expect(yearReportFromJson(wire(yearReportJson(reached)))).toEqual(reached);
+		refuses(reached, 'pace.tiers.1.marginPercent', [null, 0, 7, 9]);
 	});
 
 	it('refuses a met tier’s date that is not a real one, and any date of another tier', () => {
