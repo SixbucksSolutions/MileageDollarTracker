@@ -11,6 +11,7 @@
 //   be level, each number MUST stay on one line, right of its label, and the numbers alone MUST be in
 //   tabular figures. There MUST be one rule, above the last row: one line under the labels and one
 //   under the numbers, at one height, with a space between them, each as wide as its column.
+//   It MUST be in `--mdt-muted`, the colour Terry was shown, and not the fainter `--mdt-rule`.
 // - The list MUST stand under everything that is flown or booked, which the PQF and the United-operated
 //   flights are, and above the rule over Silver.
 // - With nothing to project, and in a finished year, the page MUST have no such list at all.
@@ -147,7 +148,14 @@ async function drawnList(page: Page) {
 		const rule = (element: Element) => {
 			const { left, right, top } = element.getBoundingClientRect();
 			const style = getComputedStyle(element);
-			return { left, right, top, width: style.borderTopWidth, below: style.borderBottomWidth };
+			return {
+				left,
+				right,
+				top,
+				width: style.borderTopWidth,
+				below: style.borderBottomWidth,
+				drawn: `${style.borderTopStyle} ${style.borderTopColor}`
+			};
 		};
 		return [...list.querySelectorAll('dl > dt')]
 			.filter((label) => label.closest('.numbers') !== null)
@@ -212,7 +220,17 @@ for (const { width, percent } of [
 			expect(drawn.map(({ rules }) => rules.map((rule) => [rule.width, rule.below]))).toEqual(
 				drawn.map((row) => [0, 1].map(() => [row === last ? '1px' : '0px', '0px']))
 			);
+			const muted = await page.locator('section').evaluate((section) => {
+				const probe = section.appendChild(document.createElement('span'));
+				probe.style.color = 'var(--mdt-muted)';
+				const { color } = getComputedStyle(probe);
+				probe.remove();
+				return color;
+			});
 			const [underLabels, underNumbers] = last.rules;
+			for (const { drawn } of last.rules) {
+				expect(drawn, 'The rule is not in the muted colour').toBe(`solid ${muted}`);
+			}
 			expect(Math.abs(underLabels.top - underNumbers.top)).toBeLessThan(0.1);
 			expect(underLabels.top).toBeGreaterThan(above.number.top);
 			expect(underLabels.top).toBeLessThan(last.number.top);

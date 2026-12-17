@@ -38,9 +38,10 @@
 //   them as the rows of the sum are to each other. They are checks, a row for each tier where the
 //   minimums differ and none for a minimum of zero, and a count in a year with no checks, which has
 //   no thresholds or no minimum over zero. Under them, and above that rule, stands the projected PQP of
-//   a year that has any, which `e2e/years-projection.e2e.ts` checks (card #154). Nothing MAY stand between Gold and
-//   the next rule, and only the standing without the booked flights MAY name the flights again. The
-//   order is read from where the texts, the checks and the rules are drawn, not from the markup.
+//   a year that has any, which `e2e/years-projection.e2e.ts` checks (card #154). Nothing MAY
+//   stand between Gold and the next rule, and only the standing without the booked flights MAY name
+//   the flights again. The order is read from where the texts, the checks and the rules are drawn, not
+//   from the markup.
 // - The year's label, such as `2099 Status (2098 Activity)`, MUST be painted once, in the dropdown,
 //   also with one year only, with no thresholds and after a choice. What is painted is judged by the
 //   pixels and not by a class: the page MUST change when the text's colour does. Each test then

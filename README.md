@@ -438,10 +438,10 @@ pace has anything to project, is a second sum in the same form (card #154): `Pro
 activity PQP with 6.5 months remaining:` and, under a rule, `Estimated PQP by Dec 31:`. It comes after
 everything that is flown or booked and next to the tiers, because their badges come from it. Every
 figure is the pace's `estimate`, described above, and the page works none out. A line that the estimate
-gives as null is left out, and with both null, or with no pace, so is the whole list. Under them, each of Silver and Gold has a
-heading. In a year with a pace it is the pace page's, below: the tier's name, its badge and a met
-tier's date, with the badge's line under the heading. It comes from the year's pace by
-`reportTierStatus` in `src/lib/pace-display.ts` and is drawn by the same component. A finished year
+gives as null is left out, and with both null, or with no pace, so is the whole list. Under them,
+each of Silver and Gold has a heading. In a year with a pace it is the pace page's, below: the tier's
+name, its badge and a met tier's date, with the badge's line under the heading. It comes from the
+year's pace by `reportTierStatus` in `src/lib/pace-display.ts` and is drawn by the same component. A finished year
 and any other year with no pace have no badge, and the heading is a verdict in words, `Silver: met by
 PQP alone`, `Silver: met by PQP and PQF` or `Silver: not met`. Under the heading is the tier's detail,
 its PQP against its threshold in the form of the sum: `PQP alone`, and indented under it `Needed:
@@ -477,10 +477,11 @@ such as `of which 2,300 is booked`, in a place apart, so that the words do not m
 also gives the standing without them as one more heading, `Without booked flights: 812.5 PQP`, with a line for each
 tier, such as `Silver: not met (PQP alone short by 187.5)`, or `PQP short by 187.5` where the year has
 no combined path. The page
-says which day it counted as today, in UTC, once at the top, above the select. Below 1024 CSS pixels
+says which day it counted as today, in UTC, at the top, above the select, and the projected PQP names
+that day again as the date of its current total. Below 1024 CSS pixels
 the page leaves out what is for planning on a computer (Terry, 2026-12-15, cards #141 and #143): the
-words that say how much is booked, the projected PQP, each tier's detail, the United-operated flights' checks or
-count, the whole part without the booked flights,
+words that say how much is booked, the projected PQP, each tier's detail, the
+United-operated flights' checks or count, the whole part without the booked flights,
 and the words at the top that name that part. Each has the class `computer-only`, which one media
 query hides from the eye and from a screen reader. It is plain definition lists with no
 table, so that it does not scroll sideways on a phone, and it does not load the airport table, which
@@ -1542,8 +1543,9 @@ the field colours, the flight checks' colours and the pace bar's (`--mdt-bar-flo
   reader compares down a column or a list have tabular ones (`font-variant-numeric: tabular-nums`), so
   that their digits line up: the number columns of the flight and activity lists and of the import
   preview (card #122), and on `/years` the numbers of the PQP sum, of the projected PQP and of each
-  tier's `Needed` and `Earned` (card #146). Each component sets them on the number itself, because with them Inter draws a
-  hyphen at a figure's width, which would widen it in a date or a label.
+  tier's `Needed` and `Earned` (card #146). Each component sets them on the number
+  itself, because with them Inter draws a hyphen at a figure's width, which would widen it in a date or a
+  label.
 - **The loading rule**, `html.mdt-loading body { visibility: hidden }`.
 
 A component's scoped style MUST take its colours from these variables and MUST NOT write a colour of

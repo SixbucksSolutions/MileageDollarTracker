@@ -55,10 +55,10 @@
 //     when it names no year the page has, the year of today's date, or else the newest year.
 // - What is detail for planning shows only on a computer, 1024 CSS pixels and wider (Terry,
 //   2026-12-15: "only show it on PC"; cards #141 and #143): the United-operated flights, as checks
-//   or as a count, how much of each total is booked, what each tier needs and has
-//   earned, the projected PQP, and the standing without the booked flights. This file marks the flights' count with
-//   `computerOnly` and gives the words after a number, and the words of `asOfText` that name that
-//   standing, apart, and the page hides them all by one rule.
+//   or as a count, how much of each total is booked, what each tier needs and has earned, the
+//   projected PQP, and the standing without the booked flights. This file marks the flights' count
+//   with `computerOnly` and gives the words after a number, and the words of `asOfText` that name
+//   that standing, apart, and the page hides them all by one rule.
 // - This file MUST stay usable from both the client and the server, so it MUST NOT import anything
 //   from `src/lib/server/`, and it MUST NOT import `airports.ts`.
 import { formatPqp, formatPqpCell } from './activity-display.ts';
