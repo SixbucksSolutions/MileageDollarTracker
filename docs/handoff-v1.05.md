@@ -58,7 +58,7 @@ or 4 in First, or 1 international business round trip", on a computer only.
   premium economy, business and first. The architect cannot see how many flights have one.
 - **A partner flight is a PQP activity row,** with no cabin and no airports of its own.
 - **`src/lib/years-reads.ts` checks the pace with the tab's own copy of the rules,** so a change to a rule that
-  it checks needs a new API date, `2026-12-17` since card #161. How the two projected lines are worked out is not one.
+  it checks needs a new API date, `2026-12-18` since card #166. How the two projected lines are worked out is not one.
 - **A year's address is `/years/<yyyy>`** (#160), and `/years` goes to the current year's.
 
 ### What to settle with Terry, one question per turn
@@ -79,7 +79,8 @@ or 4 in First, or 1 international business round trip", on a computer only.
 
 ### What the architect decides
 
-- **The list shows for a tier that is `FLY MORE` only.** `IMPOSSIBLE` asks for nothing.
+- **The list shows for a tier that is `FLY MORE`, and for one that is `ON PACE` until `Safe` is covered**
+  (Terry, 2026-12-17, at the demo; card #166). `IMPOSSIBLE` asks for nothing.
 - **A cabin with no trips behind it is left out,** because a figure with nothing behind it MUST NOT be shown.
   A number of trips rounds up, toward behind.
 - **#161 and #157 SHOULD go in the first turn.** #161 changes a rule that the reader checks, so it needs a new
