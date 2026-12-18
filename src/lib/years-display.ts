@@ -21,10 +21,17 @@
 //     decimal place, `3.0`, and always read `months`.
 //   - Under the estimate by December 31, the projected PQP has the likely range of the simulation (Terry,
 //     2026-12-17; card #173): `Likely PQP by Dec 31, 8 years in 10:` and `6,900 to 8,800`, the pace's
-//     `range` as it is. It is left out where the range is null, and with the rest of the list where
-//     there is nothing to project, though the pace still gives a range then, because it would only say
-//     the current total again (architect, 2026-12-17). It is the list's `tail`, after the row under the
-//     rule, because it is not part of the sum.
+//     `range`, raised to the current total where it is below it. It is left out where the range is
+//     null, and with the rest of the list where there is nothing to project, though the pace still
+//     gives a range then, because it would only say the current total again (architect, 2026-12-17).
+//     It is the list's `tail`, after the row under the rule, because it is not part of the sum.
+//   - Each end of the range shown MUST be the larger of that end and the current total, so that the
+//     page never reads as if the year could end below what is already flown and booked, and an end
+//     raised to it MUST read exactly as `Current total as of` does (Terry, 2026-12-18; card #175). Both
+//     are in whole tenths, so they are compared and formatted alike. When the two ends shown are the
+//     same, the range's line MUST be left out, because it says nothing the current total does not.
+//     This is a rule of the page only: the API's range, and `years-reads.ts`, MUST stay the
+//     simulation's, a whole 100 PQP at each end.
 //   - What is still to book for a tier is a list of the same form (Terry, 2026-12-17; cards #164 and
 //     #166): `Book 2,538 PQP more to reach Safe, any one of:`, or `to stay Safe` for a tier that is on
 //     pace, and under it a row for each cabin, `First: 4`, with the words `trips, typically 710 PQP
@@ -80,6 +87,7 @@ import { formatPqp, formatPqpCell } from './activity-display.ts';
 import type { EstimateLine } from './estimate.ts';
 import { cabinLabel } from './flight-display.ts';
 import type { FlightRow, TierToBook } from './pace-display.ts';
+import type { PaceRange } from './pace.ts';
 import {
 	yearOf,
 	type CountMargin,
@@ -284,8 +292,8 @@ function formatMonths(monthsTenths: number): string {
 export function pqpProjection(report: YearReport): NumberList | null {
 	if (report.pace === null) return null;
 	const { currentTenths, flights, activity, yearEndTenths } = report.pace.estimate;
-	const { range } = report.pace;
 	if (flights === null && activity === null) return null;
+	const shownRange = rangeShown(report.pace.range, currentTenths);
 	const projected = (what: string, line: EstimateLine | null): NumberRow[] =>
 		line === null
 			? []
@@ -310,16 +318,32 @@ export function pqpProjection(report: YearReport): NumberList | null {
 			...projected('activity', activity),
 			{ label: 'Estimated PQP by Dec 31', value: formatPqpCell(yearEndTenths), note: null }
 		],
-		...(range === null
+		...(shownRange === null
 			? {}
 			: {
 					tail: {
 						label: 'Likely PQP by Dec 31, 8 years in 10',
-						value: `${formatPqpCell(range.lowTenths)} to ${formatPqpCell(range.highTenths)}`,
+						value: `${formatPqpCell(shownRange.lowTenths)} to ${formatPqpCell(shownRange.highTenths)}`,
 						note: null
 					}
 				})
 	};
+}
+
+/**
+ * The likely range as the page shows it (card #175): each end MUST be no lower than the current total,
+ * in the same whole tenths that `Current total as of` shows, and the range MUST be null where its two
+ * ends are then the same. Its ends are in tenths, and an end raised to the current total is not always a
+ * whole 100 PQP, so it is not a `PaceRange`.
+ */
+function rangeShown(
+	range: PaceRange | null,
+	currentTenths: number
+): { lowTenths: number; highTenths: number } | null {
+	if (range === null) return null;
+	const lowTenths = Math.max(range.lowTenths, currentTenths);
+	const highTenths = Math.max(range.highTenths, currentTenths);
+	return lowTenths === highTenths ? null : { lowTenths, highTenths };
 }
 
 /** What is still to book for a tier to reach Safe or stay so: the PQP, and the trips that make it. */

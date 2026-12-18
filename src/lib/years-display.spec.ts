@@ -757,6 +757,37 @@ describe('pqpProjection', () => {
 		nothing.pace!.range = { lowTenths: 45000, highTenths: 45000 };
 		expect(pqpProjection(nothing)).toBeNull();
 	});
+
+	/** The range's value as the page shows it, or null where it is left out, over a current total. */
+	const rangeOver = (currentTenths: number, lowTenths: number, highTenths: number) => {
+		const report = estimate(currentTenths, FLIGHTS, null);
+		report.pace!.range = { lowTenths, highTenths };
+		return pqpProjection(report)?.tail?.value ?? null;
+	};
+
+	it('raises a low end below the current total to it, as the current total reads (card #175)', () => {
+		const report = estimate(47235, FLIGHTS, null);
+		report.pace!.range = { lowTenths: 47000, highTenths: 52000 };
+		const list = pqpProjection(report);
+		expect(list?.rows[0].value).toBe('4,723.5');
+		expect(list?.tail?.value).toBe('4,723.5 to 5,200');
+		expect(report.pace!.range).toEqual({ lowTenths: 47000, highTenths: 52000 });
+	});
+
+	it('raises both ends below the current total, and then leaves the range out as the same', () => {
+		expect(rangeOver(47235, 46000, 47000)).toBeNull();
+		expect(rangeOver(47000, 46000, 47000)).toBeNull();
+	});
+
+	it('leaves out a range whose two ends are the same, from the simulation or after the rule', () => {
+		expect(rangeOver(45000, 52000, 52000)).toBeNull();
+		expect(rangeOver(47000, 47000, 48000)).toBe('4,700 to 4,800');
+	});
+
+	it('leaves a range wholly above the current total as it is', () => {
+		expect(rangeOver(45000, 46000, 52000)).toBe('4,600 to 5,200');
+		expect(rangeOver(-5000, 0, 1000)).toBe('0 to 100');
+	});
 });
 
 describe('toBookList', () => {

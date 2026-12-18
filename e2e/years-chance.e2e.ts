@@ -7,12 +7,15 @@
 //   served in place of the years API's answer, so nothing here depends on today's date, the seed or the
 //   runs. Between them they have each of the four badges with and without a chance, what-ifs under the
 //   list of what to book and under the bar, a what-if row whose chance is null, a year with no what-if
-//   row, a year with no simulation and a year with nothing to project, which still has a range.
+//   row, a year with no simulation, a year with nothing to project, which still has a range, and a year
+//   11 days from its end whose range is partly, and then wholly, below its current total.
 // - From 1024 pixels, a tier's chance MUST stand right after its badge, on its line, as `91% chance`,
 //   beside `On pace` and `Fly more` only, and MUST be left out where the API gives it as null.
 // - The range MUST stand under `Estimated PQP by Dec 31`, as `Likely PQP by Dec 31, 8 years in 10:` and
 //   `6,900 to 8,800`, and MUST be left out where it is null, and where the year has nothing to project
-//   (architect, 2026-12-17), though the API still gives it then.
+//   (architect, 2026-12-17), though the API still gives it then. Each end MUST be raised to the current
+//   total where it is below it, and the range MUST be left out where its two ends are then the same
+//   (Terry, 2026-12-18; card #175).
 // - The what-ifs MUST be `Chance of Gold with one more trip:` and a row per cabin with its chance, under
 //   the list of what to book where the tier has one and otherwise under the bar and its key, and before
 //   the tier's detail. A row whose chance is null MUST be left out, and a list with no row with it.
@@ -129,6 +132,10 @@ function simulated(
 		)
 	};
 }
+
+/** A day late in the year, with flights still to project, and the badges of a year on it (card #175). */
+const LATE = '2098-12-20';
+const BADGES_LATE = ['Fly more', 'Impossible'];
 
 const THREE: [TripCabin, number][] = [
 	['premium_economy', 190],
@@ -308,6 +315,30 @@ const CASES: {
 		chances: [null, null],
 		range: null,
 		whatIfs: []
+	},
+	{
+		what: 'a range whose low end is below the current total (card #175)',
+		report: simulated(report(2098, 1, 4537, 0, [], 0, LATE), {
+			tiers: [2, 0],
+			range: [4500, 4800],
+			whatIfs: []
+		}),
+		badges: BADGES_LATE,
+		chances: ['2% chance', null],
+		range: '4,537 to 4,800',
+		whatIfs: []
+	},
+	{
+		what: 'a range wholly below the current total, so its ends are the same (card #175)',
+		report: simulated(report(2098, 1, 4537, 0, [], 0, LATE), {
+			tiers: [2, 0],
+			range: [4400, 4500],
+			whatIfs: []
+		}),
+		badges: BADGES_LATE,
+		chances: ['2% chance', null],
+		range: null,
+		whatIfs: []
 	}
 ];
 
@@ -430,10 +461,18 @@ test.beforeAll(async ({ browser }) => {
 test('has years whose API answer gives what the page MUST leave out', () => {
 	const gold = CASES[1].report.pace?.tiers.find(({ tier }) => tier === 'gold');
 	expect(gold?.chancePercent, 'The Impossible Gold has no chance to leave out').toBe(3);
-	const last = CASES.at(-1)!.report.pace!;
+	const last = CASES[6].report.pace!;
 	expect(last.estimate.flights, 'The last day projects flights').toBeNull();
 	expect(last.estimate.activity, 'The last day projects activity').toBeNull();
 	expect(last.range, 'The last day has no range to leave out').not.toBeNull();
+	for (const { report: late } of CASES.slice(-2)) {
+		const { estimate, range } = late.pace!;
+		expect(estimate.currentTenths, 'The late year has a current total of 4,537').toBe(45370);
+		expect(estimate.flights, 'The late year projects no flights').not.toBeNull();
+		expect(range!.lowTenths, 'The late year has no low end to raise').toBeLessThan(
+			estimate.currentTenths
+		);
+	}
 	const met = CASES[2].report.pace!.whatIfs as PaceWhatIf[];
 	expect(met.map(({ tiers }) => tiers[0].chancePercent)).toEqual([null, null]);
 });
@@ -477,6 +516,7 @@ for (const scheme of SCHEMES) {
 				// The range, under the estimate by December 31.
 				if (range === null) {
 					expect(seen.range, what).toBeNull();
+					expect(await page.locator('body').innerText(), what).not.toMatch(/Likely PQP/);
 				} else {
 					expect(seen.range?.label.says, what).toBe('Likely PQP by Dec 31, 8 years in 10:');
 					expect(seen.range?.value.says, what).toBe(range);
