@@ -14,6 +14,7 @@ import {
 	updateFlight,
 	type FlightInput
 } from '#lib/server/flights.ts';
+import { flightJson } from '#lib/server/flight-api.ts';
 import { JSON_MESSAGES } from '#lib/flight-json.ts';
 import { MESSAGES } from '#lib/flight-rules.ts';
 import { createPqpActivity, listPqpActivity } from '#lib/server/pqp-activity.ts';
@@ -1001,9 +1002,9 @@ describe(`corrections of saved flights through ${importsPath()} (card #66)`, () 
 	const saveFlight = (change: Partial<FlightInput> = {}) =>
 		createFlight(db, { ...(flight as FlightInput), ...change });
 
-	/** The saved flights, without their ids, newest first. */
+	/** The saved flights as the API gives them, without their ids, newest first. */
 	async function flightFields() {
-		return (await listFlights(db)).map((saved) => omit(saved, 'id'));
+		return (await listFlights(db)).map((saved) => omit(flightJson(saved), 'id'));
 	}
 
 	it.each<[string, { pqp: number; pqf: boolean }]>([

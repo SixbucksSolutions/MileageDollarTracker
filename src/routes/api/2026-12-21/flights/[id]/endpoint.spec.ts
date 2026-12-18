@@ -28,6 +28,18 @@ const sample: FlightInput = {
 	flownMiles: 910
 };
 
+/** `sample` as the server reads it back under `id`, on no ticket and with its typed price. */
+function savedSample(id: string) {
+	return {
+		...sample,
+		id,
+		airline: 'UA',
+		currency: 'USD',
+		ticketId: null,
+		price: { cents: sample.priceCents, source: 'typed' }
+	};
+}
+
 /** A valid replacement, different from `sample` in every field. */
 const replacement = {
 	departureDate: '1901-03-04',
@@ -105,7 +117,11 @@ describe(`PUT ${flightsPath()}/<id>`, () => {
 		expect(response.headers.get('content-type')).toBe('application/json');
 		const expected = { ...replacement, id, airline: 'UA', currency: 'USD' };
 		expect(await response.json()).toEqual(expected);
-		expect(await getFlight(db, id)).toEqual(expected);
+		expect(await getFlight(db, id)).toEqual({
+			...expected,
+			ticketId: null,
+			price: { cents: replacement.priceCents, source: 'typed' }
+		});
 		expect(await listFlights(db)).toHaveLength(1);
 	});
 
@@ -160,7 +176,7 @@ describe(`PUT ${flightsPath()}/<id>`, () => {
 			destination:
 				'This code is not in the airport list, which holds airports with scheduled service.'
 		});
-		expect(await getFlight(db, id)).toEqual({ ...sample, id, airline: 'UA', currency: 'USD' });
+		expect(await getFlight(db, id)).toEqual(savedSample(id));
 	});
 
 	it('answers 400 for a missing required field, and changes nothing', async () => {
@@ -170,7 +186,7 @@ describe(`PUT ${flightsPath()}/<id>`, () => {
 			400
 		);
 		expect(Object.keys(problem.errors ?? {})).toEqual(['pqf']);
-		expect(await getFlight(db, id)).toEqual({ ...sample, id, airline: 'UA', currency: 'USD' });
+		expect(await getFlight(db, id)).toEqual(savedSample(id));
 	});
 
 	it('ignores id, airline and currency in the body, and keeps its own', async () => {
@@ -296,7 +312,7 @@ describe(`PUT ${flightsPath()}/<id>`, () => {
 			await expectProblem(await PUT(event as unknown as Event), 415);
 			expect(event.request.bodyUsed).toBe(false);
 		}
-		expect(await getFlight(db, id)).toEqual({ ...sample, id, airline: 'UA', currency: 'USD' });
+		expect(await getFlight(db, id)).toEqual(savedSample(id));
 	});
 
 	it('answers 415 when the request has no Content-Type', async () => {

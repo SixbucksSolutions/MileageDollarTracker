@@ -207,8 +207,10 @@ describe("today's code, on rows the deployed code saved", () => {
 		const id = await v103Create(db, activity);
 		await testDb!.applyMigration(8);
 		expect(await listPqpActivity(db)).toEqual([{ ...activity, id, annualRecurring: false }]);
+		// The export reads the flights too, which today's code reads with the table of migration 0010.
+		await testDb!.applyMigrationsAfter(8);
 		const { schemaVersion: version, activity: rows } = await readExport(db, new Date(0));
-		expect(version).toBe(8);
+		expect(version).toBe(10);
 		expect(rows).toMatchObject([{ id, annualRecurring: false }]);
 	});
 });

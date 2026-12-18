@@ -175,7 +175,9 @@ describe(`POST ${flightsPath()}`, () => {
 			...body,
 			id: created.id,
 			airline: 'UA',
-			currency: 'USD'
+			currency: 'USD',
+			ticketId: null,
+			price: { cents: body.priceCents, source: 'typed' }
 		});
 		const listed = await (await get()).json<{ id: string }[]>();
 		expect(listed.map((f) => f.id)).toEqual([created.id]);

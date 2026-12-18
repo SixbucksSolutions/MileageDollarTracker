@@ -349,7 +349,7 @@ describe('corrections of saved flights against the API (card #66)', () => {
 		]);
 		expect(await saveImport(apiFetch, newItems(shown))).toEqual({ status: 'ok' });
 		const after = (await listFlights(db)).find((flight) => flight.id === before.id);
-		expect(after).toEqual({ ...edited, pqf: true });
+		expect(after).toEqual({ ...edited, pqf: true, price: { cents: 1, source: 'typed' } });
 	});
 
 	it('shows the 409 by line and saves nothing when the flight was edited after the preview', async () => {
@@ -371,7 +371,10 @@ describe('corrections of saved flights against the API (card #66)', () => {
 				'Line 2: the PQP or PQF of the saved flight it corrects changed, or the flight was deleted, after the preview was made.'
 			)
 		});
-		expect(await listFlights(db)).toEqual([{ ...saved, pqp: 2 }]);
+		// The file has no price, so the flight's price is an estimate from its PQP.
+		expect(await listFlights(db)).toEqual([
+			{ ...saved, pqp: 2, price: { cents: 200, source: 'estimate' } }
+		]);
 		expect(await listPqpActivity(db)).toHaveLength(2);
 	});
 });

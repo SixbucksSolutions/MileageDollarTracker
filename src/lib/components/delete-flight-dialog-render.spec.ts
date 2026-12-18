@@ -19,7 +19,9 @@ const flight: Flight = {
 	currency: 'USD',
 	pqp: 100,
 	pqf: false,
-	flownMiles: null
+	flownMiles: null,
+	ticketId: null,
+	price: null
 };
 
 function html(shown: Flight | null): string {
