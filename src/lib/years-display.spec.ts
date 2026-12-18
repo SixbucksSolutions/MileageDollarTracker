@@ -795,10 +795,10 @@ describe('pqpProjection', () => {
 });
 
 describe('toBookList', () => {
-	const FIRST = { cabin: 'first', trips: 4, typicalPqp: 710 } as const;
-	const POLARIS = { cabin: 'business', trips: 2, typicalPqp: 1450 } as const;
-	const ECONOMY_PLUS = { cabin: 'premium_economy', trips: 5, typicalPqp: 520 } as const;
-	const PREMIUM_PLUS = { cabin: 'premium_plus', trips: 3, typicalPqp: 900 } as const;
+	const FIRST = { cabin: 'first', trips: 4, typicalPqp: 710, cost: null } as const;
+	const POLARIS = { cabin: 'business', trips: 2, typicalPqp: 1450, cost: null } as const;
+	const ECONOMY_PLUS = { cabin: 'premium_economy', trips: 5, typicalPqp: 520, cost: null } as const;
+	const PREMIUM_PLUS = { cabin: 'premium_plus', trips: 3, typicalPqp: 900, cost: null } as const;
 
 	it('gives the PQP to book, and the trips of each cabin under its name, as it gets them', () => {
 		const list = toBookList({

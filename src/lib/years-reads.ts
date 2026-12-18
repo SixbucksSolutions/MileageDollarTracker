@@ -49,6 +49,21 @@
 //     Its `tiers` are the pace's, in their order, each with a chance that is null where the tier's own
 //     is, and otherwise from the tier's own to 100.
 //   - How the runs are drawn is not checked, so its rule MAY change.
+// - The costs (card #183) are checked by this file's own copy of the rules of `src/lib/year-costs.ts`
+//   and `src/lib/flight-costs.ts`, as far as the JSON can show them, because it does not have the
+//   flights or their prices:
+//   - `flightCosts` covers the year's flights, flown and booked: its row of all flights counts as many
+//     as `totals.flights`, and its PQP per flight is theirs, rounded down.
+//   - In each row, every figure is a whole number or null, and null exactly where nothing is behind it:
+//     PQP per dollar with no flight with a real price, PQP per flight with no flight, and dollars per
+//     mile, which is at least a cent, with no flight with a price. The flights with a price are no more
+//     than the row's flights.
+//   - A cabin is listed only with a price, real or estimated, in the order of `TRIP_CABINS`, each at
+//     most once and never economy, and the cabins cover no more flights than the row of all flights.
+//   - Each cabin of a `toBook` has a `cost` that is null, or whole dollars, a multiple of $10 above
+//     zero. Every tier that books trips in a cabin works its cost out at the same price per trip, so the
+//     costs are all null or none, and agree as one price per trip rounded up to the next $10 makes them.
+//   - A `flightCosts` that is null or lacking is refused, as any other field that is.
 // - Every value is checked and given back as it came.
 // - `yearReportFromJson` and `parseYearReports` MUST check the shape and throw a `TypeError` for
 //   anything that is not the API's JSON, so that the read fails with SvelteKit's error page and
@@ -83,6 +98,7 @@ import {
 import { PQP_TENTHS_PER_PQP } from './pqp-activity-rules.ts';
 import { TIERS, type TierId } from './qualification-years.ts';
 import { TRIP_CABINS, type TypicalTrip } from './trips.ts';
+import type { CabinCostRow, FlightCostRow, YearFlightCosts } from './year-costs.ts';
 import type {
 	ActivityTotals,
 	CountMargin,
@@ -406,8 +422,49 @@ function toBookOf(value: unknown, gapTenths: number | null, where: string): Pace
 			const at = `${where}.cabins[${index}].trips`;
 			agree(record(cabins[index], at).trips, trips, at, 'number of trips that makes up the gap');
 		}
-		return expected;
+		return {
+			...expected,
+			cabins: expected.cabins.map((each, index) => {
+				const at = `${where}.cabins[${index}]`;
+				return { ...each, cost: tripCost(record(cabins[index], at).cost, `${at}.cost`) };
+			})
+		};
 	});
+}
+
+/** What a cabin's trips cost: null, or whole dollars rounded up to the next $10, above zero. */
+function tripCost(value: unknown, where: string): number | null {
+	return nullable(value, (each) => {
+		const cost = whole(each, where);
+		if (cost <= 0 || cost % 10 !== 0) fail(where, 'cost in whole $10 above zero');
+		return cost;
+	});
+}
+
+/**
+ * Throws unless every tier that books trips in a cabin gives them costs that one price per trip makes:
+ * all null, or each the trips times that price rounded up to the next $10. With `a` trips costing `x`
+ * and `b` trips, `a` up to `b`, costing `y`, that is `x` up to `y`, `y` up to `x` times `b` over `a`
+ * rounded up, and `a` times `y` above `b` times `x` less $10. So the same trips cost the same.
+ */
+function costsAgree(tiers: readonly PaceTier[], where: string): void {
+	for (const cabin of TRIP_CABINS) {
+		const booked = tiers
+			.flatMap(({ toBook }) => toBook?.cabins.filter((each) => each.cabin === cabin) ?? [])
+			.toSorted((a, b) => a.trips - b.trips);
+		if (booked.length === 0) continue;
+		if (booked.some(({ cost }) => cost === null) && booked.some(({ cost }) => cost !== null)) {
+			fail(where, `cost of ${cabin} trips in every tier or in none`);
+		}
+		for (const [index, { trips: a, cost: x }] of booked.entries()) {
+			for (const { trips: b, cost: y } of booked.slice(index + 1)) {
+				if (x === null || y === null) continue;
+				if (y < x || y > Math.ceil(b / a) * x || a * y <= b * (x - 10)) {
+					fail(where, `costs of ${cabin} trips that one price per trip makes`);
+				}
+			}
+		}
+	}
 }
 
 /** The PQP of a whole 100 PQP, in tenths, which each end of the likely range is a multiple of. */
@@ -583,6 +640,7 @@ function yearPace(
 	if (new Set(typical.map((each) => JSON.stringify(each))).size > 1) {
 		fail(`${where}.tiers`, 'typical trips that are the same for every tier');
 	}
+	costsAgree(tiers, `${where}.tiers`);
 	const whatIfs = whatIfsOf(pace.whatIfs, tiers, simulated, `${where}.whatIfs`);
 	// The what-ifs are one for each cabin of the typical trips, which a tier with something to book
 	// shows, or none where such a tier has no past trip to list.
@@ -595,6 +653,92 @@ function yearPace(
 	return { estimate, tiers, range, whatIfs };
 }
 
+/** A figure of a row of the flight costs: null, or a whole number of at least `least`. */
+function costFigure(value: unknown, least: number, where: string): number | null {
+	return nullable(value, (each) => {
+		const figure = whole(each, where);
+		if (figure < least) fail(where, `whole number of ${least} or more, or null`);
+		return figure;
+	});
+}
+
+/** A count of flights, a whole number of zero or more. */
+function flightCount(value: unknown, where: string): number {
+	const count = whole(value, where);
+	if (count < 0) fail(where, 'count of zero or more');
+	return count;
+}
+
+/**
+ * A row of a year's flight costs, whose figures MUST be null exactly where nothing is behind them: PQP
+ * per dollar with no real price, PQP per flight with no flight, and dollars per mile with no price,
+ * which MAY be null with prices too, for flights whose miles are not known.
+ */
+function costRow(value: unknown, where: string): FlightCostRow {
+	const row = record(value, where);
+	const flights = flightCount(row.flights, `${where}.flights`);
+	const priced = flightCount(row.priced, `${where}.priced`);
+	const estimated = flightCount(row.estimated, `${where}.estimated`);
+	if (priced + estimated > flights)
+		fail(`${where}.flights`, 'count of at least those with a price');
+	const pqpPerDollarHundredths = costFigure(
+		row.pqpPerDollarHundredths,
+		0,
+		`${where}.pqpPerDollarHundredths`
+	);
+	if ((pqpPerDollarHundredths === null) !== (priced === 0)) {
+		fail(
+			`${where}.pqpPerDollarHundredths`,
+			'PQP per dollar exactly where a flight has a real price'
+		);
+	}
+	// A price and miles above zero cost at least a cent a mile, rounded up.
+	const centsPerMile = costFigure(row.centsPerMile, 1, `${where}.centsPerMile`);
+	if (centsPerMile !== null && priced + estimated === 0) {
+		fail(`${where}.centsPerMile`, 'null for flights with no price');
+	}
+	const pqpPerFlight = costFigure(row.pqpPerFlight, 0, `${where}.pqpPerFlight`);
+	if ((pqpPerFlight === null) !== (flights === 0)) {
+		fail(`${where}.pqpPerFlight`, 'PQP per flight exactly where there is a flight');
+	}
+	return { pqpPerDollarHundredths, centsPerMile, pqpPerFlight, flights, priced, estimated };
+}
+
+/**
+ * A year's flight costs, which MUST cover the year's flights, `flights`: as many of them, at the PQP
+ * per flight that their PQP makes, rounded down. Each cabin is listed only with a price, real or
+ * estimated, in the order of `TRIP_CABINS`, at most once and never economy, and the cabins together
+ * cover no more flights than the year has.
+ */
+function flightCostsOf(value: unknown, flights: FlightTotals, where: string): YearFlightCosts {
+	const costs = record(value, where);
+	const all = costRow(costs.all, `${where}.all`);
+	agree(all.flights, flights.flights, `${where}.all.flights`, 'count of the year’s flights');
+	agree(
+		all.pqpPerFlight,
+		flights.flights === 0
+			? null
+			: Math.floor(flights.pqpTenths / (PQP_TENTHS_PER_PQP * flights.flights)),
+		`${where}.all.pqpPerFlight`,
+		'PQP per flight of the year’s flights, rounded down'
+	);
+	const cabins = list(costs.cabins, `${where}.cabins`).map((each, index): CabinCostRow => {
+		const at = `${where}.cabins[${index}]`;
+		const row = costRow(each, at);
+		if (row.priced + row.estimated === 0) fail(at, 'cabin with a price');
+		return { cabin: oneOf(record(each, at).cabin, TRIP_CABINS, `${at}.cabin`), ...row };
+	});
+	const ranks = cabins.map(({ cabin }) => TRIP_CABINS.indexOf(cabin));
+	if (ranks.some((rank, index) => index > 0 && rank <= ranks[index - 1])) {
+		fail(`${where}.cabins`, 'list of cabins in order, each once');
+	}
+	for (const key of ['flights', 'priced', 'estimated'] as const) {
+		const sum = cabins.reduce((total, row) => total + row[key], 0);
+		if (sum > all[key]) fail(`${where}.cabins`, `cabins of no more ${key} than all flights`);
+	}
+	return { all, cabins };
+}
+
 /**
  * One year of the years API's JSON as the `YearReport` the display code takes, with every PQP as
  * exact tenths. It throws a `TypeError` when the JSON is not a year of the API.
@@ -603,6 +747,7 @@ export function yearReportFromJson(value: unknown, where = 'the year'): YearRepo
 	const year = record(value, where);
 	const totals = record(year.totals, `${where}.totals`);
 	const all = countedTotals(totals.all, `${where}.totals.all`);
+	const flights = flightTotals(totals.flights, `${where}.totals.flights`);
 	const tiers = list(year.tiers, `${where}.tiers`).map((tier, index) =>
 		tierStanding(tier, `${where}.tiers[${index}]`)
 	);
@@ -620,7 +765,7 @@ export function yearReportFromJson(value: unknown, where = 'the year'): YearRepo
 		totals: {
 			flown: flightTotals(totals.flown, `${where}.totals.flown`),
 			booked: flightTotals(totals.booked, `${where}.totals.booked`),
-			flights: flightTotals(totals.flights, `${where}.totals.flights`),
+			flights,
 			activity: activityTotals(totals.activity, `${where}.totals.activity`),
 			flownAndActivity: countedTotals(totals.flownAndActivity, `${where}.totals.flownAndActivity`),
 			all
@@ -629,7 +774,8 @@ export function yearReportFromJson(value: unknown, where = 'the year'): YearRepo
 		flownTiers: list(year.flownTiers, `${where}.flownTiers`).map((tier, index) =>
 			tierStanding(tier, `${where}.flownTiers[${index}]`)
 		),
-		pace: nullable(year.pace, (pace) => yearPace(pace, all.pqpTenths, tiers, `${where}.pace`))
+		pace: nullable(year.pace, (pace) => yearPace(pace, all.pqpTenths, tiers, `${where}.pace`)),
+		flightCosts: flightCostsOf(year.flightCosts, flights, `${where}.flightCosts`)
 	};
 }
 

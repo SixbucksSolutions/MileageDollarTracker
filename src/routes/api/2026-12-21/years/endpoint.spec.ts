@@ -85,6 +85,7 @@ describe(`GET ${yearsPath()}`, () => {
 				thresholds: unknown;
 				totals: unknown;
 				pace: unknown;
+				flightCosts: unknown;
 			}[]
 		>();
 		const expected = [...new Set([2100, 2099, 2098, ...ENTRY_YEARS])].sort((a, b) => b - a);
@@ -102,6 +103,17 @@ describe(`GET ${yearsPath()}`, () => {
 		// Every year has a pace field. Each entry's year is over by 2099, and 2098 to 2100 have no
 		// thresholds, so each is null; the pace itself is tested in src/lib/server/years.spec.ts.
 		expect(body.every((year) => 'pace' in year && year.pace === null)).toBe(true);
+		// Every year has its flight costs. 2099's one flight has no price or cabin, so it has its 600 PQP
+		// as an estimate, over 1,842 miles: 33 cents a mile, rounded up. 2098 has no flight, so nothing.
+		const row = { pqpPerDollarHundredths: null, priced: 0 };
+		expect(byYear(2099)?.flightCosts).toEqual({
+			all: { ...row, centsPerMile: 33, pqpPerFlight: 600, flights: 1, estimated: 1 },
+			cabins: []
+		});
+		expect(byYear(2098)?.flightCosts).toEqual({
+			all: { ...row, centsPerMile: null, pqpPerFlight: null, flights: 0, estimated: 0 },
+			cabins: []
+		});
 	});
 
 	it('lists only the years with an entry when there is no data', async () => {

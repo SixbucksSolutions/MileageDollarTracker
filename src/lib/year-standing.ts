@@ -45,6 +45,7 @@
 import { yearPace, type DayStanding, type YearPace } from './pace.ts';
 import { TIERS, type QualificationYear, type TierId } from './qualification-years.ts';
 import type { TypicalTrip } from './trips.ts';
+import type { YearFlightCosts } from './year-costs.ts';
 
 /** A saved flight, as far as a year's standing needs it. */
 export interface StandingFlight {
@@ -386,6 +387,12 @@ export interface YearReport {
 	 * for a year with no thresholds, a finished year, and a year not yet started with no flight in it.
 	 */
 	pace: YearPace | null;
+	/**
+	 * The ratios of the year's flights, all of them and each cabin's (card #183), or null where they were
+	 * not worked out. Each flight's price is not a standing's, so `yearReport` and `yearReports` give
+	 * null, and `costedReport` in `year-costs.ts` fills them in on the server.
+	 */
+	flightCosts: YearFlightCosts | null;
 }
 
 /** True when a flight is booked: its departure date is after `today`. A flight dated today is flown. */
@@ -437,7 +444,7 @@ function reportOf(
 	const headline = yearStanding(year, flights, activity, entry);
 	const flownStanding = yearStanding(year, flown, activity, entry);
 
-	const report: Omit<YearReport, 'pace'> = {
+	const report: Omit<YearReport, 'pace' | 'flightCosts'> = {
 		year,
 		asOf: today,
 		thresholds: headline.thresholds,
@@ -457,7 +464,7 @@ function reportOf(
 		flownTiers: flownStanding.tiers
 	};
 	const days = entry === null ? [] : dayStandings(flights, activity, entry);
-	return { ...report, pace: yearPace(report, all, days, typical) };
+	return { ...report, pace: yearPace(report, all, days, typical), flightCosts: null };
 }
 
 /**

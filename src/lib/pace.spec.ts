@@ -532,17 +532,17 @@ describe('yearPace: what is still to book to reach Safe', () => {
 			{
 				pqpTenths: 5800,
 				cabins: [
-					{ cabin: 'premium_economy', trips: 2, typicalPqp: 300 },
-					{ cabin: 'first', trips: 1, typicalPqp: 710 },
-					{ cabin: 'business', trips: 1, typicalPqp: 1450 }
+					{ cabin: 'premium_economy', trips: 2, typicalPqp: 300, cost: null },
+					{ cabin: 'first', trips: 1, typicalPqp: 710, cost: null },
+					{ cabin: 'business', trips: 1, typicalPqp: 1450, cost: null }
 				]
 			},
 			{
 				pqpTenths: 17_800,
 				cabins: [
-					{ cabin: 'premium_economy', trips: 6, typicalPqp: 300 },
-					{ cabin: 'first', trips: 3, typicalPqp: 710 },
-					{ cabin: 'business', trips: 2, typicalPqp: 1450 }
+					{ cabin: 'premium_economy', trips: 6, typicalPqp: 300, cost: null },
+					{ cabin: 'first', trips: 3, typicalPqp: 710, cost: null },
+					{ cabin: 'business', trips: 2, typicalPqp: 1450, cost: null }
 				]
 			}
 		]);
@@ -604,9 +604,9 @@ describe('yearPace: what is still to book to reach Safe', () => {
 		expect(after(-15)?.[0]).toEqual({
 			pqpTenths: 12_020,
 			cabins: [
-				{ cabin: 'premium_economy', trips: 5, typicalPqp: 300 },
-				{ cabin: 'first', trips: 2, typicalPqp: 710 },
-				{ cabin: 'business', trips: 1, typicalPqp: 1450 }
+				{ cabin: 'premium_economy', trips: 5, typicalPqp: 300, cost: null },
+				{ cabin: 'first', trips: 2, typicalPqp: 710, cost: null },
+				{ cabin: 'business', trips: 1, typicalPqp: 1450, cost: null }
 			]
 		});
 	});
@@ -650,9 +650,9 @@ describe('yearPace: what is still to book to reach Safe', () => {
 		expect(silver(4000, 0, 5000)).toEqual({
 			pqpTenths: 8000,
 			cabins: [
-				{ cabin: 'premium_economy', trips: 3, typicalPqp: 300 },
-				{ cabin: 'first', trips: 2, typicalPqp: 710 },
-				{ cabin: 'business', trips: 1, typicalPqp: 1450 }
+				{ cabin: 'premium_economy', trips: 3, typicalPqp: 300, cost: null },
+				{ cabin: 'first', trips: 2, typicalPqp: 710, cost: null },
+				{ cabin: 'business', trips: 1, typicalPqp: 1450, cost: null }
 			]
 		});
 		// The projected activity comes off, as it does for a tier that is not on pace.

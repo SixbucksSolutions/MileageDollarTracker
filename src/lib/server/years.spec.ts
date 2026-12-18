@@ -422,19 +422,21 @@ describe('getYearReport', () => {
 				currentTenths: 2225,
 				activity: { pqpTenths: 60 }
 			});
+			// No flight has a typed price, so each has its PQP as an estimate, and the trips cost their
+			// PQP in dollars.
 			expect(report?.pace?.tiers.map((tier) => tier.toBook)).toEqual([
 				{
 					pqpTenths: 9720,
 					cabins: [
-						{ cabin: 'first', trips: 2, typicalPqp: 710 },
-						{ cabin: 'business', trips: 1, typicalPqp: 1450 }
+						{ cabin: 'first', trips: 2, typicalPqp: 710, cost: 1420 },
+						{ cabin: 'business', trips: 1, typicalPqp: 1450, cost: 1450 }
 					]
 				},
 				{
 					pqpTenths: 21_720,
 					cabins: [
-						{ cabin: 'first', trips: 4, typicalPqp: 710 },
-						{ cabin: 'business', trips: 2, typicalPqp: 1450 }
+						{ cabin: 'first', trips: 4, typicalPqp: 710, cost: 2840 },
+						{ cabin: 'business', trips: 2, typicalPqp: 1450, cost: 2900 }
 					]
 				}
 			]);
@@ -539,8 +541,8 @@ describe('getYearReport', () => {
 				toBook: {
 					pqp: 972,
 					cabins: [
-						{ cabin: 'first', trips: 2, typicalPqp: 710 },
-						{ cabin: 'business', trips: 1, typicalPqp: 1450 }
+						{ cabin: 'first', trips: 2, typicalPqp: 710, cost: 1420 },
+						{ cabin: 'business', trips: 1, typicalPqp: 1450, cost: 1450 }
 					]
 				},
 				chancePercent: expect.any(Number) as number
@@ -648,7 +650,8 @@ describe('yearReportJson', () => {
 			'totals',
 			'tiers',
 			'flownTiers',
-			'pace'
+			'pace',
+			'flightCosts'
 		]);
 		expect(body.activityYear).toBe(2099);
 		expect(body.asOf).toBe(TODAY);
@@ -788,8 +791,156 @@ describe('the price of each flight a report reads (card #178)', () => {
 			['2099-05-01', null],
 			['2101-07-01', { cents: 251, source: 'ticket' }]
 		]);
-		// A report's JSON gives no price.
+		// A report's JSON gives no flight's price, only the flight costs' figures and counts.
 		const report = await getYearReport(db, 2099, { today: TODAY, years: YEARS });
-		expect(JSON.stringify(yearReportJson(report!))).not.toMatch(/price|ticket/i);
+		const text = JSON.stringify(yearReportJson(report!));
+		expect(text).not.toMatch(/"price(Cents)?"|"cents"|ticket|"source":"(typed|estimate)"/i);
+		for (const cents of [750, 777, 251]) expect(text).not.toContain(String(cents));
+	});
+});
+
+describe('the flight costs of each year (card #183)', () => {
+	/** A flight between two real airports, 1,842 miles apart, in a cabin, with a typed price or none. */
+	function costed(
+		departureDate: string,
+		pqp: number,
+		cabin: Cabin | null,
+		priceCents: number | null
+	): FlightInput {
+		return { ...flight(departureDate, pqp, true), cabin, priceCents };
+	}
+
+	it('gives a year’s flights, flown and booked, as all flights and by cabin, and no economy', async () => {
+		for (const each of [
+			costed('2099-02-10', 1500, 'first', 123_400),
+			// Booked after today, with no typed price, so it has an estimate of its PQP.
+			costed('2099-07-20', 800, 'first', null),
+			costed('2099-04-05', 600, 'premium_economy', 45_600),
+			costed('2099-05-05', 200, 'economy', 20_000),
+			// No price and no PQP, so no estimate either.
+			costed('2099-05-06', 0, null, null),
+			// Other years, which the year's costs leave out.
+			costed('2098-03-03', 1000, 'first', 50_000),
+			costed('2100-01-10', 300, 'first', 99_900)
+		]) {
+			await createFlight(db, each);
+		}
+		const options = { today: TODAY, years: YEARS };
+		const report = await getYearReport(db, 2099, options);
+		// 2,300 PQP over $1,890.00 of real prices is 1.2169; $2,690.00 of prices, the estimate's
+		// included, over four flights of 1,842 miles is 36.5 cents a mile; and 3,100 PQP over five
+		// flights is 620. Economy Plus: 600 over $456.00 is 1.3157, and $456.00 over 1,842 miles is
+		// 24.8 cents. First: 1,500 over $1,234.00 is 1.2155, $2,034.00 over 3,684 miles is 55.2 cents,
+		// and 2,300 over two flights is 1,150.
+		expect(report && yearReportJson(report).flightCosts).toEqual({
+			all: {
+				pqpPerDollarHundredths: 121,
+				centsPerMile: 37,
+				pqpPerFlight: 620,
+				flights: 5,
+				priced: 3,
+				estimated: 1
+			},
+			cabins: [
+				{
+					cabin: 'premium_economy',
+					pqpPerDollarHundredths: 131,
+					centsPerMile: 25,
+					pqpPerFlight: 600,
+					flights: 1,
+					priced: 1,
+					estimated: 0
+				},
+				{
+					cabin: 'first',
+					pqpPerDollarHundredths: 121,
+					centsPerMile: 56,
+					pqpPerFlight: 1150,
+					flights: 2,
+					priced: 1,
+					estimated: 1
+				}
+			]
+		});
+		expect(report?.flightCosts?.all.flights).toBe(report?.totals.flights.flights);
+		const listed = (await listYearReports(db, options)).find(({ year }) => year === 2099);
+		expect(listed && yearReportJson(listed)).toEqual(report && yearReportJson(report));
+	});
+
+	it('costs the trips to book from every year’s flights in the cabin, estimates counted', async () => {
+		// First: 2,000 PQP for $1,000.00 in 2099, an estimate of 1,000 PQP in 2100, and 600 PQP for
+		// $3,000.00 in 2101, which is 3,600 PQP over $5,000.00 in all, or 0.72 PQP a dollar. The typical
+		// trip is the middle one, 1,000 PQP.
+		for (const each of [
+			costed('2099-02-10', 2000, 'first', 100_000),
+			costed('2100-02-10', 1000, 'first', null),
+			costed('2101-01-10', 600, 'first', 300_000)
+		]) {
+			await createFlight(db, each);
+		}
+		const options = { today: '2101-03-01', years: YEARS };
+		const report = await getYearReport(db, 2101, options);
+		// Silver has 1,200 - 600 to book, one trip, and Gold 2,400 - 600, two. One trip of 1,000 PQP at
+		// 0.72 PQP a dollar is $1,388.89, which rounds up to $1,390. At 2101's own 0.2 it would be $5,000,
+		// and at the real prices alone, 0.65, $1,540.
+		expect(report?.pace?.tiers.map(({ toBook }) => toBook?.cabins)).toEqual([
+			[{ cabin: 'first', trips: 1, typicalPqp: 1000, cost: 1390 }],
+			[{ cabin: 'first', trips: 2, typicalPqp: 1000, cost: 2780 }]
+		]);
+		expect(report && yearReportJson(report).pace?.tiers[0].toBook?.cabins).toEqual([
+			{ cabin: 'first', trips: 1, typicalPqp: 1000, cost: 1390 }
+		]);
+		const listed = (await listYearReports(db, options)).find(({ year }) => year === 2101);
+		expect(listed).toEqual(report);
+	});
+
+	it('gives a cost of null for a cabin with no flight with a price, and a year with none priced', async () => {
+		// A trip home and back, from ATL, first in the alphabet of the two, whose best cabin is First, on
+		// a First flight of no PQP and no price, so that First has a typical trip of 500 PQP and no price
+		// to cost it at.
+		await createFlight(db, {
+			...costed('2099-02-10', 500, 'economy', null),
+			origin: 'ATL',
+			destination: 'SFO'
+		});
+		await createFlight(db, {
+			...costed('2099-02-14', 0, 'first', null),
+			origin: 'SFO',
+			destination: 'ATL'
+		});
+		const report = await getYearReport(db, 2099, { today: TODAY, years: YEARS });
+		expect(report?.pace?.tiers.map(({ toBook }) => toBook?.cabins)).toEqual([
+			[{ cabin: 'first', trips: 2, typicalPqp: 500, cost: null }],
+			[{ cabin: 'first', trips: 4, typicalPqp: 500, cost: null }]
+		]);
+		// The economy flight has an estimate, and the First one nothing, so First is not listed. $500.00
+		// over 2,134 miles is 23.4 cents a mile.
+		expect(report && yearReportJson(report).flightCosts).toEqual({
+			all: {
+				pqpPerDollarHundredths: null,
+				centsPerMile: 24,
+				pqpPerFlight: 250,
+				flights: 2,
+				priced: 0,
+				estimated: 1
+			},
+			cabins: []
+		});
+	});
+
+	it('gives every figure null for a year whose flights have no price and no PQP', async () => {
+		await createFlight(db, costed('2099-02-10', 0, 'first', null));
+		const report = await getYearReport(db, 2099, { today: TODAY, years: YEARS });
+		expect(report && yearReportJson(report).flightCosts).toEqual({
+			all: {
+				pqpPerDollarHundredths: null,
+				centsPerMile: null,
+				pqpPerFlight: 0,
+				flights: 1,
+				priced: 0,
+				estimated: 0
+			},
+			cabins: []
+		});
 	});
 });

@@ -213,10 +213,17 @@ describe('the years page', () => {
 		}
 	});
 
-	it('does not reach it from the server module that reads the years either', () => {
-		const reached = reach(resolve(ROOT, 'src/lib/server/years.ts'));
-		expect(reached.has(resolve(ROOT, 'src/lib/airports.ts'))).toBe(false);
-		expect(reached.has(resolve(ROOT, 'src/lib/airports-data.ts'))).toBe(false);
+	// The server module that reads the years reaches the table for each flight's flown miles, which the
+	// flight costs need (card #183). It runs in the Worker alone, and the page's load reaches it only
+	// through the API, so the page still loads no table.
+	it('reaches it from the server module that reads the years, which the page’s load does not reach', () => {
+		const server = reach(resolve(ROOT, 'src/lib/server/years.ts'));
+		expect(server.has(resolve(ROOT, 'src/lib/flown-miles.ts'))).toBe(true);
+		for (const file of ['src/routes/years/[[year]]/+page.ts', 'src/lib/years-reads.ts']) {
+			const reached = reach(resolve(ROOT, file));
+			expect(reached.has(resolve(ROOT, 'src/lib/server/years.ts'))).toBe(false);
+			expect(reached.has(resolve(ROOT, 'src/lib/flown-miles.ts'))).toBe(false);
+		}
 	});
 
 	it('imports nothing under src/lib/server/ into the page’s load', () => {

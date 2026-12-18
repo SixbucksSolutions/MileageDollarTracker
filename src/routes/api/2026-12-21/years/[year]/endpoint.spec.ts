@@ -112,7 +112,21 @@ describe(`GET ${yearsPath()}/<year>`, () => {
 			},
 			tiers: [],
 			flownTiers: [],
-			pace: null
+			pace: null,
+			// No flight has a price or a cabin, so each has its PQP as an estimate, and none is in a
+			// cabin's row. 1,500 PQP of estimates over three flights of 1,842 miles is 28 cents a mile,
+			// rounded up.
+			flightCosts: {
+				all: {
+					pqpPerDollarHundredths: null,
+					centsPerMile: 28,
+					pqpPerFlight: 500,
+					flights: 3,
+					priced: 0,
+					estimated: 3
+				},
+				cabins: []
+			}
 		});
 		const other = await (await call(GET, '2100')).json<Record<string, unknown>>();
 		expect(other).toMatchObject({

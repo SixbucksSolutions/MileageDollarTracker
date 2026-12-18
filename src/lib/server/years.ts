@@ -35,10 +35,16 @@
 // - An activity row's description is read for the estimate and the simulation alone, which tell
 //   Economy Plus rows by it (card #159), and a flight's origin, destination and cabin for the trips
 //   alone. Each flight also carries its price, from `flightPrices` in `src/lib/ticket-split.ts` over
-//   every flight, which every ticket's split needs (card #178), for the flight ratios of v1.07; no
-//   figure of a report reads it yet. `yearReportJson` MUST NOT give a description, an airport, a
-//   trip, a price or a ticket, and `toBook`, the chances, the range and the what-ifs MUST NOT give a
-//   date. The one date of a row that the JSON gives is a met tier's `metDate` (card #141).
+//   every flight, which every ticket's split needs (card #178), for the flight costs alone.
+//   `yearReportJson` MUST NOT give a description, an airport, a trip, a flight's price or a ticket,
+//   and `toBook`, the chances, the range, the what-ifs and the flight costs MUST NOT give a date. The
+//   one date of a row that the JSON gives is a met tier's `metDate` (card #141).
+// - Each year's flight costs, and what each cabin's trips to book cost, are `costedReport` of
+//   `src/lib/year-costs.ts` (card #183), from each flight's price, its PQP, its cabin and its flown
+//   miles from `src/lib/flown-miles.ts`. A year's costs cover the flights that `groupByYear` gives the
+//   year, flown and booked. The cost of trips to book is worked out from the totals of each cabin over
+//   every flight of every year, which `flightCosts` works out once for an answer, and not once a year,
+//   from the rows that both reads already read. So both reads give the same costs.
 // - `yearReportJson` is the API's JSON of a year, the contract of API version `2026-12-21`: a field
 //   MUST NOT be renamed, removed or given another type under the served date, and a rule of the pace
 //   that `src/lib/years-reads.ts` checks MUST NOT change under it either, as `src/lib/api.ts` says.
@@ -47,19 +53,30 @@
 //   added under that date (card #163), because a tab that does not know the field ignores it, and is
 //   given for a tier on pace from `2026-12-18` (card #166). A cabin in it MAY be `premium_plus` from
 //   `2026-12-19` (card #168). Each tier's `chancePercent`, and the pace's `range` and `whatIfs`, are
-//   given from `2026-12-20` (card #172). PQP is a JSON number of PQP with at most one decimal place, converted
+//   given from `2026-12-20` (card #172). The year's `flightCosts`, and the `cost` of each cabin of a
+//   `toBook`, are given from `2026-12-21` (card #183). PQP is a JSON number of PQP with at most one decimal place, converted
 //   from the exact tenths by `pqpFromTenths`, as the PQP activity resource shows it, so that the API
 //   speaks of PQP one way throughout. A caller that adds PQP SHOULD add the
 //   tenths of `yearReport`, as the years page of card #57 does, and not these numbers.
 import { CURRENCY } from '#lib/deployment.ts';
 import type { EstimateLine } from '#lib/estimate.ts';
 import type { Cabin } from '#lib/flight-format.ts';
+import type { CostFlight } from '#lib/flight-costs.ts';
+import { flownMilesOf } from '#lib/flown-miles.ts';
 import { pqpFromTenths } from '#lib/pqp-activity-rules.ts';
 import { simulatedReport } from '#lib/simulate.ts';
 import { QUALIFICATION_YEARS, type QualificationYear } from '#lib/qualification-years.ts';
 import { flightPrices, type FlightPrice } from '#lib/ticket-split.ts';
 import { typicalTrips, type TripFlight, type TypicalTrip } from '#lib/trips.ts';
 import {
+	cabinHistoryTotals,
+	costedReport,
+	type CabinCostRow,
+	type FlightCostRow,
+	type YearFlightCosts
+} from '#lib/year-costs.ts';
+import {
+	groupByYear,
 	yearReport,
 	yearReports,
 	type CountMargin,
@@ -186,6 +203,29 @@ export async function readRows(
 	};
 }
 
+/** A flight as the ratios of `flight-costs.ts` take it, with its flown miles from its airports. */
+function costFlight(flight: YearFlight): CostFlight {
+	return {
+		priceCents: flight.price?.cents ?? null,
+		isEstimate: flight.price?.source === 'estimate',
+		pqp: flight.pqp,
+		cabin: flight.cabin,
+		flownMiles: flownMilesOf(flight)
+	};
+}
+
+/**
+ * What gives a report of an answer its flight costs and the cost of its trips to book, from `flights`,
+ * every flight of every year. The history's totals by cabin are worked out here, once for an answer.
+ */
+function flightCosts(flights: readonly YearFlight[]): (report: YearReport) => YearReport {
+	const byYear = new Map(
+		groupByYear(flights, []).map(({ year, flights: own }) => [year, own.map(costFlight)])
+	);
+	const history = cabinHistoryTotals([...byYear.values()].flat());
+	return (report) => costedReport(report, byYear.get(report.year) ?? [], history);
+}
+
 /**
  * The report of every year that has a flight, an activity row or an entry in the thresholds,
  * newest year first. Throws when the database fails.
@@ -196,8 +236,9 @@ export async function listYearReports(
 ): Promise<YearReport[]> {
 	const { today = todayUtc(), years = QUALIFICATION_YEARS } = options;
 	const rows = await readRows(db, today);
+	const costs = flightCosts(rows.flights);
 	return yearReports(rows.flights, rows.activity, years, today, rows.typical)
-		.map((report) => simulatedReport(report, rows, rows.typical))
+		.map((report) => costs(simulatedReport(report, rows, rows.typical)))
 		.reverse();
 }
 
@@ -216,7 +257,7 @@ export async function getYearReport(
 	const report = yearReport(year, rows.flights, rows.activity, entry, today, rows.typical);
 	const { totals } = report;
 	const isEmpty = totals.flights.flights === 0 && totals.activity.rows === 0 && entry === null;
-	return isEmpty ? null : simulatedReport(report, rows, rows.typical);
+	return isEmpty ? null : flightCosts(rows.flights)(simulatedReport(report, rows, rows.typical));
 }
 
 function pqpMarginJson(margin: PqpMargin) {
@@ -283,7 +324,12 @@ function paceTierJson(tier: PaceTier) {
 		},
 		toBook: toBook && {
 			pqp: pqpFromTenths(toBook.pqpTenths),
-			cabins: toBook.cabins.map(({ cabin, trips, typicalPqp }) => ({ cabin, trips, typicalPqp }))
+			cabins: toBook.cabins.map(({ cabin, trips, typicalPqp, cost }) => ({
+				cabin,
+				trips,
+				typicalPqp,
+				cost
+			}))
 		},
 		chancePercent: tier.chancePercent
 	};
@@ -299,6 +345,24 @@ function whatIfJson({ cabin, tiers }: PaceWhatIf) {
 
 function estimateLineJson(line: EstimateLine) {
 	return { pqp: pqpFromTenths(line.pqpTenths), months: line.monthsTenths / 10 };
+}
+
+function costRowJson(row: FlightCostRow) {
+	return {
+		pqpPerDollarHundredths: row.pqpPerDollarHundredths,
+		centsPerMile: row.centsPerMile,
+		pqpPerFlight: row.pqpPerFlight,
+		flights: row.flights,
+		priced: row.priced,
+		estimated: row.estimated
+	};
+}
+
+function flightCostsJson({ all, cabins }: YearFlightCosts) {
+	return {
+		all: costRowJson(all),
+		cabins: cabins.map((row: CabinCostRow) => ({ cabin: row.cabin, ...costRowJson(row) }))
+	};
 }
 
 function paceJson(pace: YearPace) {
@@ -374,6 +438,18 @@ function paceJson(pace: YearPace) {
  *   the chance with one more typical trip in that cabin, null where the tier's own `chancePercent` is.
  *   It is null where every `chancePercent` is for want of something to project or of history, and an
  *   empty list where no cabin has a past trip. None of the three gives a trip, an airport or a date.
+ * - Each cabin of `toBook` also has `cost`, what its trips cost in whole dollars, rounded up to the next
+ *   $10, at the PQP per dollar of every flight of the history in that cabin, estimates counted, or null
+ *   where that cabin has no flight with a price or none with PQP (card #183).
+ * - `flightCosts` is `{ all, cabins }`, the ratios of the year's flights, flown and booked, as
+ *   `src/lib/year-costs.ts` says. `all` is the row of every flight of the year, and `cabins` one row for
+ *   each cabin with a price, real or estimated, as `{ cabin, ...row }`, in the order of `toBook`'s
+ *   cabins, never economy. A row is `{ pqpPerDollarHundredths, centsPerMile, pqpPerFlight, flights,
+ *   priced, estimated }`: PQP per dollar in hundredths, rounded down, over the flights with a real
+ *   price; dollars per mile in whole cents, rounded up, over those with a price and flown miles; whole
+ *   PQP per flight, rounded down, over every flight; and the counts of every flight, those with a real
+ *   price and those with an estimated one. Each figure is null where nothing is behind it. It is null
+ *   only for a report that was not costed, which neither read gives. It gives no flight, airport or date.
  */
 export function yearReportJson(report: YearReport) {
 	const { totals } = report;
@@ -399,6 +475,7 @@ export function yearReportJson(report: YearReport) {
 		},
 		tiers: report.tiers.map(tierJson),
 		flownTiers: report.flownTiers.map(tierJson),
-		pace: report.pace && paceJson(report.pace)
+		pace: report.pace && paceJson(report.pace),
+		flightCosts: report.flightCosts && flightCostsJson(report.flightCosts)
 	};
 }

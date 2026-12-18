@@ -5,10 +5,12 @@
 // - Every flight, activity row and threshold is fictional, on a date far in the future. This file
 //   MUST NOT hold anything from Terry's own data, and a page MUST NOT import it: it is for specs only.
 import type { EstimateActivity } from './estimate.ts';
+import type { CostFlight } from './flight-costs.ts';
 import type { Cabin } from './flight-format.ts';
 import { validateQualificationYears } from './qualification-years.ts';
 import { simulatedReport } from './simulate.ts';
 import { typicalTrips, type TripFlight, type TypicalTrip } from './trips.ts';
+import { cabinHistoryTotals, costedReport, type CabinHistoryTotals } from './year-costs.ts';
 import { yearReport, type StandingFlight, type YearReport } from './year-standing.ts';
 
 function entry(activityYear: number, goldFlights = 4) {
@@ -46,45 +48,107 @@ const typical: TypicalTrip[] = [
 	{ cabin: 'business', typicalPqp: 1450 }
 ];
 
-/** 2097: thresholds and no PQP yet, so all of it is to book. */
-export const noPqp: YearReport = yearReport(2097, [], [], thresholds(2097), '2097-02-01', typical);
+/**
+ * A flight of made-up figures as the costs take it: `cents` is its real price, `'estimate'` gives it
+ * its PQP as an estimated price, and null gives it none.
+ */
+export function costFlight(
+	pqp: number,
+	cabin: Cabin | null,
+	cents: number | 'estimate' | null,
+	flownMiles: number | null = 1000
+): CostFlight {
+	return {
+		priceCents: cents === 'estimate' ? pqp * 100 : cents,
+		isEstimate: cents === 'estimate',
+		pqp,
+		cabin,
+		flownMiles
+	};
+}
+
+/**
+ * A made-up history of every cabin's flights for the cost of the trips to book: Economy Plus and Polaris
+ * priced, First with estimates alone, and Premium Plus with no flight, so its trips cost nothing known.
+ */
+export const history: CabinHistoryTotals = cabinHistoryTotals([
+	costFlight(400, 'premium_economy', 31_000),
+	costFlight(250, 'premium_economy', 'estimate'),
+	costFlight(900, 'first', 'estimate'),
+	costFlight(1500, 'business', 98_000),
+	costFlight(1300, 'business', 121_000, null),
+	costFlight(90, 'economy', 15_000)
+]);
+
+/**
+ * `report` with its flight costs from `flights`, which MUST be every flight of its year, and the cost of
+ * its trips to book from `history` above, unless another is given, as the years API gives them.
+ */
+export function costed(
+	report: YearReport,
+	flights: readonly CostFlight[],
+	totals: CabinHistoryTotals = history
+): YearReport {
+	return costedReport(report, flights, totals);
+}
+
+/** `flights` as the costs take them with no price, no cabin and no miles. */
+export function unpriced(flights: readonly { pqp: number }[]): CostFlight[] {
+	return flights.map(({ pqp }) => costFlight(pqp, null, null, null));
+}
+
+/** 2097: thresholds and no PQP yet, so all of it is to book, and no flight to cost. */
+export const noPqp: YearReport = costed(
+	yearReport(2097, [], [], thresholds(2097), '2097-02-01', typical),
+	[]
+);
 
 /**
  * 2098: a flight booked after today, and a half-PQP row, so both flights and activity are projected, and
- * both tiers have trips to book.
+ * both tiers have trips to book. One flight is priced in First, and the booked one in Polaris has an
+ * estimate.
  */
-export const booked: YearReport = yearReport(
-	2098,
-	[flight('2098-02-01', 1000, true), flight('2098-08-14', 3000)],
-	[
-		{
-			date: '2098-02-10',
-			description: 'Fictional activity',
-			pqpTenths: 125,
-			pqf: 1,
-			annualRecurring: false
-		}
-	],
-	thresholds(2098),
-	'2098-03-03',
-	typical
+export const booked: YearReport = costed(
+	yearReport(
+		2098,
+		[flight('2098-02-01', 1000, true), flight('2098-08-14', 3000)],
+		[
+			{
+				date: '2098-02-10',
+				description: 'Fictional activity',
+				pqpTenths: 125,
+				pqf: 1,
+				annualRecurring: false
+			}
+		],
+		thresholds(2098),
+		'2098-03-03',
+		typical
+	),
+	[costFlight(1000, 'first', 64_000, 2500), costFlight(3000, 'business', 'estimate', 6000)]
 );
 
-/** 2099: a row of activity that takes PQP away, so only flights are projected, and no past trip. */
-export const dated: YearReport = yearReport(
-	2099,
-	[flight('2099-01-20', 2000)],
-	[
-		{
-			date: '2099-02-01',
-			description: 'Fictional activity',
-			pqpTenths: -37,
-			pqf: 0,
-			annualRecurring: false
-		}
-	],
-	thresholds(2099),
-	'2099-03-03'
+/**
+ * 2099: a row of activity that takes PQP away, so only flights are projected, no past trip, and no
+ * priced flight.
+ */
+export const dated: YearReport = costed(
+	yearReport(
+		2099,
+		[flight('2099-01-20', 2000)],
+		[
+			{
+				date: '2099-02-01',
+				description: 'Fictional activity',
+				pqpTenths: -37,
+				pqf: 0,
+				annualRecurring: false
+			}
+		],
+		thresholds(2099),
+		'2099-03-03'
+	),
+	[costFlight(2000, 'premium_economy', null)]
 );
 
 /** The rows of `met` below. */
@@ -104,32 +168,33 @@ const metActivity = [
 	}
 ];
 
+/**
+ * The costs of `met`'s flights: two priced in Economy Plus, one with miles and one without, an
+ * estimate in Premium Plus and one in economy with no price.
+ */
+const metCosts = [
+	costFlight(3000, 'premium_economy', 210_000, 3100),
+	costFlight(3000, 'premium_economy', 190_000, null),
+	costFlight(3000, 'premium_plus', 'estimate', 4400),
+	costFlight(3000, 'economy', null)
+];
+
 /** 2100: Silver met, and the PQP for Gold but one flight short. */
-export const met: YearReport = yearReport(
-	2100,
-	metFlights,
-	metActivity,
-	thresholds(2100),
-	'2100-06-15',
-	typical
+export const met: YearReport = costed(
+	yearReport(2100, metFlights, metActivity, thresholds(2100), '2100-06-15', typical),
+	metCosts
 );
 
 /** 2095: thresholds, but over by the report's day, so no pace. */
-export const over: YearReport = yearReport(
-	2095,
-	[flight('2095-02-01', 100)],
-	[],
-	thresholds(2095),
-	'2101-02-01'
+export const over: YearReport = costed(
+	yearReport(2095, [flight('2095-02-01', 100)], [], thresholds(2095), '2101-02-01'),
+	[costFlight(100, 'business', 52_000, 700)]
 );
 
 /** 2101: no thresholds, so no standing and no pace. */
-export const none: YearReport = yearReport(
-	2101,
-	[flight('2101-02-01', 100)],
-	[],
-	null,
-	'2101-03-01'
+export const none: YearReport = costed(
+	yearReport(2101, [flight('2101-02-01', 100)], [], null, '2101-03-01'),
+	[costFlight(100, null, 9_900)]
 );
 
 /** Every report above, earliest year first. */
@@ -191,7 +256,15 @@ function simulated(
 	trips: readonly TypicalTrip[] = typicalTrips(today, flights)
 ): YearReport {
 	const report = yearReport(year, flights, activity, thresholds(year), today, trips);
-	return simulatedReport(report, { flights, activity }, trips);
+	// Each flight is priced at a made-up $1.50 a PQP over a made-up 1,000 miles.
+	const costs = (rows: typeof flights) =>
+		rows.map(({ pqp, cabin }) => costFlight(pqp, cabin, pqp * 150));
+	const own = flights.filter(({ departureDate }) => departureDate.startsWith(`${year}-`));
+	return costed(
+		simulatedReport(report, { flights, activity }, trips),
+		costs(own),
+		cabinHistoryTotals(costs(flights))
+	);
 }
 
 /**

@@ -63,6 +63,7 @@ import { API_VERSION } from '../src/lib/api.ts';
 import { SETTLED_NAMES, pageIsSettled } from '../src/lib/scheme.ts';
 import { yearReportJson } from '../src/lib/server/years.ts';
 import { simulatedPace } from '../src/lib/simulate.ts';
+import { cabinHistoryTotals, costedReport } from '../src/lib/year-costs.ts';
 import { yearReport } from '../src/lib/year-standing.ts';
 import { ACTIVITY_ID, FLIGHT_ID, PATHS, seededAddress } from './page-paths.js';
 
@@ -1231,8 +1232,8 @@ const TO_BOOK_YEAR = 2098;
 /**
  * The years API's answer for a fictional year whose Silver is On pace and whose Gold is Fly more, each with
  * three cabins to choose from, and with both projected lines, and a made-up simulation (card #173): a
- * chance beside each badge, a likely range and a what-if for each cabin. Every flight, activity row,
- * threshold, typical PQP and chance is made up.
+ * chance beside each badge, a likely range and a what-if for each cabin, and made-up flight costs (card
+ * #183). Every flight, activity row, threshold, typical PQP, chance and price is made up.
  */
 export function toBookYear() {
 	const activity = { description: 'Fictional activity', pqf: 0, annualRecurring: false };
@@ -1282,7 +1283,22 @@ export function toBookYear() {
 			{ cabin: 'business', typicalPqp: 1450, tiers: chances(99, 84) }
 		]
 	});
-	return [yearReportJson({ ...report, pace })];
+	/**
+	 * A made-up flight with a made-up price, as the flight costs take it (card #183).
+	 * @param {number} pqp
+	 * @param {'premium_economy' | 'first' | 'business'} cabin
+	 * @param {number} priceCents
+	 */
+	const priced = (pqp, cabin, priceCents) => ({
+		priceCents,
+		isEstimate: false,
+		pqp,
+		cabin,
+		flownMiles: 2000
+	});
+	const own = [priced(2700, 'first', 340_000), priced(1500, 'business', 210_000)];
+	const history = cabinHistoryTotals([...own, priced(1040, 'premium_economy', 95_000)]);
+	return [yearReportJson(costedReport({ ...report, pace }, own, history))];
 }
 
 /**

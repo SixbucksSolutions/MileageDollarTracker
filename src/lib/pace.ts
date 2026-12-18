@@ -73,6 +73,9 @@
 //   one with no bar, which has no threshold above zero, and for one with no cabin to list. Whether a
 //   tier is still possible is for the page to judge, so Gold has it even where the page calls it
 //   impossible.
+// - What each cabin's trips cost, `cost`, comes from each flight's price, which a page does not have
+//   (card #183), so `bookingsFor` gives it null and `costedReport` in `year-costs.ts` fills it in on
+//   the server, as the simulation fills in the chances below.
 // - Each tier's `chancePercent`, and the pace's `range` and `whatIfs`, come from the simulation of
 //   `simulate.ts` (card #172), which runs on the server alone. `yearPace` MUST NOT simulate, so that a
 //   page that loads this file does not load the simulation, and it gives all three null, as for a year
@@ -142,6 +145,11 @@ export interface PaceTierBar {
 export interface CabinTrips extends TypicalTrip {
 	/** A whole number above zero. */
 	trips: number;
+	/**
+	 * What the trips cost, in whole dollars, or null where nothing is behind it (card #183). `bookingsFor`
+	 * gives null, and `costedReport` in `year-costs.ts` fills it in on the server.
+	 */
+	cost: number | null;
 }
 
 /** What is still to book for a tier to reach Safe. */
@@ -332,7 +340,8 @@ export function bookingsFor(gapTenths: number, typical: readonly TypicalTrip[]):
 		cabins: typical.map(({ cabin, typicalPqp }) => ({
 			cabin,
 			trips: ceilDiv(gapTenths, typicalPqp * PQP_TENTHS_PER_PQP),
-			typicalPqp
+			typicalPqp,
+			cost: null
 		}))
 	};
 }

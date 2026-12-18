@@ -9,6 +9,8 @@ import {
 	allReports,
 	booked,
 	chances,
+	costed,
+	costFlight,
 	dated,
 	lastDay,
 	met,
@@ -17,7 +19,8 @@ import {
 	noPqp,
 	over,
 	simulatedReports,
-	thresholds as thresholdsOf
+	thresholds as thresholdsOf,
+	unpriced
 } from './years-reads.fixtures.ts';
 
 // The server's JSON of a report, as the API sends it and the browser parses it.
@@ -83,7 +86,7 @@ describe('yearReportFromJson', () => {
 							}
 						];
 			if (rate >= 100) rows[0].pqpTenths = Math.ceil((tenths * 365) / 364) + 10;
-			const sent = yearReport(2099, [], rows, thresholdsOf(2099), '2099-01-01');
+			const sent = costed(yearReport(2099, [], rows, thresholdsOf(2099), '2099-01-01'), []);
 			expect(sent.pace?.tiers[1].projection?.rateHundredths).toBe(rate);
 
 			const json = yearReportJson(sent);
@@ -95,38 +98,46 @@ describe('yearReportFromJson', () => {
 	it('gives every number of months from 0.1 to 12.0 back as exact tenths', () => {
 		const seen = new Set<number>();
 		for (let day = 1; day < 365; day += 1) {
-			const sent = yearReport(
-				2099,
-				[{ departureDate: '2098-12-31', pqp: 3650, pqf: false }],
-				[
-					{
-						date: '2098-12-31',
-						description: 'Fictional activity',
-						pqpTenths: 36_500,
-						pqf: 0,
-						annualRecurring: false
-					}
-				],
-				thresholdsOf(2099),
-				dateOfDay(2099, day)
+			// The flight is of 2098, so 2099 has none to cost.
+			const sent = costed(
+				yearReport(
+					2099,
+					[{ departureDate: '2098-12-31', pqp: 3650, pqf: false }],
+					[
+						{
+							date: '2098-12-31',
+							description: 'Fictional activity',
+							pqpTenths: 36_500,
+							pqf: 0,
+							annualRecurring: false
+						}
+					],
+					thresholdsOf(2099),
+					dateOfDay(2099, day)
+				),
+				[]
 			);
 			expect(yearReportFromJson(wire(yearReportJson(sent))).pace).toEqual(sent.pace);
 			seen.add(sent.pace?.estimate.flights?.monthsTenths ?? 0);
 		}
-		const ahead = yearReport(
-			2100,
-			[{ departureDate: '2100-12-31', pqp: 1, pqf: false }],
-			[
-				{
-					date: '2099-05-01',
-					description: 'Fictional activity',
-					pqpTenths: 3650,
-					pqf: 0,
-					annualRecurring: false
-				}
-			],
-			thresholdsOf(2100),
-			'2099-06-01'
+		const aheadFlights = [{ departureDate: '2100-12-31', pqp: 1, pqf: false }];
+		const ahead = costed(
+			yearReport(
+				2100,
+				aheadFlights,
+				[
+					{
+						date: '2099-05-01',
+						description: 'Fictional activity',
+						pqpTenths: 3650,
+						pqf: 0,
+						annualRecurring: false
+					}
+				],
+				thresholdsOf(2100),
+				'2099-06-01'
+			),
+			unpriced(aheadFlights)
 		);
 		expect(ahead.pace?.estimate.activity?.monthsTenths).toBe(120);
 		expect(yearReportFromJson(wire(yearReportJson(ahead))).pace).toEqual(ahead.pace);
@@ -255,7 +266,10 @@ describe('yearReportFromJson', () => {
 			pqp: 720,
 			pqf: true
 		}));
-		const both = yearReport(2099, flights, [], thresholdsOf(2099), '2099-03-03');
+		const both = costed(
+			yearReport(2099, flights, [], thresholdsOf(2099), '2099-03-03'),
+			unpriced(flights)
+		);
 		// 7,200 PQP is 150% of the combined path's 4,800, and 120% of the 6,000 alone.
 		expect(both.pace?.tiers[0]).toMatchObject({
 			state: 'met',
@@ -293,7 +307,10 @@ describe('yearReportFromJson', () => {
 
 		// With nothing to project, it is from what is flown or booked.
 		const last = [{ departureDate: '2100-12-31', pqp: 13_000, pqf: false }];
-		const reached = yearReport(2100, last, [], thresholdsOf(2100), '2100-06-15');
+		const reached = costed(
+			yearReport(2100, last, [], thresholdsOf(2100), '2100-06-15'),
+			unpriced(last)
+		);
 		expect(reached.pace?.tiers[1]).toMatchObject({
 			state: 'pqpReached',
 			marginPercent: 8,
@@ -373,14 +390,13 @@ describe('yearReportFromJson', () => {
 			pqf: 0,
 			annualRecurring
 		});
-		const report = (rows: ReturnType<typeof row>[], flown = false) =>
-			yearReport(
-				2099,
-				flown ? [{ departureDate: '2099-01-05', pqp: 0, pqf: true }] : [],
-				rows,
-				zero.years[0],
-				'2099-03-03'
+		const report = (rows: ReturnType<typeof row>[], flown = false) => {
+			const flights = flown ? [{ departureDate: '2099-01-05', pqp: 0, pqf: true }] : [];
+			return costed(
+				yearReport(2099, flights, rows, zero.years[0], '2099-03-03'),
+				unpriced(flights)
 			);
+		};
 		const below = row('2099-01-02', -10, true);
 		const reports = [
 			report([], true),
@@ -415,24 +431,28 @@ describe('yearReportFromJson', () => {
 		 * in flights and in activity. Of each, 303 of 365 days are projected.
 		 */
 		const staying = (flights: number, activity: number) =>
-			yearReport(
-				2099,
-				[
-					{ departureDate: '2098-12-01', pqp: flights, pqf: false },
-					{ departureDate: '2099-01-20', pqp: 5999, pqf: false }
-				],
-				[
-					{
-						date: '2098-12-01',
-						description: 'Fictional activity',
-						pqpTenths: activity * 10,
-						pqf: 0,
-						annualRecurring: false
-					}
-				],
-				thresholdsOf(2099),
-				'2099-03-03',
-				[{ cabin: 'first', typicalPqp: 710 }]
+			costed(
+				yearReport(
+					2099,
+					[
+						{ departureDate: '2098-12-01', pqp: flights, pqf: false },
+						{ departureDate: '2099-01-20', pqp: 5999, pqf: false }
+					],
+					[
+						{
+							date: '2098-12-01',
+							description: 'Fictional activity',
+							pqpTenths: activity * 10,
+							pqf: 0,
+							annualRecurring: false
+						}
+					],
+					thresholdsOf(2099),
+					'2099-03-03',
+					[{ cabin: 'first', typicalPqp: 710 }]
+				),
+				// The flight of 2099, priced in First.
+				[costFlight(5999, 'first', 450_000)]
 			);
 		/** Whether each tier is on pace, and its PQP to book. */
 		const verdicts = (report: YearReport) =>
@@ -733,6 +753,165 @@ describe('yearReportFromJson', () => {
 			json.pace.whatIfs[0].unknown = {};
 			json.pace.whatIfs[0].tiers[0].unknown = 2;
 			expect(yearReportFromJson(json)).toEqual(chances);
+		});
+	});
+
+	describe('the flight costs (card #183)', () => {
+		const costs = 'flightCosts';
+		/** Each cabin of a tier's trips to book, with what its trips cost. */
+		const costsOf = (report: YearReport) =>
+			report.pace?.tiers.map(({ toBook }) =>
+				toBook?.cabins.map(({ cabin, trips, cost }) => [cabin, trips, cost])
+			);
+
+		it('are read back as the server gives them, in every fictional year', () => {
+			for (const report of [...allReports, ...simulatedReports]) {
+				const read = yearReportFromJson(wire(yearReportJson(report)));
+				expect(read.flightCosts, String(report.year)).not.toBeNull();
+				expect(read).toEqual(report);
+			}
+		});
+
+		it('give the year’s flights, flown and booked, as all flights and by cabin', () => {
+			// 1,000 PQP for $640.00 over 2,500 miles in First, booked, and an estimate of 3,000 in Polaris
+			// over 6,000 miles: 1.5625 PQP a dollar, and $3,640.00 over 8,500 miles, 42.8 cents a mile.
+			expect(yearReportFromJson(wire(yearReportJson(booked))).flightCosts).toEqual({
+				all: {
+					pqpPerDollarHundredths: 156,
+					centsPerMile: 43,
+					pqpPerFlight: 2000,
+					flights: 2,
+					priced: 1,
+					estimated: 1
+				},
+				cabins: [
+					{
+						cabin: 'first',
+						pqpPerDollarHundredths: 156,
+						centsPerMile: 26,
+						pqpPerFlight: 1000,
+						flights: 1,
+						priced: 1,
+						estimated: 0
+					},
+					{
+						cabin: 'business',
+						pqpPerDollarHundredths: null,
+						centsPerMile: 50,
+						pqpPerFlight: 3000,
+						flights: 1,
+						priced: 0,
+						estimated: 1
+					}
+				]
+			});
+			expect(booked.totals.flights.flights).toBe(2);
+		});
+
+		it('give null for every figure with nothing behind it, in a year with no priced flight', () => {
+			const row = { pqpPerDollarHundredths: null, centsPerMile: null, priced: 0, estimated: 0 };
+			expect(yearReportFromJson(wire(yearReportJson(dated))).flightCosts).toEqual({
+				all: { ...row, pqpPerFlight: 2000, flights: 1 },
+				cabins: []
+			});
+			expect(yearReportFromJson(wire(yearReportJson(noPqp))).flightCosts).toEqual({
+				all: { ...row, pqpPerFlight: null, flights: 0 },
+				cabins: []
+			});
+		});
+
+		it('give each cabin of the trips to book its cost, and null for a cabin with no price', () => {
+			// Silver has 3,177.5 PQP to book: Economy Plus 11 trips of 300 PQP at 650 PQP for $560.00 is
+			// $2,842, First 5 of 710 at estimates alone is $3,550, and Polaris 3 of 1,450 at 2,800 PQP for
+			// $2,190.00 is $3,402, each rounded up to the next $10. Premium Plus has no flight.
+			expect(costsOf(yearReportFromJson(wire(yearReportJson(booked))))).toEqual([
+				[
+					['premium_economy', 11, 2850],
+					['premium_plus', 7, null],
+					['first', 5, 3550],
+					['business', 3, 3410]
+				],
+				[
+					['premium_economy', 35, 9050],
+					['premium_plus', 20, null],
+					['first', 15, 10_650],
+					['business', 8, 9080]
+				]
+			]);
+		});
+
+		it('are refused when lacking, or when not an object with a row of all flights and a list', () => {
+			refuses(booked, costs, [undefined, null, 7, [], {}]);
+			refuses(booked, `${costs}.all`, [undefined, null, 'all']);
+			refuses(booked, `${costs}.cabins`, [undefined, null, {}]);
+			refuses(booked, `${costs}.cabins.0`, [null, 7]);
+		});
+
+		it('are refused with a figure that is not a whole number of zero or more, or null', () => {
+			for (const figure of ['pqpPerDollarHundredths', 'pqpPerFlight', 'centsPerMile']) {
+				refuses(booked, `${costs}.all.${figure}`, [-1, 1.5, ...NOT_NUMBERS]);
+				refuses(booked, `${costs}.cabins.0.${figure}`, [-1, 1.5, ...NOT_NUMBERS]);
+			}
+			// A price and miles above zero cost at least a cent a mile.
+			refuses(booked, `${costs}.all.centsPerMile`, [0]);
+			for (const count of ['flights', 'priced', 'estimated']) {
+				refuses(booked, `${costs}.all.${count}`, [-1, 1.5, null, ...NOT_NUMBERS]);
+			}
+		});
+
+		it('are refused with a figure that is null with something behind it, or given with nothing', () => {
+			refuses(booked, `${costs}.all.pqpPerDollarHundredths`, [null]);
+			refuses(booked, `${costs}.cabins.1.pqpPerDollarHundredths`, [100]);
+			refuses(dated, `${costs}.all.pqpPerDollarHundredths`, [100]);
+			refuses(dated, `${costs}.all.centsPerMile`, [5]);
+			refuses(noPqp, `${costs}.all.pqpPerFlight`, [0]);
+			refuses(booked, `${costs}.cabins.0.pqpPerFlight`, [null]);
+			// More flights with a price than flights.
+			refuses(booked, `${costs}.all.priced`, [2], `${costs}.all.flights`);
+		});
+
+		it('are refused when they do not cover the year’s flights, at their PQP per flight', () => {
+			refuses(booked, `${costs}.all.flights`, [3]);
+			refuses(dated, `${costs}.all.flights`, [2]);
+			// 4,000 PQP over two flights is 2,000.
+			refuses(booked, `${costs}.all.pqpPerFlight`, [1999, 2001]);
+		});
+
+		it('are refused with a cabin that is economy, out of order, twice or with no price', () => {
+			const at = `${costs}.cabins`;
+			refuses(booked, `${at}.0.cabin`, [undefined, null, 'economy', 'First']);
+			const [first, business] = yearReportJson(booked).flightCosts?.cabins ?? [];
+			refuses(booked, at, [
+				[business, first],
+				[first, first]
+			]);
+			const none = { ...business, centsPerMile: null, estimated: 0 };
+			refuses(booked, `${at}.1`, [none]);
+		});
+
+		it('are refused with cabins that cover more flights than all of them', () => {
+			// Economy Plus has two of `met`'s four flights, and Premium Plus one.
+			refuses(met, `${costs}.cabins.0.flights`, [4], `${costs}.cabins`);
+			refuses(met, `${costs}.cabins.0.priced`, [3], `${costs}.cabins.0.flights`);
+			refuses(met, `${costs}.cabins.1.estimated`, [2], `${costs}.cabins.1.flights`);
+		});
+
+		it('are refused with a cost of trips that is not whole dollars, a $10 above zero, or null', () => {
+			const at = 'pace.tiers.0.toBook.cabins.0.cost';
+			refuses(booked, at, [0, -10, 2855, 2850.5, ...NOT_NUMBERS]);
+		});
+
+		it('are refused with costs of a cabin that one price per trip does not make in both tiers', () => {
+			const cost = (tier: number, cabin: number) =>
+				`pace.tiers.${tier}.toBook.cabins.${cabin}.cost`;
+			// Premium Plus costs nothing known in either tier, and so MUST NOT in one alone.
+			refuses(booked, cost(0, 1), [1000], 'pace.tiers');
+			refuses(booked, cost(0, 0), [null], 'pace.tiers');
+			// First's 5 trips cost $3,550 and its 15 $10,650. Fewer trips cannot cost more, three times
+			// the trips cannot cost more than three times as much, and $3,560 would make 15 trips cost
+			// at least $10,660.
+			refuses(booked, cost(0, 2), [10_660, 3540, 3560, 30], 'pace.tiers');
+			refuses(booked, cost(1, 2), [3540, 10_700], 'pace.tiers');
 		});
 	});
 
