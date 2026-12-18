@@ -22,11 +22,17 @@
 //   United-operated flights from the estimate (card #161), `2026-12-17` when `2026-12-18` gave a
 //   tier on pace what is still to book (card #166), `2026-12-18` when `2026-12-19` added the cabin
 //   `premium_plus` (card #168), and `2026-12-19` when `2026-12-20` gave a year's pace the chance of
-//   each tier, the likely range and the what-ifs (card #172). Each answers 404 like any other version
-//   the app does not serve. `2026-12-18`, `2026-12-19` and `2026-12-20` were set ahead of their dates in
+//   each tier, the likely range and the what-ifs (card #172), and `2026-12-20` when `2026-12-21` was
+//   set first for v1.07 (card #86), which adds the tickets resource, the flight fields (a flight's
+//   resolved price, whether it is an estimate, its ticket and its flown miles worked out from the
+//   airports) and the years API's cost fields, so that its stories add their fields to one date in
+//   parallel (card #180). Each answers 404 like any other version
+//   the app does not serve. `2026-12-18`, `2026-12-19`, `2026-12-20` and `2026-12-21` were set ahead of their dates in
 //   UTC, because the dates before them were taken, and nothing compares the date with the clock.
-//   `2026-12-20` keeps the contract of every resource of `2026-12-19` unchanged, the order of each list
+//   `2026-12-20` kept the contract of every resource of `2026-12-19` unchanged, the order of each list
 //   included, as the README's Status section states, apart from the new fields of a year's pace.
+//   `2026-12-21` keeps the contract of every resource of `2026-12-20` unchanged, the order of each
+//   list included, with no new field yet.
 // - `2026-12-20` was set for the new fields of the pace (card #172), though the reader of a tab on
 //   `2026-12-19` ignores a field that it does not know, because the reader of `2026-12-20` requires
 //   them and checks them against the rest of the pace, as it does `toBook`.
@@ -60,7 +66,7 @@
 export const UNSERVED_VERSION_TYPE = 'urn:mileage-dollar-tracker:problem:unserved-api-version';
 
 /** The version of the API this app serves, which is the date its contract was set. */
-export const API_VERSION = '2026-12-20';
+export const API_VERSION = '2026-12-21';
 
 /** The path every call of this version starts with. */
 export const API_BASE = `/api/${API_VERSION}` as const;

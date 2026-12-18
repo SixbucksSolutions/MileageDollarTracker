@@ -37,7 +37,7 @@
 //   alone. `yearReportJson` MUST NOT give a description, an airport or a trip, and `toBook`, the
 //   chances, the range and the what-ifs MUST NOT give a date. The one date
 //   of a row that the JSON gives is a met tier's `metDate` (card #141).
-// - `yearReportJson` is the API's JSON of a year, the contract of API version `2026-12-20`: a field
+// - `yearReportJson` is the API's JSON of a year, the contract of API version `2026-12-21`: a field
 //   MUST NOT be renamed, removed or given another type under the served date, and a rule of the pace
 //   that `src/lib/years-reads.ts` checks MUST NOT change under it either, as `src/lib/api.ts` says.
 //   Everything but `pace` is as `2026-12-11` set it, and `pace` took its shape with `2026-12-16`

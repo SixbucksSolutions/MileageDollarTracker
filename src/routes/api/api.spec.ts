@@ -49,8 +49,8 @@ describe('API_VERSION', () => {
 		expect(statusPath()).toBe(`/api/${API_VERSION}/status`);
 	});
 
-	it('is 2026-12-20, the date a year’s pace was given its chances, range and what-ifs', () => {
-		expect(API_VERSION).toBe('2026-12-20');
+	it('is 2026-12-21, the date v1.07 set before its fields, with no change of contract', () => {
+		expect(API_VERSION).toBe('2026-12-21');
 	});
 
 	it('lists exactly the three export paths at the served version in EXPORT_PATHS', () => {
