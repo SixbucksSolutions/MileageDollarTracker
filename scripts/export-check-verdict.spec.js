@@ -41,7 +41,8 @@ const exportBody = JSON.stringify({
 		{ origin: 'SFO', destination: 'ORD', departureDate: '2099-01-01' },
 		{ origin: 'ORD', destination: 'SFO', departureDate: '2099-01-02' }
 	],
-	activity: [{ activityDate: '2099-01-03', description: MARK }]
+	activity: [{ activityDate: '2099-01-03', description: MARK }],
+	tickets: [{ id: '00000000-0000-4000-8000-0000000000a1', airfareCents: 45600 }]
 });
 const EXPORT_OK = answer(200, {
 	body: exportBody,
@@ -79,7 +80,7 @@ describe('judgeExport', () => {
 		const { verdict, reason } = judgeExport(EXPORT_OK, EXPECTED);
 		expect(verdict).toBe('pass');
 		expect(reason).toBe(
-			`status 200, JSON with 2 flights and 1 activity rows, ${EXPORT_OK.bytes} bytes`
+			`status 200, JSON with 2 flights, 1 activity rows and 1 tickets, ${EXPORT_OK.bytes} bytes`
 		);
 		expect(reason).not.toContain(MARK);
 		expect(reason).not.toContain('SFO');
@@ -104,10 +105,18 @@ describe('judgeExport', () => {
 			'lacks'
 		],
 		[
+			'the JSON has no tickets',
+			{
+				...EXPORT_OK,
+				body: JSON.stringify({ apiVersion: API_VERSION, flights: [], activity: [] })
+			},
+			'lacks'
+		],
+		[
 			'the JSON is of another API version',
 			{
 				...EXPORT_OK,
-				body: JSON.stringify({ apiVersion: '2000-01-01', flights: [], activity: [] })
+				body: JSON.stringify({ apiVersion: '2000-01-01', flights: [], activity: [], tickets: [] })
 			},
 			'apiVersion'
 		],
@@ -300,7 +309,7 @@ describe('runExportChecks', () => {
 		expect(errors).toEqual([]);
 		expect(lines).toHaveLength(5);
 		expect(lines[0]).toBe(
-			`Passed: GET /api/${API_VERSION}/export with the service token got status 200, JSON with 2 flights and 1 activity rows, ${EXPORT_OK.bytes} bytes.`
+			`Passed: GET /api/${API_VERSION}/export with the service token got status 200, JSON with 2 flights, 1 activity rows and 1 tickets, ${EXPORT_OK.bytes} bytes.`
 		);
 		expect(lines.at(-1)).toContain(`GET /api/${API_VERSION}/export with no credentials`);
 		expect(lines.join('\n')).not.toContain(MARK);

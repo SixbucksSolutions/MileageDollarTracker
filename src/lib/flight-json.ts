@@ -11,9 +11,10 @@
 //   fields were optional.
 // - Every rule that decides whether a value is acceptable is in `flight-rules.ts`, which the form
 //   uses as well. This file reads JSON types and nothing else.
-// - `id`, `airline` and `currency` are read-only. They MUST be ignored when a body carries them,
-//   whatever their value, because the server writes its own. Any other key that is not an editable
-//   field MUST be refused.
+// - `id`, `airline`, `currency` and `ticketId` are read-only. They MUST be ignored when a body carries
+//   them, whatever their value, because the server writes its own, or, for `ticketId`, because a
+//   flight's ticket is not set by a flight's body, which keeps the export's flights importable as
+//   they are (card #182). Any other key that is not an editable field MUST be refused.
 // - This file MUST stay usable from both the client and the server, so it MUST NOT import anything
 //   from `src/lib/server/`.
 import { EDITABLE_FIELDS } from './flight-format.ts';
@@ -22,7 +23,7 @@ import { checkFlight, type FlightErrors, type FlightFields } from './flight-rule
 export { EDITABLE_FIELDS };
 
 /** The fields of a flight that the server writes, so a body's value for one is ignored. */
-export const READ_ONLY_FIELDS = ['id', 'airline', 'currency'] as const;
+export const READ_ONLY_FIELDS = ['id', 'airline', 'currency', 'ticketId'] as const;
 
 /** The most unknown keys one answer reports, so that a body of many cannot make a larger answer. */
 export const MAX_UNKNOWN_FIELDS = 20;

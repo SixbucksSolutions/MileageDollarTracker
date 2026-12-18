@@ -17,7 +17,7 @@
 //
 // - It MUST NOT print the Client ID, the Client Secret, a request header or a response body. It
 //   prints only each path, its status, which check passed or failed and, for the export, the number
-//   of flights and of activity rows and the size in bytes.
+//   of flights, of activity rows and of tickets and the size in bytes.
 // - A response body MUST stay in memory: it is never written to a file, uploaded or cached.
 import { API_VERSION } from '../src/lib/api.ts';
 import { CUSTOM_DOMAIN } from './app-hosts.js';

@@ -833,12 +833,21 @@ export's service token is refused on it, because it is not one of `EXPORT_PATHS`
 
 The export (card #77) is three read-only files, each `GET` and `HEAD` only, so any other method is a
 405 with `Allow`. `GET /api/2026-12-21/export` is JSON,
-`{ "apiVersion", "schemaVersion", "exportedAt", "flights", "activity" }`: `flights` is every flight
-as `GET .../flights` gives it and `activity` every row as `GET .../pqp-activity` gives it, in the
-same order, read with the schema version in one D1 batch, so that a write cannot land between them,
-and `exportedAt` is the time in UTC. `flights` and `activity` are accepted as they are by the bulk
-import, which ignores their ids, airline and currency, and a test checks that; the whole file is not
-an import body, because the import refuses other top-level keys. Three limits of the import stop
+`{ "apiVersion", "schemaVersion", "exportedAt", "flights", "activity", "tickets" }`: `flights` is every
+flight in the order of `GET .../flights` and `activity` every row as `GET .../pqp-activity` gives it, in the
+same order, and `tickets` is every saved ticket, read with the schema version in one D1 batch, so that a
+write cannot land between them, and `exportedAt` is the time in UTC. Since card #182 each flight also has
+`ticketId`, the id of its ticket or null, as its last key, and its `flownMiles` is the distance worked out
+from its two airports, never the typed value that is stored, and null only when an airport has no
+coordinates. A ticket is `{ "id", "airfareCents" }`, oldest first: `airfareCents` is the airfare of the
+whole ticket in US cents, and it is not split across the ticket's flights, because a flight's share is
+worked out on every read. A ticket with no flight is listed, and a `ticketId` that names no saved ticket is
+null, as it is on every read of a flight. No export resource was added, so Access's rule and the Worker's
+three export resources stay as they were; a reader that takes the JSON's keys by name keeps working, and
+a new key is only added. `flights` and `activity` are accepted as they are by the bulk
+import, which ignores their ids, airline, currency and `ticketId`, and a test checks that; the whole
+file is not an import body, because the import refuses other top-level keys, and the import does not
+read `tickets`, so an import never puts a flight on a ticket. Three limits of the import stop
 some exports from going back in as they are. A flight saved before migration 0003 has no flight
 number, and the import refuses it, as a `POST` does. Two flights with the same departure date,
 flight number, origin and destination, which a `POST` saves, are repeats of each other to the
@@ -847,7 +856,12 @@ holds at most 1,000 flights, activity rows and updates in all, and 1 MiB of body
 export has to be split to go back in. `GET
 /api/2026-12-21/export/flights.csv` and `GET /api/2026-12-21/export/pqp-activity.csv` are
 `text/csv; charset=utf-8`: a header row of the JSON's field names, then one row per item in the
-JSON's order, with RFC 4180 quoting and CRLF line ends, a null as an empty field, booleans as `true`
+JSON's order. The flights' file ends with two columns that the JSON's flight does not have as such,
+`ticket_id` and `ticket_airfare_cents` (card #182), after every column it had, so that a reader that
+takes columns by position, or by name, keeps working. `ticket_id` is the flight's `ticketId`, and
+`ticket_airfare_cents` is the airfare of the whole ticket, repeated on the row of each of its flights,
+so a sum of the column over a ticket's rows counts the airfare once for each flight; both are empty
+for a flight on no ticket. The rows have RFC 4180 quoting and CRLF line ends, a null as an empty field, booleans as `true`
 and `false`, and numbers as the JSON gives them. A field is not changed to guard a spreadsheet
 against a formula, because that would change the data on a round trip. Each answers
 `Content-Disposition: attachment` with a file name dated in UTC, such as
@@ -1519,7 +1533,8 @@ scratch database, which Time Travel cannot do because it restores only in place.
 - **When:** the cron trigger in `cloudflare.config.ts`, `17 9 * * *`, which is 9:17am UTC: night in
   every US time zone, and off the hour, when cron triggers are busiest.
 - **What:** every row, with every column, of every table in the database except SQLite's own
-  (`sqlite_*`), D1's (`_cf_*`) and `d1_migrations`, which `cf d1 migrations apply` keeps. The tables
+  (`sqlite_*`), D1's (`_cf_*`) and `d1_migrations`, which `cf d1 migrations apply` keeps, so the
+  `tickets` table and the flights' `ticket_id` are in it (card #182; a test restores them). The tables
   are found when the backup runs, so a table a later migration adds is backed up with no code
   change. The rows are read in one D1 batch, which D1 runs as one transaction, and that batch
   reads the list of tables again first: if a migration changed the schema after the backup was
@@ -1596,8 +1611,11 @@ because it names the `production` environment. Its steps, each a command of
    migrations up to the backup's schema version, and no later one. It builds the backup's
    `restoreStatements` in memory, in batches of at most 100 statements and 64 KiB, and POSTs each
    batch to D1's query API, which runs it as one batch; any failed batch fails the drill. It then
-   dumps the scratch database with the backup's own reader, and requires the two checksums to
-   match.
+   dumps the scratch database with the backup's own reader. For a backup at schema version 10 or
+   later it first checks the tickets (card #182): step 1 fails a backup with no `tickets` table, and
+   this step fails, saying the restored tickets table does not hold the backup's rows, unless the
+   table holds exactly the backup's rows, and prints only the number of tickets and of flights on a
+   ticket. It then requires the two checksums to match, which covers every other table.
 4. Always deletes the scratch database by the id that step 2 returned, and checks it is gone. Then
    it deletes its temporary directory, which holds the backup and every file made from it, and
    npm's debug logs.

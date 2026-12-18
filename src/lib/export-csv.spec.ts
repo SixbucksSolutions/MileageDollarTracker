@@ -166,7 +166,7 @@ describe('toCsv', () => {
 });
 
 describe('the CSV fields and media type', () => {
-	it('lists a flight’s fields in the key order of its JSON', () => {
+	it('lists a flight’s fields in the key order of its JSON, then the two ticket columns', () => {
 		expect(FLIGHT_CSV_FIELDS).toEqual([
 			'id',
 			'departureDate',
@@ -180,7 +180,9 @@ describe('the CSV fields and media type', () => {
 			'currency',
 			'pqp',
 			'pqf',
-			'flownMiles'
+			'flownMiles',
+			'ticket_id',
+			'ticket_airfare_cents'
 		]);
 	});
 

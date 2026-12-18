@@ -4,8 +4,8 @@
 // RFC 2119 keywords; the capitals are load-bearing.
 //
 // - The JSON export, fetched with the export's Access service token, MUST be a 200 of JSON with a
-//   `flights` and an `activity` array and the served API version. Only its status, the two counts
-//   and its size in bytes are reported.
+//   `flights`, an `activity` and a `tickets` array (card #182) and the served API version. Only its
+//   status, the three counts and its size in bytes are reported.
 // - The same token MUST be refused on a non-export API path, by Access's main application, as
 //   scripts/export-access-verdict.js judges it.
 // - The same token MUST be refused by the Worker's own check on two paths that Access lets it
@@ -172,11 +172,11 @@ export function judgeExport(result, expected) {
 	if (typeof data !== 'object' || data === null) {
 		return { verdict: 'fail', reason: 'status 200 with JSON that is not an object' };
 	}
-	const { apiVersion, flights, activity } = /** @type {Record<string, unknown>} */ (data);
-	if (!Array.isArray(flights) || !Array.isArray(activity)) {
+	const { apiVersion, flights, activity, tickets } = /** @type {Record<string, unknown>} */ (data);
+	if (!Array.isArray(flights) || !Array.isArray(activity) || !Array.isArray(tickets)) {
 		return {
 			verdict: 'fail',
-			reason: 'status 200 with JSON that lacks a flights or an activity array'
+			reason: 'status 200 with JSON that lacks a flights, an activity or a tickets array'
 		};
 	}
 	if (apiVersion !== expected.apiVersion) {
@@ -188,7 +188,7 @@ export function judgeExport(result, expected) {
 	const bytes = result.bytes ?? new TextEncoder().encode(result.body).byteLength;
 	return {
 		verdict: 'pass',
-		reason: `status 200, JSON with ${flights.length} flights and ${activity.length} activity rows, ${bytes} bytes`
+		reason: `status 200, JSON with ${flights.length} flights, ${activity.length} activity rows and ${tickets.length} tickets, ${bytes} bytes`
 	};
 }
 

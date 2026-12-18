@@ -25,6 +25,10 @@
 //     error, which can quote the SQL it ran. A failure prints a fixed message, plus the HTTP status
 //     when cf's error names a standard one. An error it did not expect prints only its class and
 //     code, because a message such as JSON.parse's can quote the text it read.
+//   - A backup at schema version 10 or later MUST hold the `tickets` table (migration 0010, card
+//     #182), and the restored table MUST hold exactly the backup's rows, which `restore` checks by
+//     itself before the checksums, so that a failure names the tickets and not only a checksum. It
+//     prints only the count of tickets and of the flights on a ticket.
 //   - The backup's rows MUST NOT be passed on any command line, where a process list, a
 //     wrapper's log (npm writes every npx command line to ~/.npm/_logs) or an error that echoes its
 //     arguments could keep them, and MUST NOT be written to any file but the downloaded backup.
@@ -705,6 +709,50 @@ function printCounts(tables) {
 	for (const { name, rows } of tables) console.log(`  ${name}: ${count(rows.length, 'row')}`);
 }
 
+/** The schema version of migration 0010, which added the `tickets` table. */
+export const TICKETS_SCHEMA_VERSION = 10;
+
+/**
+ * Throws, with a fixed message, when a backup at or after the schema version of the tickets table
+ * has no such table, which means the daily backup does not carry the tickets.
+ * @param {{ schemaVersion: number, tables: { name: string }[] }} content
+ */
+export function requireTickets(content) {
+	if (
+		content.schemaVersion >= TICKETS_SCHEMA_VERSION &&
+		!content.tables.some((table) => table.name === 'tickets')
+	) {
+		throw new DrillError(
+			`The backup is at schema version ${content.schemaVersion}, which has a tickets table, but it holds none.`
+		);
+	}
+}
+
+/**
+ * Checks that the restored `tickets` table holds exactly the backup's rows, and returns a fixed
+ * sentence with the counts of tickets and of flights on a ticket, or null for a backup before the
+ * table. Nothing from a row is in the sentence or in the error.
+ * @param {{ schemaVersion: number, tables: { name: string, columns: string[], rows: unknown[][] }[] }} backup
+ * @param {{ tables: { name: string, columns: string[], rows: unknown[][] }[] }} dumped
+ * @returns {string | null}
+ */
+export function checkTickets(backup, dumped) {
+	if (backup.schemaVersion < TICKETS_SCHEMA_VERSION) return null;
+	requireTickets(backup);
+	const saved = backup.tables.find((table) => table.name === 'tickets');
+	const restored = dumped.tables.find((table) => table.name === 'tickets');
+	if (!saved || !restored || canonicalJson(saved) !== canonicalJson(restored)) {
+		throw new DrillError("The restored tickets table does not hold the backup's rows.");
+	}
+	const flights = dumped.tables.find((table) => table.name === 'flights');
+	const at = flights ? flights.columns.indexOf('ticket_id') : -1;
+	if (!flights || at < 0) {
+		throw new DrillError('The restored flights table has no ticket_id column.');
+	}
+	const linked = flights.rows.filter((row) => row[at] !== null).length;
+	return `The tickets match: ${count(restored.rows.length, 'ticket')} restored as backed up, and ${count(linked, 'flight')} on a ticket.`;
+}
+
 /**
  * `fetch DIR`: picks the newest backup, checks its age, downloads and checks it.
  * @param {string | undefined} dir
@@ -737,6 +785,7 @@ export async function fetchStep(dir, now = new Date()) {
 		throw new DrillError("The backup's takenAt is not the time in its name.");
 	}
 	migrationsThrough(backup.content.schemaVersion);
+	requireTickets(backup.content);
 	console.log(
 		`Downloaded it (${bytes} bytes). It is at schema version ${backup.content.schemaVersion}, and its checksum matches its content. Its tables:`
 	);
@@ -857,6 +906,8 @@ export async function restoreStep(dir, id) {
 	const dumped = await readBackupContent(db);
 	console.log('Dumped the scratch database. Its tables:');
 	printCounts(dumped.tables);
+	const ticketsLine = checkTickets(backup.content, dumped);
+	if (ticketsLine !== null) console.log(ticketsLine);
 	if ((await contentChecksum(dumped)) === backup.sha256) {
 		console.log("The checksums match: the scratch database dumps to the backup's checksum.");
 		return;

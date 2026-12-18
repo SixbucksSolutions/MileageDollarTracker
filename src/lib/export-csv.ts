@@ -6,6 +6,11 @@
 // - A file is a header row of the JSON's field names, then one row per item, in the order given.
 //   The fields are fixed here, in the JSON's key order, and not read from the first item, so a file
 //   of no items still has its header row. A test checks each list against the JSON the API sends.
+//   The flights' file has two more columns after the JSON's keys, `ticket_id` and
+//   `ticket_airfare_cents` (card #182), named in snake case as the card names them. They come last, so
+//   that a reader that takes the columns by position keeps every column it had. `ticket_id` is the
+//   JSON's `ticketId`, and `ticket_airfare_cents` the whole airfare of that ticket, repeated on each
+//   of its flights' rows. Both are empty for a flight on no ticket.
 // - The quoting is RFC 4180's: a field that holds a comma, a double quote, a CR or an LF is put in
 //   double quotes, with each double quote inside doubled. A field with a leading or trailing space or
 //   tab is quoted as well, so that a reader that trims unquoted fields keeps them. Every row, the
@@ -18,7 +23,7 @@
 // - This file MUST stay usable from both the client and the server, so it MUST NOT import anything
 //   from `src/lib/server/`.
 
-/** The fields of a flight's CSV, in the key order of a flight's JSON. */
+/** The fields of a flight's CSV: the key order of a flight's JSON, then the two ticket columns. */
 export const FLIGHT_CSV_FIELDS = [
 	'id',
 	'departureDate',
@@ -32,7 +37,9 @@ export const FLIGHT_CSV_FIELDS = [
 	'currency',
 	'pqp',
 	'pqf',
-	'flownMiles'
+	'flownMiles',
+	'ticket_id',
+	'ticket_airfare_cents'
 ] as const;
 
 /** The fields of a PQP activity row's CSV, in the key order of a row's JSON. */
