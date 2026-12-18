@@ -134,12 +134,12 @@ function plainWords(description: string): string {
 }
 
 /** True for the Economy Plus subscription, whose words United's file writes among others. */
-function isSubscription(row: EstimateActivity): boolean {
+export function isSubscription(row: EstimateActivity): boolean {
 	return plainWords(row.description).includes('economy plus subscription');
 }
 
 /** True for the purchase of an Economy Plus seat, whose whole description is these words. */
-function isSeatPurchase(row: EstimateActivity): boolean {
+export function isSeatPurchase(row: EstimateActivity): boolean {
 	return plainWords(row.description) === 'economy plus';
 }
 
