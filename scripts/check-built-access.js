@@ -64,9 +64,15 @@ const schemaStatement = {
 const DB = {
 	/** @param {string} sql */
 	prepare: (sql) => (sql.includes('FROM schema_version') ? schemaStatement : statement),
+	// Only the schema version's statement answers a row, wherever it stands in the batch: the JSON
+	// export puts it first, and the flights' CSV has none (card #182).
 	/** @param {unknown[]} statements */
 	batch: (statements) =>
-		Promise.resolve(statements.map((_, i) => ({ results: i === 0 ? [{ version: 6 }] : [] })))
+		Promise.resolve(
+			statements.map((statement) => ({
+				results: statement === schemaStatement ? [{ version: 6 }] : []
+			}))
+		)
 };
 // An R2 stub that holds no backup, enough for the status read, which only lists.
 const BACKUPS = {
