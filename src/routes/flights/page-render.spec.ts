@@ -398,22 +398,20 @@ describe('the flight list', () => {
 		]);
 	});
 
-	it('links a flight on a ticket to it as the ticket’s airfare and number of flights', () => {
+	it('links a flight on a ticket to it, reading its number of flights alone (card #188)', () => {
 		const all = rows(html(costs));
 		expect(text(all[0].get('Ticket'))).toBe('');
 		expect(text(all[1].get('Ticket'))).toBe('');
 		expect(all[0].get('Ticket')?.html).not.toContain('<a');
 		for (const row of all.slice(2)) {
 			const cell = row.get('Ticket')!.html.replace(/<!--[\s\S]*?-->/g, '');
-			expect(cell).toMatch(
-				new RegExp(`^<a href="/tickets/${TICKET_ID}">\\$1,284\\.50, 2 flights</a>$`)
-			);
+			expect(cell).toMatch(new RegExp(`^<a href="/tickets/${TICKET_ID}">2 flights</a>$`));
 		}
 	});
 
 	it('works the tickets out from the list itself, so a flight alone on its ticket says 1 flight', () => {
 		const body = html([{ ...costs[2] }]);
-		expect(text(rows(body)[0].get('Ticket'))).toBe('$397.82, 1 flight');
+		expect(text(rows(body)[0].get('Ticket'))).toBe('1 flight');
 	});
 
 	it('has a New ticket button that links to /tickets/new, drawn from a computer’s width up', () => {
@@ -435,6 +433,12 @@ describe('the flight list', () => {
 			for (const name of ['PQP per $', '$ per mile', 'Ticket']) {
 				expect(row.get(name)?.attributes, name).toContain('computer');
 			}
+		}
+		// The Ticket column alone has a narrower padding (card #188), by its class on header and cells.
+		expect(thead).toMatch(/<th scope="col" class="computer ticket">Ticket<\/th>/);
+		for (const row of rows(body)) expect(row.get('Ticket')?.attributes).toContain('ticket');
+		for (const name of ['PQP per \\$', '\\$ per mile']) {
+			expect(thead).not.toMatch(new RegExp(`class="[^"]*\\bticket\\b[^"]*">${name}</th>`));
 		}
 	});
 

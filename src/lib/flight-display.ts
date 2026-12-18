@@ -122,8 +122,11 @@ export function describeFlight(flight: {
 	return `${which} on ${flight.departureDate} from ${flight.origin} to ${flight.destination}`;
 }
 
-/** The word and its plural for a count of flights, such as `1 flight` and `2 flights`. */
-function flightCount(count: number): string {
+/**
+ * The word and its plural for a count of flights, such as `1 flight` and `2 flights`, which is what
+ * the flight list's Ticket cell reads (card #188).
+ */
+export function flightCount(count: number): string {
 	return `${formatCount(count)} ${count === 1 ? 'flight' : 'flights'}`;
 }
 
@@ -135,7 +138,7 @@ export function formatTicket(airfareCents: number, flights: number): string {
 	return `${formatPrice(airfareCents, CURRENCY)}, ${flightCount(flights)}`;
 }
 
-/** What the flight list shows of a ticket: its airfare and the number of its flights. */
+/** What the flight list works out of a ticket: its airfare and the number of its flights. */
 export interface TicketSummary {
 	airfareCents: number;
 	flights: number;

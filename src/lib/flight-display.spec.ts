@@ -11,6 +11,7 @@ import {
 	formatFlownMiles,
 	formatPqpPerDollar,
 	formatPrice,
+	flightCount,
 	formatTicket,
 	ratiosOfFlight,
 	splitPrice,
@@ -315,9 +316,15 @@ describe('tickets in a flight list', () => {
 		expect(tickets.get(B)).toEqual({ airfareCents: 100, flights: 1 });
 	});
 
-	it('words a ticket as its airfare and its number of flights', () => {
+	it('words a ticket as its airfare and its number of flights, as a flight’s own page names it', () => {
 		expect(formatTicket(128450, 2)).toBe('$1,284.50, 2 flights');
 		expect(formatTicket(128450, 1)).toBe('$1,284.50, 1 flight');
 		expect(formatTicket(12345678, 12)).toBe('$123,456.78, 12 flights');
+	});
+
+	it('words the flight list’s Ticket cell as the number of flights alone (card #188)', () => {
+		expect(flightCount(2)).toBe('2 flights');
+		expect(flightCount(1)).toBe('1 flight');
+		expect(flightCount(1234)).toBe('1,234 flights');
 	});
 });

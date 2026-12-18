@@ -13,8 +13,7 @@
 // fade has ended and it is opaque (`pageIsSettled` in src/lib/scheme.ts, card #123), the network
 // is idle and the fonts have loaded. It waits for the fade again after it sets the scheme, so no
 // text is ever judged half-faded. It MUST run with the local database migrated and seeded
-// (`npm run db:migrate:local`, then `npm run e2e:seed` and `npm run e2e:seed-tickets`), because the pages' text
-// comes from the seed.
+// (`npm run db:migrate:local`, then `npm run e2e:seed`), because the pages' text comes from the seed.
 //
 // The seed has nothing to project and no Fly more tier, so that its figures are the same on every day.
 // So the fictional year, `toBookYear` below, is served to one page in place of the years API's answer
@@ -1327,14 +1326,16 @@ export function toBookYear() {
 }
 
 /**
- * `years` gives an answer to serve in place of the years API's, and `computerTexts` the texts that the
- * check MUST have judged at a computer's width.
+ * `years` gives an answer to serve in place of the years API's, `computerTexts` the texts that the
+ * check MUST have judged at a computer's width, and `opener` the accessible name of the button that
+ * opens the dialog of an `openDialog` target, where it is not the first flight's Delete button.
  * @typedef {{
  *   path: string,
  *   label: string,
  *   heading?: string,
  *   errorPage?: boolean,
  *   openDialog?: boolean,
+ *   opener?: string,
  *   years?: () => unknown,
  *   computerTexts?: readonly string[]
  * }} Target
@@ -1342,7 +1343,7 @@ export function toBookYear() {
 
 /**
  * Every page the check visits: each of `PATHS`, then `/years` with trips to book, the 404 page and the
- * open delete dialog.
+ * open delete dialogs of a flight and of a ticket.
  * @type {Target[]}
  */
 export const TARGETS = [
@@ -1433,6 +1434,24 @@ export const TARGETS = [
 		label: '/flights with its delete dialog open',
 		heading: HEADINGS['/flights'],
 		openDialog: true
+	},
+	{
+		// The ticket's delete dialog, opened from the ticket page's Delete ticket button (card #188).
+		path: `/tickets/${TICKET_ID}`,
+		label: '/tickets/<id> with its delete dialog open',
+		heading: HEADINGS[`/tickets/${TICKET_ID}`],
+		openDialog: true,
+		opener: 'Delete ticket',
+		computerTexts: [
+			'Delete this ticket?',
+			'This cannot be undone. Its flights are taken off it, so each has no price and shows an estimate until it has a price or another ticket.',
+			'Base airfare',
+			'$876.54',
+			'Flights',
+			'2',
+			'Cancel',
+			'Delete'
+		]
 	}
 ];
 
@@ -1514,7 +1533,11 @@ async function openStable(context, origin, target, scheme) {
 	await page.waitForFunction(pageIsSettled, SETTLED_NAMES);
 	await page.waitForLoadState('networkidle');
 	if (target.openDialog) {
-		await page.locator('button[title="Delete"]').first().click();
+		const opener =
+			target.opener === undefined
+				? page.locator('button[title="Delete"]').first()
+				: page.getByRole('button', { name: target.opener, exact: true });
+		await opener.click();
 		await page.waitForFunction(() => document.querySelector('dialog:modal') !== null);
 	}
 	await page.evaluate(async (wanted) => {
@@ -1569,7 +1592,7 @@ async function main() {
 		if (seeded.status !== 200) {
 			throw new Error(
 				`The API answered ${seeded.status} for the seeded flight: run npm run db:migrate:local ` +
-					'npm run e2e:seed and npm run e2e:seed-tickets.'
+					'and npm run e2e:seed.'
 			);
 		}
 

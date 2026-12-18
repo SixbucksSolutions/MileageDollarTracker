@@ -133,8 +133,11 @@ describe('the seed', () => {
 		[2097, ['2096-12-31', '2097-01-01', '2097-02-28', '2097-03-01', '2097-12-31']]
 	])('has the same pace on any day in %i', async (year, days) => {
 		const db = await seeded(year);
-		// The flights flown by a day project the most on the day of a flight, so each of those is tried.
-		const { results } = await db.prepare('SELECT departure_date AS day FROM flights').all();
+		// The flights flown by a day project the most on the day of a flight, so each of those is tried. The
+		// ticket's flights, in 2090, are on no year's pace, so they are left out.
+		const { results } = await db
+			.prepare('SELECT departure_date AS day FROM flights WHERE ticket_id IS NULL')
+			.all();
 		expect(results).toHaveLength(10);
 		for (const day of [...days, ...results.map((row) => String(row.day))]) {
 			const report = await reportAt(db, year, new Date(`${day}T12:00:00Z`));
@@ -147,16 +150,9 @@ describe('the seed', () => {
 		}
 	});
 
-	// The ticket pages are checked against a ticket (card #184), which is not in the seed, because a
-	// ticketed flight makes the seeded flight list wider than its tests allow, but in its own file.
-	describe('the ticket file', () => {
-		const tickets = readFileSync(new URL('../e2e/seed-tickets.sql', import.meta.url), 'utf8');
-
-		/** @param {D1Database} db */
-		async function addTicket(db) {
-			await db.batch(statements(tickets).map((each) => db.prepare(each)));
-		}
-
+	// The ticket pages and the flight list are checked against one ticket (card #184), which is in the seed
+	// and whose flights are in a year with no thresholds, so that no figure above moves (card #188).
+	describe('the ticket', () => {
 		/**
 		 * @param {D1Database} db
 		 * @param {string} table
@@ -165,18 +161,10 @@ describe('the seed', () => {
 			return Number((await db.prepare(`SELECT count(*) AS n FROM ${table}`).first('n')) ?? -1);
 		}
 
-		it('is not in the seed, so the seeded flight list has no ticket link', async () => {
+		it('is a ticket of two flights, which the ticket pages and the contrast check open', async () => {
 			const db = await seeded(2027);
-			expect(await count(db, 'tickets')).toBe(0);
-			expect(await count(db, 'flights')).toBe(10);
-			expect(
-				await db.prepare('SELECT count(*) AS n FROM flights WHERE ticket_id IS NOT NULL').first('n')
-			).toBe(0);
-		});
-
-		it('adds a ticket of two flights, which the ticket pages and the contrast check open', async () => {
-			const db = await seeded(2027);
-			await addTicket(db);
+			expect(await count(db, 'tickets')).toBe(1);
+			expect(await count(db, 'flights')).toBe(12);
 			const ticket = await getTicket(db, TICKET_ID);
 			expect(ticket).toMatchObject({ id: TICKET_ID, airfareCents: 87654 });
 			expect(ticket?.flights).toHaveLength(2);
@@ -195,15 +183,11 @@ describe('the seed', () => {
 			expect(results.map((row) => row.price)).toEqual([null, null]);
 		});
 
-		it('can be added twice without a second copy, and the seed takes it away again', async () => {
+		it('is not added twice when the seed runs again', async () => {
 			const db = await seeded(2027);
-			await addTicket(db);
-			await addTicket(db);
+			await seeded(2027);
 			expect(await count(db, 'tickets')).toBe(1);
 			expect(await count(db, 'flights')).toBe(12);
-			await seeded(2027);
-			expect(await count(db, 'tickets')).toBe(0);
-			expect(await count(db, 'flights')).toBe(10);
 		});
 	});
 

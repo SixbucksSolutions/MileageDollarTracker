@@ -24,9 +24,15 @@
 --   met and Gold, at 89%, is not possible, so that both pages show both badges. The test requires `10,700.6`
 --   on /years, and on /pace Silver's date, April 17, which is the fourth flight's, and its margin of
 --   78%, so a change to the PQP or the flights here MUST change `e2e/phone.e2e.ts` too.
--- - The ticket of card #184 is not here but in `e2e/seed-tickets.sql`, applied after `npm run e2e`, because a
---   flight on a ticket draws a link in the flight list that makes the list wider than the tests of
---   its width allow. This file removes that ticket and its flights, so that it leaves the list as they need it.
+-- - The ticket of card #184 is here too: one fictional ticket of two flights, with a made-up airfare, so
+--   that the flight list, the ticket page and a ticketed flight's page have a ticket for the shell and
+--   contrast checks to open, and so that the list tests that measure the seeded `/flights` at 1280 pixels
+--   see a flight on a ticket (card #188). They MUST pass with its Ticket cell, which reads only the
+--   number of flights. The ticket's flights are dated in 2090, a year with no thresholds, so that they are
+--   on no year's pace and no figure above moves, and they carry no typed price, as a flight on a ticket
+--   has none. `scripts/page-paths.js` names the ticket's id and the first of the two flights' ids, and
+--   `scripts/shell-verdict.js` lists them as seeded values. Like the other flights, they use only the
+--   flight numbers 9990 to 9999 and the test airports.
 -- - The script can run again: it removes these rows by their ids before it inserts them.
 DELETE FROM flights WHERE uuid LIKE '00000000-0000-4000-8000-0000000099%';
 DELETE FROM tickets WHERE uuid LIKE '00000000-0000-4000-8000-0000000097%';
@@ -46,6 +52,17 @@ INSERT INTO flights (
 	('00000000-0000-4000-8000-000000009997', '{{YEAR}}-09-14', 'SYD', 'JNB', 'UA', 'UA', 9997, 'economy', 'Y', 56789, 30, 1),
 	('00000000-0000-4000-8000-000000009998', '{{YEAR}}-10-22', 'GRU', 'NRT', 'UA', 'UA', 9998, 'business', 'J', 234567, 35, 1),
 	('00000000-0000-4000-8000-000000009999', '{{YEAR}}-12-31', 'JNB', 'CDG', 'UA', 'UA', 9999, 'first', 'F', 456789, 40, 1);
+
+-- The ticket's airfare is made up. A ticket MUST be inserted before the flights that name it.
+INSERT INTO tickets (uuid, airfare_cents) VALUES
+	('00000000-0000-4000-8000-000000009790', 87654);
+
+INSERT INTO flights (
+	uuid, departure_date, origin, destination, operating_carrier, marketing_carrier, flight_number,
+	cabin, fare_class, price_cents, pqp, pqf, ticket_id
+) VALUES
+	('00000000-0000-4000-8000-000000009980', '2090-03-10', 'SYD', 'NRT', 'UA', 'UA', 9991, 'business', 'J', NULL, 40, 1, '00000000-0000-4000-8000-000000009790'),
+	('00000000-0000-4000-8000-000000009981', '2090-03-24', 'NRT', 'SYD', 'UA', 'UA', 9992, 'business', 'J', NULL, 60, 1, '00000000-0000-4000-8000-000000009790');
 
 INSERT INTO pqp_activity (
 	uuid, activity_date, description, pqp_tenths, pqf, annual_recurring

@@ -60,6 +60,14 @@
 		text-align: start;
 	}
 
+	/* RFC 2119 keywords; the capitals are load-bearing. The Ticket column of the flight list, its header
+	   and its cells, MUST have a narrower padding at each side than every other cell, and MUST be the
+	   only column that does (Terry, 2026-12-18: "Narrow its padding"; card #188), so that the list with
+	   a ticket fits a 1,280-pixel window with a price in another currency. */
+	table :global(:is(th, td).ticket) {
+		padding-inline: var(--mdt-ticket-cell-padding);
+	}
+
 	table :global(thead th) {
 		font-size: var(--mdt-text-xs);
 		letter-spacing: 0.04em;

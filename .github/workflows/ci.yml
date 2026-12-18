@@ -5,11 +5,10 @@
 # Steps: install with the Node version in .nvmrc, then check, lint, install WebKit, test and test
 # again unisolated (the contrast check's spec runs in WebKit), then a check that every page answers a
 # POST with 405 on a running dev server (the pages write through the API and have no form actions),
+# then the shell check (each page's raw HTML must be the shell alone, with none of the seed's values),
 # then the phone guard (WebKit at the iPhone 16 Pro's size must find no sideways scroll on /pace or
-# /years), then the seed of the one fictional ticket (it follows the phone guard, because a ticketed flight
-# widens the seeded flight list that the guard's list tests measure), then the shell check (each page's raw
-# HTML must be the shell alone, with none of the seed's values), then the contrast check (every text
-# on every page, in both schemes and at the phone's and a desktop's width, must meet WCAG AAA in WebKit), then build, then a check that the dev bypass is not in
+# /years), then the contrast check (every text on every page, in both schemes and at the phone's and
+# a desktop's width, must meet WCAG AAA in WebKit), then build, then a check that the dev bypass is not in
 # the build, then a check of the Access rule through the built server with fictional tokens
 # (scripts/check-built-access.js, card #79), then a check that every page's shell from the built
 # Worker, under "npm run preview" with a fictional token, preloads the root error page's module and
@@ -119,19 +118,14 @@ jobs:
       # read a secret. WebKit was installed before the tests.
       - name: Seed the local database with fictional rows
         run: npm run e2e:seed
-      - name: Run the phone guard, the schemes test and the figure-width test in WebKit
-        run: npm run e2e
-      # The ticket (card #184) is seeded after the e2e step and before the two checks that open its pages,
-      # because a ticketed flight makes the seeded flight list wider than the list tests of that step
-      # allow at 1280 pixels, and every test of the step shares this one database.
-      - name: Add the fictional ticket to the seeded database
-        run: npm run e2e:seed-tickets
       # The shell check (card #105): with server-side rendering off, each page's raw HTML, fetched with
       # no JavaScript, is the app shell alone, so it MUST carry none of the values only the seed
-      # produces. It runs after the seed and the ticket are loaded, because against an empty database it
-      # would find nothing, and the ticket's pages need the ticket. It reads no secret.
+      # produces. It runs after the seed is loaded, because against an empty database it would find
+      # nothing. It reads no secret.
       - name: Check that no page's shell carries data
         run: node scripts/check-shell.js
+      - name: Run the phone guard, the schemes test and the figure-width test in WebKit
+        run: npm run e2e
       # The contrast check (card #114): WebKit opens every page in scripts/page-paths.js, /years on a
       # fictional year with trips to book, under an On pace Silver and a Fly more Gold, a missing flight's
       # 404 page and /flights with its delete dialog open, on "npm run dev" with the seed, in both schemes

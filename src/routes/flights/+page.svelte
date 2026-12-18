@@ -8,6 +8,7 @@
 	import {
 		cabinLabel,
 		describeFlight,
+		flightCount,
 		formatCount,
 		formatDollarsPerMile,
 		formatFareClass,
@@ -15,7 +16,6 @@
 		formatFlightPrice,
 		formatFlownMiles,
 		formatPqpPerDollar,
-		formatTicket,
 		ratiosOfFlight,
 		splitPrice,
 		summarizeTickets
@@ -51,8 +51,9 @@
 	let markAfter = $derived(prices.some((price) => price.after !== '') ? 1 : 0);
 	let announcement = $state('');
 
-	// Each ticket's airfare and number of flights, from the list itself, which holds every flight of
-	// every ticket, so that the Ticket column needs no request of its own (card #185).
+	// Each ticket's number of flights, which the Ticket cell reads (card #188), and its airfare, from the
+	// list itself, which holds every flight of every ticket, so that the Ticket column needs no request
+	// of its own (card #185).
 	let tickets = $derived(summarizeTickets(data.flights));
 
 	// A click on a Delete button opens the dialog, which is the only way to delete a flight. It does
@@ -114,7 +115,7 @@
 					<!-- The ratios and the ticket (card #185), for a computer's width only. -->
 					<th scope="col" class="num computer">PQP per $</th>
 					<th scope="col" class="num computer">$ per mile</th>
-					<th scope="col" class="computer">Ticket</th>
+					<th scope="col" class="computer ticket">Ticket</th>
 					<!-- Actions takes the rest of the table's width, so that every other column is as wide as its
 					     content and the gaps between columns are equal (card #129). -->
 					<th scope="col" class="fill">Actions</th>
@@ -152,10 +153,10 @@
 							<td class="num">{formatFlownMiles(flight.flownMiles)}</td>
 							<td class="num computer">{formatPqpPerDollar(ratios.pqpPerDollarHundredths)}</td>
 							<td class="num computer">{formatDollarsPerMile(ratios.centsPerMile)}</td>
-							<td class="computer">
+							<td class="computer ticket">
 								{#if flight.ticketId !== null && ticket !== undefined}
 									<a href={resolve('/tickets/[id]', { id: flight.ticketId })}>
-										{formatTicket(ticket.airfareCents, ticket.flights)}
+										{flightCount(ticket.flights)}
 									</a>
 								{/if}
 							</td>
@@ -365,8 +366,8 @@
 		}
 	}
 
-	/* RFC 2119 keywords; the capitals are load-bearing. With the three columns of card #185 the list
-	   is about 1,240 pixels wide, more than the 1,080 that the layout's main column leaves at a 1,280
+	/* RFC 2119 keywords; the capitals are load-bearing. With the three columns of card #185, and the
+	   Ticket column's padding narrowed (card #188), the list is about 1,240 pixels wide, more than the 1,080 that the layout's main column leaves at a 1,280
 	   pixel window, and the list MUST fit that window with Actions visible (README, the lists' table),
 	   so from a computer's width up the scrolling box is as wide as the window less main's side
 	   padding, up to 90rem, wider than the column that holds the heading. The main column starts at

@@ -23,7 +23,6 @@
 		"test": "npm run test:unit -- --run",
 		"types": "cf workers types",
 		"e2e:seed": "node scripts/db-seed-e2e.js",
-		"e2e:seed-tickets": "node scripts/db-seed-e2e.js --tickets",
 		"e2e": "playwright test",
 		"contrast": "node scripts/check-contrast.js"
 	},

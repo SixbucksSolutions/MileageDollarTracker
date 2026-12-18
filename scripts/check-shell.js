@@ -8,7 +8,7 @@
 // with no JavaScript, and judges it with scripts/shell-verdict.js: 200, both page marks, and none
 // of the values only `e2e/seed.sql` produces. With server-side rendering off, the HTML is the shell
 // alone, so such a value in it is data in the shell. It MUST run with the local database migrated
-// and seeded (`npm run db:migrate:local`, then `npm run e2e:seed` and `npm run e2e:seed-tickets`), because a check run against an
+// and seeded (`npm run db:migrate:local`, then `npm run e2e:seed`), because a check run against an
 // empty database finds nothing, and so proves nothing. It fails when it cannot find a seeded flight,
 // activity row and ticket through the API, which proves that the seed is in the database the app reads.
 //
@@ -42,7 +42,7 @@ try {
 		if (response.status !== 200) {
 			failed = true;
 			console.error(
-				`The API answered ${response.status} for a seeded row, so the seed is not in the database that the app reads: run npm run db:migrate:local, npm run e2e:seed and npm run e2e:seed-tickets.`
+				`The API answered ${response.status} for a seeded row, so the seed is not in the database that the app reads: run npm run db:migrate:local and npm run e2e:seed.`
 			);
 		}
 	}
