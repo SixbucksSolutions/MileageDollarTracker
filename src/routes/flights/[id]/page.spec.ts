@@ -1,13 +1,15 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { setWorkerEnv } from '#lib/server/test-support/platform.ts';
 import { isHttpError } from '@sveltejs/kit';
-import { flightPath } from '#lib/api.ts';
+import { flightPath, ticketPath } from '#lib/api.ts';
+import { createTicket } from '#lib/server/tickets.ts';
 import { apiEvent } from '#lib/server/test-support/api-request.ts';
 import { createFlight, type FlightInput } from '#lib/server/flights.ts';
 import { startTestDb, type TestDb } from '#lib/server/test-support/miniflare-d1.ts';
 
 // The route modules are imported after the platform module, which puts the adapter's platform in place.
 const api = await import('../../api/2026-12-21/flights/[id]/+server.ts');
+const ticketApi = await import('../../api/2026-12-21/tickets/[id]/+server.ts');
 const pageModule = await import('./+page.ts');
 const { load } = pageModule;
 
@@ -53,6 +55,11 @@ let asked: string[] = [];
 async function apiFetch(path: string): Promise<Response> {
 	asked.push(path);
 	const id = decodeURIComponent(path.slice(path.lastIndexOf('/') + 1));
+	if (path.includes('/tickets/')) {
+		return ticketApi.GET(
+			apiEvent(path, { params: { id } }) as unknown as Parameters<typeof ticketApi.GET>[0]
+		);
+	}
 	return api.GET(apiEvent(path, { params: { id } }) as unknown as ApiEvent);
 }
 
@@ -119,11 +126,12 @@ describe('load', () => {
 				fareClass: 'Q',
 				priceCents: '123.45',
 				pqp: '678',
-				pqf: 'on',
-				// The API works the miles out from the airports (card #181).
-				flownMiles: '1842'
+				pqf: 'on'
 			},
-			currency: 'USD'
+			currency: 'USD',
+			ticket: null,
+			// The API works the miles out from the airports (card #181), and the ratios come from them.
+			ratios: { flownMiles: 1842, pqpPerDollarHundredths: 549, centsPerMile: 7 }
 		});
 		expect(asked).toEqual([flightPath(id)]);
 	});
@@ -159,9 +167,65 @@ describe('load', () => {
 			fareClass: '',
 			priceCents: '',
 			pqp: '678',
-			pqf: 'on',
-			flownMiles: '1842'
+			pqf: 'on'
 		});
+	});
+
+	it('leaves the price empty for a flight with only an estimate, and gives its ratios without a PQP per dollar (card #185)', async () => {
+		const id = await createFlight(db, { ...sample, priceCents: null });
+		const data = (await runLoad(id)) as {
+			values: Record<string, string>;
+			ticket: unknown;
+			ratios: unknown;
+		};
+		// The estimate, 678 PQP at a dollar each, is not the form's text, so that saving cannot keep it as
+		// a typed price.
+		expect(data.values.priceCents).toBe('');
+		expect(data.ticket).toBeNull();
+		// 67,800 cents over 1,842 miles is 36.8 cents a mile, rounded up.
+		expect(data.ratios).toEqual({
+			flownMiles: 1842,
+			pqpPerDollarHundredths: null,
+			centsPerMile: 37
+		});
+		expect(asked).toEqual([flightPath(id)]);
+	});
+
+	it('leaves out a zero price’s ratios, as a flight with no price and no PQP has none', async () => {
+		const id = await createFlight(db, { ...sample, priceCents: null, pqp: 0 });
+		const data = (await runLoad(id)) as { ratios: unknown };
+		expect(data.ratios).toEqual({
+			flownMiles: 1842,
+			pqpPerDollarHundredths: null,
+			centsPerMile: null
+		});
+	});
+
+	it('reads the ticket of a flight on one, with its airfare and flights, and shows its share (card #185)', async () => {
+		const first = await createFlight(db, { ...sample, priceCents: null });
+		const second = await createFlight(db, {
+			...sample,
+			departureDate: '2199-12-02',
+			priceCents: null,
+			pqp: 322
+		});
+		const made = await createTicket(db, { airfareCents: 128450, flightIds: [first, second] });
+		if (made.kind !== 'created') throw new Error('The ticket was not saved.');
+		const data = (await runLoad(first)) as {
+			values: Record<string, string>;
+			ticket: unknown;
+			ratios: unknown;
+		};
+		expect(data.ticket).toEqual({
+			id: made.id,
+			airfareCents: 128450,
+			flights: 2,
+			label: '$1,284.50, 2 flights'
+		});
+		// The share of 678 of 1,000 PQP, a real price, which the page shows disabled.
+		expect(data.values.priceCents).toBe('870.89');
+		expect(data.ratios).toEqual({ flownMiles: 1842, pqpPerDollarHundredths: 77, centsPerMile: 48 });
+		expect(asked).toEqual([flightPath(first), ticketPath(made.id)]);
 	});
 
 	it.each(badIds)('answers 404, "Flight not found.", to the id %j', async (id) => {

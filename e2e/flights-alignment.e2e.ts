@@ -16,6 +16,13 @@
 // - A column is found by its header's text, and its cells by where they are drawn: in each row, the
 //   cell whose left edge is the header's. `COLUMNS` names every header with its alignment, so that a
 //   column added later fails the test instead of passing unchecked.
+// - The columns of card #185, PQP per $, $ per mile and Ticket, and the New ticket button MUST be drawn
+//   from 1,024 pixels up and MUST NOT be drawn on a phone. At 1280 pixels, with them, the seeded
+//   table MUST still fit its box with Actions visible (the tests of card #129 below), and at 1440 pixels
+//   so MUST a table with a ticket, whose cell is wider than its header. `COSTS`, fictional flights with an estimate and two
+//   on one ticket, is served for those checks: its numbers are right-aligned in tabular figures, an
+//   estimate shows `est.` in the mark after its figures and so ends where every price does, and a
+//   ticket's cell links to `/tickets/<id>`.
 // - A page's first visit can wait a minute for `npm run dev` to build its modules, as
 //   `e2e/phone.e2e.ts` and `e2e/figures.e2e.ts` allow.
 import { expect, test, type Page } from '@playwright/test';
@@ -100,15 +107,21 @@ const COLUMNS: Record<string, 'center' | 'end' | 'start'> = {
 	PQP: 'end',
 	PQF: 'center',
 	'Miles Flown': 'end',
+	'PQP per $': 'end',
+	'$ per mile': 'end',
+	Ticket: 'start',
 	Actions: 'start'
 };
+
+/** The headers that a computer's width adds (card #185), which a phone does not draw. */
+const COMPUTER_ONLY = ['PQP per $', '$ per mile', 'Ticket'];
 
 /**
  * Opens /flights and waits until the page is stable: Inter loaded and the page revealed. The list
  * is `FLIGHTS`, or with `seed`, the seeded flights of `e2e/seed.sql`.
  */
-async function open(page: Page, seed = false): Promise<void> {
-	if (!seed) await page.route('**/api/*/flights', (route) => route.fulfill({ json: FLIGHTS }));
+async function open(page: Page, seed = false, flights: unknown[] = FLIGHTS): Promise<void> {
+	if (!seed) await page.route('**/api/*/flights', (route) => route.fulfill({ json: flights }));
 	await page.goto('/flights');
 	await expect(page.locator('html')).not.toHaveClass(/mdt-loading/, { timeout: FIRST_VISIT_MS });
 	await expect
@@ -123,7 +136,7 @@ async function open(page: Page, seed = false): Promise<void> {
 		)
 		.toBe(true);
 	if (!seed) {
-		await expect(page.locator('tbody tr')).toHaveCount(FLIGHTS.length, { timeout: FIRST_VISIT_MS });
+		await expect(page.locator('tbody tr')).toHaveCount(flights.length, { timeout: FIRST_VISIT_MS });
 	} else {
 		await expect(page.locator('tbody tr').first()).toBeVisible({ timeout: FIRST_VISIT_MS });
 	}
@@ -372,22 +385,16 @@ test('every price’s sign and decimal point start at the same left', async ({ p
 	for (const p of prices) expect(p.variant, `"${p.text}" in tabular figures`).toBe('tabular-nums');
 });
 
-test('every column is aligned as its header says, found by header text', async ({ page }) => {
-	await open(page);
-	// The table is wider than the window and scrolls in its own box, and the page does not.
-	const widths = await page.evaluate(() => {
-		const scroller = document.querySelector('.scroller')!;
-		return {
-			page: document.documentElement.scrollWidth,
-			window: innerWidth,
-			table: scroller.scrollWidth,
-			box: scroller.clientWidth
-		};
-	});
-	expect(widths.page, 'the page scrolls sideways').toBeLessThanOrEqual(widths.window);
-	expect(widths.table, 'the table does not scroll in its box').toBeGreaterThan(widths.box);
+/** What the list draws under each header it shows: the column's name, and where its cells' content sits. */
+interface MeasuredColumn {
+	name: string;
+	missing: number;
+	cells: { text: string; start: number; centre: number; end: number }[];
+}
 
-	const columns = await page.evaluate(() => {
+/** Measures every column the list draws at the window's width, found by header text. */
+async function measureColumns(page: Page): Promise<MeasuredColumn[]> {
+	return page.evaluate(() => {
 		/** Where `cell`'s content is drawn, against its content box. */
 		const placed = (cell: HTMLElement) => {
 			const box = cell.getBoundingClientRect();
@@ -408,7 +415,10 @@ test('every column is aligned as its header says, found by header text', async (
 				end: right - drawn.right
 			};
 		};
-		const headers = [...document.querySelectorAll('thead th')] as HTMLElement[];
+		// A column that the page does not draw at the window's width is not measured.
+		const headers = ([...document.querySelectorAll('thead th')] as HTMLElement[]).filter(
+			(header) => getComputedStyle(header).display !== 'none'
+		);
 		const rows = [...document.querySelectorAll('tbody tr')];
 		return headers.map((header) => {
 			const left = header.getBoundingClientRect().left;
@@ -429,7 +439,11 @@ test('every column is aligned as its header says, found by header text', async (
 			};
 		});
 	});
-	expect(columns.map((c) => c.name).toSorted()).toEqual(Object.keys(COLUMNS).toSorted());
+}
+
+/** Requires the columns drawn to be exactly `names`, each aligned as `COLUMNS` says. */
+function expectAligned(columns: MeasuredColumn[], names: string[]): void {
+	expect(columns.map((c) => c.name).toSorted()).toEqual(names.toSorted());
 	for (const column of columns) {
 		const align = COLUMNS[column.name];
 		expect(column.missing, `${column.name} has rows with no cell under it`).toBe(0);
@@ -442,6 +456,28 @@ test('every column is aligned as its header says, found by header text', async (
 		}
 		console.log(`${column.name}: ${align}, ${column.cells.length} cells`);
 	}
+}
+
+test('every column is aligned as its header says, found by header text', async ({ page }) => {
+	await open(page);
+	// The table is wider than the window and scrolls in its own box, and the page does not.
+	const widths = await page.evaluate(() => {
+		const scroller = document.querySelector('.scroller')!;
+		return {
+			page: document.documentElement.scrollWidth,
+			window: innerWidth,
+			table: scroller.scrollWidth,
+			box: scroller.clientWidth
+		};
+	});
+	expect(widths.page, 'the page scrolls sideways').toBeLessThanOrEqual(widths.window);
+	expect(widths.table, 'the table does not scroll in its box').toBeGreaterThan(widths.box);
+
+	const columns = await measureColumns(page);
+	expectAligned(
+		columns,
+		Object.keys(COLUMNS).filter((name) => !COMPUTER_ONLY.includes(name))
+	);
 	// PQP and Miles Flown have thousands commas.
 	const text = (name: string) => columns.find((c) => c.name === name)!.cells.map((c) => c.text);
 	expect(text('PQP')).toContain('1,234');
@@ -486,4 +522,105 @@ test('at 1280 pixels the seeded table fits its box, with Actions wholly visible'
 	expect(fit.page, 'the page scrolls sideways').toBeLessThanOrEqual(fit.window);
 	expect(fit.table, 'the table scrolls in its box').toBeLessThanOrEqual(fit.box);
 	expect(fit.outside, 'Actions cells outside the box').toBe(0);
+});
+
+/** The ticket of `COSTS`, a made-up id. */
+const TICKET_ID = '5b1f3a7c-2d4e-4f60-8a1b-9c0d1e2f3a4b';
+
+/**
+ * Fictional flights for card #185: a priced one, one with only an estimate, and two on one ticket of
+ * $1,284.50, whose shares are their prices.
+ */
+const COSTS = [
+	flight(10, '2199-05-20', 'MMM', 'ZZA', 28840, 'USD', 301, 648),
+	flight(11, '2199-04-11', 'ZZA', 'MMM', null, 'USD', 655, 648, { estimatedPriceCents: 65500 }),
+	flight(12, '2199-03-02', 'ZZB', 'ZZA', 39782, 'USD', 402, 1445, { ticketId: TICKET_ID }),
+	flight(13, '2199-03-02', 'ZZA', 'ZZB', 88668, 'USD', 896, 2677, { ticketId: TICKET_ID })
+];
+
+test('the ratio and ticket columns are not drawn on a phone', async ({ page }) => {
+	await open(page, false, COSTS);
+	for (const name of COMPUTER_ONLY) {
+		await expect(page.getByRole('columnheader', { name, exact: true })).toBeHidden();
+	}
+	await expect(page.getByRole('link', { name: 'New ticket' })).toBeHidden();
+});
+
+test('at 1280 pixels the ratio and ticket columns are drawn and aligned', async ({ page }) => {
+	await page.setViewportSize({ width: 1280, height: 900 });
+	await open(page, false, COSTS);
+	for (const name of COMPUTER_ONLY) {
+		await expect(page.getByRole('columnheader', { name, exact: true })).toBeVisible();
+	}
+	await expect(page.getByRole('link', { name: 'New ticket' })).toHaveAttribute(
+		'href',
+		'/tickets/new'
+	);
+	const columns = await measureColumns(page);
+	expectAligned(columns, Object.keys(COLUMNS));
+	const texts = (name: string) =>
+		columns
+			.find((c) => c.name === name)!
+			.cells.slice(1)
+			.map((c) => c.text);
+	// 301 PQP on $288.40 is 1.04, and $288.40 over 648 miles is 44.5 cents, rounded up. An estimate has
+	// no PQP per $. Both flights of the ticket are 1.01.
+	expect(texts('PQP per $')).toEqual(['1.04', '', '1.01', '1.01']);
+	expect(texts('$ per mile')).toEqual(['$0.45', '$1.02', '$0.28', '$0.34']);
+	expect(texts('Ticket')).toEqual(['', '', '$1,284.50, 2 flights', '$1,284.50, 2 flights']);
+	await expect(page.getByRole('cell', { name: '$655.00 est.', exact: true })).toHaveCount(1);
+	await expect(page.getByRole('link', { name: '$1,284.50, 2 flights' })).toHaveCount(2);
+	await expect(page.getByRole('link', { name: '$1,284.50, 2 flights' }).first()).toHaveAttribute(
+		'href',
+		`/tickets/${TICKET_ID}`
+	);
+	// Every price's figures end at the same place, an estimate's included, because est. is drawn in the
+	// mark's box.
+	const ends = await page.evaluate(() =>
+		[...document.querySelectorAll('td.price .figures')].map((box) => {
+			const text = box.firstChild!;
+			const span = document.createElement('span');
+			box.replaceChild(span, text);
+			span.appendChild(text);
+			const right = span.getBoundingClientRect().right;
+			box.replaceChild(text, span);
+			return right;
+		})
+	);
+	expect(ends).toHaveLength(COSTS.length);
+	for (const end of ends) expect(Math.abs(end - ends[0])).toBeLessThan(SAME_PX);
+	// A ticket's cell is wider than its header, so that with one the table is a little wider than the
+	// 1,240 pixels that a 1,280 pixel window gives the box, and scrolls in it. The page never does.
+	const page_ = await page.evaluate(() => ({
+		page: document.documentElement.scrollWidth,
+		window: innerWidth
+	}));
+	expect(page_.page, 'the page scrolls sideways').toBeLessThanOrEqual(page_.window);
+});
+
+test('at 1440 pixels the table with a ticket fits its box, with Actions visible', async ({
+	page
+}) => {
+	await page.setViewportSize({ width: 1440, height: 900 });
+	await open(page, false, COSTS);
+	const fit = await page.evaluate(() => {
+		const scroller = document.querySelector('.scroller')!;
+		const box = scroller.getBoundingClientRect();
+		const actions = [...document.querySelectorAll('tbody .action')];
+		return {
+			table: scroller.scrollWidth,
+			box: scroller.clientWidth,
+			page: document.documentElement.scrollWidth,
+			window: innerWidth,
+			icons: actions.length,
+			outside: actions.filter((icon) => {
+				const r = icon.getBoundingClientRect();
+				return r.left < box.left - 0.5 || r.right > box.right + 0.5;
+			}).length
+		};
+	});
+	expect(fit.icons).toBe(2 * COSTS.length);
+	expect(fit.page, 'the page scrolls sideways').toBeLessThanOrEqual(fit.window);
+	expect(fit.table, 'the table scrolls in its box').toBeLessThanOrEqual(fit.box);
+	expect(fit.outside, 'Edit and Delete icons outside the box').toBe(0);
 });

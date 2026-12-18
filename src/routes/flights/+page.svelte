@@ -9,16 +9,27 @@
 		cabinLabel,
 		describeFlight,
 		formatCount,
+		formatDollarsPerMile,
 		formatFareClass,
 		formatFlightNumber,
+		formatFlightPrice,
 		formatFlownMiles,
-		formatPrice,
-		splitPrice
+		formatPqpPerDollar,
+		formatTicket,
+		ratiosOfFlight,
+		splitPrice,
+		summarizeTickets
 	} from '#lib/flight-display.ts';
 	import type { ReadFlight } from '#lib/flight-reads.ts';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
+
+	// The ticket pages are card #184's, and the generated route types name a page only once its route
+	// exists, so a link to one gives `resolve` the id with the type of an existing route of the same
+	// shape (`/flights/new`, `/flights/[id]`), which `resolve` fills in at run time from the string
+	// alone. ESLint requires `resolve` in the `href` itself. Once the pages exist the casts are
+	// redundant, and a later change MAY take them out.
 
 	// The word between a route's two codes, with its spaces, which Svelte would trim from a literal.
 	const TO = ' to ';
@@ -32,14 +43,17 @@
 	let years = $derived(groupByYear(data.flights, (flight) => flight.departureDate));
 
 	// Each price is drawn in three parts, so that it lines up on its sign and its decimal point: the
-	// mark before the figures, the figures, and the mark after them. A mark's box is drawn only when
-	// some price in the list has such a mark, so that every price's figures end at the same place.
-	let prices = $derived(
-		data.flights.map((flight) => splitPrice(formatPrice(flight.priceCents, flight.currency)))
-	);
+	// mark before the figures, the figures, and the mark after them, which is a currency code or the
+	// word `est.` of an estimate. A mark's box is drawn only when some price in the list has such a
+	// mark, so that every price's figures end at the same place.
+	let prices = $derived(data.flights.map((flight) => splitPrice(formatFlightPrice(flight))));
 	let markBefore = $derived(prices.some((price) => price.before !== '') ? 1 : 0);
 	let markAfter = $derived(prices.some((price) => price.after !== '') ? 1 : 0);
 	let announcement = $state('');
+
+	// Each ticket's airfare and number of flights, from the list itself, which holds every flight of
+	// every ticket, so that the Ticket column needs no request of its own (card #185).
+	let tickets = $derived(summarizeTickets(data.flights));
 
 	// A click on a Delete button opens the dialog, which is the only way to delete a flight. It does
 	// nothing when the dialog is not ready.
@@ -72,6 +86,8 @@
 <div class="actions-bar">
 	<a class="button primary" href={resolve('/flights/new')}>Add a flight</a>
 	<a class="button" href={resolve('/flights/import')}>Import flights from United’s activity CSV</a>
+	<!-- For a computer's width only (card #185). -->
+	<a class="button computer" href={resolve('/tickets/new' as '/flights/new')}>New ticket</a>
 </div>
 
 {#if data.flights.length === 0}
@@ -95,6 +111,10 @@
 					<th scope="col" class="num">PQP</th>
 					<th scope="col" class="mid">PQF</th>
 					<th scope="col" class="num">Miles Flown</th>
+					<!-- The ratios and the ticket (card #185), for a computer's width only. -->
+					<th scope="col" class="num computer">PQP per $</th>
+					<th scope="col" class="num computer">$ per mile</th>
+					<th scope="col" class="computer">Ticket</th>
 					<!-- Actions takes the rest of the table's width, so that every other column is as wide as its
 					     content and the gaps between columns are equal (card #129). -->
 					<th scope="col" class="fill">Actions</th>
@@ -103,8 +123,11 @@
 			{#each years as group, index (index)}
 				<tbody>
 					{#each group.rows as flight, row (flight.id)}
-						{@const priceText = formatPrice(flight.priceCents, flight.currency)}
+						{@const priceText = formatFlightPrice(flight)}
 						{@const price = splitPrice(priceText)}
+						{@const estimated = flight.priceCents === null && flight.estimatedPriceCents !== null}
+						{@const ratios = ratiosOfFlight(flight)}
+						{@const ticket = flight.ticketId === null ? undefined : tickets.get(flight.ticketId)}
 						<tr>
 							{#if row === 0}
 								<th scope="rowgroup" rowspan={group.rows.length} class="mid year">
@@ -123,10 +146,19 @@
 							     read with a space between them, so they are hidden from it and cannot be selected, and the
 							     cell's one hidden span holds the price as formatPrice wrote it, for a reader and a copy. -->
 							<!-- prettier-ignore -->
-							<td class="num price"><span class="parts" aria-hidden="true"><span class="before">{price.before}</span><span class="figures">{price.figures}</span><span class="after">{price.after}</span></span><span class="visually-hidden">{priceText}</span></td>
+							<td class="num price"><span class="parts" aria-hidden="true"><span class="before">{price.before}</span><span class="figures">{price.figures}</span><span class="after" class:est={estimated}>{price.after}</span></span><span class="visually-hidden">{priceText}</span></td>
 							<td class="num">{formatCount(flight.pqp)}</td>
 							<td class="mid">{flight.pqf ? 'Yes' : 'No'}</td>
 							<td class="num">{formatFlownMiles(flight.flownMiles)}</td>
+							<td class="num computer">{formatPqpPerDollar(ratios.pqpPerDollarHundredths)}</td>
+							<td class="num computer">{formatDollarsPerMile(ratios.centsPerMile)}</td>
+							<td class="computer">
+								{#if flight.ticketId !== null && ticket !== undefined}
+									<a href={resolve('/tickets/[id]' as '/flights/[id]', { id: flight.ticketId })}>
+										{formatTicket(ticket.airfareCents, ticket.flights)}
+									</a>
+								{/if}
+							</td>
 							<td>
 								<a
 									class="action"
@@ -313,5 +345,36 @@
 		width: calc(var(--mark-after) * 3.4em);
 		text-align: start;
 		white-space-collapse: preserve;
+	}
+
+	/* The word `est.` of an estimated price is smaller than its figures, in the muted colour. Its box
+	   is as wide as every other mark's, 3.4em of the cell's size, so that the figures still end where
+	   every other price's do: 3.4em of the cell is 4em of this smaller text. */
+	.price .after.est {
+		width: calc(var(--mark-after) * 4em);
+		font-size: 0.85em;
+		color: var(--mdt-muted);
+	}
+
+	/* RFC 2119 keywords; the capitals are load-bearing. What card #185 adds, the ratios, the Ticket
+	   column and the New ticket button, MUST be drawn only from a computer's width up, 64rem, the
+	   width at which /years adds its detail, so that a phone scrolls the list no further sideways. */
+	@media (width < 64rem) {
+		.computer {
+			display: none;
+		}
+	}
+
+	/* RFC 2119 keywords; the capitals are load-bearing. With the three columns of card #185 the list
+	   is about 1,240 pixels wide, more than the 1,080 that the layout's main column leaves at a 1,280
+	   pixel window, and the list MUST fit that window with Actions visible (README, the lists' table),
+	   so from a computer's width up the scrolling box is as wide as the window less main's side
+	   padding, up to 90rem, wider than the column that holds the heading. The main column starts at
+	   the window's left edge, so the box needs no offset. A phone keeps the box at the column's width. */
+	@media (width >= 64rem) {
+		.scroller {
+			width: min(100vw - 2.5rem, 90rem);
+			max-width: none;
+		}
 	}
 </style>

@@ -34,7 +34,7 @@ describe('the add page', () => {
 
 describe('the edit page', () => {
 	it('saves with updateFlight, for the flight in the address', () => {
-		expect(editPage).toContain('updateFlight(fetch, params.id, value)');
+		expect(editPage).toMatch(/updateFlight\(fetch, params\.id, value, data\.ticket !== null\)/);
 		expect(editPage).not.toContain('createFlight');
 	});
 

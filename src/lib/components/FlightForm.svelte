@@ -9,18 +9,28 @@
 	// beside the field, and a message that belongs to no field shows in an alert by the submit
 	// button. The submit button is disabled while a request is in flight. A Cancel link beside it, drawn
 	// as the secondary button, goes back to the list and saves nothing.
+	//
+	// RFC 2119 keywords; the capitals are load-bearing (card #185).
+	//
+	// - Flown miles are not a field: the server works them out from the airports. The edit page shows
+	//   them, with the flight's other ratios, in a block under the fields, each left out where nothing
+	//   is behind it.
+	// - The price of a flight on a ticket is its ticket's. Its field MUST be disabled and MUST have no
+	//   name, so that the form sends nothing for it, and a note MUST say `Set by its ticket` with a link
+	//   to the ticket. A flight with only an estimate has an empty price field: the estimate MUST NOT
+	//   fill it, because saving would then keep an estimate as a typed price.
+	// - The note and the ratios are for a computer's width, drawn from 64rem up, as the rest of the
+	//   epic's new figures are.
 	import { onMount, tick } from 'svelte';
 	import { goto, invalidate } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { flightsPath } from '#lib/api.ts';
+	import { formatCount, formatDollarsPerMile, formatPqpPerDollar } from '#lib/flight-display.ts';
+	import type { EditFlightRatios, FlightTicket } from '#lib/flight-reads.ts';
 	import { AIRLINE, CURRENCY } from '#lib/deployment.ts';
 	import AirportInput from '#lib/components/AirportInput.svelte';
 	import { allowCharacters } from '#lib/actions/allow-characters.ts';
-	import {
-		characterPattern,
-		FLIGHT_NUMBER_PATTERN,
-		POSITIVE_WHOLE_PATTERN
-	} from '#lib/field-characters.ts';
+	import { characterPattern, FLIGHT_NUMBER_PATTERN } from '#lib/field-characters.ts';
 	import {
 		createFlightSubmitter,
 		handleFlightSubmit,
@@ -50,6 +60,10 @@
 		 * not change it, and a row saved before the currency became a constant can hold another code.
 		 */
 		currency?: string;
+		/** The ticket the flight is on, which sets its price. The add page leaves it out. */
+		ticket?: FlightTicket | null;
+		/** The flight's ratios, for the edit page. The add page leaves them out. */
+		ratios?: EditFlightRatios | null;
 	}
 
 	// `errors` and `message` are bindable only so that a test can render the form with them set. A
@@ -60,7 +74,9 @@
 		save,
 		errors = $bindable({}),
 		message = $bindable(''),
-		currency = CURRENCY
+		currency = CURRENCY,
+		ticket = null,
+		ratios = null
 	}: Props = $props();
 
 	let busy = $state(false);
@@ -120,6 +136,12 @@
 		}
 	}
 
+	// The ticket pages are card #184's, and the generated route types name a page only once its route
+	// exists, so a link to one gives `resolve` the id with the type of an existing route of the same
+	// shape (`/flights/new`, `/flights/[id]`), which `resolve` fills in at run time from the string
+	// alone. ESLint requires `resolve` in the `href` itself. Once the pages exist the casts are
+	// redundant, and a later change MAY take them out.
+
 	const id = $props.id();
 
 	// The two airport fields hold their codes here, so that what was typed stays in them when a
@@ -134,8 +156,7 @@
 		flightNumber: 'A whole number from 1 to 9999.',
 		cabin: 'Optional.',
 		fareClass: 'Optional. One letter.',
-		priceCents: 'Optional. In dollars and cents, such as 123.45.',
-		flownMiles: 'Optional. A whole number above zero.'
+		priceCents: 'Optional. In dollars and cents, such as 123.45.'
 	};
 
 	// Each field's `title` is the text a browser adds to its message when the `pattern` is not met.
@@ -145,8 +166,7 @@
 		flightNumber: 'Digits only, a whole number from 1 to 9999.',
 		fareClass: 'One letter, such as Y.',
 		priceCents: 'Digits, and if there is a point, one or two digits after it, such as 123.45.',
-		pqp: 'Digits only, a whole number of zero or more.',
-		flownMiles: 'Digits only, a whole number above zero.'
+		pqp: 'Digits only, a whole number of zero or more.'
 	};
 
 	function describedBy(field: FlightFormField): string | undefined {
@@ -292,22 +312,38 @@
 
 	<div class="field">
 		<label for="{id}-priceCents">Price paid</label>
-		<input
-			id="{id}-priceCents"
-			name="priceCents"
-			type="text"
-			inputmode="decimal"
-			pattern={characterPattern('decimal')}
-			title={titles.priceCents}
-			use:allowCharacters={'decimal'}
-			autocomplete="off"
-			spellcheck="false"
-			placeholder="123.45"
-			value={values.priceCents}
-			aria-invalid={errors.priceCents ? 'true' : undefined}
-			aria-describedby={describedBy('priceCents')}
-		/>
-		{@render notes('priceCents')}
+		{#if ticket !== null}
+			<!-- No name, so that nothing is submitted even if someone removes `disabled`. -->
+			<input
+				id="{id}-priceCents"
+				type="text"
+				value={values.priceCents}
+				disabled
+				aria-describedby="{id}-priceCents-ticket"
+			/>
+			<small id="{id}-priceCents-ticket" class="hint computer">
+				Set by its ticket: <a href={resolve('/tickets/[id]' as '/flights/[id]', { id: ticket.id })}>
+					{ticket.label}
+				</a>
+			</small>
+		{:else}
+			<input
+				id="{id}-priceCents"
+				name="priceCents"
+				type="text"
+				inputmode="decimal"
+				pattern={characterPattern('decimal')}
+				title={titles.priceCents}
+				use:allowCharacters={'decimal'}
+				autocomplete="off"
+				spellcheck="false"
+				placeholder="123.45"
+				value={values.priceCents}
+				aria-invalid={errors.priceCents ? 'true' : undefined}
+				aria-describedby={describedBy('priceCents')}
+			/>
+			{@render notes('priceCents')}
+		{/if}
 	</div>
 
 	<div class="field">
@@ -357,24 +393,26 @@
 		{@render notes('pqf')}
 	</div>
 
-	<div class="field">
-		<label for="{id}-flownMiles">Miles flown</label>
-		<input
-			id="{id}-flownMiles"
-			name="flownMiles"
-			type="text"
-			inputmode="numeric"
-			pattern={POSITIVE_WHOLE_PATTERN}
-			title={titles.flownMiles}
-			use:allowCharacters={'digits'}
-			autocomplete="off"
-			spellcheck="false"
-			value={values.flownMiles}
-			aria-invalid={errors.flownMiles ? 'true' : undefined}
-			aria-describedby={describedBy('flownMiles')}
-		/>
-		{@render notes('flownMiles')}
-	</div>
+	{#if ratios !== null && (ratios.flownMiles !== null || ratios.pqpPerDollarHundredths !== null || ratios.centsPerMile !== null)}
+		<!-- The ratios of the saved flight, each left out where nothing is behind it. -->
+		<section class="ratios computer" aria-labelledby="{id}-ratios">
+			<h2 id="{id}-ratios">Ratios</h2>
+			<dl>
+				{#if ratios.flownMiles !== null}
+					<dt>Miles flown</dt>
+					<dd><span class="figure">{formatCount(ratios.flownMiles)}</span></dd>
+				{/if}
+				{#if ratios.pqpPerDollarHundredths !== null}
+					<dt>PQP per $</dt>
+					<dd><span class="figure">{formatPqpPerDollar(ratios.pqpPerDollarHundredths)}</span></dd>
+				{/if}
+				{#if ratios.centsPerMile !== null}
+					<dt>$ per mile</dt>
+					<dd><span class="figure">{formatDollarsPerMile(ratios.centsPerMile)}</span></dd>
+				{/if}
+			</dl>
+		</section>
+	{/if}
 
 	<div class="actions">
 		<button type="submit" bind:this={submitButton} disabled={busy || !ready} class="primary">
@@ -523,6 +561,46 @@
 		stroke-linecap: round;
 		stroke-linejoin: round;
 		pointer-events: none;
+	}
+
+	/* The ticket's note and the ratios are for a computer's width (card #185), the width at which
+	   /years adds its detail. */
+	@media (width < 64rem) {
+		.computer {
+			display: none;
+		}
+	}
+
+	/* The ratios block: a heading and a list of a label and its figure, the figures right-aligned in
+	   tabular figures, on the page colour, in the ink. */
+	.ratios {
+		margin-block-end: var(--mdt-space-4);
+	}
+
+	.ratios h2 {
+		margin-block: 0 var(--mdt-space-1);
+		font-size: var(--mdt-text-base);
+	}
+
+	.ratios dl {
+		display: grid;
+		grid-template-columns: max-content max-content;
+		column-gap: var(--mdt-space-4);
+		margin: 0;
+	}
+
+	.ratios dt {
+		font-weight: 600;
+	}
+
+	.ratios dd {
+		margin: 0;
+		text-align: end;
+	}
+
+	/* The figure alone is in tabular figures, so that the digits line up (card #146). */
+	.ratios .figure {
+		font-variant-numeric: tabular-nums;
 	}
 
 	/* The server upper-cases the fare class, so that field shows a capital as it is typed, and what

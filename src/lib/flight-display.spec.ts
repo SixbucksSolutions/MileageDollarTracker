@@ -6,9 +6,16 @@ import {
 	formatCount,
 	formatFareClass,
 	formatFlightNumber,
+	formatDollarsPerMile,
+	formatFlightPrice,
 	formatFlownMiles,
+	formatPqpPerDollar,
 	formatPrice,
-	splitPrice
+	formatTicket,
+	ratiosOfFlight,
+	splitPrice,
+	summarizeTickets,
+	toCostFlight
 } from './flight-display.ts';
 import { parseFlightForm, type FlightFormValue } from './flight-form.ts';
 
@@ -165,8 +172,10 @@ describe('flightToFormValues', () => {
 		expect(values.fareClass).toBe('W');
 		expect(values.priceCents).toBe('1000.00');
 		expect(values.pqf).toBe('on');
-		expect(values.flownMiles).toBe('5000');
-		expect(submit(values)).toEqual({ ok: true, value: flight });
+		// The form has no miles field, so a saved flight's miles do not come back from it, and the
+		// server works them out from the airports (card #185).
+		expect(values).not.toHaveProperty('flownMiles');
+		expect(submit(values)).toEqual({ ok: true, value: { ...flight, flownMiles: null } });
 	});
 
 	it('shows an empty flight number for an old row that has none', () => {
@@ -177,10 +186,9 @@ describe('flightToFormValues', () => {
 		if (!result.ok) expect(Object.keys(result.errors)).toEqual(['flightNumber']);
 	});
 
-	it('shows no flown miles and an unchecked PQF for a flight without them', () => {
+	it('shows an unchecked PQF for a flight without one', () => {
 		const values = flightToFormValues({ ...flight, pqf: false, flownMiles: null });
 		expect(values.pqf).toBe('');
-		expect(values.flownMiles).toBe('');
 	});
 
 	it('shows an unknown cabin, fare class and price as empty, and the form saves them as null', () => {
@@ -192,7 +200,7 @@ describe('flightToFormValues', () => {
 			fareClass: '',
 			priceCents: ''
 		});
-		expect(submit(values)).toEqual({ ok: true, value: unknown });
+		expect(submit(values)).toEqual({ ok: true, value: { ...unknown, flownMiles: null } });
 	});
 
 	it('shows a zero price as 0.00, not as empty', () => {
@@ -200,8 +208,116 @@ describe('flightToFormValues', () => {
 	});
 
 	it('never writes the minus sign U+2212, which is a number column’s (card #130)', () => {
-		const values = flightToFormValues({ ...flight, pqp: -1200, flownMiles: -5000 });
+		const values = flightToFormValues({ ...flight, pqp: -1200 });
 		expect(values.pqp).toBe('-1200');
-		expect(values.flownMiles).toBe('-5000');
+	});
+});
+
+// Card #185. Every figure is made up.
+describe('the ratios of a saved flight', () => {
+	const flight = {
+		priceCents: 39782,
+		estimatedPriceCents: null,
+		pqp: 402,
+		cabin: 'first' as const,
+		flownMiles: 1445
+	};
+
+	it('takes the real price, a share included, and marks an estimate only for a flight with none', () => {
+		expect(toCostFlight(flight)).toEqual({
+			priceCents: 39782,
+			isEstimate: false,
+			pqp: 402,
+			cabin: 'first',
+			flownMiles: 1445
+		});
+		const estimated = { ...flight, priceCents: null, estimatedPriceCents: 40200 };
+		expect(toCostFlight(estimated)).toMatchObject({ priceCents: 40200, isEstimate: true });
+		const none = { ...flight, priceCents: null };
+		expect(toCostFlight(none)).toMatchObject({ priceCents: null, isEstimate: false });
+	});
+
+	it('gives PQP per dollar in hundredths and dollars per mile in cents rounded up', () => {
+		// 402 PQP over $397.82 is 1.01, and $397.82 over 1,445 miles is 27.5 cents, rounded up to 28.
+		expect(ratiosOfFlight(flight)).toEqual({ pqpPerDollarHundredths: 101, centsPerMile: 28 });
+	});
+
+	it('gives an estimate no PQP per dollar, and still a dollars per mile', () => {
+		const estimated = { ...flight, priceCents: null, estimatedPriceCents: 40200 };
+		// $402.00 over 1,445 miles is 27.8 cents, rounded up to 28.
+		expect(ratiosOfFlight(estimated)).toEqual({ pqpPerDollarHundredths: null, centsPerMile: 28 });
+	});
+
+	it('leaves out a ratio with nothing behind it', () => {
+		expect(ratiosOfFlight({ ...flight, flownMiles: null })).toEqual({
+			pqpPerDollarHundredths: 101,
+			centsPerMile: null
+		});
+		expect(ratiosOfFlight({ ...flight, priceCents: null })).toEqual({
+			pqpPerDollarHundredths: null,
+			centsPerMile: null
+		});
+		// A price of zero counts as no price.
+		expect(ratiosOfFlight({ ...flight, priceCents: 0 })).toEqual({
+			pqpPerDollarHundredths: null,
+			centsPerMile: null
+		});
+	});
+
+	it('gives no ratio, and does not throw, for a flight with a negative PQP', () => {
+		expect(ratiosOfFlight({ ...flight, pqp: -250 })).toEqual({
+			pqpPerDollarHundredths: null,
+			centsPerMile: null
+		});
+	});
+
+	it('words each ratio, or leaves it blank, with no zero or dash in its place', () => {
+		expect(formatPqpPerDollar(101)).toBe('1.01');
+		expect(formatPqpPerDollar(5)).toBe('0.05');
+		expect(formatPqpPerDollar(123456)).toBe('1,234.56');
+		expect(formatPqpPerDollar(null)).toBe('');
+		expect(formatDollarsPerMile(28)).toBe('$0.28');
+		expect(formatDollarsPerMile(102)).toBe('$1.02');
+		expect(formatDollarsPerMile(null)).toBe('');
+	});
+});
+
+describe('formatFlightPrice', () => {
+	it('shows a price as formatPrice does, and an estimate in dollars followed by est.', () => {
+		const base = { priceCents: 28840, currency: 'USD', estimatedPriceCents: null };
+		expect(formatFlightPrice(base)).toBe('$288.40');
+		expect(formatFlightPrice({ ...base, currency: 'EUR' })).toBe('288.40 EUR');
+		expect(formatFlightPrice({ ...base, priceCents: null, estimatedPriceCents: 65500 })).toBe(
+			'$655.00 est.'
+		);
+		expect(formatFlightPrice({ ...base, priceCents: null })).toBe('');
+	});
+
+	it('splits so that est. is the mark after the figures', () => {
+		expect(splitPrice('$655.00 est.')).toEqual({ before: '$', figures: '655.00', after: ' est.' });
+	});
+});
+
+describe('tickets in a flight list', () => {
+	const A = '5b1f3a7c-2d4e-4f60-8a1b-9c0d1e2f3a4b';
+	const B = '6c2a4b8d-3e5f-4a71-9b2c-0d1e2f3a4b5c';
+
+	it('adds up each ticket’s shares into its airfare and counts its flights, from the list alone', () => {
+		const tickets = summarizeTickets([
+			{ ticketId: A, priceCents: 39782 },
+			{ ticketId: null, priceCents: 5000 },
+			{ ticketId: B, priceCents: 100 },
+			{ ticketId: A, priceCents: 88668 },
+			{ ticketId: null, priceCents: null }
+		]);
+		expect(tickets.size).toBe(2);
+		expect(tickets.get(A)).toEqual({ airfareCents: 128450, flights: 2 });
+		expect(tickets.get(B)).toEqual({ airfareCents: 100, flights: 1 });
+	});
+
+	it('words a ticket as its airfare and its number of flights', () => {
+		expect(formatTicket(128450, 2)).toBe('$1,284.50, 2 flights');
+		expect(formatTicket(128450, 1)).toBe('$1,284.50, 1 flight');
+		expect(formatTicket(12345678, 12)).toBe('$123,456.78, 12 flights');
 	});
 });

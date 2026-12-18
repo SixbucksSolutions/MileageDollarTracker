@@ -4,6 +4,9 @@
 //
 // - A read MUST go through `readJson` in `api-client.ts`, with the `fetch` SvelteKit gives the
 //   `load` and a path from `api.ts`, so that a failure reaches the error page.
+// - A flight's page MUST read its ticket, when it has one, with one more read, `GET` of the ticket, for
+//   the link `Set by its ticket: $1,284.50, 2 flights` (card #185). The flight list MUST NOT read the
+//   tickets: it works each ticket's airfare and number of flights out from the flights it has.
 // - `parseFlight` MUST check every field the pages use, so that an answer of another shape is a
 //   502 on the error page and not a blank cell or a thrown exception in the page.
 // - This file MUST stay usable from both the client and the server, so it MUST NOT import anything
@@ -23,9 +26,14 @@
 // not; `ticketId` is a lower-case UUIDv4 or null, and a flight on a ticket has its share as its price
 // and no estimate; and `flownMiles` is a whole number of zero or more, or null.
 import { error } from '@sveltejs/kit';
-import { flightPath, flightsPath } from './api.ts';
+import { flightPath, flightsPath, ticketPath } from './api.ts';
 import { readJson, type ApiFetch } from './api-client.ts';
-import { flightToFormValues } from './flight-display.ts';
+import {
+	flightToFormValues,
+	formatTicket,
+	ratiosOfFlight,
+	type TicketSummary
+} from './flight-display.ts';
 import { CABINS, type Cabin } from './flight-format.ts';
 import type { FlightFormValues } from './flight-form.ts';
 import { isLowerCaseUuidV4 } from './uuid.ts';
@@ -150,16 +158,68 @@ export function readFlights(fetchFn: ApiFetch): Promise<ReadFlight[]> {
 	return readJson(fetchFn, flightsPath(), { parse: parseFlights });
 }
 
-/** What the edit page draws: the form's text for the saved flight and the flight's own currency. */
-export interface EditFlightData {
-	values: FlightFormValues;
-	currency: string;
+/**
+ * The ticket a flight is on, as the flight's page names it: its id, its airfare and the number of its
+ * flights, which `GET` of the ticket gives as the shares of its flights. The page links to it by `id`.
+ */
+export interface FlightTicket extends TicketSummary {
+	id: string;
+	/** The ticket as the page names it, such as `$1,284.50, 2 flights`. */
+	label: string;
 }
 
 /**
- * Reads one flight for the edit page. An id that is not a lower-case UUIDv4 is the same 404 as a
- * flight that is not there, as it is on the API, and it is not sent, so that an id such as `..`
- * cannot make the request another path.
+ * Reads one ticket from the API's JSON, for the link on a flight's page: `{ "id", "airfareCents",
+ * "flights" }`, each flight `{ "id", "shareCents" }`. It throws a `TypeError` when a field is missing or
+ * has another type, or the airfare is not above zero, and `readJson` turns that into the
+ * unexpected-answer error.
+ */
+export function parseFlightTicket(body: unknown): FlightTicket {
+	if (!isRecord(body)) throw new TypeError('A ticket is not an object');
+	const id = text(body, 'id');
+	if (!isLowerCaseUuidV4(id)) throw new TypeError('A ticket’s id is not a lower-case UUIDv4');
+	const airfareCents = integer(body, 'airfareCents');
+	if (airfareCents < 1) throw new TypeError('airfareCents is below 1');
+	const flights = body.flights;
+	if (!Array.isArray(flights) || flights.length === 0) {
+		throw new TypeError('A ticket has no flights');
+	}
+	for (const flight of flights) {
+		if (!isRecord(flight)) throw new TypeError('A ticket’s flight is not an object');
+		text(flight, 'id');
+		if (integer(flight, 'shareCents') < 0) throw new TypeError('shareCents is below 0');
+	}
+	return {
+		id,
+		airfareCents,
+		flights: flights.length,
+		label: formatTicket(airfareCents, flights.length)
+	};
+}
+
+/** The ratios a flight's page shows, each null where nothing is behind it. */
+export interface EditFlightRatios {
+	flownMiles: number | null;
+	pqpPerDollarHundredths: number | null;
+	centsPerMile: number | null;
+}
+
+/**
+ * What the edit page draws: the form's text for the saved flight and the flight's own currency, the
+ * ticket the flight is on or null, and the flight's ratios. The estimate of a flight with no real
+ * price is not in `values`, so that the form never fills the price with it.
+ */
+export interface EditFlightData {
+	values: FlightFormValues;
+	currency: string;
+	ticket: FlightTicket | null;
+	ratios: EditFlightRatios;
+}
+
+/**
+ * Reads one flight for the edit page, and its ticket with a second read when it is on one. An id that
+ * is not a lower-case UUIDv4 is the same 404 as a flight that is not there, as it is on the API, and
+ * it is not sent, so that an id such as `..` cannot make the request another path.
  */
 export async function readEditFlight(fetchFn: ApiFetch, id: string): Promise<EditFlightData> {
 	if (!isLowerCaseUuidV4(id)) error(404, FLIGHT_NOT_FOUND);
@@ -167,5 +227,18 @@ export async function readEditFlight(fetchFn: ApiFetch, id: string): Promise<Edi
 		notFound: FLIGHT_NOT_FOUND,
 		parse: parseFlight
 	});
-	return { values: flightToFormValues(flight), currency: flight.currency };
+	const ticket =
+		flight.ticketId === null
+			? null
+			: await readJson(fetchFn, ticketPath(flight.ticketId), {
+					notFound: 'Ticket not found.',
+					parse: parseFlightTicket
+				});
+	const { pqpPerDollarHundredths, centsPerMile } = ratiosOfFlight(flight);
+	return {
+		values: flightToFormValues(flight),
+		currency: flight.currency,
+		ticket,
+		ratios: { flownMiles: flight.flownMiles, pqpPerDollarHundredths, centsPerMile }
+	};
 }

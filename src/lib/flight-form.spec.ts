@@ -22,8 +22,7 @@ const GOOD: Record<string, string> = {
 	fareClass: 'Y',
 	priceCents: '123.45',
 	pqp: '250',
-	pqf: 'on',
-	flownMiles: '1,000'
+	pqf: 'on'
 };
 
 function formOf(overrides: Record<string, string | null> = {}): FormData {
@@ -58,7 +57,8 @@ describe('parseFlightForm', () => {
 			priceCents: 12345,
 			pqp: 250,
 			pqf: true,
-			flownMiles: 1000
+			// The form has no miles field, so its value carries none (card #185).
+			flownMiles: null
 		});
 	});
 
@@ -83,8 +83,7 @@ describe('parseFlightForm', () => {
 			cabin: 'steerage',
 			fareClass: '1',
 			priceCents: '-1',
-			pqp: '',
-			flownMiles: '0'
+			pqp: ''
 		});
 		expect(Object.keys(errors).sort()).toEqual([
 			'cabin',
@@ -92,7 +91,6 @@ describe('parseFlightForm', () => {
 			'destination',
 			'fareClass',
 			'flightNumber',
-			'flownMiles',
 			'origin',
 			'pqp',
 			'priceCents'
@@ -493,9 +491,6 @@ describe('parseWholeNumber', () => {
 		const beyond = parseWholeNumber(String(Number.MAX_SAFE_INTEGER + 1));
 		expect('value' in beyond && beyond.value > Number.MAX_SAFE_INTEGER).toBe(true);
 		expect(errorsOf({ pqp: '9'.repeat(400) }).pqp).toBe('The PQP is too large.');
-		expect(errorsOf({ flownMiles: '9'.repeat(400) }).flownMiles).toBe(
-			'The miles flown are too large.'
-		);
 	});
 });
 
@@ -537,30 +532,20 @@ describe('PQF', () => {
 });
 
 describe('flown miles', () => {
-	it('is null when empty, blank or missing', () => {
-		expect(valueOf({ flownMiles: '' }).flownMiles).toBeNull();
-		expect(valueOf({ flownMiles: '  ' }).flownMiles).toBeNull();
+	// The form has no miles field: the server works them out from the airports (card #185).
+	it('are not read from the form, whatever it sends', () => {
+		expect(valueOf({ flownMiles: '1,000' }).flownMiles).toBeNull();
+		expect(valueOf({ flownMiles: '0' }).flownMiles).toBeNull();
+		expect(valueOf({ flownMiles: 'abc' }).flownMiles).toBeNull();
 		expect(valueOf({ flownMiles: null }).flownMiles).toBeNull();
 	});
 
-	it('accepts whole numbers above zero and thousands commas', () => {
-		expect(valueOf({ flownMiles: '1' }).flownMiles).toBe(1);
-		expect(valueOf({ flownMiles: '2,451' }).flownMiles).toBe(2451);
-		expect(valueOf({ flownMiles: '2451' }).flownMiles).toBe(2451);
-	});
-
-	it('rejects zero', () => {
-		expect(errorsOf({ flownMiles: '0' }).flownMiles).toMatch(/Enter miles flown above zero/);
-	});
-
-	it.each(['1.5', '1e3', '-1', '0x10', 'abc', '1,00', '00'])('rejects %j', (flownMiles) => {
-		expect(errorsOf({ flownMiles }).flownMiles).toBeDefined();
-	});
-
-	it('rejects a value beyond the safe integers', () => {
-		expect(errorsOf({ flownMiles: '9007199254740992' }).flownMiles).toBe(
-			'The miles flown are too large.'
-		);
+	it('are not in the form’s text, empty or after a failed submit', () => {
+		expect(emptyFlightFormValues()).not.toHaveProperty('flownMiles');
+		const result = parseFlightForm(formOf({ origin: '', flownMiles: '12' }));
+		if (result.ok) throw new Error('Expected the form to be rejected.');
+		expect(result.values).not.toHaveProperty('flownMiles');
+		expect(result.errors).not.toHaveProperty('flownMiles');
 	});
 });
 

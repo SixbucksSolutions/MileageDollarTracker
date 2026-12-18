@@ -11,6 +11,9 @@
 // The cabin, the fare class and the price MAY be left blank, and a blank one is read as missing,
 // which `checkFlight` accepts and the API saves as null. The cabin's blank choice is "Not known".
 //
+// Flown miles are not a field of the form (card #185): the server works them out from the airports
+// (card #181), so `parseFlightForm` MUST NOT read them, and its value carries none.
+//
 // The airline and the currency are not fields of the form. They are `AIRLINE` and `CURRENCY` in
 // `deployment.ts`, the form shows each disabled, and `parseFlightForm` MUST NOT read either from the
 // submitted data.
@@ -31,13 +34,13 @@ export { CABINS, formatCents, type Cabin } from './flight-format.ts';
  */
 export type FlightFormValue = FlightFields & { flightNumber: number };
 
-export type FlightFormField = FlightField;
+export type FlightFormField = Exclude<FlightField, 'flownMiles'>;
 
 /** The form's text, one string per field, for showing in the form. A checked PQF box is `'on'`. */
 export type FlightFormValues = Record<FlightFormField, string>;
 
 /** One human-readable message per field that failed. */
-export type FlightFormErrors = FlightErrors;
+export type FlightFormErrors = Omit<FlightErrors, 'flownMiles'>;
 
 export type FlightFormResult =
 	| { ok: true; value: FlightFormValue }
@@ -58,8 +61,7 @@ export function emptyFlightFormValues(): FlightFormValues {
 		fareClass: '',
 		priceCents: '',
 		pqp: '',
-		pqf: 'on',
-		flownMiles: ''
+		pqf: 'on'
 	};
 }
 
@@ -141,8 +143,7 @@ export function parseFlightForm(form: FormData): FlightFormResult {
 		fareClass: text(form, 'fareClass'),
 		priceCents: text(form, 'priceCents'),
 		pqp: text(form, 'pqp'),
-		pqf: form.has('pqf') ? 'on' : '',
-		flownMiles: text(form, 'flownMiles')
+		pqf: form.has('pqf') ? 'on' : ''
 	};
 	// The messages for text that cannot be read as a number. A field with one is passed to
 	// `checkFlight` as missing, and the message here replaces the one it gives a missing value.
@@ -170,13 +171,6 @@ export function parseFlightForm(form: FormData): FlightFormResult {
 		else pqp = parsed.value;
 	}
 
-	let flownMiles: number | null = null;
-	if (values.flownMiles.trim() !== '') {
-		const parsed = parseWholeNumber(values.flownMiles);
-		if ('error' in parsed) readErrors.flownMiles = MESSAGES.flownMiles;
-		else flownMiles = parsed.value;
-	}
-
 	const checked = checkFlight({
 		departureDate: values.departureDate,
 		origin: values.origin,
@@ -187,7 +181,8 @@ export function parseFlightForm(form: FormData): FlightFormResult {
 		priceCents,
 		pqp,
 		pqf: form.has('pqf'),
-		flownMiles
+		// The form has no miles field: the server works them out from the airports.
+		flownMiles: null
 	});
 
 	if (!checked.ok) return { ok: false, errors: { ...checked.errors, ...readErrors }, values };

@@ -781,6 +781,28 @@ header's text starts, so the gap before Actions matches the others. Each icon ke
 target, and the last one ends at the cell's content edge, so that its focus ring is not clipped by
 the scrolling box.
 
+The flight list and a flight's own page show the flight costs of v1.07 (card #185, Terry, 2026-12-18,
+on card #86). RFC 2119 keywords; the capitals are load-bearing. Everything here is for a computer's
+width, 64rem and up, and a phone's list keeps the columns it had. The list gains `PQP per $`,
+`$ per mile` and `Ticket` after Miles Flown. Its ratios come from `flightRatios` in
+`src/lib/flight-costs.ts`, called by `ratiosOfFlight` in `src/lib/flight-display.ts` with the flight's
+real price, a typed one or its ticket's share, or else its estimate, so an estimated price shows with
+`est.` after its figures, in the box that the currency's code uses, and has no PQP per $. A ratio with
+nothing behind it is an empty cell, with no dash or zero. Miles Flown is the miles the API works
+out. The Ticket cell is the ticket's airfare and its number of flights, such as `$1,284.50, 2 flights`,
+a link to `/tickets/<id>`. The list works each ticket out from its own flights, adding up their shares
+and counting them, because it holds every flight, so the Ticket column costs no request. A New ticket
+button, beside Add a flight, links to `/tickets/new`. Because the table is then about 1,240 pixels wide,
+more than the 1,080 that the layout's main column leaves, from 64rem up its scrolling box is as wide
+as the window less the column's side padding, up to 90rem, so that the table still fits a 1,280-pixel
+window with Actions visible. A table with a ticket's cell is a little wider, and scrolls in its box at
+1,280 pixels and fits from about 1,320. A flight's page loads its ticket, when it has one, with one
+more read, `GET` of the ticket. Its price field is then disabled with the flight's share and the note
+`Set by its ticket: $1,284.50, 2 flights`, a link to the ticket. The form MUST NOT send `priceCents` for
+such a flight (`updateFlight` leaves the key out), and the estimate of a flight with none is never the
+form's price. The flown miles field is gone, because the server works them out; a `Ratios` block,
+Miles flown, PQP per $ and $ per mile, takes its place, each figure left out where nothing is behind it.
+
 The pages do not load the airport table, which `src/lib/airport-table-loading.spec.ts`
 checks. Each page's `load` is universal, a `+page.ts` that runs in the browser (E1.1-T02-S06, card
 #101): `/activity` reads `GET /api/2026-12-21/pqp-activity` and `/activity/<uuid>` reads

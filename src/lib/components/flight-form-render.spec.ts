@@ -4,7 +4,13 @@ import { render } from 'svelte/server';
 import FlightForm from './FlightForm.svelte';
 import { AIRLINE, CURRENCY } from '#lib/deployment.ts';
 import { searchAirports } from '#lib/airports.ts';
-import { emptyFlightFormValues, parseFlightForm, type FlightFormErrors } from '#lib/flight-form.ts';
+import {
+	emptyFlightFormValues,
+	parseFlightForm,
+	type FlightFormErrors,
+	type FlightFormValues
+} from '#lib/flight-form.ts';
+import type { EditFlightRatios, FlightTicket } from '#lib/flight-reads.ts';
 
 const save = () => Promise.resolve({ status: 'ok' as const });
 
@@ -14,6 +20,9 @@ function html(
 		message?: string;
 		submitLabel?: string;
 		currency?: string;
+		values?: FlightFormValues;
+		ticket?: FlightTicket | null;
+		ratios?: EditFlightRatios | null;
 	} = {}
 ): string {
 	const props = { values: emptyFlightFormValues(), submitLabel: 'Add flight', save, ...extra };
@@ -122,10 +131,13 @@ describe('the flight form', () => {
 		expect(names.slice(at, at + 3)).toEqual(['Price paid', 'Currency', 'PQP earned']);
 	});
 
-	it('labels the distance Miles flown, the flight list’s wording (card #126)', () => {
-		const names = labels(html());
-		expect(names).toContain('Miles flown');
-		expect(names).not.toContain('Flown miles');
+	it('has no flown miles field, which the server works out from the airports (card #185)', () => {
+		const body = html({
+			ratios: { flownMiles: 1445, pqpPerDollarHundredths: 101, centsPerMile: 28 }
+		});
+		expect(body).not.toContain('name="flownMiles"');
+		expect(labels(body)).not.toContain('Miles flown');
+		expect(labels(body)).not.toContain('Flown miles');
 	});
 
 	it('shows the airport codes and the fare class in capitals as they are typed', () => {
@@ -163,8 +175,7 @@ describe('the flight form', () => {
 			['destination', '[A-Za-z]{3}', undefined],
 			['fareClass', '[A-Za-z]{1}', undefined],
 			['priceCents', '[0-9]*(?:\\.[0-9]{1,2})?', 'decimal'],
-			['pqp', '[0-9]*', 'numeric'],
-			['flownMiles', '[1-9][0-9]*', 'numeric']
+			['pqp', '[0-9]*', 'numeric']
 		];
 
 		it.each(fields)(
@@ -199,21 +210,18 @@ describe('the flight form', () => {
 			expect(matches('priceCents', '123.45')).toBe(true);
 			expect(matches('priceCents', '.5')).toBe(true);
 			expect(matches('pqp', '0')).toBe(true);
-			expect(matches('flownMiles', '1500')).toBe(true);
 			// The server also takes `$` and thousands commas, but card 31 (E0.02-T07-S10) allows `0-9`
 			// and `.` only, so these patterns are deliberately stricter than the server for them.
 			expect(matches('priceCents', '$1,234.50')).toBe(false);
 			expect(matches('pqp', '1,250')).toBe(false);
 		});
 
-		it('matches the range the server takes for the flight number and the flown miles', () => {
+		it('matches the range the server takes for the flight number', () => {
 			const matches = (name: string, text: string) =>
 				new RegExp(`^(?:${attribute(input(name), 'pattern')})$`, 'v').test(text);
 			for (const bad of ['0', '0123', '10000', '12a'])
 				expect(matches('flightNumber', bad)).toBe(false);
 			for (const good of ['1', '9999']) expect(matches('flightNumber', good)).toBe(true);
-			for (const bad of ['0', '012']) expect(matches('flownMiles', bad)).toBe(false);
-			for (const good of ['1', '123456']) expect(matches('flownMiles', good)).toBe(true);
 		});
 	});
 });
@@ -369,5 +377,96 @@ describe('the Cancel link beside the submit button', () => {
 		const body = html({ submitLabel: 'Save changes', currency: 'EUR' });
 		expect(body).toContain('Save changes');
 		expect(cancel(body).tag).toMatch(/href="\/flights"/);
+	});
+});
+
+// Card #185. A fictional ticket, on a date far in the future, with made-up figures.
+const TICKET: FlightTicket = {
+	id: '5b1f3a7c-2d4e-4f60-8a1b-9c0d1e2f3a4b',
+	airfareCents: 128450,
+	flights: 2,
+	label: '$1,284.50, 2 flights'
+};
+
+describe('the price of a flight on a ticket', () => {
+	const values: FlightFormValues = { ...emptyFlightFormValues(), priceCents: '397.82' };
+
+	/** The price field's tag: the input whose id ends in `-priceCents`. */
+	const priceInput = (body: string) =>
+		/<input\b[^>]*id="[^"]*-priceCents"[^>]*>/.exec(body)?.[0] ?? '';
+
+	it('shows the share in a disabled field with no name, so that the form sends nothing for it', () => {
+		const input = priceInput(html({ values, ticket: TICKET }));
+		expect(input).toContain('disabled');
+		expect(input).toContain('value="397.82"');
+		expect(input).not.toMatch(/\sname=/);
+		expect(html({ values, ticket: TICKET })).not.toContain('name="priceCents"');
+	});
+
+	it('says Set by its ticket, with a link to the ticket and its airfare and flights', () => {
+		const body = html({ values, ticket: TICKET });
+		expect(body).toContain('Set by its ticket: ');
+		expect(body).toMatch(
+			new RegExp(`<a href="[^"]*/tickets/${TICKET.id}">\\$1,284\\.50, 2 flights</a>`)
+		);
+		// The input names the note, so that a screen reader reads it with the field.
+		expect(priceInput(body)).toMatch(/aria-describedby="[^"]*-priceCents-ticket"/);
+	});
+
+	it('draws the note for a computer’s width only', () => {
+		const note = /<small\b[^>]*-priceCents-ticket[^>]*>/.exec(
+			html({ values, ticket: TICKET })
+		)?.[0];
+		expect(note).toContain('computer');
+		const source = readFileSync(new URL('./FlightForm.svelte', import.meta.url), 'utf8');
+		expect(source).toMatch(/@media \(width < 64rem\) \{\s*\.computer \{\s*display: none;/);
+	});
+
+	it('is an ordinary field for a flight on no ticket, and for an estimate, which is not filled in', () => {
+		for (const body of [html(), html({ values: emptyFlightFormValues(), ticket: null })]) {
+			const input = priceInput(body);
+			expect(input).toContain('name="priceCents"');
+			expect(input).not.toContain('disabled');
+			expect(input).toMatch(/value=""|<input(?![^>]*value=)/);
+			expect(body).not.toContain('Set by its ticket');
+		}
+	});
+});
+
+describe('the ratios of a saved flight', () => {
+	const ratios: EditFlightRatios = {
+		flownMiles: 1445,
+		pqpPerDollarHundredths: 101,
+		centsPerMile: 28
+	};
+
+	it('shows Miles flown, PQP per $ and $ per mile, for a computer’s width', () => {
+		const body = html({ ratios });
+		expect(body).toContain('Ratios');
+		const terms = [
+			...body
+				.replace(/<!--[\s\S]*?-->/g, '')
+				.matchAll(/<dt>([^<]*)<\/dt>\s*<dd><span class="figure">([^<]*)<\/span>/g)
+		];
+		expect(terms.map((match) => [match[1], match[2]])).toEqual([
+			['Miles flown', '1,445'],
+			['PQP per $', '1.01'],
+			['$ per mile', '$0.28']
+		]);
+		expect(/<section\b[^>]*>/.exec(body)?.[0]).toContain('computer');
+	});
+
+	it('leaves out each ratio that has nothing behind it, with no dash or zero in its place', () => {
+		const body = html({ ratios: { ...ratios, pqpPerDollarHundredths: null } });
+		expect(body).toContain('Miles flown');
+		expect(body).toContain('$ per mile');
+		expect(body).not.toContain('PQP per $');
+		expect(body).not.toContain('—');
+	});
+
+	it('leaves the block out when no ratio has anything behind it, and on the add page', () => {
+		const none = { flownMiles: null, pqpPerDollarHundredths: null, centsPerMile: null };
+		expect(html({ ratios: none })).not.toContain('Ratios');
+		expect(html()).not.toContain('Ratios');
 	});
 });

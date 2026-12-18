@@ -423,7 +423,10 @@ describe('tabular figures (cards #122 and #146)', () => {
 		// The typical PQP of each row of what is to book, its figure alone and not its words (card #176).
 		'routes/years/[[year]]/+page.svelte': ['.numbers:not(.words) .number', '.figured .figure'],
 		// A tier's chance beside its badge on /years, its figure alone and not its words (card #173).
-		'lib/components/TierStatus.svelte': ['.chance .figure']
+		'lib/components/TierStatus.svelte': ['.chance .figure'],
+		// The figures of the ratios block on a flight's page, each figure alone and not its label
+		// (card #185).
+		'lib/components/FlightForm.svelte': ['.ratios .figure']
 	};
 
 	/**
