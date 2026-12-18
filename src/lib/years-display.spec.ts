@@ -738,6 +738,25 @@ describe('pqpProjection', () => {
 				.map((row) => row.split(': ')[1])
 		).toEqual(['4,500', '1,450', '650', '9,999']);
 	});
+	it('gives the likely range after the estimate, apart from the sum (card #173)', () => {
+		const report = estimate(45000, FLIGHTS, ACTIVITY);
+		report.pace!.range = { lowTenths: 69000, highTenths: 88000 };
+		const list = pqpProjection(report);
+		expect(list?.rows.at(-1)?.label).toBe('Estimated PQP by Dec 31');
+		expect(list?.tail).toEqual({
+			label: 'Likely PQP by Dec 31, 8 years in 10',
+			value: '6,900 to 8,800',
+			note: null
+		});
+		expectSum(report);
+	});
+
+	it('leaves the range out where it is null, and with the list where nothing is projected', () => {
+		expect(pqpProjection(estimate(45000, FLIGHTS, ACTIVITY))).not.toHaveProperty('tail');
+		const nothing = estimate(45000, null, null);
+		nothing.pace!.range = { lowTenths: 45000, highTenths: 45000 };
+		expect(pqpProjection(nothing)).toBeNull();
+	});
 });
 
 describe('toBookList', () => {

@@ -9,8 +9,10 @@
 	import {
 		reportFlightRows,
 		reportTierBar,
+		reportTierChance,
 		reportTierStatus,
-		reportTierToBook
+		reportTierToBook,
+		reportTierWhatIfs
 	} from '#lib/pace-display.ts';
 	import {
 		asOfText,
@@ -83,18 +85,23 @@
 <!--
 	Rows under a heading, as one term of a definition list: the heading, and under it a list of its own
 	with a row for each number, so that a screen reader is told that the rows belong to the heading.
-	The year's PQP, its projected PQP, what is to book for a tier and each tier's detail MUST all be
-	drawn by it.
+	The year's PQP, its projected PQP and its likely range, what is to book for a tier, the what-ifs and
+	each tier's detail MUST all be drawn by it.
 -->
-{#snippet numberList({ heading, aligned, ruled, rows }: NumberList)}
+{#snippet numberList({ heading, aligned, ruled, rows, tail }: NumberList)}
 	<div>
 		<dt>{heading}</dt>
 		<dd>
 			<dl class={['numbers', { words: !aligned, ruled }]}>
-				{#each rows as row (row.label)}
-					<dt>{row.label}:</dt>
-					<dd>{@render number(row)}</dd>
+				{#each rows as row, index (row.label)}
+					{@const total = ruled === true && index === rows.length - 1}
+					<dt class={{ total }}>{row.label}:</dt>
+					<dd class={{ total }}>{@render number(row)}</dd>
 				{/each}
+				{#if tail !== undefined}
+					<dt class="tail">{tail.label}:</dt>
+					<dd class="tail"><span class="number">{tail.value}</span></dd>
+				{/if}
 			</dl>
 		</dd>
 	</div>
@@ -177,11 +184,13 @@
 				{@const status = reportTierStatus(report, tier.tier)}
 				{@const bar = reportTierBar(report, tier.tier)}
 				{@const toBook = reportTierToBook(report, tier.tier)}
+				{@const chance = reportTierChance(report, tier.tier)}
+				{@const whatIfs = reportTierWhatIfs(report, tier.tier)}
 				<div class="part">
 					{#if status === null}
 						<h3>{tierHeadline(report, tier)}</h3>
 					{:else}
-						<TierStatus {status} heading />
+						<TierStatus {status} {chance} heading />
 					{/if}
 					{#if bar !== null}
 						<div class="bar"><PaceBar {...bar} /></div>
@@ -189,6 +198,11 @@
 					{#if toBook !== null}
 						<dl class="to-book computer-only">
 							{@render numberList(toBookList(toBook))}
+						</dl>
+					{/if}
+					{#if whatIfs !== null}
+						<dl class="what-ifs computer-only">
+							{@render numberList(whatIfs)}
 						</dl>
 					{/if}
 					<dl class="detail computer-only">
@@ -372,10 +386,21 @@
 		The rule between the rows of a sum and what they add up to, under the labels and under the
 		numbers, with the columns' gap between the two. It has the space of a row's gap on each side.
 	*/
-	.ruled dt:last-of-type,
-	.ruled dd:last-of-type .number {
+	.ruled dt.total,
+	.ruled dd.total .number {
 		padding-block-start: var(--mdt-space-1);
 		border-block-start: 1px solid var(--mdt-muted);
+	}
+
+	/*
+		A row after a list's rows and not part of them, such as the likely range under the projected PQP
+		(card #173): its value starts where the numbers' column starts and takes the rest of the row, so
+		that it never widens that column. Its figures are tabular, as the numbers above it are, by the
+		rule for them below.
+	*/
+	.numbers .tail .number {
+		grid-column: 1 / -1;
+		text-align: start;
 	}
 
 	/* A list whose rows are words has no numbers to line up, so each takes the whole of its row. */
@@ -449,9 +474,11 @@
 
 	/*
 		What is to book for a tier to reach Safe or stay so, under the bar whose mark it names, and then
-		what each path of the tier needs and has, each path under the one before it.
+		each tier's chance with one more trip in each cabin (card #173), and then what each path of the
+		tier needs and has, each path under the one before it.
 	*/
 	.to-book,
+	.what-ifs,
 	.detail {
 		margin-block-start: var(--mdt-space-2);
 	}
@@ -473,10 +500,11 @@
 	/*
 		Detail for planning, which shows only on a computer (AGENTS.md, Look and feel; cards #141 and
 		#143): the United-operated flights, as checks or as a count, the words after a total that say
-		how much of it is booked, the projected PQP, what is to book for a tier, each tier's detail, the
-		standing without the booked flights, and the words of the first line that name that standing.
-		This is the one rule that hides them, at the breakpoint where /pace puts its years side by side,
-		and each MUST carry the class. `display: none` hides them from a screen reader too, and takes
+		how much of it is booked, the projected PQP and its likely range, what is to book for a tier, the
+		what-ifs (card #173), each tier's detail, the standing without the booked flights, and the words
+		of the first line that name that standing. This is the one rule of this page that hides them, at the breakpoint where /pace puts its years side by side,
+		and each MUST carry the class. A tier's chance beside its badge is the one exception, which
+		TierStatus.svelte hides at the same breakpoint by a rule of its own. `display: none` hides them from a screen reader too, and takes
 		their rules and their space with them.
 	*/
 	@media (width < 64rem) {

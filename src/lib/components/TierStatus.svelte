@@ -16,9 +16,17 @@
 	//   This component MUST NOT decide them again, and MUST NOT work out any figure.
 	// - A tier with no line MUST have nothing in its place: no zero, dash or placeholder.
 	// - The date is not a number that a reader compares, so it MUST NOT be in tabular figures (card #122).
-	import { BADGE_TEXT, type TierBadge, type TierStatus } from '../pace-display.ts';
+	// - `chance`, which only /years passes, is the tier's chance, `91% chance`, from `reportTierChance`,
+	//   drawn right after the badge in the badge's heading, and only from 1024 pixels (card #173). Under
+	//   that it MUST be `display: none`, so that the line is the same to the pixel as without it, and
+	//   /pace, which passes none, MUST NOT change. Its figure is in tabular figures, and its words are not.
+	import { BADGE_TEXT, type TierBadge, type TierChance, type TierStatus } from '../pace-display.ts';
 
-	let { status, heading = false }: { status: TierStatus; heading?: boolean } = $props();
+	let {
+		status,
+		heading = false,
+		chance = null
+	}: { status: TierStatus; heading?: boolean; chance?: TierChance | null } = $props();
 
 	/** The class of each badge. */
 	const CLASS: Record<TierBadge, string> = {
@@ -33,7 +41,7 @@
 </script>
 
 <!-- prettier-ignore -->
-<svelte:element this={heading ? 'h3' : 'p'} class="status"><strong class="name">{status.name}:</strong> <span class="badge {CLASS[status.badge]}">{BADGE_TEXT[status.badge]}</span>{#if status.asOf !== null}{SPACE}<span class="as-of">{status.asOf}</span>{/if}</svelte:element>
+<svelte:element this={heading ? 'h3' : 'p'} class="status"><strong class="name">{status.name}:</strong> <span class="badge {CLASS[status.badge]}">{BADGE_TEXT[status.badge]}</span>{#if status.asOf !== null}{SPACE}<span class="as-of">{status.asOf}</span>{/if}{#if chance !== null}{SPACE}<span class="chance"><span class="figure">{chance.figure}</span>{SPACE}{chance.words}</span>{/if}</svelte:element>
 {#if status.line !== null}
 	<p class="line">{status.line}</p>
 {/if}
@@ -87,6 +95,22 @@
 		background: var(--mdt-impossible);
 		color: var(--mdt-on-impossible);
 		font-weight: 600;
+	}
+
+	/* The chance, as heavy as the name, and only on a computer (card #173). */
+	.chance {
+		font-size: var(--mdt-text-lg);
+		font-weight: 700;
+	}
+
+	.chance .figure {
+		font-variant-numeric: tabular-nums;
+	}
+
+	@media (width < 64rem) {
+		.chance {
+			display: none;
+		}
 	}
 
 	.line {
