@@ -92,6 +92,7 @@ describe('handle in hooks.server.ts', () => {
 		['GET', yearsPath()],
 		['GET', yearPath(2099)],
 		['GET', statusPath()],
+		['GET', '/api/2026-12-19/flights'],
 		['GET', '/api/2026-12-18/flights'],
 		['GET', '/api/2026-12-17/flights'],
 		['GET', '/api/2026-12-16/flights'],

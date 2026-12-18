@@ -53,18 +53,44 @@
 // - Every projected figure rounds toward "behind", as the rest of the app does.
 // - PQP is in whole tenths, in fields whose names end in `Tenths`, as `year-standing.ts` keeps it. A
 //   typical trip's `typicalPqp` alone is in whole PQP, as `trips.ts` gives it.
+// - A year's report carries its simulation in its pace (card #172): each tier's `chancePercent`, the
+//   pace's `range` and its `whatIfs`, which `simulatedReport` fills in from `simulateYear`, and which
+//   the years API gives. A year with no pace, which is one with no thresholds, one whose December 31 is
+//   before today and one not started with no flight in it, has none of them. A year with no history
+//   has all of them null. A year that has nothing to project, where the pace's estimate has neither a
+//   flight line nor an activity line, as on its December 31, gives null for every chance and for the
+//   what-ifs, and still gives its range, which on December 31 is the current total, rounded down. The
+//   API MUST NOT give a trip, an airport or a date of one with them.
+// - The list of the years and the read of one year MUST give the same simulation, so both MUST call
+//   `simulatedReport` with the same today, every flight and every activity row of every year, and the
+//   same typical trips.
 // - This file MUST stay usable from both the client and the server, so it MUST NOT import anything
 //   from `src/lib/server/`.
 import { dateOfDay, dateParts, dayOfYear, daysInYear } from './calendar-date.ts';
 import { isSeatPurchase, isSubscription, type EstimateActivity } from './estimate.ts';
-import { measuredOver } from './pace.ts';
+import { chanceOver, type YearPace } from './pace.ts';
 import { PQP_TENTHS_PER_PQP } from './pqp-activity-rules.ts';
 import type { TierId } from './qualification-years.ts';
 import { flightTrips, type TripCabin, type TripFlight, type TypicalTrip } from './trips.ts';
-import type { TierStanding } from './year-standing.ts';
+import type { TierStanding, YearReport } from './year-standing.ts';
 
-/** The number of runs when the caller names none. */
-export const SIMULATION_RUNS = 2000;
+/**
+ * The number of runs when the caller names none, which the years API uses (card #172).
+ *
+ * - The Worker's CPU limit is the Workers Paid plan's default, 30 seconds of CPU time a request, because
+ *   `cloudflare.config.ts` sets no `limits.cpu_ms`. A read of every year SHOULD take under a quarter of
+ *   it, and a change to this number MUST be measured again against it.
+ * - Measured on 2026-12-17 on the project's linux/arm64 agentspace host, 4 Neoverse-V3 cores, with
+ *   fictional rows: 1,495 flights and 600 activity rows over 15 years, two of the years with a pace.
+ * - In Node 26, `simulatedReport` of both years took a median 13.3 ms at 10,000 runs and 6.3 ms at 2,000.
+ *   With 241 flights and 240 activity rows over 7 years, it took 9.4 ms and 2.6 ms.
+ * - In workerd, under `vite preview` of the build, `GET .../years` took a median 24.0 ms of wall time at
+ *   10,000 runs, 19.0 ms at 2,000, 30.6 ms at 20,000 and 13.1 ms with no simulation, its D1 reads and
+ *   Access check included. `GET .../years/<yyyy>` of the year with every month to draw took 18.3 ms.
+ * - So 10,000 runs cost about 11 ms of a read, well under the limit, and keep a chance's standard error
+ *   at half a percentage point or less, so that a chance moves little from one day's seed to the next.
+ */
+export const SIMULATION_RUNS = 10_000;
 
 /** What `simulateYear` reads. */
 export interface SimulationInput {
@@ -293,10 +319,8 @@ function chances(
 	extraTenths: number
 ): TierChance[] {
 	return tiers.map((standing) => {
-		const thresholdTenths = measuredOver('projected', standing);
-		if (standing.met || standing.pqp.met || thresholdTenths === null) {
-			return { tier: standing.tier, chancePercent: null };
-		}
+		const thresholdTenths = chanceOver(standing);
+		if (thresholdTenths === null) return { tier: standing.tier, chancePercent: null };
 		const hits = yearEndsTenths.filter((tenths) => tenths + extraTenths >= thresholdTenths).length;
 		return { tier: standing.tier, chancePercent: chancePercent(hits, yearEndsTenths.length) };
 	});
@@ -368,4 +392,72 @@ export function simulateYear(
 			tiers: chances(input.tiers, yearEndsTenths, whole(typicalPqp) * PQP_TENTHS_PER_PQP)
 		}))
 	};
+}
+
+/** What `simulatedReport` reads beside a year's report: every row of every year. */
+export interface SimulationRows {
+	/** Every flight of every year, flown and booked. */
+	flights: readonly TripFlight[];
+	/** Every activity row of every year, annual recurring rows included. */
+	activity: readonly EstimateActivity[];
+}
+
+/**
+ * A pace with a simulation's figures, by the rules above: `simulation` null gives every chance, the
+ * range and the what-ifs null, and a pace with nothing to project gives its range alone.
+ */
+export function simulatedPace(pace: YearPace, simulation: YearSimulation | null): YearPace {
+	if (simulation === null) {
+		return {
+			...pace,
+			tiers: pace.tiers.map((tier) => ({ ...tier, chancePercent: null })),
+			range: null,
+			whatIfs: null
+		};
+	}
+	const projects = pace.estimate.flights !== null || pace.estimate.activity !== null;
+	const chanceIn = (tiers: readonly TierChance[], tier: TierId) =>
+		projects ? (tiers.find((each) => each.tier === tier)?.chancePercent ?? null) : null;
+	return {
+		...pace,
+		tiers: pace.tiers.map((tier) => ({
+			...tier,
+			chancePercent: chanceIn(simulation.tiers, tier.tier)
+		})),
+		range: { lowTenths: simulation.range.lowTenths, highTenths: simulation.range.highTenths },
+		whatIfs: projects
+			? simulation.whatIfs.map(({ cabin, tiers }) => ({
+					cabin,
+					tiers: pace.tiers.map(({ tier }) => ({ tier, chancePercent: chanceIn(tiers, tier) }))
+				}))
+			: null
+	};
+}
+
+/**
+ * A year's report with its pace's simulation, over `runs` runs, as of the report's `asOf`. `rows` MUST
+ * hold every flight and every activity row of every year, and `typical` MUST be what `typicalTrips`
+ * gives for the same day and every flight. A report with no pace is given back as it is.
+ */
+export function simulatedReport(
+	report: YearReport,
+	rows: SimulationRows,
+	typical: readonly TypicalTrip[],
+	runs: number = SIMULATION_RUNS
+): YearReport {
+	const { pace } = report;
+	if (pace === null) return report;
+	const simulation = simulateYear(
+		{
+			today: report.asOf,
+			year: report.year,
+			currentTenths: pace.estimate.currentTenths,
+			flights: rows.flights,
+			activity: rows.activity,
+			tiers: report.tiers,
+			typical
+		},
+		runs
+	);
+	return { ...report, pace: simulatedPace(pace, simulation) };
 }

@@ -3,15 +3,19 @@ import { dateOfDay } from './calendar-date.ts';
 import type { EstimateActivity } from './estimate.ts';
 import type { Cabin } from './flight-format.ts';
 import type { TierId } from './qualification-years.ts';
+import { validateQualificationYears } from './qualification-years.ts';
 import {
 	chancePercent,
 	likelyRange,
 	seededRandom,
+	simulatedPace,
+	simulatedReport,
 	simulateYear,
 	SIMULATION_RUNS,
 	type SimulationInput
 } from './simulate.ts';
 import { typicalTrips, type TripFlight, type TypicalTrip } from './trips.ts';
+import { yearReport, type YearReport } from './year-standing.ts';
 
 // Every row here is fictional: dates far in the future, made-up airport codes and made-up values. Home
 // is `ZHM`. 2096 and 2104 are leap years, and 2097 to 2101 are common years.
@@ -434,5 +438,167 @@ describe('the rounding', () => {
 			3
 		);
 		expect([0, 33, 66, 100]).toContain(chanceOf(result).gold);
+	});
+});
+
+describe('simulatedReport: a year of the years API (card #172)', () => {
+	// Fictional thresholds: Silver at 3,000 PQP and Gold at 6,000, each after 2 United-operated flights.
+	const check = validateQualificationYears({
+		years: [2098, 2099].map((activityYear) => ({
+			activityYear,
+			statusYear: activityYear + 1,
+			source: 'https://example.com/fictional-thresholds',
+			checked: '2097-01-01',
+			tiers: {
+				silver: { pqp: 3000, unitedFlights: 2 },
+				gold: { pqp: 6000, unitedFlights: 2 }
+			}
+		}))
+	});
+	if (!check.ok) throw new Error(check.errors.join('\n'));
+	const entry = (year: number) => check.years.find((each) => each.activityYear === year) ?? null;
+
+	/** A trip a month through 2098, in First and in Polaris by turns, and one in 2099 so far. */
+	const flights = [
+		...Array.from({ length: 12 }, (_, index) =>
+			trip(`2098-${String(index + 1).padStart(2, '0')}-05`, 400, index % 2 ? 'business' : 'first')
+		).flat(),
+		...trip('2099-01-10', 600, 'first')
+	].map((each) => ({ ...each, pqf: true }));
+	const rows = {
+		flights,
+		activity: [{ ...activity('2098-06-01', 500), pqf: 0 }]
+	};
+
+	/** The year's report as of `today`, with no simulation, and its rows' typical trips. */
+	function report(year: number, today: string, rowsOf = rows) {
+		const typical = typicalTrips(today, rowsOf.flights);
+		return {
+			plain: yearReport(year, rowsOf.flights, rowsOf.activity, entry(year), today, typical),
+			typical
+		};
+	}
+
+	/** What `simulateYear` gives for the same report, as the rule says to call it. */
+	function simulationOf({ plain, typical }: ReturnType<typeof report>, runs = SIMULATION_RUNS) {
+		return simulateYear(
+			{
+				today: plain.asOf,
+				year: plain.year,
+				currentTenths: plain.totals.all.pqpTenths,
+				flights: rows.flights,
+				activity: rows.activity,
+				tiers: plain.tiers,
+				typical
+			},
+			runs
+		);
+	}
+
+	/** A report's pace without its simulation's three fields, to compare with the plain one. */
+	function unsimulated(year: YearReport) {
+		if (year.pace === null) return null;
+		return {
+			...year.pace,
+			tiers: year.pace.tiers.map((tier) => ({ ...tier, chancePercent: null })),
+			range: null,
+			whatIfs: null
+		};
+	}
+
+	it('runs 10,000 times by default, the count measured against the Worker’s CPU time', () => {
+		expect(SIMULATION_RUNS).toBe(10_000);
+		const year = report(2099, '2099-03-03');
+		expect(simulationOf(year)?.runs).toBe(10_000);
+		expect(simulatedReport(year.plain, rows, year.typical)).toEqual(
+			simulatedReport(year.plain, rows, year.typical, 10_000)
+		);
+		expect(simulatedReport(year.plain, rows, year.typical)).not.toEqual(
+			simulatedReport(year.plain, rows, year.typical, 2000)
+		);
+	});
+
+	it('gives each tier its chance, the range and each cabin’s chances of simulateYear', () => {
+		const year = report(2099, '2099-03-03');
+		const simulation = simulationOf(year);
+		const { pace } = simulatedReport(year.plain, rows, year.typical);
+		expect(simulation?.tiers.map(({ chancePercent }) => chancePercent)).toEqual([
+			expect.any(Number),
+			expect.any(Number)
+		]);
+		expect(pace?.tiers.map(({ tier, chancePercent }) => ({ tier, chancePercent }))).toEqual(
+			simulation?.tiers
+		);
+		expect(pace?.range).toEqual(simulation?.range);
+		expect(pace?.range?.lowTenths).toBeLessThan(pace?.range?.highTenths ?? NaN);
+		// The what-ifs give no typical PQP, which `toBook` gives already.
+		expect(pace?.whatIfs).toEqual(
+			simulation?.whatIfs.map(({ cabin, tiers }) => ({ cabin, tiers }))
+		);
+		expect(pace?.whatIfs?.map(({ cabin }) => cabin)).toEqual(['first', 'business']);
+	});
+
+	it('changes no badge, no bar and no Safe: every other figure is the plain report’s', () => {
+		for (const today of ['2099-01-01', '2099-03-03', '2099-07-31', '2099-12-30', '2099-12-31']) {
+			for (const year of [2098, 2099]) {
+				const plain = report(year, today);
+				const simulated = simulatedReport(plain.plain, rows, plain.typical);
+				expect({ ...simulated, pace: unsimulated(simulated) }, `${year}, ${today}`).toEqual(
+					plain.plain
+				);
+				for (const tier of simulated.pace?.tiers ?? []) {
+					// Safe stays 120% of the threshold, whatever the chance.
+					if (tier.bar) expect(tier.bar.safeTenths).toBe((tier.bar.thresholdTenths * 120) / 100);
+				}
+			}
+		}
+	});
+
+	it('gives the range alone with nothing to project, as on December 31', () => {
+		const year = report(2099, '2099-12-31');
+		const { pace } = simulatedReport(year.plain, rows, year.typical);
+		expect([pace?.estimate.flights, pace?.estimate.activity]).toEqual([null, null]);
+		expect(pace?.tiers.map(({ chancePercent }) => chancePercent)).toEqual([null, null]);
+		// The 600 PQP of 2099's one trip, a whole 100 already.
+		expect(pace?.range).toEqual({ lowTenths: 6000, highTenths: 6000 });
+		expect(pace?.whatIfs).toBeNull();
+	});
+
+	it('gives none of the three for a year with no history, and no pace for a year that is over', () => {
+		const booked = {
+			flights: trip('2099-08-05', 900, 'first').map((each) => ({ ...each, pqf: true })),
+			activity: []
+		};
+		const year = report(2099, '2099-03-03', booked);
+		const simulated = simulatedReport(year.plain, booked, year.typical);
+		expect(simulated.pace).not.toBeNull();
+		expect(simulated).toEqual(year.plain);
+		const over = report(2098, '2099-03-03');
+		expect(over.plain.pace).toBeNull();
+		expect(simulatedReport(over.plain, rows, over.typical)).toBe(over.plain);
+	});
+
+	it('gives no chance for a met tier, in the tiers or in a what-if', () => {
+		const year = report(2099, '2099-03-03');
+		const pace = year.plain.pace;
+		if (pace === null) throw new Error('2099 has no pace.');
+		const simulation = simulationOf(year);
+		const metSilver = simulatedPace(
+			pace,
+			simulation && {
+				...simulation,
+				tiers: [{ tier: 'silver', chancePercent: null }, simulation.tiers[1]]
+			}
+		);
+		expect(metSilver.tiers[0].chancePercent).toBeNull();
+		expect(simulatedPace(pace, null)).toEqual(unsimulated({ ...year.plain, pace }));
+	});
+
+	it('gives the same figures for the same rows and today', () => {
+		const year = report(2099, '2099-03-03');
+		const again = report(2099, '2099-03-03');
+		expect(simulatedReport(year.plain, rows, year.typical)).toEqual(
+			simulatedReport(again.plain, rows, again.typical)
+		);
 	});
 });

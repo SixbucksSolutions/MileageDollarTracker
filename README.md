@@ -98,7 +98,7 @@ Decided 2026-12-08:
 | Tooling | SvelteKit 3 with `@sveltejs/adapter-cloudflare`, and Cloudflare's `cf` CLI rather than `wrangler`, which Cloudflare's docs now describe as replaced (added 2026-12-09) |
 | Types and lint | TypeScript 7.1, which `svelte-check` runs on `.svelte` files through `@sveltejs/ts-content-mapper`; Oxlint, with `oxlint-tsgolint` for the rules that need type information; ESLint with `eslint-plugin-svelte` for the Svelte rules alone, reading TypeScript through Babel's parser; and Prettier (card #169, 2026-12-17). `typescript-eslint` does not run on TypeScript 7, so card #170 brings it back when it does, with the rules the move lost |
 | Deploys | GitHub Actions only, with the Cloudflare token kept as a secret of the `production` environment, limited to `main` |
-| API | A JSON API under `/api/<version>/`, where the version is the date its contract was set, such as `/api/2026-12-19/` (Terry, 2026-12-09: "date rev the API. /api/YYYY-MM-DD/..."), with HTTP verbs on resources: `GET` and `POST .../flights`, `GET`, `PUT` and `DELETE .../flights/<id>`, `POST .../flights/imports` for a bulk import, and `GET` and `POST .../pqp-activity` with `GET`, `PUT` and `DELETE .../pqp-activity/<id>`, `GET .../years` and `GET .../years/<yyyy>`, `GET .../export`, `GET .../export/flights.csv` and `GET .../export/pqp-activity.csv` for the export, and `GET .../status` for the schema version and the latest backup's state. A new method or a breaking change MUST get a new date, and so MUST a change to a rule that the pages' reader checks, such as the pace's 120%, though the JSON keeps its shape (`src/lib/api.ts` says why), and a deployed version's contract MUST NOT change in a way that breaks a caller. A backwards-compatible change, such as a new optional field, keeps the date (Terry, 2026-12-09: "Only bump date on new methods or breaking changes, backwards compat can keep same date"). The pages write through it, and later work such as the import and the export builds on it (Terry, 2026-12-09: "Let's pull API enhancements in as early as possible, a lot of work falls out of that"). It sits behind the same Access check as every page |
+| API | A JSON API under `/api/<version>/`, where the version is the date its contract was set, such as `/api/2026-12-20/` (Terry, 2026-12-09: "date rev the API. /api/YYYY-MM-DD/..."), with HTTP verbs on resources: `GET` and `POST .../flights`, `GET`, `PUT` and `DELETE .../flights/<id>`, `POST .../flights/imports` for a bulk import, and `GET` and `POST .../pqp-activity` with `GET`, `PUT` and `DELETE .../pqp-activity/<id>`, `GET .../years` and `GET .../years/<yyyy>`, `GET .../export`, `GET .../export/flights.csv` and `GET .../export/pqp-activity.csv` for the export, and `GET .../status` for the schema version and the latest backup's state. A new method or a breaking change MUST get a new date, and so MUST a change to a rule that the pages' reader checks, such as the pace's 120%, though the JSON keeps its shape (`src/lib/api.ts` says why), and a deployed version's contract MUST NOT change in a way that breaks a caller. A backwards-compatible change, such as a new optional field, keeps the date (Terry, 2026-12-09: "Only bump date on new methods or breaking changes, backwards compat can keep same date"). The pages write through it, and later work such as the import and the export builds on it (Terry, 2026-12-09: "Let's pull API enhancements in as early as possible, a lot of work falls out of that"). It sits behind the same Access check as every page |
 | Browser | JavaScript is required, through v1.0 (Terry, 2026-12-09: "let's require JS for v1.0. as I'm the only user it's very safe. Simplifies a lot"). Pages need not work without it, and show a notice when it is off. The browsers are current Chrome on Terry's PC and Chrome on iOS 27.2, which runs Safari's engine, on an iPhone 16 Pro (402 by 874 CSS pixels in portrait, at 3 device pixels per CSS pixel), and the app is built for ECMAScript 2025 and refuses an older browser with a notice (Terry, 2026-12-09: "Not just ANY JS but recent JS"). The server still checks every request in full, because a request does not have to come from the app's own pages |
 
 **Why Cloudflare over AWS serverless:** the app has one user and a few dozen visits a year, so load
@@ -337,9 +337,9 @@ calendar year and works out each year's totals, with PQP in whole tenths, and it
 tier: met or not, by which path, and by how much each threshold is exceeded or short. The years API
 below uses them.
 
-The years API (card #56) serves `GET /api/2026-12-19/years`, every activity year that has a flight,
+The years API (card #56) serves `GET /api/2026-12-20/years`, every activity year that has a flight,
 a PQP activity row or an entry in the thresholds file, newest first, and `GET
-/api/2026-12-19/years/<yyyy>` for one year, which gives a year exactly as the list does; both are read-only, so any other method is a 405 with
+/api/2026-12-20/years/<yyyy>` for one year, which gives a year exactly as the list does; both are read-only, so any other method is a 405 with
 `Allow`, and a year that is not four digits, or has none of the three, is a 404. A year is
 `{ "activityYear", "asOf", "thresholds", "totals", "tiers", "flownTiers", "pace" }`; `pace` is
 below. A booked flight is a
@@ -435,12 +435,12 @@ show rounds up to a whole PQP. For example, 2,537.4 PQP to book shows as 2,538 P
 which needs flights and not PQP, for one with no bar, and where no cabin has a past trip. Gold has it
 even where the pages say `IMPOSSIBLE`, because only the pages judge that.
 
-In the years API, `pace` is null or `{ "estimate", "tiers" }`. `estimate` is
+In the years API, `pace` is null or `{ "estimate", "tiers", "range", "whatIfs" }`. `estimate` is
 `{ "current", "flights", "activity", "yearEnd" }`: `current` is the headline PQP, `flights` and
 `activity` are each `{ "pqp", "months" }`, a whole PQP and a number of months with at most one decimal
 place, or null when there is nothing to project, and `yearEnd` is exactly the sum of the others. Each
 tier, Silver then Gold, is
-`{ "tier", "name", "state", "metDate", "marginPercent", "projection", "bar", "toBook" }`: `state` is one of the
+`{ "tier", "name", "state", "metDate", "marginPercent", "projection", "bar", "toBook", "chancePercent" }`: `state` is one of the
 four above, `metDate` is `YYYY-MM-DD` for a met tier and null for any other, `marginPercent` is an
 integer, null for `noPqp` and over a threshold of zero, which has no share, and `projection` is
 null unless `state` is `projected`, when it is `{ "rate", "onPace" }`.
@@ -454,6 +454,26 @@ included, and is null when both `flights` and `activity` are.
 `{ "cabin", "trips", "typicalPqp" }`, any one of which is enough, such as
 `{ "cabin": "first", "trips": 4, "typicalPqp": 710 }`. The cabins are `premium_economy`, `premium_plus`,
 `first` and `business`, in that order, without one that has no past trip. It names no airport and no date.
+`chancePercent`, `range` and `whatIfs` are the year's simulation (card #172), from `simulatedReport` in
+`src/lib/simulate.ts`, whose header holds every rule of the runs. `chancePercent` is the share of the runs
+whose PQP at December 31 reaches the tier's PQP-only threshold, the one its badge is measured over, a whole
+number from 0 to 100 rounded down. It is null for a tier that is met or has its PQP reached, over a
+threshold of zero, in a year that has nothing to project, which is one whose `estimate` has neither
+`flights` nor `activity`, as on its December 31, and in a year with no history to draw from. `range` is
+`{ "low", "high" }`, the 10th and the 90th percentiles of the runs' PQP at December 31, each rounded down to
+a whole 100 PQP, such as `{ "low": 6900, "high": 8100 }`, or null in a year with no history. On December 31
+both are the year's PQP, rounded down. `whatIfs` is a list of `{ "cabin", "tiers" }`, one for each cabin of
+the typical trips, in the order of `toBook`'s cabins, and `tiers` is `{ "tier", "chancePercent" }` for each
+tier of the pace, in its order: the tier's chance with one more typical trip in that cabin, null where the
+tier's own `chancePercent` is null, and never below it. `whatIfs` is an empty list where no cabin has a past
+trip, and null where every `chancePercent` is null for want of something to project or of history. None
+of the three names a trip, an airport or a date. The chance does not change a badge, `Safe` or anything
+else in the pace. `src/lib/years-reads.ts` checks each of these rules, and not how the runs are drawn. The
+years API runs the simulation in the Worker, `SIMULATION_RUNS` times, 10,000, for each year with a pace,
+and both reads give the same figures, because each reads every flight and activity row and simulates from
+the same today. Measured on the agentspace host with fictional rows of 1,495 flights over 15 years, the
+simulation added about 11 ms to a read of all years in workerd, against the Workers Paid plan's 30
+seconds of CPU time a request; `src/lib/simulate.ts` records the measurements beside the constant.
 A tier's path, its threshold and its
 United-operated flights are in the year's `tiers`, and the day the pace was worked out is `asOf`. A page
 SHOULD show these as they are rather than
@@ -481,7 +501,7 @@ at a time, such as `2027 Status (2026 Activity)`, chosen by a select labelled `Y
 for a screen reader and visually hidden, and the year has no tab and no navy rule, so its text starts at
 the select's left edge (Terry, 2026-12-15, card #145: "Dropdown is only version we need as we don't
 show multiple years at a time now"). It is drawn in the browser from
-`GET /api/2026-12-19/years`: its universal load,
+`GET /api/2026-12-20/years`: its universal load,
 `src/routes/years/[[year]]/+page.ts`, reads the list
 through `readJson` and turns each year back into a `YearReport` with `parseYearReports` in
 `src/lib/years-reads.ts`, which converts every PQP from the API's number of PQP back to exact tenths
@@ -613,7 +633,7 @@ screen reader and capitals by CSS. `MET` and `ON PACE` are white on green, `FLY 
 yellow and `IMPOSSIBLE` light gray on dark gray (`#d3d8e0` on `#363d48`, 7.65:1), the same in both
 schemes. From 1024 pixels the years sit two to a row, with each tier's badge and its line in rows
 that both years share, so that a tier with no line leaves its row empty. The page is drawn in the
-browser from the same `GET /api/2026-12-19/years`: its universal load, `src/routes/pace/+page.ts`,
+browser from the same `GET /api/2026-12-20/years`: its universal load, `src/routes/pace/+page.ts`,
 reads the list as the years page does and keeps the years with a pace, earliest first, with
 `pacedYears` in `src/lib/pace-display.ts`. The page is not prerendered, exports no `actions` and so answers a `POST` with
 405, which `scripts/check-pages-405.js` checks. It is plain paragraphs with no table, so that it
@@ -706,8 +726,8 @@ the scrolling box.
 
 The pages do not load the airport table, which `src/lib/airport-table-loading.spec.ts`
 checks. Each page's `load` is universal, a `+page.ts` that runs in the browser (E1.1-T02-S06, card
-#101): `/activity` reads `GET /api/2026-12-19/pqp-activity` and `/activity/<uuid>` reads
-`GET /api/2026-12-19/pqp-activity/<uuid>` through `readJson` in `src/lib/api-client.ts`, and
+#101): `/activity` reads `GET /api/2026-12-20/pqp-activity` and `/activity/<uuid>` reads
+`GET /api/2026-12-20/pqp-activity/<uuid>` through `readJson` in `src/lib/api-client.ts`, and
 `/activity/new` reads nothing. The reads are in `src/lib/activity-reads.ts`, which turns the API's
 PQP, a JSON number, into tenths with `pqpToTenths` and refuses a body whose PQP is not a
 whole number of tenths, so the list and the form show what they showed when the pages read the
@@ -720,10 +740,10 @@ which sends its writes through the shared `src/lib/api-client.ts`, `src/lib/acti
 The activity form has the same Cancel link, to `/activity`, on its add and edit pages, and treats a
 save that lands after it was left the same way, reading the activity API path again.
 
-The JSON API of version `2026-12-19` serves the flights at `/api/2026-12-19/flights` (`GET` and
-`POST`) and `/api/2026-12-19/flights/<id>` (`GET`, `PUT` and `DELETE`), a bulk import at
-`/api/2026-12-19/flights/imports` (`POST`) for flights and PQP activity together, PQP activity rows
-at `/api/2026-12-19/pqp-activity` (`GET` and `POST`) and `/api/2026-12-19/pqp-activity/<id>`
+The JSON API of version `2026-12-20` serves the flights at `/api/2026-12-20/flights` (`GET` and
+`POST`) and `/api/2026-12-20/flights/<id>` (`GET`, `PUT` and `DELETE`), a bulk import at
+`/api/2026-12-20/flights/imports` (`POST`) for flights and PQP activity together, PQP activity rows
+at `/api/2026-12-20/pqp-activity` (`GET` and `POST`) and `/api/2026-12-20/pqp-activity/<id>`
 (`GET`, `PUT` and `DELETE`), the years, the export and the status read below. Version `2026-12-11`
 was set on 2026-12-10 for the PQP activity resources (card #52), and every flight resource kept the
 contract it had under `2026-12-10`. Version `2026-12-12` was set on 2026-12-11 for the export (card
@@ -744,13 +764,17 @@ it had under `2026-12-17`. Version `2026-12-19` was set on 2026-12-17, ahead for
 cabin `premium_plus` (card #168), which a flight, the import, the export and a year's `toBook` can carry.
 The reader of a tab on `2026-12-18` refuses a cabin that it does not know, so one Premium Plus flight would
 turn its flight list, and its years once the cabin had a past trip, into the page for an unexpected answer.
-The JSON keeps its shape, and every resource keeps the contract it had under `2026-12-18`, apart from that
-one new value. Versions `2026-12-09`, `2026-12-10`, `2026-12-11`, `2026-12-12`, `2026-12-14`, `2026-12-16`,
-`2026-12-17` and `2026-12-18` are retired, and answer 404 like any other version the app does not serve,
-with the problem `type` that tells an old tab the app was updated. All eight were retired because the
+The JSON kept its shape, and every resource kept the contract it had under `2026-12-18`, apart from that
+one new value. Version `2026-12-20` was set on 2026-12-17, ahead for the same reason, for each tier's
+`chancePercent` and the pace's `range` and `whatIfs` in the years (card #172). The reader of a tab on
+`2026-12-19` ignores them, but the reader of `2026-12-20` requires them and checks them against the rest of
+the pace. Every resource keeps the contract it had under `2026-12-19`, apart from those three fields.
+Versions `2026-12-09`, `2026-12-10`, `2026-12-11`, `2026-12-12`, `2026-12-14`, `2026-12-16`, `2026-12-17`,
+`2026-12-18` and `2026-12-19` are retired, and answer 404 like any other version the app does not serve,
+with the problem `type` that tells an old tab the app was updated. All nine were retired because the
 app's pages were their only caller. Terry has no unattended export script (cards #93 and #104), so
-retiring `2026-12-12`, `2026-12-14`, `2026-12-16`, `2026-12-17` and `2026-12-18`, which served the export,
-broke nothing outside the app. A script
+retiring `2026-12-12`, `2026-12-14`, `2026-12-16`, `2026-12-17`, `2026-12-18` and `2026-12-19`, which
+served the export, broke nothing outside the app. A script
 he writes later MUST call the date the app serves, and MUST change with it.
 
 The order of each list is part of the contract from version `2026-12-14`. `GET .../flights` lists
@@ -767,7 +791,7 @@ order is the same on every call either way. Before `2026-12-14`, flights saved i
 listed by id. Tests in `src/lib/server/flights.spec.ts`, `src/lib/server/pqp-activity.spec.ts` and
 the endpoints' specs pin each order.
 
-The status read (card #96) is `GET /api/2026-12-19/status`, and `HEAD`; any other method is a 405
+The status read (card #96) is `GET /api/2026-12-20/status`, and `HEAD`; any other method is a 405
 with `Allow`. It answers `{ "schemaVersion", "asOf", "latestBackup" }` with `Cache-Control:
 no-store`. `schemaVersion` is the newest row of `schema_version`, or null when it cannot be read,
 which leaves `latestBackup` as it is. `asOf` is the Worker's time in UTC, ISO 8601 with
@@ -784,7 +808,7 @@ export's service token is refused on it, because it is not one of `EXPORT_PATHS`
 `src/lib/server/status.ts` and `readBackupStatus` in `src/lib/server/backup.ts`.
 
 The export (card #77) is three read-only files, each `GET` and `HEAD` only, so any other method is a
-405 with `Allow`. `GET /api/2026-12-19/export` is JSON,
+405 with `Allow`. `GET /api/2026-12-20/export` is JSON,
 `{ "apiVersion", "schemaVersion", "exportedAt", "flights", "activity" }`: `flights` is every flight
 as `GET .../flights` gives it and `activity` every row as `GET .../pqp-activity` gives it, in the
 same order, read with the schema version in one D1 batch, so that a write cannot land between them,
@@ -797,7 +821,7 @@ flight number, origin and destination, which a `POST` saves, are repeats of each
 import, so it answers 409 and saves nothing; repeated activity rows are each saved. And an import
 holds at most 1,000 flights, activity rows and updates in all, and 1 MiB of body, so a larger
 export has to be split to go back in. `GET
-/api/2026-12-19/export/flights.csv` and `GET /api/2026-12-19/export/pqp-activity.csv` are
+/api/2026-12-20/export/flights.csv` and `GET /api/2026-12-20/export/pqp-activity.csv` are
 `text/csv; charset=utf-8`: a header row of the JSON's field names, then one row per item in the
 JSON's order, with RFC 4180 quoting and CRLF line ends, a null as an empty field, booleans as `true`
 and `false`, and numbers as the JSON gives them. A field is not changed to guard a spreadsheet
@@ -827,7 +851,7 @@ An unattended script fetches the export with the export's Access service token (
 Terry creates and keeps: it sends the token's Client ID and Client Secret in the
 `CF-Access-Client-Id` and `CF-Access-Client-Secret` headers, and Access then adds a token for the
 export's Access application. The script SHOULD read the two headers from a file only its user can
-read, such as `curl -H @export-headers.txt https://<host>/api/2026-12-19/export`, where the file
+read, such as `curl -H @export-headers.txt https://<host>/api/2026-12-20/export`, where the file
 holds the line `CF-Access-Client-Id: <Client ID>` and the line `CF-Access-Client-Secret: <Client
 Secret>`, so that the Client Secret is never on a command line, where other processes can see it.
 The token reaches nothing else. Access lets it through only on paths under `/api/` that end in
@@ -886,7 +910,7 @@ from that form, so the message for a network failure says that adding again from
 safe, and a 422 or a 409 shows a message of its own. A reload makes a new key. Edits, deletes and
 the import send none. The logic is in `src/lib/server/idempotency.ts` and
 `src/lib/idempotency-key.ts`, and `src/lib/server/idempotency.spec.ts` and
-`src/routes/api/2026-12-19/idempotency-key.spec.ts` test each case, the race and the 24 hours with a
+`src/routes/api/2026-12-20/idempotency-key.spec.ts` test each case, the race and the 24 hours with a
 fixed clock.
 
 For the flights, `cabin`, `fareClass` and `priceCents` are optional: a missing or `null` one is saved and returned as `null`,

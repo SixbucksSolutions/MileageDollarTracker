@@ -637,7 +637,9 @@ describe('pqpProjection', () => {
 				flights,
 				activity,
 				yearEndTenths: currentTenths + (flights?.pqpTenths ?? 0) + (activity?.pqpTenths ?? 0)
-			}
+			},
+			range: null,
+			whatIfs: null
 		}
 	});
 	const FLIGHTS = { pqpTenths: 14500, monthsTenths: 35 };

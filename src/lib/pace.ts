@@ -73,6 +73,11 @@
 //   one with no bar, which has no threshold above zero, and for one with no cabin to list. Whether a
 //   tier is still possible is for the page to judge, so Gold has it even where the page calls it
 //   impossible.
+// - Each tier's `chancePercent`, and the pace's `range` and `whatIfs`, come from the simulation of
+//   `simulate.ts` (card #172), which runs on the server alone. `yearPace` MUST NOT simulate, so that a
+//   page that loads this file does not load the simulation, and it gives all three null, as for a year
+//   with no history. `simulatedReport` in `simulate.ts` fills them in. `chanceOver` alone decides which
+//   tiers can have a chance.
 // - Every share rounds down, toward "behind", and one below zero rounds away from zero: 84.9% of a
 //   threshold is a margin of -16, and a PQP of -0.5% of it is a share of -1.
 // - The combined PQP and PQF path is never projected; it counts only toward `met` and, once it is
@@ -85,7 +90,7 @@ import { dateOfDay, dateParts } from './calendar-date.ts';
 import { yearEstimate, type EstimateInput, type YearEstimate } from './estimate.ts';
 import { PQP_TENTHS_PER_PQP } from './pqp-activity-rules.ts';
 import type { TierId } from './qualification-years.ts';
-import type { TypicalTrip } from './trips.ts';
+import type { TripCabin, TypicalTrip } from './trips.ts';
 import type { TierStanding, YearReport } from './year-standing.ts';
 
 /** What `yearPace` reads from a year's report. */
@@ -176,6 +181,34 @@ export interface PaceTier {
 	 * to list.
 	 */
 	toBook: PaceToBook | null;
+	/**
+	 * The chance of reaching the tier's PQP-only threshold, in whole percents rounded down, from the
+	 * simulation of `simulate.ts` (card #172). Null where `chanceOver` gives no threshold, where the year
+	 * has nothing to project, and where there is no simulation.
+	 */
+	chancePercent: number | null;
+}
+
+/** The likely range of a year's PQP at December 31: the middle 80% of the simulation's year-ends. */
+export interface PaceRange {
+	/** In tenths, a whole 100 PQP. */
+	lowTenths: number;
+	/** In tenths, a whole 100 PQP, and never below `lowTenths`. */
+	highTenths: number;
+}
+
+/** One tier's chance in a what-if. */
+export interface PaceWhatIfTier {
+	tier: TierId;
+	/** As `PaceTier`'s `chancePercent`, with one more typical trip in the cabin. */
+	chancePercent: number | null;
+}
+
+/** Each tier's chance with one more typical trip in a cabin. */
+export interface PaceWhatIf {
+	cabin: TripCabin;
+	/** One entry per tier of the pace, in its order. */
+	tiers: PaceWhatIfTier[];
 }
 
 /** An unfinished year's pace. */
@@ -183,6 +216,13 @@ export interface YearPace {
 	estimate: PaceEstimate;
 	/** One entry per tier of the headline standing, Silver then Gold. */
 	tiers: PaceTier[];
+	/** The likely range, or null where there is no simulation (card #172). */
+	range: PaceRange | null;
+	/**
+	 * One entry per cabin of the typical trips, in their order, or null where there is no simulation or
+	 * the year has nothing to project (card #172).
+	 */
+	whatIfs: PaceWhatIf[] | null;
 }
 
 /** The share of a threshold that is the Safe PQP, and from which a projected tier is on pace. */
@@ -230,6 +270,19 @@ export function measuredOver(
 		state === 'met' || state === 'pqpReached' ? reached : [pqp.requiredTenths]
 	).filter((thresholdTenths) => thresholdTenths > 0);
 	return thresholds.length === 0 ? null : Math.min(...thresholds);
+}
+
+/**
+ * The PQP-only threshold that a tier's chance is of, which a projected tier's badge is measured over,
+ * or null for a tier with no chance: one that is met, one whose PQP is reached, and one whose
+ * threshold is zero, which every run reaches (card #171). `simulate.ts` and `years-reads.ts` both take
+ * it from here, so that the two cannot differ.
+ */
+export function chanceOver(
+	standing: Pick<TierStanding, 'met' | 'pqp' | 'combined'>
+): number | null {
+	if (standing.met || standing.pqp.met) return null;
+	return measuredOver('projected', standing);
 }
 
 /** The projection of a projected tier over its PQP-only threshold. */
@@ -335,7 +388,8 @@ function paceTier(
 		marginPercent: share === null ? null : share - 100,
 		projection,
 		bar,
-		toBook: gapTenths === null ? null : bookingsFor(gapTenths, typical)
+		toBook: gapTenths === null ? null : bookingsFor(gapTenths, typical),
+		chancePercent: null
 	};
 }
 
@@ -367,6 +421,8 @@ export function yearPace(
 		estimate,
 		tiers: report.tiers.map((standing) =>
 			paceTier(report.year, standing, dayStandings, estimate, typical)
-		)
+		),
+		range: null,
+		whatIfs: null
 	};
 }

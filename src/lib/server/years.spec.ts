@@ -482,6 +482,47 @@ describe('getYearReport', () => {
 			]);
 		});
 
+		it('gives the same chances, range and what-ifs from both reads, in the same JSON', async () => {
+			let simulated = 0;
+			for (const today of ['2099-01-01', TODAY, '2099-08-28', '2099-12-31']) {
+				const options = { today, years: YEARS };
+				for (const listed of await listYearReports(db, options)) {
+					const one = await getYearReport(db, listed.year, options);
+					expect(one, `${listed.year}, ${today}`).toEqual(listed);
+					expect(one && yearReportJson(one)).toEqual(yearReportJson(listed));
+					if (listed.pace?.range) simulated += 1;
+				}
+			}
+			// 2099 on each of the four days. What it gives is below.
+			expect(simulated).toBe(4);
+			const report = await getYearReport(db, 2099, { today: TODAY, years: YEARS });
+			const pace = report && yearReportJson(report).pace;
+			expect(pace?.tiers.map(({ chancePercent }) => chancePercent)).toEqual([
+				expect.any(Number),
+				expect.any(Number)
+			]);
+			expect(pace?.range).toEqual({
+				low: expect.any(Number) as number,
+				high: expect.any(Number) as number
+			});
+			expect(pace?.whatIfs).toEqual([
+				{ cabin: 'first', tiers: expect.any(Array) as unknown[] },
+				{ cabin: 'business', tiers: expect.any(Array) as unknown[] }
+			]);
+		});
+
+		it('gives a range and no chance or what-if on December 31, and nothing once it is over', async () => {
+			const last = await getYearReport(db, 2099, { today: '2099-12-31', years: YEARS });
+			const pace = last && yearReportJson(last).pace;
+			expect([pace?.estimate.flights, pace?.estimate.activity]).toEqual([null, null]);
+			expect(pace?.tiers.map(({ chancePercent }) => chancePercent)).toEqual([null, null]);
+			// 2099's trip of 210 PQP and its 12.5 of activity, 222.5, rounded down to a whole 100.
+			expect(pace?.range).toEqual({ low: 200, high: 200 });
+			expect(pace?.whatIfs).toBeNull();
+			const over = await getYearReport(db, 2099, { today: '2100-01-01', years: YEARS });
+			expect(over && yearReportJson(over).pace).toBeNull();
+		});
+
 		it('gives the PQP and the trips by cabin in the JSON, and no trip, airport or date', async () => {
 			const options = { today: TODAY, years: YEARS };
 			const reports = await listYearReports(db, options);
@@ -501,8 +542,14 @@ describe('getYearReport', () => {
 						{ cabin: 'first', trips: 2, typicalPqp: 710 },
 						{ cabin: 'business', trips: 1, typicalPqp: 1450 }
 					]
-				}
+				},
+				chancePercent: expect.any(Number) as number
 			});
+			expect(body?.pace?.range).toEqual({
+				low: expect.any(Number) as number,
+				high: expect.any(Number) as number
+			});
+			expect(body?.pace?.whatIfs?.map(({ cabin }) => cabin)).toEqual(['first', 'business']);
 			// What the rest of this test rests on: the trips are of these rows.
 			expect(typicalTrips(TODAY, TRIPS)).toHaveLength(2);
 			const text = JSON.stringify(bodies);
@@ -657,7 +704,9 @@ describe('yearReportJson', () => {
 					marginPercent: 51,
 					projection: null,
 					bar: { threshold: 1000, safe: 1200, flownOrBookedPercent: 151, projectedPercent: 178 },
-					toBook: null
+					toBook: null,
+					// A met tier has no chance.
+					chancePercent: null
 				},
 				{
 					tier: 'gold',
@@ -669,9 +718,17 @@ describe('yearReportJson', () => {
 					projection: { rate: 0.89, onPace: false },
 					bar: { threshold: 2000, safe: 2400, flownOrBookedPercent: 75, projectedPercent: 89 },
 					// No flight of the seed has a cabin, so there is no past trip to go by.
-					toBook: null
+					toBook: null,
+					// The simulation draws the rest of June and July to December from the last 12 months
+					// alone, which have no flight in them and the row of -1.5 on December 31, so every run
+					// ends at 1,516, short of 2,000.
+					chancePercent: 0
 				}
-			]
+			],
+			// 1,516 rounded down to a whole 100.
+			range: { low: 1500, high: 1500 },
+			// No past trip, so no cabin.
+			whatIfs: []
 		});
 	});
 
@@ -681,6 +738,9 @@ describe('yearReportJson', () => {
 		if (report === null) throw new Error('2101 has no report.');
 		const { pace } = yearReportJson(report);
 		expect(pace?.estimate).toEqual({ current: 100, flights: null, activity: null, yearEnd: 100 });
+		// No flight is flown yet, so there is no history to simulate from either.
+		expect(pace?.tiers.map(({ chancePercent }) => chancePercent)).toEqual([null, null]);
+		expect([pace?.range, pace?.whatIfs]).toEqual([null, null]);
 		expect(pace?.tiers.map(({ projection, bar }) => [projection, bar])).toEqual([
 			[
 				{ rate: 0.1, onPace: false },

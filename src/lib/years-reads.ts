@@ -37,6 +37,18 @@
 //   trips are the same for every tier, though, so a year whose tiers with something to book do not all
 //   have the same cabins and typical PQP, or all have null, is refused. A tier that lacks the field is
 //   refused too, as one that lacks any other is.
+// - The simulation's figures (card #172) are checked against the rest of the pace, by the rules of
+//   `src/lib/simulate.ts`:
+//   - `range` is null or `{ low, high }`, each a whole 100 PQP, the low end not above the high one.
+//   - A year is simulated when it has a range and something to project, a flight line or an activity
+//     line. In any other, every tier's `chancePercent` and the `whatIfs` MUST be null.
+//   - In a simulated year, a tier's `chancePercent` is null where `chanceOver` gives it no threshold,
+//     and otherwise a whole percent from 0 to 100.
+//   - `whatIfs` is a list of `{ cabin, tiers }`, its cabins in the order of `TRIP_CABINS`, each at most
+//     once and never economy, and the same cabins as `toBook`'s wherever a tier has something to book.
+//     Its `tiers` are the pace's, in their order, each with a chance that is null where the tier's own
+//     is, and otherwise from the tier's own to 100.
+//   - How the runs are drawn is not checked, so its rule MAY change.
 // - Every value is checked and given back as it came.
 // - `yearReportFromJson` and `parseYearReports` MUST check the shape and throw a `TypeError` for
 //   anything that is not the API's JSON, so that the read fails with SvelteKit's error page and
@@ -50,6 +62,7 @@ import { isRealDate } from './calendar-date.ts';
 import type { EstimateLine } from './estimate.ts';
 import {
 	bookingsFor,
+	chanceOver,
 	gapToSafeTenths,
 	marginShare,
 	measuredOver,
@@ -59,10 +72,12 @@ import {
 	sharePercent,
 	type PaceEstimate,
 	type PaceProjection,
+	type PaceRange,
 	type PaceState,
 	type PaceTier,
 	type PaceTierBar,
 	type PaceToBook,
+	type PaceWhatIf,
 	type YearPace
 } from './pace.ts';
 import { PQP_TENTHS_PER_PQP } from './pqp-activity-rules.ts';
@@ -395,10 +410,107 @@ function toBookOf(value: unknown, gapTenths: number | null, where: string): Pace
 	});
 }
 
+/** The PQP of a whole 100 PQP, in tenths, which each end of the likely range is a multiple of. */
+const RANGE_STEP_TENTHS = 100 * PQP_TENTHS_PER_PQP;
+
+/** The likely range: two whole 100s of PQP, the low end not above the high one. */
+function rangeOf(value: unknown, where: string): PaceRange {
+	const range = record(value, where);
+	const end = (key: 'low' | 'high') => {
+		const at = `${where}.${key}`;
+		const read = tenths(range[key], at);
+		if (read % RANGE_STEP_TENTHS !== 0) fail(at, 'whole 100 PQP');
+		return read;
+	};
+	const lowTenths = end('low');
+	const highTenths = end('high');
+	if (highTenths < lowTenths) fail(`${where}.high`, 'high end at or above the low end');
+	return { lowTenths, highTenths };
+}
+
+/** A share of the runs, a whole percent from 0 to 100. */
+function percentOfRuns(value: unknown, where: string): number {
+	const read = whole(value, where);
+	if (read < 0 || read > 100) fail(where, 'whole percent from 0 to 100');
+	return read;
+}
+
+/**
+ * A tier's chance, which MUST be null where the year is not `simulated` or `chanceOver` gives the tier
+ * no threshold, and a share of the runs otherwise.
+ */
+function chanceOf(
+	value: unknown,
+	standing: TierStanding,
+	simulated: boolean,
+	where: string
+): number | null {
+	if (!simulated || chanceOver(standing) === null) {
+		if (value !== null) fail(where, 'null for a tier with no chance');
+		return null;
+	}
+	return percentOfRuns(value, where);
+}
+
+/**
+ * The what-ifs of a pace whose tiers are `tiers`, which MUST be null where the year is not `simulated`.
+ * Each cabin's chance of a tier MUST be null where the tier's own is, and otherwise no lower than it,
+ * because one more trip adds PQP to every run.
+ */
+function whatIfsOf(
+	value: unknown,
+	tiers: readonly PaceTier[],
+	simulated: boolean,
+	where: string
+): PaceWhatIf[] | null {
+	if (!simulated) {
+		if (value !== null) fail(where, 'null for a year with no chance');
+		return null;
+	}
+	const whatIfs = list(value, where).map((each, index): PaceWhatIf => {
+		const at = `${where}[${index}]`;
+		const whatIf = record(each, at);
+		const read = list(whatIf.tiers, `${at}.tiers`);
+		if (read.length !== tiers.length) {
+			fail(`${at}.tiers`, 'entry for each tier of the pace, in order');
+		}
+		return {
+			cabin: oneOf(whatIf.cabin, TRIP_CABINS, `${at}.cabin`),
+			tiers: tiers.map((tier, place) => {
+				const there = `${at}.tiers[${place}]`;
+				const entry = record(read[place], there);
+				agree(
+					oneOf(entry.tier, TIER_IDS, `${there}.tier`),
+					tier.tier,
+					`${there}.tier`,
+					'tier of the pace, in order'
+				);
+				if (tier.chancePercent === null) {
+					if (entry.chancePercent !== null) {
+						fail(`${there}.chancePercent`, 'null for a tier with no chance');
+					}
+					return { tier: tier.tier, chancePercent: null };
+				}
+				const chance = percentOfRuns(entry.chancePercent, `${there}.chancePercent`);
+				if (chance < tier.chancePercent) {
+					fail(`${there}.chancePercent`, 'chance no lower than the tier’s own');
+				}
+				return { tier: tier.tier, chancePercent: chance };
+			})
+		};
+	});
+	const ranks = whatIfs.map(({ cabin }) => TRIP_CABINS.indexOf(cabin));
+	if (ranks.some((rank, index) => index > 0 && rank <= ranks[index - 1])) {
+		fail(where, 'list of cabins in order, each once');
+	}
+	return whatIfs;
+}
+
 function paceTier(
 	value: unknown,
 	standings: readonly TierStanding[],
 	estimate: PaceEstimate,
+	simulated: boolean,
 	where: string
 ): PaceTier {
 	const tier = record(value, where);
@@ -439,7 +551,8 @@ function paceTier(
 		),
 		projection,
 		bar,
-		toBook: toBookOf(tier.toBook, gapTenths, `${where}.toBook`)
+		toBook: toBookOf(tier.toBook, gapTenths, `${where}.toBook`),
+		chancePercent: chanceOf(tier.chancePercent, standing, simulated, `${where}.chancePercent`)
 	};
 }
 
@@ -452,8 +565,12 @@ function yearPace(
 ): YearPace {
 	const pace = record(value, where);
 	const estimate = paceEstimate(pace.estimate, totalTenths, `${where}.estimate`);
+	const range = nullable(pace.range, (each) => rangeOf(each, `${where}.range`));
+	// A year has chances and what-ifs only with a simulation, which the range shows, and something to
+	// project.
+	const simulated = range !== null && (estimate.flights !== null || estimate.activity !== null);
 	const tiers = list(pace.tiers, `${where}.tiers`).map((tier, index) =>
-		paceTier(tier, standings, estimate, `${where}.tiers[${index}]`)
+		paceTier(tier, standings, estimate, simulated, `${where}.tiers[${index}]`)
 	);
 	const paced = new Set(tiers.map(({ tier }) => tier));
 	if (tiers.length !== standings.length || paced.size !== standings.length) {
@@ -466,7 +583,16 @@ function yearPace(
 	if (new Set(typical.map((each) => JSON.stringify(each))).size > 1) {
 		fail(`${where}.tiers`, 'typical trips that are the same for every tier');
 	}
-	return { estimate, tiers };
+	const whatIfs = whatIfsOf(pace.whatIfs, tiers, simulated, `${where}.whatIfs`);
+	// The what-ifs are one for each cabin of the typical trips, which a tier with something to book
+	// shows, or none where such a tier has no past trip to list.
+	if (whatIfs !== null && typical.length > 0) {
+		const cabins = (typical[0] ?? []).map(([cabin]) => cabin);
+		if (JSON.stringify(whatIfs.map(({ cabin }) => cabin)) !== JSON.stringify(cabins)) {
+			fail(`${where}.whatIfs`, 'cabin for each cabin of the typical trips');
+		}
+	}
+	return { estimate, tiers, range, whatIfs };
 }
 
 /**
