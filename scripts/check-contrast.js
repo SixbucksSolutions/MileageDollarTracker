@@ -13,7 +13,8 @@
 // fade has ended and it is opaque (`pageIsSettled` in src/lib/scheme.ts, card #123), the network
 // is idle and the fonts have loaded. It waits for the fade again after it sets the scheme, so no
 // text is ever judged half-faded. It MUST run with the local database migrated and seeded
-// (`npm run db:migrate:local`, then `npm run e2e:seed`), because the pages' text comes from the seed.
+// (`npm run db:migrate:local`, then `npm run e2e:seed` and `npm run e2e:seed-tickets`), because the pages' text
+// comes from the seed.
 //
 // The seed has nothing to project and no Fly more tier, so that its figures are the same on every day.
 // So the fictional year, `toBookYear` below, is served to one page in place of the years API's answer
@@ -65,7 +66,14 @@ import { yearReportJson } from '../src/lib/server/years.ts';
 import { simulatedPace } from '../src/lib/simulate.ts';
 import { cabinHistoryTotals, costedReport } from '../src/lib/year-costs.ts';
 import { yearReport } from '../src/lib/year-standing.ts';
-import { ACTIVITY_ID, FLIGHT_ID, PATHS, seededAddress } from './page-paths.js';
+import {
+	ACTIVITY_ID,
+	FLIGHT_ID,
+	PATHS,
+	TICKET_ID,
+	TICKETED_FLIGHT_ID,
+	seededAddress
+} from './page-paths.js';
 
 /** @typedef {{ r: number, g: number, b: number, a: number }} Rgba */
 /** @typedef {{ text: string, ratio: number, need: number, fg: string, bg: string }} Judged */
@@ -1219,10 +1227,13 @@ export const HEADINGS = {
 	'/flights': 'Flights',
 	'/flights/new': 'Add a flight',
 	[`/flights/${FLIGHT_ID}`]: 'Edit flight',
+	[`/flights/${TICKETED_FLIGHT_ID}`]: 'Edit flight',
 	'/flights/import': 'Import flights',
 	'/activity': 'PQP activity',
 	'/activity/new': 'Add PQP activity',
 	[`/activity/${ACTIVITY_ID}`]: 'Edit PQP activity',
+	'/tickets/new': 'New ticket',
+	[`/tickets/${TICKET_ID}`]: 'Edit ticket',
 	'/export': 'Export'
 };
 
@@ -1558,7 +1569,7 @@ async function main() {
 		if (seeded.status !== 200) {
 			throw new Error(
 				`The API answered ${seeded.status} for the seeded flight: run npm run db:migrate:local ` +
-					'and npm run e2e:seed.'
+					'npm run e2e:seed and npm run e2e:seed-tickets.'
 			);
 		}
 

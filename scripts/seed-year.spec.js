@@ -2,7 +2,9 @@ import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { QUALIFICATION_YEARS } from '../src/lib/qualification-years.ts';
 import { startTestDb, statements } from '../src/lib/server/test-support/miniflare-d1.ts';
+import { getTicket } from '../src/lib/server/tickets.ts';
 import { getYearReport, listYearReports, todayUtc } from '../src/lib/server/years.ts';
+import { TICKET_ID, TICKETED_FLIGHT_ID } from './page-paths.js';
 import { currentSeedYear, missingYearMessage, seedYear } from './seed-year.js';
 
 describe('seedYear', () => {
@@ -143,6 +145,66 @@ describe('the seed', () => {
 			expect(report?.pace, day).toMatchObject(PACE);
 			expect(report?.pace?.tiers[0].metDate, day).toBe(`${year}-04-17`);
 		}
+	});
+
+	// The ticket pages are checked against a ticket (card #184), which is not in the seed, because a
+	// ticketed flight makes the seeded flight list wider than its tests allow, but in its own file.
+	describe('the ticket file', () => {
+		const tickets = readFileSync(new URL('../e2e/seed-tickets.sql', import.meta.url), 'utf8');
+
+		/** @param {D1Database} db */
+		async function addTicket(db) {
+			await db.batch(statements(tickets).map((each) => db.prepare(each)));
+		}
+
+		/**
+		 * @param {D1Database} db
+		 * @param {string} table
+		 */
+		async function count(db, table) {
+			return Number((await db.prepare(`SELECT count(*) AS n FROM ${table}`).first('n')) ?? -1);
+		}
+
+		it('is not in the seed, so the seeded flight list has no ticket link', async () => {
+			const db = await seeded(2027);
+			expect(await count(db, 'tickets')).toBe(0);
+			expect(await count(db, 'flights')).toBe(10);
+			expect(
+				await db.prepare('SELECT count(*) AS n FROM flights WHERE ticket_id IS NOT NULL').first('n')
+			).toBe(0);
+		});
+
+		it('adds a ticket of two flights, which the ticket pages and the contrast check open', async () => {
+			const db = await seeded(2027);
+			await addTicket(db);
+			const ticket = await getTicket(db, TICKET_ID);
+			expect(ticket).toMatchObject({ id: TICKET_ID, airfareCents: 87654 });
+			expect(ticket?.flights).toHaveLength(2);
+			expect(ticket?.flights.map((flight) => flight.id)).toContain(TICKETED_FLIGHT_ID);
+			// Split by PQP, 40 and 60: the shares add up to the airfare exactly.
+			expect(ticket?.flights.map((flight) => flight.shareCents).sort()).toEqual([35061, 52593]);
+			const { results } = await db
+				.prepare(
+					'SELECT departure_date AS day, price_cents AS price FROM flights WHERE ticket_id = ?'
+				)
+				.bind(TICKET_ID)
+				.all();
+			// Dated in a year with no thresholds, so that the flights are on no year's pace.
+			expect(results.map((row) => String(row.day).slice(0, 4))).toEqual(['2090', '2090']);
+			// A flight on a ticket keeps no typed price of its own.
+			expect(results.map((row) => row.price)).toEqual([null, null]);
+		});
+
+		it('can be added twice without a second copy, and the seed takes it away again', async () => {
+			const db = await seeded(2027);
+			await addTicket(db);
+			await addTicket(db);
+			expect(await count(db, 'tickets')).toBe(1);
+			expect(await count(db, 'flights')).toBe(12);
+			await seeded(2027);
+			expect(await count(db, 'tickets')).toBe(0);
+			expect(await count(db, 'flights')).toBe(10);
+		});
 	});
 
 	// A run that crosses midnight UTC on December 31 keeps its year (card #134), and its figures.

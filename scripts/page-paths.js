@@ -7,8 +7,8 @@
 //   `HEADINGS` in `scripts/check-contrast.js`, which fails a page without one.
 //   `scripts/check-pages-405.js` keeps its own list, and a new page MUST be added there too.
 // - This module MUST NOT do anything when it is imported, because both checks import it.
-// - The edit pages' ids are the seed's own: `e2e/seed.sql` fixes the flight's and the activity
-//   row's `uuid`.
+// - The edit pages' ids are the seed's own: `e2e/seed.sql and e2e/seed-tickets.sql` fixes the flight's, the activity row's and
+//   the ticket's `uuid`, and the id of a flight that is on the ticket.
 // - The seed's year is not fixed, because only a year from today on is paced: `npm run e2e:seed`
 //   chooses it, the next year on December 31, and records it in `SEED_YEAR_FILE`. `/years` shows one year at a time, and the year
 //   it shows first is today's (card #128), so a check that looks for the seed's values on `/years`
@@ -23,6 +23,12 @@ export const FLIGHT_ID = '00000000-0000-4000-8000-000000009990';
 /** The seeded PQP activity row's id, from `e2e/seed.sql`. */
 export const ACTIVITY_ID = '00000000-0000-4000-8000-000000009890';
 
+/** The seeded ticket's id, from `e2e/seed-tickets.sql`. */
+export const TICKET_ID = '00000000-0000-4000-8000-000000009790';
+
+/** The id of the first of the seeded ticket's two flights, from `e2e/seed-tickets.sql`. */
+export const TICKETED_FLIGHT_ID = '00000000-0000-4000-8000-000000009980';
+
 /** Every page, in the order the checks visit them. */
 export const PATHS = Object.freeze([
 	'/pace',
@@ -30,10 +36,14 @@ export const PATHS = Object.freeze([
 	'/flights',
 	'/flights/new',
 	`/flights/${FLIGHT_ID}`,
+	// A flight on a ticket has its own page too (card #184), checked once the page shows its ticket.
+	`/flights/${TICKETED_FLIGHT_ID}`,
 	'/flights/import',
 	'/activity',
 	'/activity/new',
 	`/activity/${ACTIVITY_ID}`,
+	'/tickets/new',
+	`/tickets/${TICKET_ID}`,
 	'/export'
 ]);
 

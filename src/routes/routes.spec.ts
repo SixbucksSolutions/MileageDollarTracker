@@ -23,6 +23,10 @@ describe('the routes', () => {
 		);
 	});
 
+	it('include the new ticket page and the ticket page', () => {
+		expect(routes).toEqual(expect.arrayContaining(['/tickets/new', '/tickets/[id]']));
+	});
+
 	it('include the years page', () => {
 		expect(routes).toEqual(expect.arrayContaining(['/years/[[year]]']));
 	});

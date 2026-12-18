@@ -1131,6 +1131,28 @@ pages' form actions are gone, so a `POST` to `/flights`, `/flights/new`, `/fligh
 for a 404 and for an id that is not a lower-case UUIDv4, and `/flights/new` reads nothing. No page has a
 server load: every page's data comes through the API, which a spec checks (see Development).
 
+The ticket pages (card #184; Terry, 2026-12-18, Q1 on #86) are desktop pages, like the lists and forms:
+`/tickets/new` makes a ticket and `/tickets/<id>` changes or deletes one. Terry types the base airfare in
+US dollars and cents, once, and ticks flights from the table, which lists the flights that have no
+ticket, newest departure first, and on `/tickets/<id>` the ticket's own flights as well. The table shows
+each ticked flight's share of the airfare before it is saved, worked out by `splitAirfare` as the server
+will work it out, and ends in a total row whose share is the airfare exactly, with the flights and PQP it
+adds up. A blank, zero or negative airfare and a ticket with no flight are refused in the browser, and a
+ticket loses all its flights only by a delete. The new page sends one `Idempotency-Key`, made when it
+opens, on every attempt, so that saving again after a lost answer cannot make the ticket twice. A 409 that
+names flights, because one is missing or has gone onto another ticket, shows them under the table and
+keeps what was typed and ticked. The Delete ticket button asks first, in a dialog built as the flight
+list's is, and a delete or a save goes on to `/flights` with fresh data. Both pages read through
+`readJson`, `/tickets/<id>` answering "Ticket not found." for a 404 and for an id that is not a
+lower-case UUIDv4, and a `POST` to either is answered with 405. The code is `src/lib/ticket-form.ts`
+(the airfare and the preview), `src/lib/ticket-reads.ts`, `src/lib/ticket-client.ts` and the components
+`TicketForm.svelte` and `DeleteTicketDialog.svelte`. `e2e/seed-tickets.sql` seeds one ticket of two flights
+in a year with no thresholds, so that the shell and contrast checks have a ticket page to open. It is not in
+`e2e/seed.sql`, because a ticketed flight makes the seeded flight list wider than the tests of its width at
+1,280 pixels allow (the list is a little wider with a ticket's cell, as "Flight ratios" above says), so
+`npm run e2e:seed-tickets` adds it after `npm run e2e` and before the shell and contrast checks, and
+`e2e/ticket-page.e2e.ts` answers its reads with made-up rows instead.
+
 ## Development
 
 RFC 2119 keywords; the capitals are load-bearing.
@@ -1151,13 +1173,14 @@ version. Run `npm ci` once, then `npm run db:migrate:local` once, then:
 | `npm run preview` | Serves the built Worker in workerd, as Cloudflare runs it |
 | `npm run e2e:seed` | Adds the fictional rows of `e2e/seed.sql` to the local database, for the phone guard below |
 | `npm run e2e` | Runs the phone guard below in WebKit against `npm run dev` |
+| `npm run e2e:seed-tickets` | Adds the one fictional ticket of `e2e/seed-tickets.sql` to the seeded database, after `npm run e2e` and before the shell and contrast checks, which open its pages. `npm run e2e:seed` takes it away again |
 | `node scripts/check-shell.js` | Runs the shell check below against `npm run dev`'s pages, with the local database migrated and seeded |
 | `npm run contrast` | Runs the contrast check below in WebKit against `npm run dev`'s pages, with the local database migrated and seeded |
 | `node scripts/check-built-shell-preload.js` | Checks every page's shell from the built Worker preloads the root error page's module and stylesheet once each; see "Page-load speed" below |
 | `node scripts/measure-page-load.js` | Times `/pace` and `/flights` in WebKit on a phone's connection against the built Worker; see "Page-load speed" below |
 
-CI runs `npm ci`, check, lint, test, the 405 check, the shell check, the phone guard, the contrast
-check, build and the built shell's preload check on every pull request and every push to `main`, then
+CI runs `npm ci`, check, lint, test, the 405 check, the phone guard, the seed of the ticket, the shell
+check, the contrast check, build and the built shell's preload check on every pull request and every push to `main`, then
 starts `npm run preview` and requires the built Worker to answer 403 to a request without an Access
 token, which proves the token check is live in the build. It then fires the built Worker's
 `scheduled` handler under `npm run preview` and requires a valid backup in local R2
@@ -1169,8 +1192,9 @@ no data and that no page reads D1 except through the API.
 
 - **`scripts/check-shell.js`** starts Vite's dev server, which needs no Access token, and fetches the
   raw HTML of every page with no JavaScript: `/pace`, `/years`, `/flights`, `/flights/new`, the
-  seeded flight's edit page, `/flights/import`, `/activity`, `/activity/new`, the seeded activity
-  row's edit page and `/export`. The edit pages' ids are the seed's own fixed `uuid`s. With
+  seeded flight's edit page, the edit page of a flight on the seeded ticket, `/flights/import`,
+  `/activity`, `/activity/new`, the seeded activity row's edit page, `/tickets/new`, the seeded
+  ticket's page and `/export`. The edit pages' ids are the seed's own fixed `uuid`s. With
   server-side rendering off, that HTML is the shell alone. Each page MUST answer 200, MUST carry
   both `PAGE_MARKS` of `scripts/deploy-access-verdict.js`, which the deploy's checks use to
   recognise the app's page, and MUST carry none of the values only `e2e/seed.sql` produces, listed

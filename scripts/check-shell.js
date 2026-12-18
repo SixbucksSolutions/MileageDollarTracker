@@ -8,16 +8,16 @@
 // with no JavaScript, and judges it with scripts/shell-verdict.js: 200, both page marks, and none
 // of the values only `e2e/seed.sql` produces. With server-side rendering off, the HTML is the shell
 // alone, so such a value in it is data in the shell. It MUST run with the local database migrated
-// and seeded (`npm run db:migrate:local`, then `npm run e2e:seed`), because a check run against an
-// empty database finds nothing, and so proves nothing. It fails when it cannot find a seeded flight
-// and activity row through the API, which proves that the seed is in the database the app reads.
+// and seeded (`npm run db:migrate:local`, then `npm run e2e:seed` and `npm run e2e:seed-tickets`), because a check run against an
+// empty database finds nothing, and so proves nothing. It fails when it cannot find a seeded flight,
+// activity row and ticket through the API, which proves that the seed is in the database the app reads.
 //
 // The pages and the edit pages' ids, which are the seed's own, come from scripts/page-paths.js. It
 // prints each page's path, status and verdict, and a reason names no value from a page.
 import { createServer } from 'vite';
 import { API_VERSION } from '../src/lib/api.ts';
 import { judgeShell } from './shell-verdict.js';
-import { ACTIVITY_ID, FLIGHT_ID, PATHS, seededAddress } from './page-paths.js';
+import { ACTIVITY_ID, FLIGHT_ID, PATHS, TICKET_ID, seededAddress } from './page-paths.js';
 
 const API = `/api/${API_VERSION}`;
 
@@ -32,13 +32,17 @@ try {
 	const origin = `http://127.0.0.1:${address.port}`;
 
 	// The seed MUST be in the database the app reads, or the pages would pass for want of data.
-	for (const path of [`${API}/flights/${FLIGHT_ID}`, `${API}/pqp-activity/${ACTIVITY_ID}`]) {
+	for (const path of [
+		`${API}/flights/${FLIGHT_ID}`,
+		`${API}/pqp-activity/${ACTIVITY_ID}`,
+		`${API}/tickets/${TICKET_ID}`
+	]) {
 		const response = await fetch(`${origin}${path}`, { headers: { accept: 'application/json' } });
 		await response.arrayBuffer();
 		if (response.status !== 200) {
 			failed = true;
 			console.error(
-				`The API answered ${response.status} for a seeded row, so the seed is not in the database that the app reads: run npm run db:migrate:local and npm run e2e:seed.`
+				`The API answered ${response.status} for a seeded row, so the seed is not in the database that the app reads: run npm run db:migrate:local, npm run e2e:seed and npm run e2e:seed-tickets.`
 			);
 		}
 	}

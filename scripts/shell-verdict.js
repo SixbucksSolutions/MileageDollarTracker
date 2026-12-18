@@ -10,7 +10,7 @@
 //   which the deploy's checks use to recognise the app's page, and MUST carry none of `SEED_ONLY`.
 // - `SEED_ONLY` is values that only `e2e/seed.sql` produces and that the shell's static text and
 //   the airport table do not, so that finding one in a page is a leak and never a coincidence. Each
-//   one MUST appear in `e2e/seed.sql`, which scripts/shell-verdict.spec.js checks, so that a change
+//   one MUST appear in `e2e/seed.sql` or `e2e/seed-tickets.sql`, which scripts/shell-verdict.spec.js checks, so that a change
 //   to the seed cannot leave this list checking for a value that no longer exists. The exceptions
 //   are `10,700.6`, `10700.6` and `Safety margin: 78%`, which pages and the API compute from the
 //   seed's rows, so the file does not contain them: the spec checks that the seed's PQP adds up to
@@ -35,6 +35,9 @@ export const SEED_ONLY = [
 	// The flights' unique ids, the first of which is the seeded flight's edit page.
 	'00000000-0000-4000-8000-000000009990',
 	'00000000-0000-4000-8000-000000009999',
+	// The seeded ticket's id, which is its page's address, and the id of a flight on it, which is its page's.
+	'00000000-0000-4000-8000-000000009790',
+	'00000000-0000-4000-8000-000000009980',
 	// The seeded activity rows' ids and descriptions.
 	'00000000-0000-4000-8000-000000009890',
 	'Fictional seat purchase with a long description for the phone guard',
