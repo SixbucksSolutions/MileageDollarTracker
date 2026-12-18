@@ -7,8 +7,8 @@
 #      The check runs against the custom domain, which Terry's export script moves to in card #93.
 #   2. Runs scripts/check-export.js on that hostname, which, without following redirects:
 #      a. Fetches the JSON export of the served API date with the service token, and requires a 200
-#         of JSON with a "flights" and an "activity" array. It prints only the status, the number
-#         of flights and of activity rows, and the size in bytes.
+#         of JSON with a "flights", an "activity" and a "tickets" array. It prints only the status,
+#         the number of flights, of activity rows and of tickets, and the size in bytes.
 #      b. Requires the same token to be refused on /api/<date>/flights by the main Access
 #         application.
 #      c. Requires the same token to be refused by the Worker's own check on /api/<date>/flights/export

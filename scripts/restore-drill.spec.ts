@@ -257,6 +257,7 @@ const ROW_VALUES = [
 	'7654321',
 	'4815162',
 	'3141592',
+	'2468013',
 	KEY_SHA256
 ];
 
@@ -307,9 +308,15 @@ beforeAll(async () => {
 		),
 		db.prepare(
 			`INSERT INTO flights (uuid, departure_date, origin, destination, operating_carrier,
-				marketing_carrier, currency, pqp, pqf, created_at, updated_at)
+				marketing_carrier, currency, pqp, pqf, created_at, updated_at, ticket_id)
 			VALUES ('00000000-0000-4000-8000-00000000000a', '2099-02-03', 'ZZZ', 'QQQ', NULL, NULL,
-				NULL, 7654321, 0, '2099-02-03 00:00:00', '2099-02-03 00:00:00')`
+				NULL, 7654321, 0, '2099-02-03 00:00:00', '2099-02-03 00:00:00',
+				'00000000-0000-4000-8000-0000000000d1')`
+		),
+		db.prepare(
+			`INSERT INTO tickets (uuid, airfare_cents, created_at, updated_at)
+			VALUES ('00000000-0000-4000-8000-0000000000d1', 2468013, '2099-02-03 00:00:00',
+				'2099-02-03 00:00:00')`
 		),
 		db.prepare(
 			`INSERT INTO pqp_activity (uuid, activity_date, description, pqp_tenths, pqf, created_at,
@@ -551,6 +558,7 @@ describe('the restore drill', () => {
 		expect(fetched.out).toContain('  flights: 2 rows');
 		expect(fetched.out).toContain('  pqp_activity: 2 rows');
 		expect(fetched.out).toContain('  idempotency_keys: 1 row');
+		expect(fetched.out).toContain('  tickets: 1 row');
 		expect(fetched.out).toContain('  zz_markers: 1 row');
 
 		const created = drill(s, 'create', s.work);
@@ -569,9 +577,14 @@ describe('the restore drill', () => {
 		const restored = drill(s, 'restore', s.work, id);
 		expect(restored.status, restored.out).toBe(0);
 		expect(restored.out).toContain(`Applied migrations 1 to ${FICTIONAL} to the scratch database.`);
-		// 2 flights, 2 activity rows, 1 idempotency key, 1 marker and a schema_version row per migration.
+		// 2 flights, 1 ticket, 2 activity rows, 1 idempotency key, 1 marker and a schema_version row
+		// per migration.
 		expect(restored.out).toContain(
-			`Loaded ${6 + FICTIONAL} rows in 1 batch of at most 100 statements.`
+			`Loaded ${7 + FICTIONAL} rows in 1 batch of at most 100 statements.`
+		);
+		expect(restored.out).toContain('  tickets: 1 row');
+		expect(restored.out).toContain(
+			'The tickets match: 1 ticket restored as backed up, and 1 flight on a ticket.'
 		);
 		expect(restored.out).toContain(
 			"The checksums match: the scratch database dumps to the backup's checksum."
@@ -616,6 +629,8 @@ describe('the restore drill', () => {
 		expect(restored.status, restored.out).toBe(0);
 		expect(restored.out).toContain('Applied migrations 1 to 3 to the scratch database.');
 		expect(restored.out).toContain('The checksums match');
+		// A backup before the tickets table has no tickets to check.
+		expect(restored.out).not.toContain('The tickets match');
 		// Measured 2.3 s at 4x load and 6.5 s at about 10x (CPU 0 with 3 and with 9 busy loops), so it
 		// has its own limit instead of the default 5 seconds. It runs the drill's fetch, create and restore for a backup of its own, which no other test shares.
 	}, 20_000);
@@ -682,6 +697,34 @@ describe('the restore drill', () => {
 		expect(posts(s)).toEqual([]);
 		// Measured 1.5 s at 4x load and 4.0 s at about 10x (CPU 0 with 3 and with 9 busy loops), so it
 		// has its own limit instead of the default 5 seconds. It builds a backup of its own, so it runs fetch, create and restore itself.
+	}, 20_000);
+
+	it('fails a backup at the tickets table’s schema version that holds no tickets table', async () => {
+		const s = setUp();
+		const without: BackupContent = {
+			...content,
+			tables: content.tables.filter((table) => table.name !== 'tickets')
+		};
+		await putBackup(s, hoursAgo(1), without);
+		const { status, out } = drill(s, 'fetch', s.work);
+		expect(status).toBe(1);
+		expect(out).toContain(
+			`schema version ${FICTIONAL}, which has a tickets table, but it holds none.`
+		);
+		expectNoLeak(out);
+		expect(writes(s)).toEqual([]);
+	});
+
+	it('names the tickets, and not only a checksum, when a ticket does not restore', () => {
+		const s = readyToRestore();
+		// The line of the INSERT of the one ticket, which holds its airfare.
+		writeFileSync(join(s.state, 'drop'), '2468013');
+		const { status, out } = drill(s, 'restore', s.work, createdId(s));
+		expect(status).toBe(1);
+		expect(out).toContain("The restored tickets table does not hold the backup's rows.");
+		expect(out).toContain('  tickets: 0 rows');
+		expect(out).not.toContain('The checksums');
+		expectNoLeak(out);
 	}, 20_000);
 
 	it('names only the tables whose checksums differ when a row does not restore', () => {

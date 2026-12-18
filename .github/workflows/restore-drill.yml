@@ -10,7 +10,8 @@
 #      name (backups/<UTC time>.json, checked against that pattern), and fails if there is none or
 #      if it is more than 2 days old, so that a stopped cron fails the drill. It downloads it to
 #      $RUNNER_TEMP/restore-drill/backup.json and checks it with parseBackup: format, shape,
-#      canonical form and checksum. It fails if its schema version is above the newest migration.
+#      canonical form and checksum. It fails if its schema version is above the newest migration, or
+#      if it is at version 10 or later and holds no tickets table (card #182).
 #   2. "create" deletes a scratch database left by an earlier run, found by its name, then creates
 #      mileage-dollar-tracker-restore-drill and passes its id on as the step output "id". It also
 #      records the id in $RUNNER_TEMP/restore-drill/created-id, mode 0600, and step 3 fails,
@@ -21,8 +22,10 @@
 #      batches of at most 100 statements and 64 KiB, and POSTs each batch to D1's query API with
 #      fetch, the token only in the Authorization header. D1 runs each request's statements as one
 #      batch, and any failed batch fails the drill. It dumps the scratch database with the
-#      backup's own reader (readBackupContent), and fails unless the checksums match, naming any
-#      table that differs.
+#      backup's own reader (readBackupContent). For a backup at version 10 or later it fails unless
+#      the restored tickets table holds exactly the backup's rows, printing only the number of
+#      tickets and of flights on a ticket. It fails unless the checksums match, naming any table
+#      that differs.
 #   4. "delete", always, deletes the scratch database by the id from step 2, and checks it is gone.
 #   5. Always, deletes $RUNNER_TEMP/restore-drill, which holds the backup and every file the drill
 #      makes from it, and npm's debug logs in $HOME/.npm/_logs.

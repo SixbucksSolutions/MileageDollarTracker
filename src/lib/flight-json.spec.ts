@@ -106,11 +106,16 @@ describe('parseFlightJson', () => {
 		expect(result.ok && Object.is(result.value.pqp, 0)).toBe(true);
 	});
 
-	it('ignores id, airline and currency whatever they hold, and does not return them', () => {
+	it('ignores id, airline, currency and ticketId whatever they hold, and does not return them', () => {
 		for (const readOnly of [
-			{ id: '00000000-0000-4000-8000-000000000000', airline: 'ZZ', currency: 'EUR' },
-			{ id: 5, airline: null, currency: { a: 1 } },
-			{ id: [], airline: true, currency: '' }
+			{
+				id: '00000000-0000-4000-8000-000000000000',
+				airline: 'ZZ',
+				currency: 'EUR',
+				ticketId: '00000000-0000-4000-8000-0000000000d1'
+			},
+			{ id: 5, airline: null, currency: { a: 1 }, ticketId: null },
+			{ id: [], airline: true, currency: '', ticketId: 7 }
 		]) {
 			const result = parseFlightJson({ ...validJson, ...readOnly });
 			expect(result).toEqual({ ok: true, value: validJson });

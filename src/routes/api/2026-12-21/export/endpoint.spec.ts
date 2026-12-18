@@ -10,6 +10,7 @@ import {
 	pqpActivityPath
 } from '#lib/api.ts';
 import { FLIGHT_CSV_FIELDS, PQP_ACTIVITY_CSV_FIELDS } from '#lib/export-csv.ts';
+import { flownMiles } from '#lib/flown-miles.ts';
 import { createFlight, type FlightInput } from '#lib/server/flights.ts';
 import { createPqpActivity, type PqpActivityInput } from '#lib/server/pqp-activity.ts';
 import { readSchemaVersion } from '#lib/server/schema-version.ts';
@@ -131,6 +132,12 @@ const getActivityCsv = () => call(activityCsv.GET, pqpActivityCsvExportPath());
 /** A flight or a PQP activity row of the export. */
 type Item = { id: string } & Record<string, unknown>;
 
+/** A ticket of the export. */
+interface Ticket {
+	id: string;
+	airfareCents: number;
+}
+
 /** The export's JSON body. */
 interface ExportBody {
 	apiVersion: string;
@@ -138,6 +145,30 @@ interface ExportBody {
 	exportedAt: string;
 	flights: Item[];
 	activity: Item[];
+	tickets: Ticket[];
+}
+
+// Fictional tickets: made-up ids and airfares.
+const TICKET_A = '00000000-0000-4000-8000-0000000000a1';
+const TICKET_B = '00000000-0000-4000-8000-0000000000b2';
+const NO_TICKET = '00000000-0000-4000-8000-0000000000c3';
+
+/** Saves a ticket with its airfare, `at` apart from the others so that the order is certain. */
+async function saveTicket(id: string, airfareCents: number, createdAt: string) {
+	await db
+		.prepare(
+			'INSERT INTO tickets (uuid, airfare_cents, created_at, updated_at) VALUES (?1, ?2, ?3, ?3)'
+		)
+		.bind(id, airfareCents, createdAt)
+		.run();
+}
+
+/** Puts the flight with this flight number on a ticket, as the code that writes links will. */
+async function putOnTicket(flightNumber: number, ticketId: string) {
+	await db
+		.prepare('UPDATE flights SET ticket_id = ?1 WHERE flight_number = ?2')
+		.bind(ticketId, flightNumber)
+		.run();
 }
 
 async function seed() {
@@ -241,7 +272,8 @@ describe(`GET ${exportPath()}`, () => {
 			'schemaVersion',
 			'exportedAt',
 			'flights',
-			'activity'
+			'activity',
+			'tickets'
 		]);
 		const schema = await readSchemaVersion(db);
 		expect(schema.ok).toBe(true);
@@ -252,17 +284,60 @@ describe(`GET ${exportPath()}`, () => {
 		});
 		expect(body.flights).toHaveLength(2);
 		expect(body.activity).toHaveLength(4);
+		expect(body.tickets).toEqual([]);
 	});
 
-	it('gives flights and activity exactly as GET of the flights and the PQP activity give them', async () => {
+	it('gives flights and activity as GET of the flights and the PQP activity give them, but for the ticket and the flown miles', async () => {
 		await seed();
 		const body = await (await getJson()).json<ExportBody>();
-		const flights = await (await call(flightsList.GET, flightsPath())).json();
+		const flights = await (await call(flightsList.GET, flightsPath())).json<Item[]>();
 		const activity = await (await call(activityList.GET, pqpActivityPath())).json();
-		expect(body.flights).toEqual(flights);
+		// The export adds `ticketId` and works out `flownMiles`, which the list gives as typed.
+		const same = (items: Item[]) => items.map((item) => omit(omit(item, 'ticketId'), 'flownMiles'));
+		expect(same(body.flights)).toEqual(same(flights));
 		expect(body.activity).toEqual(activity);
-		expect(JSON.stringify(body.flights)).toBe(JSON.stringify(flights));
 		expect(JSON.stringify(body.activity)).toBe(JSON.stringify(activity));
+		expect(body.flights.map((item) => item.id)).toEqual(flights.map((item) => item.id));
+	});
+
+	it('gives each flight its ticketId and its flown miles worked out from its airports (card #182)', async () => {
+		await seed();
+		await saveTicket(TICKET_A, 45600, '2099-01-01 08:00:00');
+		await putOnTicket(9999, TICKET_A);
+		const { flights } = await (await getJson()).json<ExportBody>();
+		expect(flights.map(({ flightNumber, ticketId }) => [flightNumber, ticketId])).toEqual([
+			[9998, null],
+			[9999, TICKET_A]
+		]);
+		// The distance between the airports, not the typed 1846 and not the null of a flight with none.
+		expect(flights.map(({ flownMiles }) => flownMiles)).toEqual([
+			flownMiles('NRT', 'CDG'),
+			flownMiles('SFO', 'ORD')
+		]);
+		expect(flownMiles('SFO', 'ORD')).not.toBe(flight.flownMiles);
+		expect(flights[0].flownMiles).not.toBeNull();
+	});
+
+	it('gives every ticket with its id and its whole airfare, oldest first, a ticket with no flight too (card #182)', async () => {
+		await seed();
+		await saveTicket(TICKET_B, 78900, '2099-01-02 08:00:00');
+		await saveTicket(TICKET_A, 45600, '2099-01-01 08:00:00');
+		await putOnTicket(9999, TICKET_A);
+		await putOnTicket(9998, TICKET_A);
+		const { tickets, flights } = await (await getJson()).json<ExportBody>();
+		expect(tickets).toEqual([
+			{ id: TICKET_A, airfareCents: 45600 },
+			{ id: TICKET_B, airfareCents: 78900 }
+		]);
+		expect(flights.map(({ ticketId }) => ticketId)).toEqual([TICKET_A, TICKET_A]);
+	});
+
+	it('gives a null ticketId for a flight whose ticket is not saved, as every read does (card #182)', async () => {
+		await seed();
+		await putOnTicket(9999, NO_TICKET);
+		const { flights, tickets } = await (await getJson()).json<ExportBody>();
+		expect(flights.map(({ ticketId }) => ticketId)).toEqual([null, null]);
+		expect(tickets).toEqual([]);
 	});
 
 	it('keeps nulls, a negative PQP and a one-decimal PQP as the API gives them', async () => {
@@ -273,7 +348,9 @@ describe(`GET ${exportPath()}`, () => {
 			cabin: null,
 			fareClass: null,
 			priceCents: null,
-			flownMiles: null
+			// Worked out from its airports, where the typed value is null.
+			flownMiles: flownMiles('NRT', 'CDG'),
+			ticketId: null
 		});
 		expect(body.activity.map((row) => row.pqp)).toEqual([250, -60.5, 60.5, 40]);
 	});
@@ -287,7 +364,10 @@ describe(`GET ${exportPath()}`, () => {
 	it('has the CSV fields as each item’s keys, in the same order', async () => {
 		await seed();
 		const body = await (await getJson()).json<ExportBody>();
-		for (const item of body.flights) expect(Object.keys(item)).toEqual(FLIGHT_CSV_FIELDS);
+		// A flight's JSON is the CSV's fields but for the two ticket columns, which the JSON gives as
+		// `ticketId`, and the ticket's airfare is in the JSON's `tickets`.
+		const jsonFields = [...FLIGHT_CSV_FIELDS.slice(0, -2), 'ticketId'];
+		for (const item of body.flights) expect(Object.keys(item)).toEqual(jsonFields);
 		for (const row of body.activity) expect(Object.keys(row)).toEqual(PQP_ACTIVITY_CSV_FIELDS);
 	});
 
@@ -330,6 +410,7 @@ describe(`GET ${exportPath()}`, () => {
 
 	it('reads the tables in one D1 batch, so that a write cannot land between them', async () => {
 		await seed();
+		await saveTicket(TICKET_A, 45600, '2099-01-01 08:00:00');
 		// A database that records what is asked of it and passes each call on.
 		const calls: string[] = [];
 		const recording = {
@@ -347,11 +428,12 @@ describe(`GET ${exportPath()}`, () => {
 			const body = await (await getJson()).json<ExportBody>();
 			expect(body.flights).toHaveLength(2);
 			expect(body.activity).toHaveLength(4);
+			expect(body.tickets).toHaveLength(1);
 		} finally {
 			setWorkerEnv({ DB: db });
 		}
 		// Every statement it prepares goes into the one batch, so none is run on its own.
-		expect(calls).toEqual(['prepare', 'prepare', 'prepare', 'batch of 3']);
+		expect(calls).toEqual(['prepare', 'prepare', 'prepare', 'prepare', 'batch of 4']);
 	});
 
 	it('gives lists that the bulk import accepts as they are, into an empty database', async () => {
@@ -372,6 +454,22 @@ describe(`GET ${exportPath()}`, () => {
 		const withoutIds = (items: Item[]) => items.map((item) => omit(item, 'id'));
 		expect(withoutIds(again.flights)).toEqual(withoutIds(exported.flights));
 		expect(withoutIds(again.activity)).toEqual(withoutIds(exported.activity));
+	});
+
+	it('gives flights on a ticket that the bulk import accepts as they are, ignoring their ticketId (card #182)', async () => {
+		await seed();
+		await saveTicket(TICKET_A, 45600, '2099-01-01 08:00:00');
+		await putOnTicket(9999, TICKET_A);
+		const exported = await (await getJson()).json<ExportBody>();
+		expect(exported.flights.some(({ ticketId }) => ticketId === TICKET_A)).toBe(true);
+		await testDb?.reset();
+
+		const response = await importLists(exported);
+		expect(response.status).toBe(201);
+		// The import does not read `tickets`, so no flight comes back on a ticket.
+		const again = await (await getJson()).json<ExportBody>();
+		expect(again.tickets).toEqual([]);
+		expect(again.flights.map(({ ticketId }) => ticketId)).toEqual([null, null]);
 	});
 });
 
@@ -440,9 +538,44 @@ describe(`GET ${flightsCsvExportPath()}`, () => {
 		const lines = csv.split('\r\n');
 		expect(lines.at(-1)).toBe('');
 		expect(lines[0]).toBe(FLIGHT_CSV_FIELDS.join(','));
+		// The flown miles are worked out, and both ticket columns are empty for a flight on no ticket.
 		expect(lines.slice(1, -1)).toEqual([
-			`${flights[0].id},2099-01-02,NRT,CDG,UA,9998,,,,USD,0,false,`,
-			`${flights[1].id},2099-01-01,SFO,ORD,UA,9999,business,J,12345,USD,678,true,1846`
+			`${flights[0].id},2099-01-02,NRT,CDG,UA,9998,,,,USD,0,false,${flownMiles('NRT', 'CDG')},,`,
+			`${flights[1].id},2099-01-01,SFO,ORD,UA,9999,business,J,12345,USD,678,true,${flownMiles('SFO', 'ORD')},,`
+		]);
+	});
+
+	it('ends the header with ticket_id and ticket_airfare_cents, so that every older column keeps its place (card #182)', async () => {
+		const lines = (await (await getFlightsCsv()).text()).split('\r\n');
+		expect(lines[0]).toBe(
+			'id,departureDate,origin,destination,airline,flightNumber,cabin,fareClass,priceCents,currency,pqp,pqf,flownMiles,ticket_id,ticket_airfare_cents'
+		);
+	});
+
+	it('gives each flight its ticket’s id and its whole airfare, repeated on every flight of the ticket (card #182)', async () => {
+		await seed();
+		await createFlight(db, { ...bare, departureDate: '2099-01-03', flightNumber: 9997 });
+		await saveTicket(TICKET_A, 45600, '2099-01-01 08:00:00');
+		await putOnTicket(9999, TICKET_A);
+		await putOnTicket(9998, TICKET_A);
+		const rows = (await (await getFlightsCsv()).text()).split('\r\n').slice(1, -1);
+		const last = (row: string) => row.split(',').slice(-2);
+		// Newest departure first: 9997 on no ticket, then 9998 and 9999 on the one ticket.
+		expect(rows.map((row) => row.split(',')[5])).toEqual(['9997', '9998', '9999']);
+		expect(rows.map(last)).toEqual([
+			['', ''],
+			[TICKET_A, '45600'],
+			[TICKET_A, '45600']
+		]);
+	});
+
+	it('gives empty ticket columns for a flight whose ticket is not saved (card #182)', async () => {
+		await seed();
+		await putOnTicket(9999, NO_TICKET);
+		const rows = (await (await getFlightsCsv()).text()).split('\r\n').slice(1, -1);
+		expect(rows.map((row) => row.split(',').slice(-2))).toEqual([
+			['', ''],
+			['', '']
 		]);
 	});
 
