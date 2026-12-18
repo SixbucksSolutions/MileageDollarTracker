@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'svelte/server';
 import Page from './+page.svelte';
 import { validateQualificationYears, type QualificationYear } from '#lib/qualification-years.ts';
+import { costed, costFlight } from '#lib/years-reads.fixtures.ts';
 import { yearReport, type YearReport } from '#lib/year-standing.ts';
 
 // Every row and threshold is fictional: made-up flights on dates far in the future.
@@ -219,7 +220,7 @@ function section(body: string, year: number): string {
 function lists(part: string): string[][] {
 	return [
 		...part.matchAll(
-			/<dt>([^<]*)<\/dt>\s*<dd>\s*<dl class="numbers(?: words| ruled| figures)?">([\s\S]*?)<\/dl>/g
+			/<dt>([^<]*)<\/dt>\s*<dd>\s*<dl class="numbers(?: words| ruled| figures(?: costed)?)?">([\s\S]*?)<\/dl>/g
 		)
 	].map((m) => [
 		m[1],
@@ -457,6 +458,138 @@ describe('the years page', () => {
 		expect(html([projected])).not.toMatch(/to-book|Book |trips/);
 	});
 
+	describe('the costs of card #186', () => {
+		const typical = [
+			{ cabin: 'premium_economy', typicalPqp: 520 },
+			{ cabin: 'premium_plus', typicalPqp: 900 },
+			{ cabin: 'first', typicalPqp: 710 },
+			{ cabin: 'business', typicalPqp: 1650 }
+		] as const;
+		const flights = [{ departureDate: '2101-02-05', pqp: 3900, pqf: false }];
+		/** 2101 with one flight, priced or not, and the typical trips above. */
+		function costedYear(cents: number | 'estimate' | null, before = false): YearReport {
+			// With 7,300 PQP of flights in the year before, Silver is On pace, and without it Fly more.
+			const given = before
+				? [{ departureDate: '2100-09-05', pqp: 7300, pqf: false }, ...flights]
+				: flights;
+			const costs = flights.map(({ pqp }) => costFlight(pqp, 'first', cents));
+			return costed(yearReport(2101, given, [], Y2101, TODAY, typical), costs);
+		}
+
+		/** The table of a section as its heading, its column headings and its rows' cells. */
+		function costTable(part: string) {
+			const table = /<h3 id="costs-\d+">([^<]*)<\/h3>\s*<table[^>]*>([\s\S]*?)<\/table>/.exec(part);
+			if (table === null) return null;
+			const cells = (row: string) =>
+				[...row.matchAll(/<t[hd][^>]*>([\s\S]*?)<\/t[hd]>/g)].map((m) => text(m[1]));
+			return {
+				heading: table[1],
+				head: cells(/<thead>([\s\S]*?)<\/thead>/.exec(table[2])?.[1] ?? ''),
+				rows: [
+					...(/<tbody>([\s\S]*?)<\/tbody>/.exec(table[2])?.[1] ?? '').matchAll(
+						/<tr>([\s\S]*?)<\/tr>/g
+					)
+				].map((m) => cells(m[1]))
+			};
+		}
+
+		it('shows the flight costs as a table under everything else, with a row for all flights and each cabin', () => {
+			const body = html([costedYear(310_000)]);
+			const year = section(body, 2101);
+			expect(costTable(year)).toEqual({
+				heading: 'Flight costs',
+				head: ['Which flights', 'PQP per $', '$ per mile', 'PQP per flight', 'Flights'],
+				rows: [
+					['All flights', '1.25', '$3.10', '3,900', '1 priced'],
+					['First', '1.25', '$3.10', '3,900', '1 priced']
+				]
+			});
+			// It comes last, after the tiers' detail, which is the last of each tier.
+			expect(year.indexOf('<table')).toBeGreaterThan(year.lastIndexOf('<dl class="detail'));
+			expect(year.lastIndexOf('</table>')).toBeGreaterThan(year.lastIndexOf('</dl>'));
+			// Its columns are marked, so that the numbers are right-aligned and in tabular figures.
+			expect(year).toMatch(
+				/<td class="num">1\.25<\/td>\s*<td class="num">\$3\.10<\/td>\s*<td class="num">3,900<\/td>\s*<td class="end">1 priced<\/td>/
+			);
+		});
+
+		it('leaves a null figure out of its cell, with no zero, dash or placeholder', () => {
+			// An estimate has no PQP per dollar.
+			const rows = costTable(section(html([costedYear('estimate')]), 2101))?.rows;
+			expect(rows).toEqual([
+				['All flights', '', '$3.90', '3,900', '1 est.'],
+				['First', '', '$3.90', '3,900', '1 est.']
+			]);
+		});
+
+		it('leaves out a cabin that the API does not list, and the whole table with no price at all', () => {
+			const economy = costed(yearReport(2101, flights, [], Y2101, TODAY, typical), [
+				costFlight(3900, 'economy', 310_000)
+			]);
+			expect(costTable(section(html([economy]), 2101))?.rows.map(([label]) => label)).toEqual([
+				'All flights'
+			]);
+			for (const report of [costedYear(null), met, noThresholds, short, noPqp]) {
+				const body = html([report]);
+				expect(body, `${report.year}`).not.toMatch(
+					/<table|costs-|Flight costs|PQP per \$|per mile/
+				);
+			}
+		});
+
+		it('draws the table, and each cost, only for a computer', () => {
+			const body = html([costedYear(310_000)]);
+			const year = section(body, 2101);
+			expect(year).toMatch(/<div class="part computer-only costs">\s*<h3 id="costs-2101">/);
+			// Nothing of it stands outside a part that a phone does not show.
+			const rest = year
+				.replace(/<div class="part computer-only costs">[\s\S]*?<\/table>\s*<\/div>/, '')
+				.replace(
+					/<dl class="to-book computer-only">[\s\S]*?<\/dl>\s*<\/dd>\s*<\/div>\s*<\/dl>/,
+					''
+				);
+			expect(rest).not.toMatch(/Flight costs|per mile|PQP per \$|about|\$\d/);
+		});
+
+		it('ends each cabin’s line of the trips to book with its cost, under Fly more and under On pace', () => {
+			// The history has Economy Plus at 650 PQP for $560, one flight an estimate, so 3,640 PQP of
+			// trips cost $3,140. First is an estimate alone, 900 PQP for $900, so 3,550 PQP cost $3,550.
+			// Polaris is 2,800 PQP for $2,190, so 3,300 PQP cost $2,590, rounded up to the next $10.
+			for (const [what, report, verb] of [
+				['Fly more', costedYear(310_000), 'reach'],
+				['On pace', costedYear(310_000, true), 'stay']
+			] as const) {
+				const list = lists(section(html([report]), 2101)).find(([heading]) =>
+					heading.startsWith('Book')
+				);
+				expect(list, what).toEqual([
+					`Book 3,300 PQP more to ${verb} Safe, any one of:`,
+					'Economy Plus: 7 trips, typically 520 PQP each about $3,140',
+					'Premium Plus: 4 trips, typically 900 PQP each',
+					'First: 5 trips, typically 710 PQP each about $3,550',
+					'Polaris: 2 trips, typically 1,650 PQP each about $2,590'
+				]);
+			}
+		});
+
+		it('leaves the cost out of a cabin whose trips cost nothing known', () => {
+			// Premium Plus has no flight in the history, so its cost is null, and has no words, no amount.
+			const list = lists(section(html([costedYear(310_000)]), 2101)).find(([heading]) =>
+				heading.startsWith('Book')
+			)!;
+			expect(list.find((row) => row.startsWith('Premium Plus'))).toBe(
+				'Premium Plus: 4 trips, typically 900 PQP each'
+			);
+			expect(html([costedYear(310_000)])).not.toMatch(
+				/about \$0|about\s*<\/span>\s*<span class="figure">\s*<\/span>/
+			);
+		});
+
+		it('shows no cost under a list of trips with none, on any other page text', () => {
+			expect(html([projected])).not.toMatch(/about|\$/);
+		});
+	});
+
 	it('shows no badge, line, bar or placeholder for a finished year or one with no thresholds', () => {
 		expect([short.pace, noThresholds.pace]).toEqual([null, null]);
 		for (const report of [short, noThresholds]) {
@@ -688,7 +821,7 @@ describe('the years page', () => {
 		expect(body).not.toContain('<select');
 	});
 
-	it('has no form, no button and no table, because it only reads', () => {
+	it('has no form and no button, because it only reads, and a table only for the flight costs', () => {
 		const body = html([met, noThresholds, short, booked]);
 		expect(body).not.toContain('<form');
 		expect(body).not.toContain('<button');
@@ -714,8 +847,11 @@ describe('the years page on a narrow window', () => {
 		expect(clipped, 'The .visually-hidden rule is not absolute and clipped').toBe(true);
 	});
 
-	it('uses no table and no fixed width, so that the page never scrolls sideways', () => {
-		expect(source).not.toContain('<table');
+	it('uses no table but the flight costs, which a phone does not show, and no fixed width', () => {
+		// The one table is in a part that carries `computer-only`, which takes it out of the page under
+		// 1024 pixels, so that it cannot make a phone's page scroll sideways.
+		expect(source.match(/<table\b/g)).toHaveLength(1);
+		expect(/<div class="part computer-only costs">[\s\S]*<table\b/.test(source)).toBe(true);
 		expect(style).not.toMatch(/\bwidth:\s*\d/);
 		expect(style).not.toMatch(/white-space:\s*nowrap/);
 		expect(style).not.toMatch(/overflow-x:\s*(auto|scroll)/);
