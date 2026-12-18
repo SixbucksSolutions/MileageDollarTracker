@@ -17,6 +17,9 @@
 //   term with its count and words.
 // - The counts' right edges MUST be level, with a count of two digits or more beside one of a single
 //   digit, and the counts alone MUST be in tabular figures. The words after the counts MUST start level.
+// - Each row's typical PQP MUST stand in a column of its own: the right edges of a list's typical PQP
+//   MUST be level, with figures of one, three and four digits and a row of one trip among them, the
+//   words before it MUST start level, and it alone of the words MUST be in tabular figures (card #176).
 // - The list MUST stand between the tier's bar and its detail, as far from each as the bar is from the
 //   badge's line.
 // - Under 1024 pixels the page MUST be the same to the pixel as the page without the list, and neither
@@ -38,7 +41,7 @@ const LIST_WORDS =
 
 // Fictional thresholds: Silver is 6,000 PQP, so its Safe is 7,200, and Gold is 12,000, with 14,400.
 const check = validateQualificationYears({
-	years: [2097, 2099, 2100, 2101, 2102, 2103, 2104, 2105, 2106, 2107, 2109, 2110].map(
+	years: [2097, 2099, 2100, 2101, 2102, 2103, 2104, 2105, 2106, 2107, 2108, 2109, 2110].map(
 		(activityYear) => ({
 			activityYear,
 			statusYear: activityYear + 1,
@@ -190,6 +193,27 @@ const CASES: {
 		]
 	},
 	{
+		// 7,200 less 5,800 is 1,400.
+		what: 'typical PQP of one, three and four digits, with a row of one trip',
+		report: report(2108, 1, 5800, 0, [
+			['premium_economy', 7],
+			['first', 520],
+			['business', 1450]
+		]),
+		badges: ['Fly more', 'Impossible'],
+		lists: [
+			{
+				tier: 'Silver:',
+				heading: 'Book 1,400 PQP more to reach Safe, any one of:',
+				rows: [
+					['Economy Plus:', '200', 'trips, typically 7 PQP each'],
+					['First:', '3', 'trips, typically 520 PQP each'],
+					['Polaris:', '1', 'trip, typically 1,450 PQP']
+				]
+			}
+		]
+	},
+	{
 		what: 'no past trip to list',
 		report: report(2104, 1, 4500, 2100, []),
 		badges: ['Fly more', 'Impossible'],
@@ -324,7 +348,16 @@ async function drawnLists(page: Page) {
 				const range = document.createRange();
 				range.selectNodeContents(element);
 				const { left, right } = range.getBoundingClientRect();
-				const tops = [...range.getClientRects()].map((line) => Math.round(line.top));
+				// The lines of its text alone: the boxes of the words' parts, which are grid items, are not
+				// lines, and their tops differ from their text's.
+				const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+				const tops: number[] = [];
+				for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+					if ((node.textContent ?? '').trim() === '') continue;
+					const each = document.createRange();
+					each.selectNodeContents(node);
+					tops.push(...[...each.getClientRects()].map((line) => Math.round(line.top)));
+				}
 				return {
 					says: (element.textContent ?? '').trim(),
 					left,
@@ -342,10 +375,15 @@ async function drawnLists(page: Page) {
 				under: part.querySelector('.detail')!.getBoundingClientRect().top - box.bottom,
 				rows: [...list.querySelectorAll('.numbers > dt')].map((label) => {
 					const value = label.nextElementSibling!;
+					const words = value.querySelector('.number + span')!;
+					const [before, figure, after] = [...words.children].map(text);
 					return {
 						label: text(label),
 						count: text(value.querySelector('.number')!),
-						words: text(value.querySelector('.number + span')!)
+						words: text(words),
+						before,
+						figure,
+						after
 					};
 				})
 			};
@@ -413,6 +451,31 @@ for (const width of [1024, 1280]) {
 							spread(rows.map(({ count }) => count.left)),
 							`The counts with ${what} have one length, so they show no level right edge`
 						).toBeGreaterThan(1);
+					}
+					expect(spread(rows.map(({ figure }) => figure.right)), what).toBeLessThanOrEqual(1);
+					expect(spread(rows.map(({ before }) => before.left)), what).toBeLessThanOrEqual(1);
+					if (new Set(rows.map(({ figure }) => figure.says.length)).size > 1) {
+						expect(
+							spread(rows.map(({ figure }) => figure.left)),
+							`The typical PQP with ${what} have one length, so they show no level right edge`
+						).toBeGreaterThan(1);
+					}
+					for (const { before, figure, after } of rows) {
+						expect(
+							before.left,
+							'The words before the typical PQP do not start the words'
+						).toBeCloseTo(rows[0].words.left, 0);
+						expect(figure.left, `${figure.says} is not after its words`).toBeGreaterThan(
+							before.right
+						);
+						expect(after.left, `The words after ${figure.says} are not after it`).toBeGreaterThan(
+							figure.right
+						);
+						expect([before.figures, figure.figures, after.figures]).toEqual([
+							'normal',
+							'tabular-nums',
+							'normal'
+						]);
 					}
 					for (const { label, count, words } of rows) {
 						expect(label.left, 'A cabin is not indented').toBeGreaterThan(heading.left + 16);

@@ -9,6 +9,7 @@ import {
 	flownSection,
 	formatCount,
 	hasCombinedPath,
+	noteText,
 	pqpMarginText,
 	pqpProjection,
 	pqpSum,
@@ -71,7 +72,10 @@ function flight(departureDate: string, pqp: number, pqf = false): StandingFlight
 function read({ heading, rows }: NumberList): string[] {
 	return [
 		heading,
-		...rows.map(({ label, value, note }) => `${label}: ${value}${note === null ? '' : ` ${note}`}`)
+		...rows.map(({ label, value, note }) => {
+			const words = noteText(note);
+			return `${label}: ${value}${words === null ? '' : ` ${words}`}`;
+		})
 	];
 }
 
@@ -472,7 +476,7 @@ describe('a year with booked flights', () => {
 		const counts = (...dates: string[]) =>
 			[Y2099, null]
 				.flatMap((entry) => counted(booked(entry, ...dates)))
-				.map(({ value, note }) => `${value} ${note}`);
+				.map(({ value, note }) => `${value} ${noteText(note) ?? ''}`);
 		expect(counts('2099-01-05', '2099-07-01')).toEqual([
 			'2 of which 1 is booked',
 			'2 of which 1 is booked'
@@ -811,6 +815,26 @@ describe('toBookList', () => {
 		]);
 		expect(list.aligned).toBe(true);
 		expect(list.ruled).toBeUndefined();
+	});
+
+	it('gives each typical PQP as a figure of its own, between the words before and after it', () => {
+		const list = toBookList({
+			verb: 'reach',
+			pqpTenths: 5000,
+			cabins: [{ ...FIRST, trips: 1 }, POLARIS]
+		});
+		expect(list.rows.map(({ note }) => note)).toEqual([
+			{ before: 'trip, typically', figure: '710', after: 'PQP' },
+			{ before: 'trips, typically', figure: '1,450', after: 'PQP each' }
+		]);
+	});
+
+	it('reads a note as its words, with a figure between them one space apart', () => {
+		expect(noteText(null)).toBeNull();
+		expect(noteText('of which 1 is booked')).toBe('of which 1 is booked');
+		expect(noteText({ before: 'trips, typically', figure: '7', after: 'PQP each' })).toBe(
+			'trips, typically 7 PQP each'
+		);
 	});
 
 	it('offers a choice only with two cabins or more', () => {

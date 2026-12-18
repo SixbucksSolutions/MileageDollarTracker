@@ -76,10 +76,21 @@
 	<title>Years – {APP_NAME}</title>
 </svelte:head>
 
-<!-- A number and the words after it, which only a computer shows. -->
+<!--
+	A number and the words after it, which only a computer shows. Words with a figure in them have each
+	part in a column of its own, so that the figure lines up with the figures of the rows around it
+	(card #176), and a space between the parts, so that a screen reader reads them as one line.
+-->
 {#snippet number({ value, note }: NumberRow)}
 	<span class="number">{value}</span>
-	{#if note !== null}<span class="computer-only">{note}</span>{/if}
+	{#if typeof note === 'string'}
+		<span class="computer-only">{note}</span>
+	{:else if note !== null}
+		<span class="computer-only figured">
+			<span>{note.before}</span> <span class="figure">{note.figure}</span>
+			<span>{note.after}</span>
+		</span>
+	{/if}
 {/snippet}
 
 <!--
@@ -92,7 +103,16 @@
 	<div>
 		<dt>{heading}</dt>
 		<dd>
-			<dl class={['numbers', { words: !aligned, ruled }]}>
+			<dl
+				class={[
+					'numbers',
+					{
+						words: !aligned,
+						ruled,
+						figures: rows.some(({ note }) => note !== null && typeof note !== 'string')
+					}
+				]}
+			>
 				{#each rows as row, index (row.label)}
 					{@const total = ruled === true && index === rows.length - 1}
 					<dt class={{ total }}>{row.label}:</dt>
@@ -379,6 +399,32 @@
 		.numbers {
 			grid-template-columns: auto auto;
 			justify-content: start;
+		}
+	}
+
+	/*
+		A list whose words after a number have a figure in them, such as the typical PQP of what is to
+		book (card #176): the words before the figure, the figure and the words after it each take a
+		column of their own, inside the value's subgrid, so that the figures' right edges are level and
+		the words before them start level. They are a word space apart. Under 1024 pixels the words do
+		not show, so nothing here applies.
+	*/
+	@media (width >= 64rem) {
+		.numbers.figures {
+			grid-template-columns: auto auto auto auto minmax(0, 1fr);
+		}
+
+		.figured {
+			display: grid;
+			grid-column: 2 / -1;
+			grid-template-columns: subgrid;
+			column-gap: var(--mdt-space-1);
+		}
+
+		/* The figure, a number that a reader compares, in tabular figures as a number is (card #146). */
+		.figured .figure {
+			text-align: end;
+			font-variant-numeric: tabular-nums;
 		}
 	}
 
