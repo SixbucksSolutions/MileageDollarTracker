@@ -158,4 +158,23 @@ describe('the code already deployed, run against schema version 11', () => {
 			'00000000-0000-4000-8000-0000000000c3'
 		]);
 	});
+
+	it('reads a key of a ticket by its resource, which it answers as a mismatch, and expires it by age', async () => {
+		await testDb!.applyMigration(11);
+		const key = '00000000-0000-4000-8000-0000000000c4';
+		const ticket = '30000000-0000-4000-8000-000000000003';
+		await db
+			.prepare(DEPLOYED_INSERT)
+			.bind(key, 'tickets', ticket, SHA, '2099-01-01 10:00:00')
+			.run();
+		// The deployed code answers 422 for a key whose resource is not the one of its add, and
+		// `tickets` is never one of its resources, so the row is read and nothing is saved.
+		expect(await db.prepare(DEPLOYED_READ).bind(key, '2099-01-01 00:00:00').first()).toEqual({
+			resource: 'tickets',
+			created_id: ticket,
+			body_sha256: SHA
+		});
+		await db.prepare(DEPLOYED_EXPIRE).bind('2099-01-02 10:00:00').run();
+		expect(await allKeys()).toEqual([]);
+	});
 });
