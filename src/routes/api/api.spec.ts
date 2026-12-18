@@ -480,6 +480,53 @@ describe('the catch-all under /api/', () => {
 			'/api/2026-12-19/status',
 			'2026-12-19/status'
 		],
+		['the retired version 2026-12-20', '/api/2026-12-20/flights', '2026-12-20/flights'],
+		[
+			'a flight of the retired version 2026-12-20',
+			'/api/2026-12-20/flights/0aa0aa0a-0aa0-4aa0-8aa0-0aa0aa0aa0aa',
+			'2026-12-20/flights/0aa0aa0a-0aa0-4aa0-8aa0-0aa0aa0aa0aa'
+		],
+		[
+			'the retired version 2026-12-20’s import',
+			'/api/2026-12-20/flights/imports',
+			'2026-12-20/flights/imports'
+		],
+		[
+			'PQP activity under the retired version 2026-12-20',
+			'/api/2026-12-20/pqp-activity',
+			'2026-12-20/pqp-activity'
+		],
+		[
+			'a PQP activity row of the retired version 2026-12-20',
+			'/api/2026-12-20/pqp-activity/0aa0aa0a-0aa0-4aa0-8aa0-0aa0aa0aa0aa',
+			'2026-12-20/pqp-activity/0aa0aa0a-0aa0-4aa0-8aa0-0aa0aa0aa0aa'
+		],
+		['the years under the retired version 2026-12-20', '/api/2026-12-20/years', '2026-12-20/years'],
+		[
+			'a year under the retired version 2026-12-20',
+			'/api/2026-12-20/years/2099',
+			'2026-12-20/years/2099'
+		],
+		[
+			'the export under the retired version 2026-12-20',
+			'/api/2026-12-20/export',
+			'2026-12-20/export'
+		],
+		[
+			'the flights CSV under the retired version 2026-12-20',
+			'/api/2026-12-20/export/flights.csv',
+			'2026-12-20/export/flights.csv'
+		],
+		[
+			'the PQP activity CSV under the retired version 2026-12-20',
+			'/api/2026-12-20/export/pqp-activity.csv',
+			'2026-12-20/export/pqp-activity.csv'
+		],
+		[
+			'the status read under the retired version 2026-12-20',
+			'/api/2026-12-20/status',
+			'2026-12-20/status'
+		],
 		['a version in the future', '/api/2999-12-31/flights/x', '2999-12-31/flights/x']
 	])('answers %s with 404 as problem JSON for every method', async (_, path, rest) => {
 		const { fallback } = (await modules[catchAll]()) as { fallback: Handler };
