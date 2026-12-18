@@ -43,6 +43,9 @@ const FIRST_VISIT_MS = 60_000;
 /** How far apart two gaps, or a column and what it draws, may be, in CSS pixels. */
 const GAP_PX = 1;
 
+/** How much narrower than the other cells' padding the flight list's Ticket column's is, at each side. */
+const NARROWED_PX = 3;
+
 /** How far a cell's content may be from where its alignment puts it, in CSS pixels. */
 const PLACED_PX = 0.5;
 
@@ -336,6 +339,12 @@ const spareOf = (column: Column) =>
  * Requires the gaps between the page's columns' drawn content to be equal, the same padding in every
  * cell, and every column but `fill` as wide as what it draws, and prints the gaps. The gap after
  * `fill` is left out when it has width to spare, which it takes from the table.
+ *
+ * The flight list's Ticket column alone has a narrower padding, 5px against the others' 8px (card #188,
+ * Terry, 2026-12-18: "Narrow its padding"). It is the one exception: that column's padding MUST be the
+ * same at both sides and narrower than the others' by `NARROWED_PX` at each, and the two gaps beside it
+ * MUST be narrower than the other gaps by that much at each of its sides, no more or less. No other
+ * column MAY have a different padding, and the tolerance is not relaxed.
  */
 async function expectEqualGaps(page: Page, what: string, fill: string): Promise<void> {
 	const columns = await measure(page);
@@ -351,16 +360,31 @@ async function expectEqualGaps(page: Page, what: string, fill: string): Promise<
 	);
 	const compared = gaps.filter(({ before }) => before.name !== fill || spareOf(before) <= GAP_PX);
 	expect(compared.length, `${what}: Too few gaps to compare`).toBeGreaterThan(2);
-	const first = compared[0].gap;
+	const first = compared.find(
+		({ before, after }) => before.name !== 'Ticket' && after.name !== 'Ticket'
+	)!.gap;
 	for (const { before, after, gap } of compared) {
+		// A gap beside the Ticket column is narrower by the one side of its padding that is narrowed.
+		const beside = before.name === 'Ticket' || after.name === 'Ticket';
+		const expected = beside ? first - NARROWED_PX : first;
 		expect(
-			Math.abs(gap - first),
+			Math.abs(gap - expected),
 			`${what}: The gap between ${before.name} and ${after.name} is ${gap.toFixed(2)}px, ` +
-				`against ${first.toFixed(2)}px`
+				`against ${expected.toFixed(2)}px`
 		).toBeLessThanOrEqual(GAP_PX);
 	}
-	const paddings = columns.flatMap((column) => column.paddings);
+	const others = columns.filter((column) => column.name !== 'Ticket');
+	const paddings = others.flatMap((column) => column.paddings);
 	expect(new Set(paddings).size, `${what}: The cells' side paddings differ`).toBe(1);
+	for (const column of columns.filter((each) => each.name === 'Ticket')) {
+		expect(new Set(column.paddings).size, `${what}: The Ticket column's side paddings differ`).toBe(
+			1
+		);
+		expect(
+			paddings[0] - column.paddings[0],
+			`${what}: The Ticket column's padding is not narrower by ${NARROWED_PX}px`
+		).toBeCloseTo(NARROWED_PX, 1);
+	}
 	expect(first, `${what}: No gap between columns`).toBeGreaterThan(GAP_PX);
 	for (const column of columns) {
 		const spare = spareOf(column);

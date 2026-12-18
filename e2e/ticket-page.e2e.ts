@@ -4,10 +4,9 @@
 //
 // - It runs with the phone guard under `npm run e2e`, against `npm run dev`, and reads no secret. It
 //   needs no ticket in the database: it answers the pages' reads of the flights and of the ticket with
-//   made-up rows (`mockReads`), and answers every write itself, so that nothing is saved and the seed
-//   stays as the other checks read it. The seeded flight list MUST stay without a ticket, because the
-//   list's width tests open it at 1280 pixels, so the ticket of `e2e/seed-tickets.sql` is applied only
-//   after this step. The test requires the request each write sent.
+//   made-up rows (`mockReads`), and answers every write itself, so that nothing is saved and the seed,
+//   whose ticket is in `e2e/seed.sql`, stays as the other checks read it. The test requires the request
+//   each write sent.
 // - The flights it picks are the two latest with no ticket, `TOP`: the page lists the flights newest
 //   departure first, as the flight list does. No test MAY depend on today's date.
 // - The share beside a ticked flight MUST be the split by PQP, with the leftover cents on the last flight

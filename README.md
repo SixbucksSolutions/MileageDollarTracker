@@ -770,9 +770,11 @@ rule between one year's rows and the next, and the Date column keeps the full da
 PQF and Annual are centred, PQP is right-aligned in tabular figures, and Description and Actions are
 left-aligned, each header as its cells. Each column's alignment MUST be set by a class on its header
 and its cells, never by position, because the Year cell spans its rows. Every cell MUST have the
-same padding at each side, `--mdt-space-2`, and every column MUST be as wide as its content except
+same padding at each side, `--mdt-space-2`, except the flight list's Ticket column, its header and its
+cells, which MUST have `--mdt-ticket-cell-padding`, 3px less (Terry, 2026-12-18: "Narrow its padding",
+card #188), so that the gaps beside it are 3px narrower. Every column MUST be as wide as its content except
 one, which takes the rest of the table's width: Description on `/activity` and Actions on
-`/flights`. So the gaps between columns are equal on both lists, and the flight list, with a price
+`/flights`. So the gaps between columns are equal on both lists, but for the two beside the Ticket column, and the flight list, with a price
 in another currency, fits a 1,280-pixel window. `e2e/list-tables.e2e.ts` measures this in WebKit.
 ListTable's rules reach the page's cells through `:global` under its own table only, so it is not a
 global stylesheet. Both lists group their rows by year with `groupByYear` in
@@ -789,14 +791,18 @@ width, 64rem and up, and a phone's list keeps the columns it had. The list gains
 real price, a typed one or its ticket's share, or else its estimate, so an estimated price shows with
 `est.` after its figures, in the box that the currency's code uses, and has no PQP per $. A ratio with
 nothing behind it is an empty cell, with no dash or zero. Miles Flown is the miles the API works
-out. The Ticket cell is the ticket's airfare and its number of flights, such as `$1,284.50, 2 flights`,
-a link to `/tickets/<id>`. The list works each ticket out from its own flights, adding up their shares
-and counting them, because it holds every flight, so the Ticket column costs no request. A New ticket
+out. The Ticket cell is a link to `/tickets/<id>` that reads the ticket's number of flights, such as
+`2 flights` or `1 flight`, with no airfare, to keep the column narrow (Terry, 2026-12-18: "Shorten it";
+card #188). The list works each ticket out from its own flights, counting them, because it holds every
+flight, so the Ticket column costs no request. A New ticket
 button, beside Add a flight, links to `/tickets/new`. Because the table is then about 1,240 pixels wide,
 more than the 1,080 that the layout's main column leaves, from 64rem up its scrolling box is as wide
 as the window less the column's side padding, up to 90rem, so that the table still fits a 1,280-pixel
-window with Actions visible. A table with a ticket's cell is a little wider, and scrolls in its box at
-1,280 pixels and fits from about 1,320. A flight's page loads its ticket, when it has one, with one
+window with Actions visible, a price in another currency included, and a flight on a ticket too. That
+needs the Ticket column's padding to be narrower, 5px at each side, from the variable
+`--mdt-ticket-cell-padding`, against the 8px of every other cell (Terry, 2026-12-18: "Narrow its
+padding", on card #188). The Ticket column is the one exception to the rule that every cell of a list has
+the same padding, and `e2e/list-tables.e2e.ts` allows it and no other. A flight's page loads its ticket, when it has one, with one
 more read, `GET` of the ticket. Its price field is then disabled with the flight's share and the note
 `Set by its ticket: $1,284.50, 2 flights`, a link to the ticket. The form MUST NOT send `priceCents` for
 such a flight (`updateFlight` leaves the key out), and the estimate of a flight with none is never the
@@ -1146,12 +1152,11 @@ list's is, and a delete or a save goes on to `/flights` with fresh data. Both pa
 `readJson`, `/tickets/<id>` answering "Ticket not found." for a 404 and for an id that is not a
 lower-case UUIDv4, and a `POST` to either is answered with 405. The code is `src/lib/ticket-form.ts`
 (the airfare and the preview), `src/lib/ticket-reads.ts`, `src/lib/ticket-client.ts` and the components
-`TicketForm.svelte` and `DeleteTicketDialog.svelte`. `e2e/seed-tickets.sql` seeds one ticket of two flights
-in a year with no thresholds, so that the shell and contrast checks have a ticket page to open. It is not in
-`e2e/seed.sql`, because a ticketed flight makes the seeded flight list wider than the tests of its width at
-1,280 pixels allow (the list is a little wider with a ticket's cell, as "Flight ratios" above says), so
-`npm run e2e:seed-tickets` adds it after `npm run e2e` and before the shell and contrast checks, and
-`e2e/ticket-page.e2e.ts` answers its reads with made-up rows instead.
+`TicketForm.svelte` and `DeleteTicketDialog.svelte`. `e2e/seed.sql` seeds one ticket of two flights in a
+year with no thresholds, so that the flight list, the ticket pages and the shell and contrast checks have a
+ticket to show, and so that the list tests of its width at 1,280 pixels, with a price in another currency
+too, see a flight on a ticket (card #188). `e2e/ticket-page.e2e.ts` answers its reads with made-up rows
+instead, and the contrast check opens the ticket's delete dialog as well as the flight's.
 
 ## Development
 
@@ -1173,7 +1178,6 @@ version. Run `npm ci` once, then `npm run db:migrate:local` once, then:
 | `npm run preview` | Serves the built Worker in workerd, as Cloudflare runs it |
 | `npm run e2e:seed` | Adds the fictional rows of `e2e/seed.sql` to the local database, for the phone guard below |
 | `npm run e2e` | Runs the phone guard below in WebKit against `npm run dev` |
-| `npm run e2e:seed-tickets` | Adds the one fictional ticket of `e2e/seed-tickets.sql` to the seeded database, after `npm run e2e` and before the shell and contrast checks, which open its pages. `npm run e2e:seed` takes it away again |
 | `node scripts/check-shell.js` | Runs the shell check below against `npm run dev`'s pages, with the local database migrated and seeded |
 | `npm run contrast` | Runs the contrast check below in WebKit against `npm run dev`'s pages, with the local database migrated and seeded |
 | `node scripts/check-built-shell-preload.js` | Checks every page's shell from the built Worker preloads the root error page's module and stylesheet once each; see "Page-load speed" below |

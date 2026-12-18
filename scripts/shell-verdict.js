@@ -10,7 +10,7 @@
 //   which the deploy's checks use to recognise the app's page, and MUST carry none of `SEED_ONLY`.
 // - `SEED_ONLY` is values that only `e2e/seed.sql` produces and that the shell's static text and
 //   the airport table do not, so that finding one in a page is a leak and never a coincidence. Each
-//   one MUST appear in `e2e/seed.sql` or `e2e/seed-tickets.sql`, which scripts/shell-verdict.spec.js checks, so that a change
+//   one MUST appear in `e2e/seed.sql`, which scripts/shell-verdict.spec.js checks, so that a change
 //   to the seed cannot leave this list checking for a value that no longer exists. The exceptions
 //   are `10,700.6`, `10700.6` and `Safety margin: 78%`, which pages and the API compute from the
 //   seed's rows, so the file does not contain them: the spec checks that the seed's PQP adds up to

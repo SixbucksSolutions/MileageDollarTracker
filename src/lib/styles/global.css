@@ -128,6 +128,10 @@
 	--mdt-space-4: 1rem;
 	--mdt-space-5: 1.5rem;
 	--mdt-space-6: 2rem;
+	/* The side padding of the flight list's Ticket column, 5px, which is 3px less than a cell's
+	   `--mdt-space-2`, so that the list fits a 1,280-pixel window (card #188). It is for that column
+	   alone. */
+	--mdt-ticket-cell-padding: 0.3125rem;
 
 	--mdt-radius: 2px;
 	--mdt-focus-width: 3px;

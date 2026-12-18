@@ -34,7 +34,7 @@ import {
 import { readFileSync } from 'node:fs';
 import { reportTierStatus } from '../src/lib/pace-display.ts';
 import { parseYearReports } from '../src/lib/years-reads.ts';
-import { PATHS, SEED_YEAR_FILE, seededAddress } from './page-paths.js';
+import { PATHS, SEED_YEAR_FILE, TICKET_ID, seededAddress } from './page-paths.js';
 
 describe('the verdict on a colour pair', () => {
 	it('fails #ffffff on #2e7d32, at 5.13:1 against the 7:1 that AAA needs', () => {
@@ -152,9 +152,15 @@ describe('the pages it visits', () => {
 			...PATHS,
 			'/years/2098',
 			'/flights/00000000-0000-4000-8000-000000000404',
-			'/flights'
+			'/flights',
+			`/tickets/${TICKET_ID}`
 		]);
-		expect(TARGETS[TARGETS.length - 1].openDialog).toBe(true);
+		expect(TARGETS.filter((t) => t.openDialog).map((t) => t.label)).toEqual([
+			'/flights with its delete dialog open',
+			'/tickets/<id> with its delete dialog open'
+		]);
+		// The ticket's dialog is opened from its page's own button, not a flight's Delete.
+		expect(TARGETS[TARGETS.length - 1].opener).toBe('Delete ticket');
 	});
 
 	it('opens /years at the seed year, and every other page as it is (card #128)', () => {
@@ -248,8 +254,8 @@ describe('the judgement that a run saw the page it asked for', () => {
 		bg: '#ffffff'
 	};
 	const pace = TARGETS[0];
-	const missing = TARGETS[TARGETS.length - 2];
-	const dialog = TARGETS[TARGETS.length - 1];
+	const missing = TARGETS.find((t) => t.errorPage) ?? pace;
+	const dialog = TARGETS.find((t) => t.openDialog) ?? pace;
 
 	it('passes a page that drew its own heading and the footer', () => {
 		expect(judgeRun(pace, { results: [footer], modal: false, headings: ['Pace'] })).toEqual([]);

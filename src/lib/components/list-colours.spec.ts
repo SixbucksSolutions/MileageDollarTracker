@@ -469,7 +469,11 @@ describe('the lists’ numbers', () => {
 		const padded = [...style.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
 			.filter((m) => /(?:^|;|\s)padding/.test(m[2]))
 			.map((m) => m[1].trim());
-		expect(padded).toEqual(['table :global(:is(th, td))']);
+		// Card #188: the flight list's Ticket column alone has a narrower padding, from its own variable.
+		expect(padded).toEqual(['table :global(:is(th, td))', 'table :global(:is(th, td).ticket)']);
+		expect(rule(style, 'table :global(:is(th, td).ticket)')).toEqual({
+			'padding-inline': 'var(--mdt-ticket-cell-padding)'
+		});
 	});
 
 	/*
@@ -556,8 +560,8 @@ describe('the lists’ numbers', () => {
 		// The table itself is as wide as its columns, as a ListTable with `fit` is.
 		expect(rule(bad, 'table.bad')).toEqual({ ...rule(list, 'table'), ...rule(list, 'table.fit') });
 		// A rule added to ListTable is either repeated above or named here as one that reaches no cell
-		// of the bad rows: they have no centred, plain right-aligned, route, filling or year cell, and
-		// one body.
+		// of the bad rows: they have no centred, plain right-aligned, route, filling, year or Ticket cell
+		// (card #188), and one body.
 		expect(selectors(list).toSorted()).toEqual(
 			[
 				'table',
@@ -565,6 +569,7 @@ describe('the lists’ numbers', () => {
 				...pairs.map(([, theirs]) => theirs),
 				'table :global(:is(th, td).mid)',
 				'table :global(:is(th, td).end)',
+				'table :global(:is(th, td).ticket)',
 				'table :global(.route .from), table :global(.route .dest)',
 				'table :global(.route .from)',
 				'table :global(.route .dest)',

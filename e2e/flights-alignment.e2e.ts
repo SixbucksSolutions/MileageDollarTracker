@@ -19,7 +19,9 @@
 // - The columns of card #185, PQP per $, $ per mile and Ticket, and the New ticket button MUST be drawn
 //   from 1,024 pixels up and MUST NOT be drawn on a phone. At 1280 pixels, with them, the seeded
 //   table MUST still fit its box with Actions visible (the tests of card #129 below), and at 1440 pixels
-//   so MUST a table with a ticket, whose cell is wider than its header. `COSTS`, fictional flights with an estimate and two
+//   so MUST a table with a ticket. The Ticket cell reads only the ticket's number of flights, and the
+//   Ticket column alone has a narrower padding (card #188), so that the seeded list, with a ticket in
+//   the seed, fits at 1280 pixels (`e2e/list-tables.e2e.ts`). `COSTS`, fictional flights with an estimate and two
 //   on one ticket, is served for those checks: its numbers are right-aligned in tabular figures, an
 //   estimate shows `est.` in the mark after its figures and so ends where every price does, and a
 //   ticket's cell links to `/tickets/<id>`.
@@ -567,10 +569,10 @@ test('at 1280 pixels the ratio and ticket columns are drawn and aligned', async 
 	// no PQP per $. Both flights of the ticket are 1.01.
 	expect(texts('PQP per $')).toEqual(['1.04', '', '1.01', '1.01']);
 	expect(texts('$ per mile')).toEqual(['$0.45', '$1.02', '$0.28', '$0.34']);
-	expect(texts('Ticket')).toEqual(['', '', '$1,284.50, 2 flights', '$1,284.50, 2 flights']);
+	expect(texts('Ticket')).toEqual(['', '', '2 flights', '2 flights']);
 	await expect(page.getByRole('cell', { name: '$655.00 est.', exact: true })).toHaveCount(1);
-	await expect(page.getByRole('link', { name: '$1,284.50, 2 flights' })).toHaveCount(2);
-	await expect(page.getByRole('link', { name: '$1,284.50, 2 flights' }).first()).toHaveAttribute(
+	await expect(page.getByRole('link', { name: '2 flights' })).toHaveCount(2);
+	await expect(page.getByRole('link', { name: '2 flights' }).first()).toHaveAttribute(
 		'href',
 		`/tickets/${TICKET_ID}`
 	);
@@ -589,8 +591,7 @@ test('at 1280 pixels the ratio and ticket columns are drawn and aligned', async 
 	);
 	expect(ends).toHaveLength(COSTS.length);
 	for (const end of ends) expect(Math.abs(end - ends[0])).toBeLessThan(SAME_PX);
-	// A ticket's cell is wider than its header, so that with one the table is a little wider than the
-	// 1,240 pixels that a 1,280 pixel window gives the box, and scrolls in it. The page never does.
+	// The page never scrolls sideways, whatever the table does in its box.
 	const page_ = await page.evaluate(() => ({
 		page: document.documentElement.scrollWidth,
 		window: innerWidth
