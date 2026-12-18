@@ -12,8 +12,7 @@ const values = {
 	fareClass: 'Y',
 	priceCents: '123.45',
 	pqp: '678',
-	pqf: '',
-	flownMiles: '910'
+	pqf: ''
 };
 
 function html(overrides: Partial<typeof values> = {}, currency = 'USD'): string {
@@ -21,6 +20,8 @@ function html(overrides: Partial<typeof values> = {}, currency = 'USD'): string 
 		data: {
 			values: { ...values, ...overrides },
 			currency,
+			ticket: null,
+			ratios: { flownMiles: 910, pqpPerDollarHundredths: 100, centsPerMile: 14 },
 			schema: { ok: true as const, version: 5 },
 			backup: { status: 'none' as const }
 		},
@@ -48,7 +49,8 @@ describe('the edit page', () => {
 		expect(body).not.toMatch(/delete/i);
 		expect(body).not.toContain('?/delete');
 		expect(body).not.toContain('name="confirm"');
-		expect(body).not.toMatch(/<h2/);
+		// The one heading is the ratios block's (card #185).
+		expect([...body.matchAll(/<h2\b[^>]*>([^<]*)/g)].map((match) => match[1])).toEqual(['Ratios']);
 		expect(body.match(/<form\b/g)).toHaveLength(1);
 	});
 

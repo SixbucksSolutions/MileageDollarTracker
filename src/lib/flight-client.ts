@@ -8,6 +8,9 @@
 // - `POST` and `PUT` MUST send `Content-Type: application/json`. The body holds the nine editable
 //   fields and nothing else, so the API never refuses it for its shape. Flown miles are not sent,
 //   because the API works them out from the airports (card #181).
+// - A save of a flight on a ticket MUST NOT send `priceCents`, because the ticket sets that flight's
+//   price and the API refuses one (card #185). `updateFlight` leaves the key out for it, whatever the
+//   value holds, so that a share shown in the disabled field is never sent back as a typed price.
 // - A function here takes the `fetch` to use and never throws: a network failure, an error
 //   answer and an answer the app does not understand are each a result with a message to show.
 //   The result MUST be shown, so that nothing fails silently.
@@ -74,15 +77,21 @@ export type WriteResult =
 	/** The write failed for a reason with no field to blame. */
 	| { status: 'failed'; message: string };
 
-/** The body of a `POST` or `PUT`: the nine editable fields, in the API's order. */
-export type FlightRequestBody = Omit<FlightFormValue, 'flownMiles'>;
+/**
+ * The body of a `POST` or `PUT`: the nine editable fields, in the API's order, except that
+ * `priceCents` is left out of the body of a flight on a ticket.
+ */
+export type FlightRequestBody = Omit<FlightFormValue, 'flownMiles' | 'priceCents'> & {
+	priceCents?: number | null;
+};
 
 /**
  * Builds the JSON body from a flight that has passed `parseFlightForm`. Each key is one of the
- * API's editable fields, so the API accepts the body, and a key that is not one is left out.
+ * API's editable fields, so the API accepts the body, and a key that is not one is left out. With
+ * `onTicket`, the flight's price is the ticket's, so `priceCents` is left out and never sent.
  */
-export function toRequestBody(value: FlightFormValue): FlightRequestBody {
-	return {
+export function toRequestBody(value: FlightFormValue, onTicket = false): FlightRequestBody {
+	const body: FlightRequestBody = {
 		departureDate: value.departureDate,
 		origin: value.origin,
 		destination: value.destination,
@@ -93,6 +102,8 @@ export function toRequestBody(value: FlightFormValue): FlightRequestBody {
 		pqp: value.pqp,
 		pqf: value.pqf
 	};
+	if (onTicket) delete body.priceCents;
+	return body;
 }
 
 const FORM_FIELDS = new Set(EDITABLE_FIELDS);
@@ -171,17 +182,21 @@ export function flightAdder(
 	return (value) => createFlight(fetchFn, value, idempotencyKey);
 }
 
-/** Replaces a flight's fields: `PUT` to the flight, which answers 200. */
+/**
+ * Replaces a flight's fields: `PUT` to the flight, which answers 200. `onTicket` is true for a flight
+ * on a ticket, whose body then carries no price.
+ */
 export function updateFlight(
 	fetchFn: FlightFetch,
 	id: string,
-	value: FlightFormValue
+	value: FlightFormValue,
+	onTicket = false
 ): Promise<WriteResult> {
 	const init = {
 		method: 'PUT',
 		headers: JSON_HEADERS,
 		redirect: REDIRECT,
-		body: JSON.stringify(toRequestBody(value))
+		body: JSON.stringify(toRequestBody(value, onTicket))
 	} satisfies RequestInit;
 	return send(fetchFn, flightPath(id), init, 200, CLIENT_MESSAGES.gone);
 }

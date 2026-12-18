@@ -13,6 +13,7 @@
 
 import { withMinusSign } from '#lib/components/list-table.ts';
 import { CURRENCY } from '#lib/deployment.ts';
+import { flightRatios, type CostFlight, type FlightRatios } from '#lib/flight-costs.ts';
 import { CABINS, formatCents, type Cabin } from '#lib/flight-format.ts';
 import type { FlightFormValues } from '#lib/flight-form.ts';
 import type { FlightFields } from '#lib/flight-rules.ts';
@@ -42,8 +43,7 @@ export function flightToFormValues(flight: SavedFlightFields): FlightFormValues 
 		fareClass: flight.fareClass ?? '',
 		priceCents: flight.priceCents === null ? '' : formatCents(flight.priceCents),
 		pqp: String(flight.pqp),
-		pqf: flight.pqf ? 'on' : '',
-		flownMiles: flight.flownMiles === null ? '' : String(flight.flownMiles)
+		pqf: flight.pqf ? 'on' : ''
 	};
 }
 
@@ -120,4 +120,109 @@ export function describeFlight(flight: {
 }): string {
 	const which = flight.flightNumber === null ? 'the flight' : `flight ${flight.flightNumber}`;
 	return `${which} on ${flight.departureDate} from ${flight.origin} to ${flight.destination}`;
+}
+
+/** The word and its plural for a count of flights, such as `1 flight` and `2 flights`. */
+function flightCount(count: number): string {
+	return `${formatCount(count)} ${count === 1 ? 'flight' : 'flights'}`;
+}
+
+/**
+ * A ticket as the flight list and a flight's page name it: its airfare and its number of flights,
+ * such as `$1,284.50, 2 flights`. The airfare is in `CURRENCY`, as the `tickets` table keeps it.
+ */
+export function formatTicket(airfareCents: number, flights: number): string {
+	return `${formatPrice(airfareCents, CURRENCY)}, ${flightCount(flights)}`;
+}
+
+/** What the flight list shows of a ticket: its airfare and the number of its flights. */
+export interface TicketSummary {
+	airfareCents: number;
+	flights: number;
+}
+
+/**
+ * The tickets of a flight list, by ticket id, worked out from the list itself with no second
+ * request: the airfare is the sum of the shares of the ticket's flights, which the shares add up to
+ * exactly, and the count is the number of its flights in the list. The list holds every flight, so it
+ * holds every flight of a ticket. A flight with no ticket is left out. A flight on a ticket has its
+ * share as its price (`flight-reads.ts` refuses one that has not).
+ */
+export function summarizeTickets(
+	flights: readonly { ticketId: string | null; priceCents: number | null }[]
+): Map<string, TicketSummary> {
+	const tickets = new Map<string, TicketSummary>();
+	for (const flight of flights) {
+		if (flight.ticketId === null) continue;
+		const ticket = tickets.get(flight.ticketId) ?? { airfareCents: 0, flights: 0 };
+		ticket.airfareCents += flight.priceCents ?? 0;
+		ticket.flights += 1;
+		tickets.set(flight.ticketId, ticket);
+	}
+	return tickets;
+}
+
+/** A saved flight as far as its ratios need it, as the pages read it. */
+export interface RatioFlight {
+	priceCents: number | null;
+	estimatedPriceCents: number | null;
+	pqp: number;
+	cabin: Cabin | null;
+	flownMiles: number | null;
+}
+
+/**
+ * A saved flight as `flightRatios` takes it: its real price, a typed one or its ticket's share, else
+ * its estimate, marked as one.
+ */
+export function toCostFlight(flight: RatioFlight): CostFlight {
+	const isEstimate = flight.priceCents === null && flight.estimatedPriceCents !== null;
+	return {
+		priceCents: flight.priceCents ?? flight.estimatedPriceCents,
+		isEstimate,
+		pqp: flight.pqp,
+		cabin: flight.cabin,
+		flownMiles: flight.flownMiles
+	};
+}
+
+/**
+ * One saved flight's ratios, each null where nothing is behind it. It MUST NOT throw, because a page
+ * draws every flight of a list: a flight whose PQP is below zero, which a correction by the import can
+ * leave, has no ratio worked out from it, so both are null, as for a flight with no price.
+ */
+export function ratiosOfFlight(flight: RatioFlight): FlightRatios {
+	try {
+		return flightRatios(toCostFlight(flight));
+	} catch (error) {
+		if (error instanceof RangeError) return { pqpPerDollarHundredths: null, centsPerMile: null };
+		throw error;
+	}
+}
+
+/** PQP per dollar from its hundredths, such as `1.04`, or blank when there is none. */
+export function formatPqpPerDollar(hundredths: number | null): string {
+	if (hundredths === null) return '';
+	const whole = groupDigits(String(Math.floor(hundredths / 100)));
+	return `${whole}.${String(hundredths % 100).padStart(2, '0')}`;
+}
+
+/** Dollars per mile from whole cents, such as `$0.45`, or blank when there is none. */
+export function formatDollarsPerMile(cents: number | null): string {
+	return cents === null ? '' : formatPrice(cents, CURRENCY);
+}
+
+/**
+ * The text of a flight's price cell: its price, and for a flight with only an estimate, its estimate
+ * followed by ` est.`. It is blank when the flight has neither.
+ */
+export function formatFlightPrice(flight: {
+	priceCents: number | null;
+	currency: string;
+	estimatedPriceCents: number | null;
+}): string {
+	if (flight.priceCents === null && flight.estimatedPriceCents !== null) {
+		return `${formatPrice(flight.estimatedPriceCents, CURRENCY)} est.`;
+	}
+	return formatPrice(flight.priceCents, flight.currency);
 }

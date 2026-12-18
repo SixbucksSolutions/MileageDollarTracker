@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { isHttpError } from '@sveltejs/kit';
-import { flightPath, flightsPath } from './api.ts';
+import { flightPath, flightsPath, ticketPath } from './api.ts';
 import {
 	FLIGHT_NOT_FOUND,
 	parseFlight,
 	parseFlights,
+	parseFlightTicket,
 	readEditFlight,
 	readFlights
 } from './flight-reads.ts';
@@ -165,6 +166,43 @@ describe('parseFlight', () => {
 	});
 });
 
+describe('parseFlightTicket', () => {
+	const ticket = {
+		id: TICKET_ID,
+		airfareCents: 128450,
+		flights: [
+			{ id: apiFlight.id, shareCents: 39782 },
+			{ id: '7c0d1e2f-3a4b-4c5d-9e6f-1a2b3c4d5e6f', shareCents: 88668 }
+		]
+	};
+
+	it('reads the airfare and the number of flights, and words them as the pages do', () => {
+		expect(parseFlightTicket(ticket)).toEqual({
+			id: TICKET_ID,
+			airfareCents: 128450,
+			flights: 2,
+			label: '$1,284.50, 2 flights'
+		});
+		expect(
+			parseFlightTicket({ ...ticket, flights: [{ id: apiFlight.id, shareCents: 128450 }] }).label
+		).toBe('$1,284.50, 1 flight');
+	});
+
+	it.each<[string, unknown]>([
+		['a ticket that is not an object', []],
+		['no id', { ...ticket, id: undefined }],
+		['an id that is not a UUID', { ...ticket, id: 'abc' }],
+		['a zero airfare', { ...ticket, airfareCents: 0 }],
+		['an airfare of text', { ...ticket, airfareCents: '128450' }],
+		['no flights', { ...ticket, flights: [] }],
+		['flights that are not a list', { ...ticket, flights: 2 }],
+		['a flight with no share', { ...ticket, flights: [{ id: apiFlight.id }] }],
+		['a negative share', { ...ticket, flights: [{ id: apiFlight.id, shareCents: -1 }] }]
+	])('refuses %s', (_name, body) => {
+		expect(() => parseFlightTicket(body)).toThrow(TypeError);
+	});
+});
+
 describe('parseFlights', () => {
 	it('keeps the API’s order and reads an empty list', () => {
 		const second = { ...apiFlight, id: '7c0d1e2f-3a4b-4c5d-9e6f-1a2b3c4d5e6f' };
@@ -211,10 +249,12 @@ describe('readEditFlight', () => {
 				fareClass: 'Q',
 				priceCents: '123.45',
 				pqp: '678',
-				pqf: 'on',
-				flownMiles: '910'
+				pqf: 'on'
 			},
-			currency: 'EUR'
+			currency: 'EUR',
+			ticket: null,
+			// 678 PQP over $123.45 is 5.49 PQP per dollar, and $123.45 over 910 miles is 14 cents a mile.
+			ratios: { flownMiles: 910, pqpPerDollarHundredths: 549, centsPerMile: 14 }
 		});
 		expect(paths).toEqual([flightPath(apiFlight.id)]);
 	});
@@ -239,9 +279,84 @@ describe('readEditFlight', () => {
 			fareClass: '',
 			priceCents: '',
 			pqp: '678',
-			pqf: '',
-			flownMiles: ''
+			pqf: ''
 		});
+		// With no price and no miles there is nothing behind a ratio, so each is left out (card #185).
+		expect(data.ratios).toEqual({
+			flownMiles: null,
+			pqpPerDollarHundredths: null,
+			centsPerMile: null
+		});
+	});
+
+	it('never puts an estimate in the form’s price, and gives a $ per mile with no PQP per $ (card #185)', async () => {
+		const estimated = { ...apiFlight, priceCents: null, estimatedPriceCents: 67800 };
+		const data = await readEditFlight(fakeFetch(() => json(estimated)).fetchFn, apiFlight.id);
+		expect(data.values.priceCents).toBe('');
+		expect(data.ticket).toBeNull();
+		// $678.00 over 910 miles is 74.5 cents a mile, rounded up.
+		expect(data.ratios).toEqual({
+			flownMiles: 910,
+			pqpPerDollarHundredths: null,
+			centsPerMile: 75
+		});
+	});
+
+	it('reads the ticket of a flight on one with one more read, and shows the share as its price (card #185)', async () => {
+		const ticketed = { ...apiFlight, priceCents: 39782, ticketId: TICKET_ID };
+		const ticket = {
+			id: TICKET_ID,
+			airfareCents: 128450,
+			flights: [
+				{ id: apiFlight.id, shareCents: 39782 },
+				{ id: '7c0d1e2f-3a4b-4c5d-9e6f-1a2b3c4d5e6f', shareCents: 88668 }
+			]
+		};
+		const paths: string[] = [];
+		const fetchFn = (path: string) => {
+			paths.push(path);
+			return Promise.resolve(json(path === ticketPath(TICKET_ID) ? ticket : ticketed));
+		};
+		const data = await readEditFlight(fetchFn, apiFlight.id);
+		expect(paths).toEqual([flightPath(apiFlight.id), ticketPath(TICKET_ID)]);
+		expect(data.ticket).toEqual({
+			id: TICKET_ID,
+			airfareCents: 128450,
+			flights: 2,
+			label: '$1,284.50, 2 flights'
+		});
+		expect(data.values.priceCents).toBe('397.82');
+	});
+
+	it('does not catch a failed read of the ticket, and words a missing ticket', async () => {
+		const ticketed = { ...apiFlight, priceCents: 39782, ticketId: TICKET_ID };
+		const answer = (ticket: () => Response) => (path: string) =>
+			Promise.resolve(path === ticketPath(TICKET_ID) ? ticket() : json(ticketed));
+		await expectHttpError(
+			() =>
+				readEditFlight(
+					answer(() => problem(404, 'x')),
+					apiFlight.id
+				),
+			404,
+			'Ticket not found.'
+		);
+		await expectHttpError(
+			() =>
+				readEditFlight(
+					answer(() => problem(500, 'x')),
+					apiFlight.id
+				),
+			500
+		);
+		await expectHttpError(
+			() =>
+				readEditFlight(
+					answer(() => json({ id: 1 })),
+					apiFlight.id
+				),
+			502
+		);
 	});
 
 	it('answers "Flight not found." to the API’s 404', async () => {

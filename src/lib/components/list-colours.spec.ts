@@ -319,6 +319,11 @@ describe('the lists’ numbers', () => {
 		PQP: 'num',
 		PQF: 'mid',
 		'Miles Flown': 'num',
+		// The ratios are numbers a reader compares down their column, and the ticket is a link
+		// (card #185).
+		'PQP per $': 'num',
+		'$ per mile': 'num',
+		Ticket: 'start',
 		Actions: 'start'
 	};
 

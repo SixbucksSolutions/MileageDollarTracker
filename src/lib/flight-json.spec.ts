@@ -311,7 +311,10 @@ describe('the form and the JSON API share their rules', () => {
 			// Only this field is refused, by both.
 			expect(Object.keys(form.errors)).toEqual([row.field]);
 			expect(Object.keys(body.errors)).toEqual([row.field]);
-			if (row.sameMessage !== false) expect(body.errors[row.field]).toBe(form.errors[row.field]);
+			if (row.sameMessage !== false)
+				expect(body.errors[row.field]).toBe(
+					(form.errors as Record<string, string | undefined>)[row.field]
+				);
 		}
 	});
 

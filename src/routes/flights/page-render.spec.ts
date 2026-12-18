@@ -36,7 +36,7 @@ function html(flights: Flight[]): string {
 	const body = render(Page, { props }).body;
 	// Svelte adds a scoped-style class such as `svelte-p5gpns` to each element; drop it, so that the
 	// patterns below read the markup the page wrote.
-	return body.replace(/ class="svelte-[a-z0-9]+"/g, '').replace(/ svelte-[a-z0-9]+"/g, '"');
+	return body.replace(/ class="svelte-[a-z0-9]+"/g, '').replace(/ svelte-[a-z0-9]+(?=[" ])/g, '');
 }
 
 /** The cells of the header row, in order. */
@@ -316,6 +316,134 @@ describe('the flight list', () => {
 		// A mark's box is drawn only when the list has such a mark.
 		expect(body).toMatch(/<table style="--mark-before: 1; --mark-after: 1;">/);
 		expect(html([flight])).toMatch(/<table style="--mark-before: 1; --mark-after: 0;">/);
+	});
+
+	// Card #185. Every figure is made up. 402 PQP on a $397.82 share and 896 on an $886.68 share are
+	// two flights of one ticket of $1,284.50.
+	const TICKET_ID = '5b1f3a7c-2d4e-4f60-8a1b-9c0d1e2f3a4b';
+	const SECOND = '7c0d1e2f-3a4b-4c5d-9e6f-1a2b3c4d5e6f';
+	const THIRD = 'a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d';
+	const costs: Flight[] = [
+		{ ...flight, priceCents: 28840, pqp: 301, flownMiles: 648 },
+		{
+			...flight,
+			id: SECOND,
+			priceCents: null,
+			estimatedPriceCents: 65500,
+			pqp: 655,
+			flownMiles: 648
+		},
+		{ ...flight, id: THIRD, priceCents: 39782, pqp: 402, flownMiles: 1445, ticketId: TICKET_ID },
+		{
+			...flight,
+			id: '0e1f2a3b-4c5d-4e6f-8a7b-8c9d0e1f2a3b',
+			priceCents: 88668,
+			pqp: 896,
+			flownMiles: 2677,
+			ticketId: TICKET_ID
+		}
+	];
+
+	it('has the columns PQP per $, $ per mile and Ticket after Miles Flown, before Actions', () => {
+		const columns = headers(html(costs));
+		expect(columns.slice(columns.indexOf('Miles Flown'))).toEqual([
+			'Miles Flown',
+			'PQP per $',
+			'$ per mile',
+			'Ticket',
+			'Actions'
+		]);
+	});
+
+	it('shows PQP per dollar and dollars per mile, and leaves an estimate’s PQP per dollar empty', () => {
+		const body = html(costs);
+		const all = rows(body);
+		expect(all.map((row) => text(row.get('PQP per $')))).toEqual(['1.04', '', '1.01', '1.01']);
+		expect(all.map((row) => text(row.get('$ per mile')))).toEqual([
+			'$0.45',
+			'$1.02',
+			'$0.28',
+			'$0.34'
+		]);
+		// An empty cell holds nothing: no dash, zero or placeholder (Terry, 2026-12-15).
+		expect(all[1].get('PQP per $')?.html).toBe('');
+	});
+
+	it('leaves a ratio empty where nothing is behind it', () => {
+		const body = html([
+			{ ...flight, priceCents: null, estimatedPriceCents: null, flownMiles: null },
+			{ ...flight, id: SECOND, priceCents: 0, flownMiles: 100 }
+		]);
+		for (const row of rows(body)) {
+			expect(text(row.get('PQP per $'))).toBe('');
+			expect(text(row.get('$ per mile'))).toBe('');
+		}
+	});
+
+	it('shows an estimated price with est., drawn in the mark after the figures', () => {
+		const body = html(costs);
+		const price = rows(body)[1].get('Price')!;
+		expect(text(price)).toBe('$655.00 est.');
+		expect(price.html).toContain('<span class="after est">');
+		expect(rows(body)[0].get('Price')!.html).toContain('<span class="after">');
+		expect(body).toMatch(/--mark-after: 1;/);
+	});
+
+	it('shows Miles Flown as the miles the API worked out', () => {
+		expect(rows(html(costs)).map((row) => text(row.get('Miles Flown')))).toEqual([
+			'648',
+			'648',
+			'1,445',
+			'2,677'
+		]);
+	});
+
+	it('links a flight on a ticket to it as the ticket’s airfare and number of flights', () => {
+		const all = rows(html(costs));
+		expect(text(all[0].get('Ticket'))).toBe('');
+		expect(text(all[1].get('Ticket'))).toBe('');
+		expect(all[0].get('Ticket')?.html).not.toContain('<a');
+		for (const row of all.slice(2)) {
+			const cell = row.get('Ticket')!.html.replace(/<!--[\s\S]*?-->/g, '');
+			expect(cell).toMatch(
+				new RegExp(`^<a href="/tickets/${TICKET_ID}">\\$1,284\\.50, 2 flights</a>$`)
+			);
+		}
+	});
+
+	it('works the tickets out from the list itself, so a flight alone on its ticket says 1 flight', () => {
+		const body = html([{ ...costs[2] }]);
+		expect(text(rows(body)[0].get('Ticket'))).toBe('$397.82, 1 flight');
+	});
+
+	it('has a New ticket button that links to /tickets/new, drawn from a computer’s width up', () => {
+		const body = html([flight]);
+		expect(body).toMatch(/<a class="button computer" href="\/tickets\/new">New ticket<\/a>/);
+		const source = readFileSync(new URL('./+page.svelte', import.meta.url), 'utf8');
+		expect(source).toMatch(/@media \(width < 64rem\) \{\s*\.computer \{\s*display: none;/);
+	});
+
+	it('draws every new column and the Ticket cell for a computer’s width only', () => {
+		const body = html(costs);
+		const thead = /<thead>([\s\S]*?)<\/thead>/.exec(body)?.[1] ?? '';
+		for (const name of ['PQP per \\$', '\\$ per mile', 'Ticket']) {
+			expect(thead).toMatch(
+				new RegExp(`<th scope="col" class="[^"]*\\bcomputer\\b[^"]*">${name}</th>`)
+			);
+		}
+		for (const row of rows(body)) {
+			for (const name of ['PQP per $', '$ per mile', 'Ticket']) {
+				expect(row.get(name)?.attributes, name).toContain('computer');
+			}
+		}
+	});
+
+	it('leaves Price, PQP and Miles Flown drawn at every width', () => {
+		for (const row of rows(html(costs))) {
+			for (const name of ['Price', 'PQP', 'Miles Flown']) {
+				expect(row.get(name)?.attributes ?? '', name).not.toContain('computer');
+			}
+		}
 	});
 
 	it('writes PQP and miles with thousands commas (card #126)', () => {

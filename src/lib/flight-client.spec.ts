@@ -49,7 +49,6 @@ function formData(overrides: Record<string, string | null> = {}): FormData {
 		priceCents: '$1,234.50',
 		pqp: '678',
 		pqf: 'on',
-		flownMiles: '910',
 		...overrides
 	};
 	const form = new FormData();
@@ -118,7 +117,6 @@ describe('toRequestBody', () => {
 	});
 
 	it.each([
-		['no flown miles', { flownMiles: '' }],
 		['no PQF', { pqf: null }],
 		['zero PQP and a price with no cents', { pqp: '0', priceCents: '12' }],
 		['the lowest flight number', { flightNumber: '1' }],
@@ -311,6 +309,27 @@ describe('updateFlight', () => {
 			accept: 'application/json'
 		});
 		expect(JSON.parse(calls[0].init?.body as string)).toEqual(sentValue);
+	});
+
+	it('sends no price for a flight on a ticket, whatever the form holds (card #185)', async () => {
+		const { fn, calls } = fakeFetch(jsonAnswer(200));
+		expect(await updateFlight(fn, ID, value, true)).toEqual({ status: 'ok' });
+		const body = JSON.parse(calls[0].init?.body as string) as Record<string, unknown>;
+		expect(body).not.toHaveProperty('priceCents');
+		const { priceCents: _price, ...others } = sentValue;
+		void _price;
+		expect(body).toEqual(others);
+		// The API takes such a body, because a missing price is a null one, and then keeps the share.
+		expect(parseFlightJson(body)).toEqual({
+			ok: true,
+			value: { ...others, priceCents: null, flownMiles: null }
+		});
+	});
+
+	it('sends the price for a flight on no ticket', async () => {
+		const { fn, calls } = fakeFetch(jsonAnswer(200));
+		await updateFlight(fn, ID, value, false);
+		expect(JSON.parse(calls[0].init?.body as string)).toHaveProperty('priceCents', 123450);
 	});
 
 	it('encodes the id in the path', async () => {
