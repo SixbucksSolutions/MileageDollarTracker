@@ -19,6 +19,12 @@
 //     file MUST NOT work out any of its figures. A line that the estimate gives as null is left out,
 //     and so is the whole list when both are null or the year has no pace. Months always have one
 //     decimal place, `3.0`, and always read `months`.
+//   - Under the estimate by December 31, the projected PQP has the likely range of the simulation (Terry,
+//     2026-12-17; card #173): `Likely PQP by Dec 31, 8 years in 10:` and `6,900 to 8,800`, the pace's
+//     `range` as it is. It is left out where the range is null, and with the rest of the list where
+//     there is nothing to project, though the pace still gives a range then, because it would only say
+//     the current total again (architect, 2026-12-17). It is the list's `tail`, after the row under the
+//     rule, because it is not part of the sum.
 //   - What is still to book for a tier is a list of the same form (Terry, 2026-12-17; cards #164 and
 //     #166): `Book 2,538 PQP more to reach Safe, any one of:`, or `to stay Safe` for a tier that is on
 //     pace, and under it a row for each cabin, `First: 4`, with the words `trips, typically 710 PQP
@@ -145,6 +151,11 @@ export interface NumberList {
 	/** True for a rule above the last row, which is what the others add up to. Left out for none. */
 	ruled?: boolean;
 	rows: NumberRow[];
+	/**
+	 * A row after the rows, which is not part of them: its value is not lined up with theirs, and
+	 * starts where their numbers' column starts. Left out for none.
+	 */
+	tail?: NumberRow;
 }
 
 /**
@@ -273,6 +284,7 @@ function formatMonths(monthsTenths: number): string {
 export function pqpProjection(report: YearReport): NumberList | null {
 	if (report.pace === null) return null;
 	const { currentTenths, flights, activity, yearEndTenths } = report.pace.estimate;
+	const { range } = report.pace;
 	if (flights === null && activity === null) return null;
 	const projected = (what: string, line: EstimateLine | null): NumberRow[] =>
 		line === null
@@ -297,7 +309,16 @@ export function pqpProjection(report: YearReport): NumberList | null {
 			...projected('flight', flights),
 			...projected('activity', activity),
 			{ label: 'Estimated PQP by Dec 31', value: formatPqpCell(yearEndTenths), note: null }
-		]
+		],
+		...(range === null
+			? {}
+			: {
+					tail: {
+						label: 'Likely PQP by Dec 31, 8 years in 10',
+						value: `${formatPqpCell(range.lowTenths)} to ${formatPqpCell(range.highTenths)}`,
+						note: null
+					}
+				})
 	};
 }
 

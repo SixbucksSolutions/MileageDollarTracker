@@ -103,7 +103,10 @@ describe('a tier’s badge and line', () => {
 
 	it('keeps the date and the line in the text colour and out of tabular figures', () => {
 		expect(css).not.toMatch(/\.(?:as-of|line|status)[^{]*\{[^}]*(?:^|[;{\s])color:/);
-		expect(css).not.toContain('tabular');
+		// The chance's figure alone has them (card #173).
+		expect(
+			css.match(/[^{}]+\{[^}]*tabular[^}]*\}/g)?.map((rule) => rule.split('{')[0].trim())
+		).toEqual(['.chance .figure']);
 	});
 
 	it('gives nothing a fixed width and stops no line from wrapping', () => {

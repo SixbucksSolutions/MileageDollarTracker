@@ -8,10 +8,13 @@ import {
 	pacedYears,
 	reportFlightRows,
 	reportTierBar,
+	reportTierChance,
 	reportTierStatus,
 	reportTierToBook,
+	reportTierWhatIfs,
 	tierStatus
 } from './pace-display.ts';
+import type { PaceWhatIf } from './pace.ts';
 import { TIERS, validateQualificationYears, type TierId } from './qualification-years.ts';
 import { yearReport, type YearReport } from './year-standing.ts';
 
@@ -478,6 +481,124 @@ describe('what is to book for a tier on the years page', () => {
 		const finished = yearReport(2098, [], [], entry(2098), '2099-02-01', TYPICAL);
 		expect(finished.pace).toBeNull();
 		expect(reportTierToBook(finished, 'silver')).toBeNull();
+	});
+});
+
+describe('a tier’s chance and its what-ifs on the years page (card #173)', () => {
+	/** 2099 before it begins, as above: so much PQP booked, so much activity before it, flown PQP. */
+	const ahead = (booked: number, history: number, flights = 1, flown = 0) =>
+		yearReport(
+			2099,
+			[
+				flight('2097-12-02', flown),
+				...Array.from({ length: flights }, (_, day) => flight(`2099-02-${day + 10}`, booked, true))
+			],
+			[
+				{
+					date: '2097-12-01',
+					description: 'Fictional activity',
+					pqpTenths: history * 10,
+					pqf: 0,
+					annualRecurring: false
+				}
+			].filter(({ pqpTenths }) => pqpTenths > 0),
+			entry(2099),
+			'2098-06-01',
+			[{ cabin: 'first', typicalPqp: 710 }]
+		);
+	/** The report with made-up chances for Silver and Gold, and what-ifs, in its pace. */
+	function chanced(
+		report: YearReport,
+		silver: number | null,
+		gold: number | null,
+		whatIfs: PaceWhatIf[] | null
+	): YearReport {
+		const pace = report.pace!;
+		return {
+			...report,
+			pace: {
+				...pace,
+				tiers: pace.tiers.map((tier) => ({
+					...tier,
+					chancePercent: tier.tier === 'silver' ? silver : gold
+				})),
+				range: { lowTenths: 0, highTenths: 0 },
+				whatIfs
+			}
+		};
+	}
+	const whatIf = (cabin: PaceWhatIf['cabin'], silver: number | null, gold: number | null) => ({
+		cabin,
+		tiers: [
+			{ tier: 'silver' as const, chancePercent: silver },
+			{ tier: 'gold' as const, chancePercent: gold }
+		]
+	});
+	const THREE = [
+		whatIf('premium_economy', 31, 4),
+		whatIf('first', 38, 5),
+		whatIf('business', 64, 9)
+	];
+
+	it('shows beside a Fly more tier and an On pace one, in whole percents', () => {
+		const report = chanced(ahead(4000, 0, 1, 9125), 91, 22, THREE);
+		expect(TIERS.map(({ id }) => reportTierStatus(report, id)?.badge)).toEqual([
+			'onPace',
+			'flyMore'
+		]);
+		expect(reportTierChance(report, 'silver')).toEqual({ figure: '91%', words: 'chance' });
+		expect(reportTierChance(report, 'gold')).toEqual({ figure: '22%', words: 'chance' });
+		expect(reportTierWhatIfs(report, 'gold')).toEqual({
+			heading: 'Chance of Gold with one more trip:',
+			aligned: true,
+			rows: [
+				{ label: 'Economy Plus', value: '4%', note: null },
+				{ label: 'First', value: '5%', note: null },
+				{ label: 'Polaris', value: '9%', note: null }
+			]
+		});
+		expect(reportTierWhatIfs(report, 'silver')?.rows.map(({ value }) => value)).toEqual([
+			'31%',
+			'38%',
+			'64%'
+		]);
+		const ends = chanced(ahead(4000, 0, 1, 9125), 0, 100, [whatIf('premium_plus', 0, 100)]);
+		expect(reportTierChance(ends, 'silver')?.figure).toBe('0%');
+		expect(reportTierChance(ends, 'gold')?.figure).toBe('100%');
+		expect(reportTierWhatIfs(ends, 'silver')?.rows).toEqual([
+			{ label: 'Premium Plus', value: '0%', note: null }
+		]);
+	});
+
+	it('shows nothing beside a Met tier or an Impossible one, though the pace has a chance', () => {
+		const impossible = chanced(ahead(4500, 0), 22, 3, THREE);
+		expect(reportTierStatus(impossible, 'gold')?.badge).toBe('impossible');
+		expect(reportTierChance(impossible, 'gold')).toBeNull();
+		expect(reportTierWhatIfs(impossible, 'gold')).toBeNull();
+		expect(reportTierChance(impossible, 'silver')).not.toBeNull();
+		const met = chanced(ahead(2800, 3600, 4), 99, 40, THREE);
+		expect(reportTierStatus(met, 'silver')?.badge).toBe('met');
+		expect(reportTierChance(met, 'silver')).toBeNull();
+		expect(reportTierWhatIfs(met, 'silver')).toBeNull();
+	});
+
+	it('leaves out a null chance, a null row, and a list with no row', () => {
+		const none = chanced(ahead(4000, 0, 1, 9125), null, 22, [
+			whatIf('first', null, 30),
+			whatIf('business', null, null)
+		]);
+		expect(reportTierChance(none, 'silver')).toBeNull();
+		expect(reportTierWhatIfs(none, 'silver')).toBeNull();
+		expect(reportTierWhatIfs(none, 'gold')?.rows).toEqual([
+			{ label: 'First', value: '30%', note: null }
+		]);
+		expect(reportTierWhatIfs(chanced(ahead(4000, 0, 1, 9125), 91, 22, []), 'gold')).toBeNull();
+		expect(reportTierWhatIfs(chanced(ahead(4000, 0, 1, 9125), 91, 22, null), 'gold')).toBeNull();
+		const unsimulated = ahead(4000, 0, 1, 9125);
+		expect(TIERS.map(({ id }) => reportTierChance(unsimulated, id))).toEqual([null, null]);
+		const finished = yearReport(2098, [], [], entry(2098), '2099-02-01');
+		expect(reportTierChance(finished, 'silver')).toBeNull();
+		expect(reportTierWhatIfs(finished, 'silver')).toBeNull();
 	});
 });
 

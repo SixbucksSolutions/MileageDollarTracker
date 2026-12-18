@@ -40,6 +40,15 @@
 //   `Impossible` tier has none, though the pace gives its `toBook`. A tier with nothing to book, such as
 //   an `On pace` one whose PQP is reached, has none because its `toBook` is null. The other words are
 //   `toBookList`'s in `years-display.ts`.
+// - On a computer, the years page gives a tier's chance from the simulation (Terry, 2026-12-17; card
+//   #173) right after its badge, `91% chance`, beside `On pace` and `Fly more` only: a `Met` tier needs
+//   none and an `Impossible` one asks for nothing. `reportTierChance` alone decides it, from the badge,
+//   and gives null where the pace's `chancePercent` is null, so that nothing stands in its place.
+// - Under the list of what to book, or under the bar where the tier has no list, the years page gives
+//   the what-ifs (card #173): `Chance of Gold with one more trip:`, and under it a row for each cabin of
+//   the pace's `whatIfs`, in their order, with the tier's chance with one more trip in it, `First` and
+//   `38%`. `reportTierWhatIfs` gives them for the tiers that have a chance beside their badge, leaves out
+//   a row whose chance is null, and gives null for no row. The cabins have the names of `cabinLabel`.
 // - The badges' words are in normal case, and CSS puts them in capitals, so that a screen reader is
 //   given words.
 // - The burndown rate MUST NOT be shown as a number, such as `1.10` (AGENTS.md, Look and feel). Only
@@ -61,8 +70,9 @@
 //   from `src/lib/server/`, and it MUST NOT import `airports.ts`.
 import type { PaceTier, PaceTierBar, PaceToBook } from './pace.ts';
 import { TIERS, type TierId } from './qualification-years.ts';
+import { cabinLabel } from './flight-display.ts';
 import type { YearReport } from './year-standing.ts';
-import { formatCount, yearHeading } from './years-display.ts';
+import { formatCount, yearHeading, type NumberList } from './years-display.ts';
 
 /** A tier's badge. */
 export type TierBadge = 'met' | 'onPace' | 'flyMore' | 'impossible';
@@ -181,6 +191,50 @@ export function reportTierToBook(report: YearReport, tier: TierId): TierToBook |
 	if (paced === undefined || paced.toBook === null) return null;
 	const verb = TO_BOOK_VERB[tierStatus(paced).badge];
 	return verb === undefined ? null : { verb, ...paced.toBook };
+}
+
+/** The badges beside which a tier's chance, and its what-ifs, are shown. */
+const CHANCE_BADGES: readonly TierBadge[] = ['onPace', 'flyMore'];
+
+/** A paced tier whose badge has a chance beside it, or undefined for any other. */
+function chancedTier(report: YearReport, tier: TierId): PaceTier | undefined {
+	const paced = pacedTier(report, tier);
+	if (paced === undefined || !CHANCE_BADGES.includes(tierStatus(paced).badge)) return undefined;
+	return paced;
+}
+
+/** A tier's chance as it reads, `91% chance`: the figure, which alone is tabular, and the words. */
+export interface TierChance {
+	figure: string;
+	words: string;
+}
+
+/**
+ * The chance of one tier of a year's report, as the years page shows it after the badge, `91% chance`,
+ * or null for a tier whose badge is neither `On pace` nor `Fly more`, one with no chance in the pace,
+ * and a year with no pace.
+ */
+export function reportTierChance(report: YearReport, tier: TierId): TierChance | null {
+	const chance = chancedTier(report, tier)?.chancePercent ?? null;
+	return chance === null ? null : { figure: `${formatCount(chance)}%`, words: 'chance' };
+}
+
+/**
+ * The what-ifs of one tier of a year's report, as the years page lists them: a row for each cabin whose
+ * chance for the tier is not null, or null for a tier with no chance beside its badge and for no row.
+ */
+export function reportTierWhatIfs(report: YearReport, tier: TierId): NumberList | null {
+	const paced = chancedTier(report, tier);
+	const whatIfs = report.pace?.whatIfs ?? null;
+	if (paced === undefined || whatIfs === null) return null;
+	const rows = whatIfs.flatMap(({ cabin, tiers }) => {
+		const chance = tiers.find((each) => each.tier === tier)?.chancePercent ?? null;
+		return chance === null
+			? []
+			: [{ label: cabinLabel(cabin), value: `${formatCount(chance)}%`, note: null }];
+	});
+	if (rows.length === 0) return null;
+	return { heading: `Chance of ${paced.name} with one more trip:`, aligned: true, rows };
 }
 
 /** The label in front of a row's checks, and the start of its accessible text. */

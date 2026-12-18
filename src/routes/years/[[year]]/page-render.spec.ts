@@ -223,9 +223,11 @@ function lists(part: string): string[][] {
 		)
 	].map((m) => [
 		m[1],
-		...[...m[2].matchAll(/<dt>([^<]*)<\/dt>\s*<dd>([\s\S]*?)<\/dd>/g)].map(
-			(row) => `${row[1]} ${text(row[2])}`
-		)
+		...[
+			...m[2].matchAll(
+				/<dt(?: class="[^"]*")?>([^<]*)<\/dt>\s*<dd(?: class="[^"]*")?>([\s\S]*?)<\/dd>/g
+			)
+		].map((row) => `${row[1]} ${text(row[2])}`)
 	]);
 }
 

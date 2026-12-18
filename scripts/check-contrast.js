@@ -62,6 +62,7 @@ import { webkit } from '@playwright/test';
 import { API_VERSION } from '../src/lib/api.ts';
 import { SETTLED_NAMES, pageIsSettled } from '../src/lib/scheme.ts';
 import { yearReportJson } from '../src/lib/server/years.ts';
+import { simulatedPace } from '../src/lib/simulate.ts';
 import { yearReport } from '../src/lib/year-standing.ts';
 import { ACTIVITY_ID, FLIGHT_ID, PATHS, seededAddress } from './page-paths.js';
 
@@ -1229,8 +1230,9 @@ const TO_BOOK_YEAR = 2098;
 
 /**
  * The years API's answer for a fictional year whose Silver is On pace and whose Gold is Fly more, each with
- * three cabins to choose from, and with both projected lines. Every flight, activity row, threshold and
- * typical PQP is made up.
+ * three cabins to choose from, and with both projected lines, and a made-up simulation (card #173): a
+ * chance beside each badge, a likely range and a what-if for each cabin. Every flight, activity row,
+ * threshold, typical PQP and chance is made up.
  */
 export function toBookYear() {
 	const activity = { description: 'Fictional activity', pqf: 0, annualRecurring: false };
@@ -1259,7 +1261,28 @@ export function toBookYear() {
 			{ cabin: 'business', typicalPqp: 1450 }
 		]
 	);
-	return [yearReportJson(report)];
+	if (report.pace === null) throw new Error(`The fictional ${TO_BOOK_YEAR} has no pace.`);
+	/**
+	 * Silver's made-up chance and Gold's.
+	 * @param {number} silver
+	 * @param {number} gold
+	 * @returns {{ tier: 'silver' | 'gold', chancePercent: number }[]}
+	 */
+	const chances = (silver, gold) => [
+		{ tier: 'silver', chancePercent: silver },
+		{ tier: 'gold', chancePercent: gold }
+	];
+	const pace = simulatedPace(report.pace, {
+		runs: 100,
+		tiers: chances(97, 58),
+		range: { lowTenths: 109000, highTenths: 131000 },
+		whatIfs: [
+			{ cabin: 'premium_economy', typicalPqp: 520, tiers: chances(98, 66) },
+			{ cabin: 'first', typicalPqp: 710, tiers: chances(98, 71) },
+			{ cabin: 'business', typicalPqp: 1450, tiers: chances(99, 84) }
+		]
+	});
+	return [yearReportJson({ ...report, pace })];
 }
 
 /**
@@ -1312,7 +1335,19 @@ export const TARGETS = [
 			'Book 9,738 PQP more to reach Safe, any one of:',
 			'19',
 			'14',
-			'7'
+			'7',
+			'Likely PQP by Dec 31, 8 years in 10:',
+			'10,900 to 13,100',
+			'97%',
+			'58%',
+			'chance',
+			'Chance of Silver with one more trip:',
+			'Chance of Gold with one more trip:',
+			'98%',
+			'99%',
+			'66%',
+			'71%',
+			'84%'
 		]
 	},
 	{
