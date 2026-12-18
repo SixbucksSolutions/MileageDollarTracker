@@ -17,6 +17,7 @@
 	import {
 		asOfText,
 		countRows,
+		flightCostsTable,
 		flownSection,
 		pqpProjection,
 		pqpSum,
@@ -89,6 +90,9 @@
 		<span class="computer-only figured">
 			<span>{note.before}</span> <span class="figure">{note.figure}</span>
 			<span>{note.after}</span>
+			{#if note.cost !== undefined}
+				<span class="about">{note.cost.words}</span> <span class="figure">{note.cost.figure}</span>
+			{/if}
 		</span>
 	{/if}
 {/snippet}
@@ -109,7 +113,10 @@
 					{
 						words: !aligned,
 						ruled,
-						figures: rows.some(({ note }) => note !== null && typeof note !== 'string')
+						figures: rows.some(({ note }) => note !== null && typeof note !== 'string'),
+						costed: rows.some(
+							({ note }) => note !== null && typeof note !== 'string' && note.cost !== undefined
+						)
 					}
 				]}
 			>
@@ -135,6 +142,7 @@
 	{@const flown = flownSection(report)}
 	{@const flights = reportFlightRows(report)}
 	{@const projection = pqpProjection(report)}
+	{@const costs = flightCostsTable(report)}
 	{@const asOf = asOfText(report.asOf)}
 	<!-- One line with no space between its parts, so that it reads as a sentence without the middle. -->
 	<!-- prettier-ignore -->
@@ -242,6 +250,33 @@
 					</ul>
 				</div>
 			{/if}
+		{/if}
+		<!-- Last, under everything that is there today, and only on a computer. -->
+		{#if costs !== null}
+			<div class="part computer-only costs">
+				<h3 id={`costs-${report.year}`}>{costs.heading}</h3>
+				<table aria-labelledby={`costs-${report.year}`}>
+					<thead>
+						<tr>
+							<th scope="col"><span class="visually-hidden">Which flights</span></th>
+							{#each costs.columns as column (column)}
+								<th scope="col" class="end">{column}</th>
+							{/each}
+						</tr>
+					</thead>
+					<tbody>
+						{#each costs.rows as row (row.label)}
+							<tr>
+								<th scope="row">{row.label}</th>
+								<td class="num">{row.pqpPerDollar ?? ''}</td>
+								<td class="num">{row.dollarsPerMile ?? ''}</td>
+								<td class="num">{row.pqpPerFlight ?? ''}</td>
+								<td class="end">{row.flights ?? ''}</td>
+							</tr>
+						{/each}
+					</tbody>
+				</table>
+			</div>
 		{/if}
 	</section>
 {/if}
@@ -414,6 +449,12 @@
 			grid-template-columns: auto auto auto auto minmax(0, 1fr);
 		}
 
+		.numbers.costed {
+			grid-template-columns: auto auto auto auto minmax(0, 1fr) auto auto;
+			inline-size: fit-content;
+			max-inline-size: 100%;
+		}
+
 		.figured {
 			display: grid;
 			grid-column: 2 / -1;
@@ -425,6 +466,17 @@
 		.figured .figure {
 			text-align: end;
 			font-variant-numeric: tabular-nums;
+		}
+
+		/*
+			What a cabin's trips cost (card #186): `about` in a column of its own, a little apart from the
+			words before it, and the amount, a figure as the typical PQP is, in the last. A row with no cost
+			leaves both columns empty, and a list with no cost has no such columns, whose gaps would take room. The list is as wide as its content, so that they stand beside the
+			words and not at the page's edge, and never wider than the page: the words after the typical
+			PQP are the one column that gives way, so that they still wrap where the window has no room.
+		*/
+		.figured .about {
+			margin-inline-start: var(--mdt-space-3);
 		}
 	}
 
@@ -541,6 +593,31 @@
 	li {
 		margin-block: var(--mdt-space-1);
 		overflow-wrap: anywhere;
+	}
+
+	/*
+		A year's flight costs (card #186), a table in direction A under the rest of what a computer shows:
+		global.css gives it its navy header row, its stripes and its rules. The columns of numbers are
+		right-aligned, so that their order of magnitude shows, and their figures are tabular, which only
+		the numbers themselves have (AGENTS.md, Look and feel; card #146). A cell with nothing behind it
+		is empty. The table is as wide as its columns, and wraps rather than scroll the page.
+	*/
+	.costs table {
+		margin-block-start: var(--mdt-space-2);
+		max-inline-size: 100%;
+	}
+
+	.costs tbody th {
+		font-weight: 700;
+	}
+
+	.costs :is(th, td).end {
+		text-align: end;
+	}
+
+	.costs td.num {
+		text-align: end;
+		font-variant-numeric: tabular-nums;
 	}
 
 	/*

@@ -42,6 +42,20 @@
 //     every page shows, `Economy Plus`, `Premium Plus`, `First` and `Polaris`, from `cabinLabel`. Every figure is the
 //     pace's `toBook`, and this file MUST NOT work one out. Which tiers show the list, and which of the
 //     two words it says, is for `reportTierToBook` in `pace-display.ts` to say.
+//   - A cabin's line of what to book ends with what its trips cost (Terry, 2026-12-18, Q5 on card #86;
+//     card #186): `about $3,000`, the `cost` of the pace's `toBook` in whole dollars, with thousands
+//     separators. `about` and the amount are in places of their own, so that the amounts' right edges
+//     are level and only the amount is in tabular figures. A cabin whose cost is null has no such words,
+//     with no zero, dash or placeholder in their place. This file MUST NOT work a cost out.
+//   - A year's flight costs are a table under the rest of what a computer shows (Terry, 2026-12-18, Q4
+//     on card #86; card #186): `Flight costs`, with a row for all flights and one for each cabin that
+//     the API lists, and the columns `PQP per $`, `$ per mile`, `PQP per flight` and `Flights`. PQP per
+//     dollar is in hundredths, `1.03`, dollars per mile in whole cents, `$0.31`, and PQP per flight in
+//     whole PQP, `1,460`. Every figure is the API's `flightCosts`, and this file MUST NOT work one out.
+//     A figure that the API gives as null is left out of its cell, with no zero, dash or placeholder in
+//     its place. `Flights` reads `9 priced, 5 est.`, and a part that is zero is left out of it, so that
+//     it reads `3 priced` or `2 est.`. A year in which no flight has a price, real or estimated, has
+//     nothing to say of costs, since PQP per flight alone is no cost, so the whole table is left out.
 //   - `Earned` is followed by the share of the PQP needed that the year has, a whole percent rounded
 //     down, so that a tier that is short never reads 100%, and then by how far it is: `(62%, 4,500
 //     PQP low)`, `(125%, 1,500 PQP over)` or `(100%, exactly met)`. Over a threshold of zero, and for
@@ -97,6 +111,7 @@ import {
 	type TierStanding,
 	type YearReport
 } from './year-standing.ts';
+import type { FlightCostRow } from './year-costs.ts';
 
 /** A count with thousands separators: `1,200`. */
 export function formatCount(count: number): string {
@@ -162,13 +177,21 @@ export interface FigureNote {
 	before: string;
 	figure: string;
 	after: string;
+	/** What the row costs, `about` and `$3,000`, each in a place of its own, or left out for none. */
+	cost?: CostNote;
+}
+
+/** A cost as it reads, `about $3,000`: the amount alone lines up at its right edge with the others. */
+export interface CostNote {
+	words: string;
+	figure: string;
 }
 
 /** A row's note as it reads, its parts one word space apart, or null for none. */
 export function noteText(note: NumberRow['note']): string | null {
-	return note === null || typeof note === 'string'
-		? note
-		: `${note.before} ${note.figure} ${note.after}`;
+	if (note === null || typeof note === 'string') return note;
+	const words = `${note.before} ${note.figure} ${note.after}`;
+	return note.cost === undefined ? words : `${words} ${note.cost.words} ${note.cost.figure}`;
 }
 
 /** Rows one under the other, under a heading such as `PQP`. */
@@ -372,15 +395,97 @@ export function toBookList({ verb, pqpTenths, cabins }: TierToBook): NumberList 
 	return {
 		heading: `Book ${formatPqp(pqpTenths)} PQP more to ${verb} Safe${choice}:`,
 		aligned: true,
-		rows: cabins.map(({ cabin, trips, typicalPqp }) => ({
+		rows: cabins.map(({ cabin, trips, typicalPqp, cost }) => ({
 			label: cabinLabel(cabin),
 			value: formatCount(trips),
 			note: {
 				before: trips === 1 ? 'trip, typically' : 'trips, typically',
 				figure: formatCount(typicalPqp),
-				after: trips === 1 ? 'PQP' : 'PQP each'
+				after: trips === 1 ? 'PQP' : 'PQP each',
+				...(cost === null ? {} : { cost: { words: 'about', figure: formatDollars(cost) } })
 			}
 		}))
+	};
+}
+
+/** Whole dollars with thousands separators: `$3,000`. */
+export function formatDollars(dollars: number): string {
+	return `$${formatCount(dollars)}`;
+}
+
+/** A figure in hundredths: `103` is `1.03`, `5` is `0.05` and `123456` is `1,234.56`. */
+function hundredths(value: number): string {
+	if (!Number.isSafeInteger(value) || value < 0) {
+		throw new RangeError('The figure is not a whole number of zero or more.');
+	}
+	return `${formatCount(floorDiv(value, 100))}.${String(value % 100).padStart(2, '0')}`;
+}
+
+/** PQP per dollar from hundredths of a PQP: `1.03`. */
+export function formatPqpPerDollar(pqpPerDollarHundredths: number): string {
+	return hundredths(pqpPerDollarHundredths);
+}
+
+/** Dollars per mile from whole cents: `$0.31`. */
+export function formatDollarsPerMile(centsPerMile: number): string {
+	return `$${hundredths(centsPerMile)}`;
+}
+
+/**
+ * How many of a row's flights have a price, `9 priced, 5 est.`: a part that is zero is left out, and
+ * null stands for neither.
+ */
+export function flightsText(priced: number, estimated: number): string | null {
+	const parts = [
+		...(priced > 0 ? [`${formatCount(priced)} priced`] : []),
+		...(estimated > 0 ? [`${formatCount(estimated)} est.`] : [])
+	];
+	return parts.length === 0 ? null : parts.join(', ');
+}
+
+/** One row of the flight costs table, each figure as it reads or null where there is none. */
+export interface FlightCostLine {
+	label: string;
+	pqpPerDollar: string | null;
+	dollarsPerMile: string | null;
+	pqpPerFlight: string | null;
+	flights: string | null;
+}
+
+/** The table of a year's flight costs: its heading, its columns' headings and its rows. */
+export interface FlightCostsTable {
+	heading: string;
+	/** In the order of the cells of each row after its label. */
+	columns: [string, string, string, string];
+	rows: FlightCostLine[];
+}
+
+function costLine(label: string, row: FlightCostRow): FlightCostLine {
+	const { pqpPerDollarHundredths, centsPerMile, pqpPerFlight, priced, estimated } = row;
+	return {
+		label,
+		pqpPerDollar:
+			pqpPerDollarHundredths === null ? null : formatPqpPerDollar(pqpPerDollarHundredths),
+		dollarsPerMile: centsPerMile === null ? null : formatDollarsPerMile(centsPerMile),
+		pqpPerFlight: pqpPerFlight === null ? null : formatCount(pqpPerFlight),
+		flights: flightsText(priced, estimated)
+	};
+}
+
+/**
+ * A year's flight costs for the page: a row for all flights and one for each cabin that the API lists,
+ * in its order. It is null for a year in which no flight has a price, real or estimated.
+ */
+export function flightCostsTable(report: YearReport): FlightCostsTable | null {
+	const { all, cabins } = report.flightCosts;
+	if (all.priced + all.estimated === 0) return null;
+	return {
+		heading: 'Flight costs',
+		columns: ['PQP per $', '$ per mile', 'PQP per flight', 'Flights'],
+		rows: [
+			costLine('All flights', all),
+			...cabins.map((row) => costLine(cabinLabel(row.cabin), row))
+		]
 	};
 }
 

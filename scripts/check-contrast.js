@@ -63,6 +63,7 @@ import { API_VERSION } from '../src/lib/api.ts';
 import { SETTLED_NAMES, pageIsSettled } from '../src/lib/scheme.ts';
 import { yearReportJson } from '../src/lib/server/years.ts';
 import { simulatedPace } from '../src/lib/simulate.ts';
+import { cabinHistoryTotals, costedReport } from '../src/lib/year-costs.ts';
 import { yearReport } from '../src/lib/year-standing.ts';
 import { ACTIVITY_ID, FLIGHT_ID, PATHS, seededAddress } from './page-paths.js';
 
@@ -1262,6 +1263,35 @@ export function toBookYear() {
 		]
 	);
 	if (report.pace === null) throw new Error(`The fictional ${TO_BOOK_YEAR} has no pace.`);
+	// Made-up prices (card #186): the year's two flights, one with a price and one with an estimate, and
+	// the history of every cabin's flights that costs the trips to book, Premium Plus having none, so that
+	// its trips have no cost. The costs are those of `costedReport`, as the years API gives them.
+	/**
+	 * @param {number} pqp
+	 * @param {import('../src/lib/flight-format.ts').Cabin} cabin
+	 * @param {number | 'estimate'} price
+	 * @param {number | null} flownMiles
+	 */
+	const costFlight = (pqp, cabin, price, flownMiles) => ({
+		priceCents: price === 'estimate' ? pqp * 100 : price,
+		isEstimate: price === 'estimate',
+		pqp,
+		cabin,
+		flownMiles
+	});
+	const costs = costedReport(
+		report,
+		[
+			costFlight(2700, 'premium_economy', 150_000, 1800),
+			costFlight(1500, 'first', 'estimate', 2400)
+		],
+		cabinHistoryTotals([
+			costFlight(900, 'premium_economy', 90_000, 1200),
+			costFlight(700, 'first', 'estimate', 1500),
+			costFlight(1450, 'business', 160_000, 3000)
+		])
+	);
+	if (costs.pace === null) throw new Error(`The fictional ${TO_BOOK_YEAR} has no pace.`);
 	/**
 	 * Silver's made-up chance and Gold's.
 	 * @param {number} silver
@@ -1272,7 +1302,7 @@ export function toBookYear() {
 		{ tier: 'silver', chancePercent: silver },
 		{ tier: 'gold', chancePercent: gold }
 	];
-	const pace = simulatedPace(report.pace, {
+	const pace = simulatedPace(costs.pace, {
 		runs: 100,
 		tiers: chances(97, 58),
 		range: { lowTenths: 109000, highTenths: 131000 },
@@ -1282,7 +1312,7 @@ export function toBookYear() {
 			{ cabin: 'business', typicalPqp: 1450, tiers: chances(99, 84) }
 		]
 	});
-	return [yearReportJson({ ...report, pace })];
+	return [yearReportJson({ ...costs, pace })];
 }
 
 /**
@@ -1350,7 +1380,35 @@ export const TARGETS = [
 			'99%',
 			'66%',
 			'71%',
-			'84%'
+			'84%',
+			// What each cabin's trips cost, `about` and an amount of each, each a text of its own (card #186).
+			'about',
+			'$2,600',
+			'$2,840',
+			'$3,200',
+			'$9,880',
+			'$9,940',
+			'$11,200',
+			// The table of the year's flight costs, its headings and its cells (card #186). First has an
+			// estimate alone, so its PQP per dollar is left out.
+			'Flight costs',
+			'PQP per $',
+			'$ per mile',
+			'PQP per flight',
+			'Flights',
+			'All flights',
+			'Economy Plus',
+			'First',
+			'1.80',
+			'$0.72',
+			'2,100',
+			'1 priced, 1 est.',
+			'$0.84',
+			'2,700',
+			'1 priced',
+			'$0.63',
+			'1,500',
+			'1 est.'
 		]
 	},
 	{

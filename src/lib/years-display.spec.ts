@@ -6,8 +6,13 @@ import {
 	asOfText,
 	countMarginText,
 	countRows,
+	flightCostsTable,
+	flightsText,
 	flownSection,
 	formatCount,
+	formatDollars,
+	formatDollarsPerMile,
+	formatPqpPerDollar,
 	hasCombinedPath,
 	noteText,
 	pqpMarginText,
@@ -22,6 +27,7 @@ import {
 	yearOptions,
 	type NumberList
 } from './years-display.ts';
+import { costed, costFlight } from './years-reads.fixtures.ts';
 import {
 	yearReport,
 	type StandingActivity,
@@ -837,6 +843,44 @@ describe('toBookList', () => {
 		);
 	});
 
+	it('ends a cabin’s line with what its trips cost, `about` and the amount each a part of its own', () => {
+		const list = toBookList({
+			verb: 'reach',
+			pqpTenths: 25380,
+			cabins: [
+				{ ...ECONOMY_PLUS, cost: 3000 },
+				{ ...FIRST, cost: 12_340 },
+				{ ...POLARIS, cost: 90 }
+			]
+		});
+		expect(read(list)).toEqual([
+			'Book 2,538 PQP more to reach Safe, any one of:',
+			'Economy Plus: 5 trips, typically 520 PQP each about $3,000',
+			'First: 4 trips, typically 710 PQP each about $12,340',
+			'Polaris: 2 trips, typically 1,450 PQP each about $90'
+		]);
+		expect(list.rows.map(({ note }) => (typeof note === 'object' ? note?.cost : null))).toEqual([
+			{ words: 'about', figure: '$3,000' },
+			{ words: 'about', figure: '$12,340' },
+			{ words: 'about', figure: '$90' }
+		]);
+	});
+
+	it('leaves out the words and the amount of a cabin whose cost is null, with no placeholder', () => {
+		const list = toBookList({
+			verb: 'reach',
+			pqpTenths: 25380,
+			cabins: [{ ...ECONOMY_PLUS, cost: 3000 }, FIRST]
+		});
+		expect(read(list)).toEqual([
+			'Book 2,538 PQP more to reach Safe, any one of:',
+			'Economy Plus: 5 trips, typically 520 PQP each about $3,000',
+			'First: 4 trips, typically 710 PQP each'
+		]);
+		const note = list.rows[1].note;
+		expect(note !== null && typeof note === 'object' && 'cost' in note).toBe(false);
+	});
+
 	it('offers a choice only with two cabins or more', () => {
 		const heading = (verb: TierToBook['verb'], ...cabins: TierToBook['cabins']) =>
 			toBookList({ verb, pqpTenths: 25380, cabins }).heading;
@@ -932,5 +976,136 @@ describe('the year shown and the Year select', () => {
 		expect(yearOptions([of(2099)])).toEqual([{ year: 2099, label: '2099 Activity' }]);
 		expect(shownYear([], '2099')).toBeNull();
 		expect(yearOptions([])).toEqual([]);
+	});
+});
+
+describe('the flight costs', () => {
+	/** A year with three flights, whose prices and cabins `costs` give, in the order of the flights. */
+	function costedYear(costs: ReturnType<typeof costFlight>[]): YearReport {
+		const flights = costs.map(({ pqp }, index) => flight(`2101-0${index + 1}-05`, pqp));
+		return costed(yearReport(2101, flights, [], Y2101, '2102-01-01'), costs);
+	}
+
+	it('writes PQP per dollar from hundredths, dollars per mile from cents, and a count with commas', () => {
+		expect([103, 5, 0, 100, 123_456].map(formatPqpPerDollar)).toEqual([
+			'1.03',
+			'0.05',
+			'0.00',
+			'1.00',
+			'1,234.56'
+		]);
+		expect([31, 1, 100, 1999].map(formatDollarsPerMile)).toEqual([
+			'$0.31',
+			'$0.01',
+			'$1.00',
+			'$19.99'
+		]);
+		expect([0, 90, 3000, 1_234_560].map(formatDollars)).toEqual([
+			'$0',
+			'$90',
+			'$3,000',
+			'$1,234,560'
+		]);
+		expect(() => formatPqpPerDollar(-1)).toThrow(RangeError);
+		expect(() => formatDollarsPerMile(1.5)).toThrow(RangeError);
+	});
+
+	it('says how many flights have a price and how many an estimate, leaving out a part that is zero', () => {
+		expect(flightsText(9, 5)).toBe('9 priced, 5 est.');
+		expect(flightsText(3, 0)).toBe('3 priced');
+		expect(flightsText(0, 2)).toBe('2 est.');
+		expect(flightsText(1200, 1)).toBe('1,200 priced, 1 est.');
+		expect(flightsText(0, 0)).toBeNull();
+	});
+
+	it('has a row for all flights and one for each cabin, in the API’s order, under its four columns', () => {
+		const table = flightCostsTable(
+			costedYear([
+				costFlight(400, 'premium_economy', 31_000, 1000),
+				costFlight(300, 'premium_economy', 'estimate', 1000),
+				costFlight(1500, 'business', 98_000, 5000)
+			])
+		);
+		expect(table).toEqual({
+			heading: 'Flight costs',
+			columns: ['PQP per $', '$ per mile', 'PQP per flight', 'Flights'],
+			rows: [
+				{
+					label: 'All flights',
+					// 1,900 PQP over $1,290 of real prices, and $1,590 over 7,000 miles with the estimate.
+					pqpPerDollar: '1.47',
+					dollarsPerMile: '$0.23',
+					pqpPerFlight: '733',
+					flights: '2 priced, 1 est.'
+				},
+				{
+					label: 'Economy Plus',
+					pqpPerDollar: '1.29',
+					dollarsPerMile: '$0.31',
+					pqpPerFlight: '350',
+					flights: '1 priced, 1 est.'
+				},
+				{
+					label: 'Polaris',
+					pqpPerDollar: '1.53',
+					dollarsPerMile: '$0.20',
+					pqpPerFlight: '1,500',
+					flights: '1 priced'
+				}
+			]
+		});
+	});
+
+	it('leaves out a cabin with no price, and economy', () => {
+		const table = flightCostsTable(
+			costedYear([
+				costFlight(400, 'first', 31_000),
+				costFlight(300, 'premium_plus', null),
+				costFlight(90, 'economy', 15_000)
+			])
+		);
+		expect(table?.rows.map(({ label }) => label)).toEqual(['All flights', 'First']);
+	});
+
+	it('leaves out a figure that the API gives as null, and puts nothing in its place', () => {
+		// An estimate alone has no PQP per dollar, and a flight with no miles has no dollars per mile.
+		const table = flightCostsTable(
+			costedYear([
+				costFlight(300, 'first', 'estimate', 1000),
+				costFlight(500, 'business', 40_000, null)
+			])
+		);
+		expect(table?.rows).toEqual([
+			{
+				label: 'All flights',
+				pqpPerDollar: '1.25',
+				dollarsPerMile: '$0.30',
+				pqpPerFlight: '400',
+				flights: '1 priced, 1 est.'
+			},
+			{
+				label: 'First',
+				pqpPerDollar: null,
+				dollarsPerMile: '$0.30',
+				pqpPerFlight: '300',
+				flights: '1 est.'
+			},
+			{
+				label: 'Polaris',
+				pqpPerDollar: '1.25',
+				dollarsPerMile: null,
+				pqpPerFlight: '500',
+				flights: '1 priced'
+			}
+		]);
+	});
+
+	it('is null for a year with no flight that has a price, real or estimated', () => {
+		expect(flightCostsTable(MET)).toBeNull();
+		expect(flightCostsTable(NO_THRESHOLDS)).toBeNull();
+		expect(
+			flightCostsTable(costedYear([costFlight(400, 'first', null), costFlight(90, null, null)]))
+		).toBeNull();
+		expect(flightCostsTable(costedYear([]))).toBeNull();
 	});
 });
