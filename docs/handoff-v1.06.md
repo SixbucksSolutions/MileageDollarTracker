@@ -14,7 +14,7 @@ RFC 2119 keywords; the capitals are load-bearing.
 - **It turned up two stories, both merged:** #175, the likely range never shows a figure below the current
   total and is left out when its ends are the same (PR #139, `b8ec401`), and #176, the typical PQP of the
   trips to book lines up down the list (PR #140, `61a3097`).
-- **#171 to #176 and the epic, #85, are in Ready For Review,** waiting for Terry's approval of the epic.
+- **Terry approved v1.06 on 2026-12-18** ("approved and moved"), and moved #85 and #171 to #176 to Completed.
 - **`scripts/milestones.json` lists no milestone.** The keeper stops `v1.06` and `v1.06-T04`.
 - **The dev lead is archived.** Its final report on #85 lists 12 leftovers, none carded.
 - **The architect put three of Terry's figures from a screenshot on #176's description,** and took them off
