@@ -8,6 +8,27 @@ read at the start.
 
 RFC 2119 keywords; the capitals are load-bearing.
 
+## State at the end of 2026-12-17
+
+Written by the architect when Terry put the demo off to the next day ("We will do demo tomorrow") and asked
+for the leases to be released. It overrides the section after it where they differ.
+
+- **Terry settled the six questions below and approved the mockup and the stories the same evening.**
+  Card #85 holds each answer as a comment, the README's After v1.0 rows record them, and the mockup is
+  attached to #85.
+- **#171 to #173 are merged, deployed and in Ready For Review:** PR #136 (the simulation, `9467150`), PR
+  #137 (the years API, `c7a02ba`) and PR #138 (`/years`, `5dd7860`). Each PR carries the architect's review.
+- **The API date is `2026-12-20`.** A read of all years runs 10,000 simulations, about 11 ms on the host.
+- **#174, Terry's demo, is in Needs Terry,** assigned to him. Its steps are on the card, walked one per turn.
+  The architect checks each figure on his screenshots against what the page should show, and keeps his
+  figures off the card.
+- **`scripts/milestones.json` lists `v1.06` and `v1.06-T04`.** The keeper stopped `v1.06-T01` to `T03`.
+- **The dev lead's final report is on #85,** with 12 numbered leftovers and no cards. If the demo turns up
+  small stories, the architect starts a dev lead again, titled `MDT v1.06 dev lead (EC2)`, because the
+  release of the lease ends the sessions on the host.
+- **After the demo passes,** the architect moves #85 to Ready For Review with every story there, and waits for
+  Terry to approve the epic.
+
 ## Where things stand
 
 - **v1.05 Pace insight (#84) is approved.** Terry moved it and its 11 stories, #157, #158 and #161 to #169,
