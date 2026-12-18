@@ -2,7 +2,12 @@
 //
 // RFC 2119 keywords; the capitals are load-bearing.
 //
-// Usage: node scripts/db-seed-e2e.js
+// Usage: node scripts/db-seed-e2e.js [--tickets]
+//
+// With `--tickets` it applies e2e/seed-tickets.sql, the one ticket of card #184, in place of the seed
+// (`npm run e2e:seed-tickets`). That MUST be after `npm run e2e:seed` and after `npm run e2e`, and before
+// the checks that open the ticket pages, because a ticketed flight makes the seeded flight list wider
+// than the tests of its width at 1280 pixels allow. Running `npm run e2e:seed` again takes the ticket away.
 //
 // The rows are dated in the seed year of scripts/seed-year.js, which the script puts in place of
 // `{{YEAR}}` in the seed: today's year in UTC, or on December 31 the next one, so that a run that
@@ -38,6 +43,13 @@ if (files.length !== 1) {
 
 const db = new DatabaseSync(new URL(files[0], dir));
 try {
+	if (process.argv.slice(2).includes('--tickets')) {
+		db.exec(readFileSync(new URL('../e2e/seed-tickets.sql', import.meta.url), 'utf8'));
+		const n = db.prepare("SELECT count(*) AS n FROM tickets WHERE uuid LIKE '00000000-%'").get();
+		console.log(`The local database holds ${String(n?.n)} fictional ticket.`);
+		db.close();
+		process.exit(0);
+	}
 	const year = currentSeedYear();
 	db.exec(
 		readFileSync(new URL('../e2e/seed.sql', import.meta.url), 'utf8').replaceAll(

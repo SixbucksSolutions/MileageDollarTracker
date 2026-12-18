@@ -87,7 +87,7 @@
 	<a class="button primary" href={resolve('/flights/new')}>Add a flight</a>
 	<a class="button" href={resolve('/flights/import')}>Import flights from United’s activity CSV</a>
 	<!-- For a computer's width only (card #185). -->
-	<a class="button computer" href={resolve('/tickets/new' as '/flights/new')}>New ticket</a>
+	<a class="button computer" href={resolve('/tickets/new')}>New ticket</a>
 </div>
 
 {#if data.flights.length === 0}
@@ -154,7 +154,7 @@
 							<td class="num computer">{formatDollarsPerMile(ratios.centsPerMile)}</td>
 							<td class="computer">
 								{#if flight.ticketId !== null && ticket !== undefined}
-									<a href={resolve('/tickets/[id]' as '/flights/[id]', { id: flight.ticketId })}>
+									<a href={resolve('/tickets/[id]', { id: flight.ticketId })}>
 										{formatTicket(ticket.airfareCents, ticket.flights)}
 									</a>
 								{/if}

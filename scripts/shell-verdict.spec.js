@@ -8,6 +8,8 @@ const SHELL = `<!doctype html><html><head><link data-sveltekit-preload-data="hov
 /** @param {string} body @param {number} [status] */
 const page = (body, status = 200) => ({ path: '/years', status, body });
 const seed = readFileSync(new URL('../e2e/seed.sql', import.meta.url), 'utf8');
+// The ticket's rows are in their own file, which the shell check loads as well (card #184).
+const ticketSeed = readFileSync(new URL('../e2e/seed-tickets.sql', import.meta.url), 'utf8');
 
 describe('the shell check', () => {
 	it('passes a page that is the shell alone', () => {
@@ -90,7 +92,7 @@ describe('the shell check', () => {
 	it('lists only values that the seed has, except the totals that its rows add up to', () => {
 		const computed = new Set(['10,700.6', '10700.6', 'Safety margin: 78%']);
 		for (const value of SEED_ONLY) {
-			if (!computed.has(value)) expect(seed, value).toContain(value);
+			if (!computed.has(value)) expect(seed + ticketSeed, value).toContain(value);
 		}
 	});
 

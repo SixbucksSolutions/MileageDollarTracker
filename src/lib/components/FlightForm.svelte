@@ -322,7 +322,7 @@
 				aria-describedby="{id}-priceCents-ticket"
 			/>
 			<small id="{id}-priceCents-ticket" class="hint computer">
-				Set by its ticket: <a href={resolve('/tickets/[id]' as '/flights/[id]', { id: ticket.id })}>
+				Set by its ticket: <a href={resolve('/tickets/[id]', { id: ticket.id })}>
 					{ticket.label}
 				</a>
 			</small>

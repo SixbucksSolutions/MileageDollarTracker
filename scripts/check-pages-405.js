@@ -15,15 +15,17 @@
 // It needs no Access token, because the dev server skips the token check, and SvelteKit decides a
 // 405 before it runs a page's `load`. No page has a server load, and the root layout's universal
 // `load` reads the status read in the browser, so the server reads no database for a POST and the
-// local database need not be migrated. The paths below use made-up flight and PQP activity ids.
+// local database need not be migrated. The paths below use made-up flight, PQP activity and ticket ids.
 import { createServer } from 'vite';
 
 const FLIGHT_ID = '3f2b8c1e-9d4a-4e7b-8a6c-0b1d2e3f4a5b';
 const ACTIVITY_ID = '7c0d1e2f-3a4b-4c5d-9e6f-1a2b3c4d5e6f';
+const TICKET_ID = '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d';
 
 // Every address a form action once answered, the two named actions that were removed, the import
-// page, the PQP activity pages, which never had an action, the read-only years and pace pages, and
-// the export page, which only links to the export's files.
+// page, the PQP activity pages, which never had an action, the ticket pages, which never had one
+// either, the read-only years and pace pages, and the export page, which only links to the export's
+// files.
 const PATHS = [
 	'/flights',
 	'/flights/new',
@@ -44,6 +46,11 @@ const PATHS = [
 	`/activity/${ACTIVITY_ID}?/delete`,
 	'/activity?/delete',
 	'/activity/new?/delete',
+	'/tickets/new',
+	`/tickets/${TICKET_ID}`,
+	'/tickets/new?/update',
+	`/tickets/${TICKET_ID}?/update`,
+	`/tickets/${TICKET_ID}?/delete`,
 	'/years',
 	'/years?/update',
 	'/years/2099',
