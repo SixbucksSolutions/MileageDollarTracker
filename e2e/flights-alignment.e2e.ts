@@ -63,6 +63,8 @@ function flight(
 		pqp,
 		pqf: n % 2 === 0,
 		flownMiles,
+		estimatedPriceCents: null,
+		ticketId: null,
 		...extra
 	};
 }

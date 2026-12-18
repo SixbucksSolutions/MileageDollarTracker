@@ -181,6 +181,7 @@ describe('the CSV fields and media type', () => {
 			'pqp',
 			'pqf',
 			'flownMiles',
+			'estimatedPriceCents',
 			'ticket_id',
 			'ticket_airfare_cents'
 		]);

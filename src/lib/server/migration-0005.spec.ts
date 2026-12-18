@@ -472,16 +472,18 @@ describe('the new code, on flights saved before the migration', () => {
 			pqf: false,
 			flownMiles: null
 		};
-		expect(await updateFlight(db, ROW_B, input)).toBe(true);
+		expect(await updateFlight(db, ROW_B, input)).toBe('done');
 		expect(await getFlight(db, ROW_B)).toEqual({
 			id: ROW_B,
 			airline: 'UA',
 			currency: 'USD',
 			...input,
+			// The flown miles are never written from v1.07 (card #181), so the saved ones stay.
+			flownMiles: 910,
 			ticketId: null,
 			price: null
 		});
-		expect(await deleteFlight(db, ROW_B)).toBe(true);
+		expect(await deleteFlight(db, ROW_B)).toBe('done');
 		expect(await getFlight(db, ROW_B)).toBeNull();
 		expect(await listFlights(db)).toHaveLength(4);
 	});

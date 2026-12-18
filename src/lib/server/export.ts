@@ -4,11 +4,12 @@
 // RFC 2119 keywords; the capitals are load-bearing.
 //
 // - The JSON is `{ "apiVersion", "schemaVersion", "exportedAt", "flights", "activity", "tickets" }`.
-//   `flights` is every flight in the order and with the fields of `GET .../flights`, and `activity`
-//   every row exactly as `GET .../pqp-activity` sends it, each in that endpoint's order, because
-//   both go through the same statement and the same JSON functions. A test checks that equality.
-//   Each flight also has `ticketId`, the id of its ticket or null, and its `flownMiles` is the
-//   distance worked out from its airports by `flownMilesOf`, never the typed value that is stored.
+//   `flights` is every flight exactly as `GET .../flights` sends it, and `activity` every row
+//   exactly as `GET .../pqp-activity` sends it, each in that endpoint's order, because both go
+//   through the same statement and the same JSON functions. A test checks that equality. So each
+//   flight has `ticketId`, the id of its ticket or null, and its `flownMiles` is the distance worked
+//   out from its airports, never the typed value that is stored, as `flightJson` gives them (card
+//   #181).
 // - `tickets` is every saved ticket, `{ "id", "airfareCents" }`, oldest first. A ticket's airfare is
 //   the whole ticket's, in US cents, and is not split across its flights here: a flight's share is
 //   worked out by `src/lib/ticket-split.ts` on every read. A ticket with no flight is listed, and a
@@ -16,8 +17,9 @@
 // - `tickets` is the last key, and no export resource was added: the JSON and the flights' CSV carry
 //   the tickets, so that Access's rule and the Worker's three export resources stay as they are.
 // - `flights` and `activity` MUST stay accepted as they are by the bulk import, which ignores the
-//   read-only `id`, `airline`, `currency` and `ticketId`. The whole file is not an import body,
-//   because the import refuses other top-level keys, and the import does not read `tickets`.
+//   read-only `id`, `airline`, `currency`, `flownMiles`, `estimatedPriceCents` and `ticketId`. The
+//   whole file is not an import body, because the import refuses other top-level keys, and the
+//   import does not read `tickets`.
 // - Three limits of the import stop some exports from going back in as they are, and a test pins
 //   the first two. A flight saved before migration 0003 has no flight number, which the import
 //   refuses, as a `POST` does. Two flights with the same departure date, flight number, origin and
@@ -40,24 +42,13 @@ import {
 	toCsv
 } from '#lib/export-csv.ts';
 import { attachment } from './api-response.ts';
-import { flownMilesOf } from '#lib/flown-miles.ts';
 import { flightJson } from './flight-api.ts';
-import { flightsOf, prepareListFlights, type Flight } from './flights.ts';
+import { flightsOf, prepareListFlights } from './flights.ts';
 import { pqpActivityOf, listPqpActivity, prepareListPqpActivity } from './pqp-activity.ts';
 import { pqpActivityJson } from './pqp-activity-api.ts';
 
 /** What every export file name starts with. */
 const FILE_PREFIX = 'mileage-dollar-tracker';
-
-/** A flight as the export gives it: the API's flight, its flown miles worked out, and its ticket. */
-export function exportFlightJson(flight: Flight) {
-	return {
-		...flightJson(flight),
-		// The worked-out distance replaces the typed value, whatever `flightJson` gives.
-		flownMiles: flownMilesOf(flight),
-		ticketId: flight.ticketId
-	};
-}
 
 /** A ticket as the export gives it: its id and its whole airfare in US cents. */
 export interface TicketJson {
@@ -85,7 +76,7 @@ export interface ExportJson {
 	apiVersion: string;
 	schemaVersion: number;
 	exportedAt: string;
-	flights: ReturnType<typeof exportFlightJson>[];
+	flights: ReturnType<typeof flightJson>[];
 	activity: ReturnType<typeof pqpActivityJson>[];
 	tickets: TicketJson[];
 }
@@ -112,7 +103,7 @@ export async function readExport(db: D1Database, now: Date): Promise<ExportJson>
 		apiVersion: API_VERSION,
 		schemaVersion: row.version,
 		exportedAt: now.toISOString(),
-		flights: flightsOf(flightsResult).map(exportFlightJson),
+		flights: flightsOf(flightsResult).map(flightJson),
 		activity: pqpActivityOf(activityResult).map(pqpActivityJson),
 		tickets: ticketsOf(ticketsResult)
 	};
@@ -145,7 +136,7 @@ export async function flightsCsvResponse(db: D1Database, now: Date): Promise<Res
 		ticketsOf(ticketsResult).map((ticket) => [ticket.id, ticket.airfareCents])
 	);
 	const flights = flightsOf(flightsResult).map((flight) => ({
-		...exportFlightJson(flight),
+		...flightJson(flight),
 		ticket_id: flight.ticketId,
 		ticket_airfare_cents: flight.ticketId === null ? null : (airfares.get(flight.ticketId) ?? null)
 	}));

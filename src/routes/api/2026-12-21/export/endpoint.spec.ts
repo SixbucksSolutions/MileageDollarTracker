@@ -287,14 +287,16 @@ describe(`GET ${exportPath()}`, () => {
 		expect(body.tickets).toEqual([]);
 	});
 
-	it('gives flights and activity as GET of the flights and the PQP activity give them, but for the ticket and the flown miles', async () => {
+	it('gives flights and activity exactly as GET of the flights and the PQP activity give them', async () => {
 		await seed();
+		await saveTicket(TICKET_A, 45600, '2099-01-01 08:00:00');
+		await putOnTicket(9999, TICKET_A);
 		const body = await (await getJson()).json<ExportBody>();
 		const flights = await (await call(flightsList.GET, flightsPath())).json<Item[]>();
 		const activity = await (await call(activityList.GET, pqpActivityPath())).json();
-		// The export adds `ticketId` and works out `flownMiles`, which the list gives as typed.
-		const same = (items: Item[]) => items.map((item) => omit(omit(item, 'ticketId'), 'flownMiles'));
-		expect(same(body.flights)).toEqual(same(flights));
+		// Every field, the ticket, the share, the estimate and the worked-out miles included.
+		expect(body.flights).toEqual(flights);
+		expect(JSON.stringify(body.flights)).toBe(JSON.stringify(flights));
 		expect(body.activity).toEqual(activity);
 		expect(JSON.stringify(body.activity)).toBe(JSON.stringify(activity));
 		expect(body.flights.map((item) => item.id)).toEqual(flights.map((item) => item.id));
@@ -344,12 +346,14 @@ describe(`GET ${exportPath()}`, () => {
 		await seed();
 		const body = await (await getJson()).json<ExportBody>();
 		const saved = body.flights.find((item) => item.flightNumber === 9998);
+		// The flown miles are worked out from the airports, and zero PQP gives no estimate (card #181).
 		expect(saved).toMatchObject({
 			cabin: null,
 			fareClass: null,
 			priceCents: null,
 			// Worked out from its airports, where the typed value is null.
 			flownMiles: flownMiles('NRT', 'CDG'),
+			estimatedPriceCents: null,
 			ticketId: null
 		});
 		expect(body.activity.map((row) => row.pqp)).toEqual([250, -60.5, 60.5, 40]);
@@ -365,7 +369,8 @@ describe(`GET ${exportPath()}`, () => {
 		await seed();
 		const body = await (await getJson()).json<ExportBody>();
 		// A flight's JSON is the CSV's fields but for the two ticket columns, which the JSON gives as
-		// `ticketId`, and the ticket's airfare is in the JSON's `tickets`.
+		// `ticketId`, and the ticket's airfare is in the JSON's `tickets`. `estimatedPriceCents` is
+		// in both, before them (card #181).
 		const jsonFields = [...FLIGHT_CSV_FIELDS.slice(0, -2), 'ticketId'];
 		for (const item of body.flights) expect(Object.keys(item)).toEqual(jsonFields);
 		for (const row of body.activity) expect(Object.keys(row)).toEqual(PQP_ACTIVITY_CSV_FIELDS);
@@ -540,15 +545,15 @@ describe(`GET ${flightsCsvExportPath()}`, () => {
 		expect(lines[0]).toBe(FLIGHT_CSV_FIELDS.join(','));
 		// The flown miles are worked out, and both ticket columns are empty for a flight on no ticket.
 		expect(lines.slice(1, -1)).toEqual([
-			`${flights[0].id},2099-01-02,NRT,CDG,UA,9998,,,,USD,0,false,${flownMiles('NRT', 'CDG')},,`,
-			`${flights[1].id},2099-01-01,SFO,ORD,UA,9999,business,J,12345,USD,678,true,${flownMiles('SFO', 'ORD')},,`
+			`${flights[0].id},2099-01-02,NRT,CDG,UA,9998,,,,USD,0,false,${flownMiles('NRT', 'CDG')},,,`,
+			`${flights[1].id},2099-01-01,SFO,ORD,UA,9999,business,J,12345,USD,678,true,${flownMiles('SFO', 'ORD')},,,`
 		]);
 	});
 
 	it('ends the header with ticket_id and ticket_airfare_cents, so that every older column keeps its place (card #182)', async () => {
 		const lines = (await (await getFlightsCsv()).text()).split('\r\n');
 		expect(lines[0]).toBe(
-			'id,departureDate,origin,destination,airline,flightNumber,cabin,fareClass,priceCents,currency,pqp,pqf,flownMiles,ticket_id,ticket_airfare_cents'
+			'id,departureDate,origin,destination,airline,flightNumber,cabin,fareClass,priceCents,currency,pqp,pqf,flownMiles,estimatedPriceCents,ticket_id,ticket_airfare_cents'
 		);
 	});
 

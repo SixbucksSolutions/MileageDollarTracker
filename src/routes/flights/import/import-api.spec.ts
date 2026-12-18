@@ -314,7 +314,7 @@ describe('corrections of saved flights against the API (card #66)', () => {
 		// again, Save, and import it a third time.
 		expect(await saveImport(apiFetch, newItems(await preview(FIXTURE)))).toEqual({ status: 'ok' });
 		const [saved] = await listFlights(db);
-		expect(await updateFlight(db, saved.id, { ...saved, pqp: 1 })).toBe(true);
+		expect(await updateFlight(db, saved.id, { ...saved, pqp: 1 })).toBe('done');
 
 		const second = await preview(FIXTURE);
 		expect(second.newFlights).toEqual([]);

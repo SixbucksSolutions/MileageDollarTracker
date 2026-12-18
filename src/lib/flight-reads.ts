@@ -11,11 +11,17 @@
 //   because the flight list MUST NOT load the airport table: it imports `flight-display.ts` and
 //   `flight-format.ts`, and not `flight-form.ts` or `flight-rules.ts`.
 //
-// A flight is as `src/lib/server/flight-api.ts` documents it. The fields the pages use are the
-// same as the stored flight's, each one by name: `id`, `departureDate`, `origin`, `destination`,
-// `airline`, `flightNumber`, `cabin`, `fareClass`, `priceCents`, `currency`, `pqp`, `pqf` and
-// `flownMiles`. A number is a JSON number, `pqf` is a boolean, and a value that is not known is
-// null, which the list shows blank and the edit form shows empty.
+// A flight is as `src/lib/server/flight-api.ts` documents it. The fields the pages use are, each one
+// by name: `id`, `departureDate`, `origin`, `destination`, `airline`, `flightNumber`, `cabin`,
+// `fareClass`, `priceCents`, `currency`, `pqp`, `pqf`, `flownMiles`, `estimatedPriceCents` and
+// `ticketId`. A number is a JSON number, `pqf` is a boolean, and a value that is not known is null,
+// which the list shows blank and the edit form shows empty.
+//
+// `parseFlight` MUST check the rules of v1.07's fields (card #181) as well as their types, so that an
+// answer that breaks them is refused and not drawn: `priceCents` is a real price of zero or more, or
+// null; `estimatedPriceCents` is an estimate above zero, or null, and is null whenever `priceCents` is
+// not; `ticketId` is a lower-case UUIDv4 or null, and a flight on a ticket has its share as its price
+// and no estimate; and `flownMiles` is a whole number of zero or more, or null.
 import { error } from '@sveltejs/kit';
 import { flightPath, flightsPath } from './api.ts';
 import { readJson, type ApiFetch } from './api-client.ts';
@@ -38,8 +44,22 @@ export interface ReadFlight {
 	currency: string;
 	pqp: number;
 	pqf: boolean;
+	/** The great-circle miles between the airports, or null when an airport has no coordinates. */
 	flownMiles: number | null;
+	/** The estimate of a flight with no real price, its PQP in dollars, in cents, or null. */
+	estimatedPriceCents: number | null;
+	/** The id of the ticket the flight is on, or null. */
+	ticketId: string | null;
 }
+
+/**
+ * The fields of a flight that its delete dialog shows, which a flight as the pages read it and a
+ * stored flight both have.
+ */
+export type FlightSummary = Pick<
+	ReadFlight,
+	'id' | 'departureDate' | 'origin' | 'destination' | 'airline' | 'flightNumber'
+>;
 
 /** The message of the edit page's 404, for a flight that is not there and for an id that cannot be one. */
 export const FLIGHT_NOT_FOUND = 'Flight not found.';
@@ -72,6 +92,13 @@ function integerOrNull(record: Record<string, unknown>, key: string): number | n
 	return record[key] === null ? null : integer(record, key);
 }
 
+/** A whole number of `min` or more, or null. */
+function atLeastOrNull(record: Record<string, unknown>, key: string, min: number): number | null {
+	const value = integerOrNull(record, key);
+	if (value !== null && value < min) throw new TypeError(`${key} is below ${min}`);
+	return value;
+}
+
 /**
  * Reads one flight from the API's JSON, and throws a `TypeError` when a field is missing or has
  * another type. `readJson` turns that into the unexpected-answer error. A key the API adds later
@@ -83,6 +110,16 @@ export function parseFlight(body: unknown): ReadFlight {
 	if (cabin !== null && !CABIN_VALUES.includes(cabin)) throw new TypeError('cabin is not known');
 	const pqf = body.pqf;
 	if (typeof pqf !== 'boolean') throw new TypeError('pqf is not true or false');
+	const priceCents = atLeastOrNull(body, 'priceCents', 0);
+	const estimatedPriceCents = atLeastOrNull(body, 'estimatedPriceCents', 1);
+	if (priceCents !== null && estimatedPriceCents !== null) {
+		throw new TypeError('A flight has both a price and an estimate');
+	}
+	const ticketId = textOrNull(body, 'ticketId');
+	if (ticketId !== null) {
+		if (!isLowerCaseUuidV4(ticketId)) throw new TypeError('ticketId is not a lower-case UUIDv4');
+		if (priceCents === null) throw new TypeError('A flight on a ticket has no share');
+	}
 	return {
 		id: text(body, 'id'),
 		departureDate: text(body, 'departureDate'),
@@ -92,11 +129,13 @@ export function parseFlight(body: unknown): ReadFlight {
 		flightNumber: integerOrNull(body, 'flightNumber'),
 		cabin: cabin as Cabin | null,
 		fareClass: textOrNull(body, 'fareClass'),
-		priceCents: integerOrNull(body, 'priceCents'),
+		priceCents,
 		currency: text(body, 'currency'),
 		pqp: integer(body, 'pqp'),
 		pqf,
-		flownMiles: integerOrNull(body, 'flownMiles')
+		flownMiles: atLeastOrNull(body, 'flownMiles', 0),
+		estimatedPriceCents,
+		ticketId
 	};
 }
 

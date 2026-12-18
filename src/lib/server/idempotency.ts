@@ -1,12 +1,13 @@
-// The only code that reads or writes the `idempotency_keys` table: an add of a flight or a PQP
-// activity row that carries an `Idempotency-Key` (card #103; Terry, 2026-12-13, question 3 on #83:
-// one table for both adds, and a key is kept 24 hours).
+// The only code that reads or writes the `idempotency_keys` table: an add of a flight, a PQP
+// activity row or a ticket that carries an `Idempotency-Key` (card #103; Terry, 2026-12-13, question 3
+// on #83: one table for both adds, and a key is kept 24 hours; tickets from card #181).
 //
 // RFC 2119 keywords; the capitals are load-bearing.
 //
 // - Every query MUST use bound parameters, and a value MUST NOT be interpolated into SQL.
-// - A new key MUST be saved in the same D1 batch as the row its add saves, before the row's INSERT,
-//   so that both are saved or neither. D1 runs a batch as one transaction, so a second add with the
+// - A new key MUST be saved in the same D1 batch as the row its add saves, before the row's INSERT
+//   and every other statement of the add, such as a ticket's links to its flights, so that all are
+//   saved or none. D1 runs a batch as one transaction, so a second add with the
 //   same key fails on the key's primary key and nothing of it is saved. It is then answered from
 //   the key the first add saved, as a repeat, so two racing adds MUST NOT save two rows.
 // - An add that is refused before its write, such as a 400, MUST NOT save a key.
@@ -29,6 +30,11 @@
 //   `priceCents`, `pqp`, `pqf` and `flownMiles`, as `parseFlightJson` returns them. So an airport
 //   code sent in lower case hashes as the capitals it is saved in, a missing optional field hashes
 //   as the `null` it is saved as, and the ignored `id`, `airline` and `currency` do not count.
+//   `flownMiles` is read-only from v1.07, so it is always hashed as `null` (card #181), which keeps a
+//   key saved before then for a body without miles a match.
+// - A ticket: `airfareCents`, and `flightIds` as one string, the ids sorted and joined by commas, as
+//   `parseTicketJson` returns them, so that the order of the ids does not count and the ignored `id`
+//   and `flights` do not either.
 // - A PQP activity row: `activityDate`, `description`, `pqpTenths` and `pqf`, as
 //   `parsePqpActivityJson` returns them. So the description is hashed trimmed, PQP as whole
 //   tenths, so that `12.5` and `12.50` are the same, `pqf` as a boolean, and a missing `pqf` as
@@ -51,7 +57,7 @@ import { canonicalJson, sha256Hex } from './backup-format.ts';
 export const IDEMPOTENCY_KEY_TTL_MS = 24 * 60 * 60 * 1000;
 
 /** The collections whose `POST` reads an `Idempotency-Key`, as the `resource` column names them. */
-export type IdempotentResource = 'flights' | 'pqp-activity';
+export type IdempotentResource = 'flights' | 'pqp-activity' | 'tickets';
 
 /** A value of the canonical form: only what a checked body holds. */
 type BodyValue = string | number | boolean | null;
@@ -74,8 +80,11 @@ export interface KeyedAdd {
 	bodySha256: string;
 	/** The time of the add. */
 	now: Date;
-	/** The statement that inserts the row under `id`, which the add MUST NOT run itself. */
-	insert: (id: string) => D1PreparedStatement;
+	/**
+	 * The statements that save the row under `id`, which the add MUST NOT run itself: the row's INSERT,
+	 * and any other statement that MUST be saved with it, in the order they run.
+	 */
+	insert: (id: string) => D1PreparedStatement | readonly D1PreparedStatement[];
 }
 
 /**
@@ -142,7 +151,7 @@ export async function addWithKey(db: D1Database, add: KeyedAdd): Promise<KeyedAd
 						'VALUES (?, ?, ?, ?, ?)'
 				)
 				.bind(add.key, add.resource, id, add.bodySha256, sqliteTime(add.now)),
-			add.insert(id)
+			...[add.insert(id)].flat()
 		]);
 	} catch (error) {
 		// Another add with the same key saved it between the read above and this batch, which then

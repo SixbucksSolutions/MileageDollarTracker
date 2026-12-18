@@ -106,7 +106,8 @@ describe('the pages’ client against the API', () => {
 				currency: 'USD',
 				pqp: 678,
 				pqf: true,
-				flownMiles: 910,
+				// The API ignores the form's miles and never writes them (card #181).
+				flownMiles: null,
 				ticketId: null,
 				price: { cents: 123450, source: 'typed' }
 			}

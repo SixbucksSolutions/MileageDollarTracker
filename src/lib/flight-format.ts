@@ -37,7 +37,11 @@ export function formatCents(cents: number): string {
 	return `${big / 100n}.${String(big % 100n).padStart(2, '0')}`;
 }
 
-/** The editable fields, which are the only keys a body MAY carry besides the read-only ones. */
+/**
+ * The editable fields, which are the only keys a body MAY carry besides the read-only ones. Flown
+ * miles are not among them from v1.07, because the server works them out from the airports (card
+ * #181).
+ */
 export const EDITABLE_FIELDS = [
 	'departureDate',
 	'origin',
@@ -47,6 +51,5 @@ export const EDITABLE_FIELDS = [
 	'fareClass',
 	'priceCents',
 	'pqp',
-	'pqf',
-	'flownMiles'
+	'pqf'
 ] as const;

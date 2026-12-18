@@ -20,9 +20,24 @@
 //
 // A flight MAY be on a ticket (migration 0010, card #178): `ticket_id` names it, and the ticket's
 // airfare is split across its flights by `src/lib/ticket-split.ts`. Code here MUST NOT write
-// `ticket_id` or store a share, because the split is worked out on every read. Every read here MUST
-// give each flight its price from `flightPrices`, and so MUST read, with the flights it returns, every
-// other flight of their tickets, as `withTicketFlights` does, because a share depends on all of them.
+// `ticket_id` or store a share, because the split is worked out on every read; only
+// `src/lib/server/tickets.ts` writes `ticket_id`. Every read here MUST give each flight its price from
+// `flightPrices`, and so MUST read, with the flights it returns, every other flight of their tickets,
+// as `withTicketFlights` does, because a share depends on all of them. A flight is on a ticket only
+// when its `ticket_id` names a saved ticket, as `ON_TICKET` tests it; a `ticket_id` with no saved
+// ticket counts as none everywhere.
+//
+// A flight on a ticket takes its price from the ticket (Terry, 2026-12-18, Q2 on #86; card #181), so
+// `updateFlight` MUST refuse a price above zero for one, and MUST check that in the statement that
+// writes, so that a ticket that takes the flight between a read and the write cannot leave a typed
+// price on it. A price of zero counts as no price, so it is taken, and a flight on a ticket keeps a
+// null `price_cents` whatever it is sent. `deleteFlight` MUST refuse a flight on a ticket the same way,
+// because the ticket's split would lose a flight unseen.
+//
+// The flown miles are worked out from the airports from v1.07 (card #181), so code here MUST NOT
+// write `flown_miles` any more. A new flight takes the column's default, null, and an edit leaves the
+// value saved before v1.07 as it was. The column stays until a later migration drops it, and a read
+// still returns it as `flownMiles`, which the API does not show.
 
 import { AIRLINE, CURRENCY } from '#lib/deployment.ts';
 import { flightPrices, type FlightPrice } from '#lib/ticket-split.ts';
@@ -31,7 +46,7 @@ import { addWithKey, bodySha256, type KeyedAddResult } from './idempotency.ts';
 /** The cabins the `flights.cabin` column accepts. */
 export type Cabin = 'economy' | 'premium_economy' | 'premium_plus' | 'business' | 'first';
 
-/** The fields of a flight that a caller supplies. */
+/** The fields of a flight that a caller supplies. `flownMiles` is never written. */
 export type FlightInput = {
 	/** The departure date as `YYYY-MM-DD`. */
 	departureDate: string;
@@ -57,7 +72,10 @@ export type FlightInput = {
 	pqp: number;
 	/** Whether the flight counted as a Premier qualifying flight. */
 	pqf: boolean;
-	/** The distance flown, a positive whole number, or null when it is not known. */
+	/**
+	 * The distance flown as typed before v1.07, a positive whole number, or null. It is read from the
+	 * table and never written, because the miles are worked out from the airports.
+	 */
 	flownMiles: number | null;
 };
 
@@ -71,7 +89,7 @@ export type FlightInput = {
  * id of the ticket the flight is on, or null when it is on none, a `ticket_id` with no saved ticket
  * included. `price` is the flight's price as `flightPrices` in `src/lib/ticket-split.ts` works it out:
  * its share of its ticket, its typed price in `CURRENCY`, or an estimate from its PQP, or null when it
- * has none of them. Neither `ticketId` nor `price` is in the API's JSON of a flight.
+ * has none of them. `flightJson` in `flight-api.ts` turns both into the API's fields.
  */
 export type Flight = FlightInput & {
 	id: string;
@@ -156,7 +174,8 @@ function toFlight(row: FlightRow, price: FlightPrice | null): Flight {
 /**
  * The values of a flight's input in the column order of `writeColumns`, ready to bind.
  *
- * No carrier or currency is among them, whatever the input holds, so a caller cannot choose either.
+ * No carrier, currency or flown miles are among them, whatever the input holds, so a caller cannot
+ * choose any of them.
  * D1 throws when it is asked to bind `undefined`, so every nullable field is turned into null here,
  * in case a caller leaves one out.
  */
@@ -170,13 +189,12 @@ function toParams(input: FlightInput): (string | number | null)[] {
 		input.fareClass ?? null,
 		input.priceCents ?? null,
 		input.pqp,
-		input.pqf ? 1 : 0,
-		input.flownMiles ?? null
+		input.pqf ? 1 : 0
 	];
 }
 
 // The columns an update replaces. An insert adds `uuid` in front of them, and an update never
-// touches it. Neither writes the carrier or currency columns.
+// touches it. Neither writes the carrier, currency, flown miles or ticket columns.
 const writeColumns = [
 	'departure_date',
 	'origin',
@@ -186,9 +204,16 @@ const writeColumns = [
 	'fare_class',
 	'price_cents',
 	'pqp',
-	'pqf',
-	'flown_miles'
+	'pqf'
 ];
+
+/**
+ * True, in SQL, when the row of `flights` is on a saved ticket. A `ticket_id` with no saved ticket,
+ * which only a restore part way through can leave, counts as no ticket, as a read counts it.
+ */
+export const ON_TICKET =
+	'(flights.ticket_id IS NOT NULL AND EXISTS ' +
+	'(SELECT 1 FROM tickets WHERE tickets.uuid = flights.ticket_id))';
 
 /**
  * Lists every flight, newest departure date first and, within a date, the most recently saved
@@ -301,33 +326,69 @@ export async function createFlightWithKey(
 	});
 }
 
+/** What a write of one saved flight came to. */
+export type FlightWriteResult =
+	/** The flight was written. */
+	| 'done'
+	/** No flight has that id. */
+	| 'not-found'
+	/** The flight is on a ticket, which refuses the write. Nothing was written. */
+	| 'on-ticket';
+
+/** True when a flight has the id, whatever its ticket. */
+async function flightExists(db: D1Database, id: string): Promise<boolean> {
+	return (await db.prepare('SELECT 1 FROM flights WHERE uuid = ?').bind(id).first()) !== null;
+}
+
 /**
  * Replaces every input field of a flight and sets `updated_at` to the current time.
  *
- * Returns false when no flight has that id. Throws when the database refuses the row or fails,
+ * A price above zero for a flight on a ticket is refused with `on-ticket` and writes nothing, and the
+ * statement that writes checks it, so that no ticket can take the flight in between. A flight on a
+ * ticket keeps a null `price_cents` whatever price it is sent, so a price of zero, which counts as no
+ * price, is taken for one and not saved.
+ *
+ * Returns `not-found` when no flight has that id. Throws when the database refuses the row or fails,
  * on the same terms as {@link createFlight}.
  */
 export async function updateFlight(
 	db: D1Database,
 	id: string,
 	input: FlightInput
-): Promise<boolean> {
-	const assignments = writeColumns.map((column) => `${column} = ?`).join(', ');
+): Promise<FlightWriteResult> {
+	const assignments = writeColumns
+		.map((column) =>
+			column === 'price_cents'
+				? `price_cents = CASE WHEN ${ON_TICKET} THEN NULL ELSE ? END`
+				: `${column} = ?`
+		)
+		.join(', ');
+	const priced =
+		input.priceCents !== null && input.priceCents !== undefined && input.priceCents > 0;
 	const result = await db
-		.prepare(`UPDATE flights SET ${assignments}, updated_at = datetime('now') WHERE uuid = ?`)
-		.bind(...toParams(input), id)
+		.prepare(
+			`UPDATE flights SET ${assignments}, updated_at = datetime('now') ` +
+				`WHERE uuid = ? AND NOT (? AND ${ON_TICKET})`
+		)
+		.bind(...toParams(input), id, priced ? 1 : 0)
 		.run();
-	return result.meta.changes > 0;
+	if (result.meta.changes > 0) return 'done';
+	return (await flightExists(db, id)) ? 'on-ticket' : 'not-found';
 }
 
 /**
- * Deletes a flight.
+ * Deletes a flight. A flight on a ticket is refused with `on-ticket` until it is taken off its
+ * ticket, and the statement that deletes checks it, so that no ticket can take the flight in between.
  *
- * Returns false when no flight has that id, and throws when the database fails.
+ * Returns `not-found` when no flight has that id, and throws when the database fails.
  */
-export async function deleteFlight(db: D1Database, id: string): Promise<boolean> {
-	const result = await db.prepare('DELETE FROM flights WHERE uuid = ?').bind(id).run();
-	return result.meta.changes > 0;
+export async function deleteFlight(db: D1Database, id: string): Promise<FlightWriteResult> {
+	const result = await db
+		.prepare(`DELETE FROM flights WHERE uuid = ? AND NOT ${ON_TICKET}`)
+		.bind(id)
+		.run();
+	if (result.meta.changes > 0) return 'done';
+	return (await flightExists(db, id)) ? 'on-ticket' : 'not-found';
 }
 
 /**

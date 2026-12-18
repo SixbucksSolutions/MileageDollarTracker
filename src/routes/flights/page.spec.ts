@@ -86,9 +86,11 @@ describe('the flight list page’s load', () => {
 
 		const { flights } = await callLoad();
 
+		// The airports are not in the table, so neither flight has flown miles (card #181).
+		const added = { airline: 'UA', currency: 'USD', estimatedPriceCents: null, ticketId: null };
 		expect(flights).toEqual([
-			{ id: newerId, airline: 'UA', currency: 'USD', ...newer },
-			{ id: olderId, airline: 'UA', currency: 'USD', ...older }
+			{ id: newerId, ...added, ...newer, flownMiles: null },
+			{ id: olderId, ...added, ...older }
 		]);
 	});
 
@@ -118,7 +120,14 @@ describe('the flight list page’s load', () => {
 		for (const flight of data.flights) {
 			expect(typeof flight.id).toBe('string');
 			expect(Object.keys(flight).sort()).toEqual(
-				['id', 'airline', 'currency', ...Object.keys(older)].sort()
+				[
+					'id',
+					'airline',
+					'currency',
+					'estimatedPriceCents',
+					'ticketId',
+					...Object.keys(older)
+				].sort()
 			);
 		}
 

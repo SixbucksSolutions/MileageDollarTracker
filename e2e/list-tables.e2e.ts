@@ -108,7 +108,9 @@ function flight(n: number, departureDate: string, priceCents: number, currency: 
 		currency,
 		pqp: 10 * (n + 1),
 		pqf: n % 2 === 0,
-		flownMiles: 1000 * (n + 1)
+		flownMiles: 1000 * (n + 1),
+		estimatedPriceCents: null,
+		ticketId: null
 	};
 }
 

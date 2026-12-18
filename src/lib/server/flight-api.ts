@@ -19,10 +19,53 @@
 // `cabin`, `fareClass` and `priceCents` are null in an answer when they are not known. Version
 // `2026-12-10` is the first that lets a write leave them out, which is why it replaced
 // `2026-12-09`, under which none of them was ever null.
+//
+// Version `2026-12-21` gives each flight its price, its ticket and its flown miles as v1.07 works them
+// out (card #181; Terry, 2026-12-18, Q1 to Q3 and Q6 on #86):
+//
+// - `priceCents` MUST be the flight's real price: its share of its ticket, from
+//   `src/lib/ticket-split.ts`, or else its typed price above zero, or else null. A typed price of zero
+//   counts as no price, so it is null here. A typed price in a currency other than `CURRENCY`, which
+//   only a row saved before the currency became a constant can have, is still shown, in its
+//   `currency`, so that the API never hides a saved price, though `flightPrices` does not count it.
+// - `currency` is the currency of `priceCents`: `CURRENCY` for a share, because a ticket's airfare is
+//   in US dollars, and the flight's own otherwise.
+// - `estimatedPriceCents` MUST be the estimate, the flight's PQP in dollars, for a flight with no real
+//   price and PQP above zero, and null otherwise, so that at most one of the two is a number.
+// - `ticketId` is the id of the saved ticket the flight is on, or null.
+// - `flownMiles` MUST be the great-circle miles between the two airports, from `src/lib/flown-miles.ts`,
+//   for every flight, in place of the miles typed before v1.07, or null when an airport has no
+//   coordinates. All four are read-only: a body's values are ignored (`src/lib/flight-json.ts`).
+import { CURRENCY } from '#lib/deployment.ts';
+import { flownMilesOf } from '#lib/flown-miles.ts';
 import type { Flight } from './flights.ts';
 
-/** The JSON of one flight: numbers are JSON numbers, `pqf` is a boolean and a missing value is null. */
+/** The message, keyed `priceCents`, of a `PUT` that gives a price for a flight on a ticket. */
+export const PRICE_ON_TICKET =
+	'This flight is on a ticket, so its price comes from the ticket. Leave the price out, or take the flight off its ticket.';
+
+/** The detail of the 409 for a `DELETE` of a flight on a ticket. */
+export const DELETE_ON_TICKET =
+	'This flight is on a ticket, so it cannot be deleted. Take it off its ticket, or delete the ticket, first.';
+
+/** The real price of a flight, in hundredths of its JSON `currency`, or null when it has none. */
+function realPriceCents(flight: Flight): number | null {
+	if (flight.price !== null && flight.price.source !== 'estimate') return flight.price.cents;
+	// A price in another currency is not counted by the split's rules, but it is still the price saved.
+	if (flight.ticketId === null && flight.priceCents !== null && flight.priceCents > 0) {
+		return flight.priceCents;
+	}
+	return null;
+}
+
+/**
+ * The JSON of one flight: numbers are JSON numbers, `pqf` is a boolean and a missing value is null.
+ * The price, the estimate, the ticket and the flown miles are as this file's rules say.
+ */
 export function flightJson(flight: Flight) {
+	const priceCents = realPriceCents(flight);
+	const estimate =
+		priceCents === null && flight.price?.source === 'estimate' ? flight.price.cents : null;
 	return {
 		id: flight.id,
 		departureDate: flight.departureDate,
@@ -32,10 +75,12 @@ export function flightJson(flight: Flight) {
 		flightNumber: flight.flightNumber,
 		cabin: flight.cabin,
 		fareClass: flight.fareClass,
-		priceCents: flight.priceCents,
-		currency: flight.currency,
+		priceCents,
+		currency: flight.price?.source === 'ticket' ? CURRENCY : flight.currency,
 		pqp: flight.pqp,
 		pqf: flight.pqf,
-		flownMiles: flight.flownMiles
+		flownMiles: flownMilesOf(flight),
+		estimatedPriceCents: estimate,
+		ticketId: flight.ticketId
 	};
 }

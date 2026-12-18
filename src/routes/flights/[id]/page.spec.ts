@@ -120,7 +120,8 @@ describe('load', () => {
 				priceCents: '123.45',
 				pqp: '678',
 				pqf: 'on',
-				flownMiles: '910'
+				// The API works the miles out from the airports (card #181).
+				flownMiles: '1842'
 			},
 			currency: 'USD'
 		});
@@ -159,7 +160,7 @@ describe('load', () => {
 			priceCents: '',
 			pqp: '678',
 			pqf: 'on',
-			flownMiles: '910'
+			flownMiles: '1842'
 		});
 	});
 

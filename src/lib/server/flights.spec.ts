@@ -29,7 +29,8 @@ const sample: FlightInput = {
 	priceCents: 12345,
 	pqp: 678,
 	pqf: true,
-	flownMiles: 910
+	// The miles are never written from v1.07 (card #181), so a sample that round-trips has none.
+	flownMiles: null
 };
 
 /**
@@ -37,8 +38,9 @@ const sample: FlightInput = {
  * dollars, or no price at zero PQP.
  */
 function priced<T extends { priceCents: number | null; pqp: number }>(flight: T) {
+	// A typed price of zero counts as no price (card #181).
 	const price =
-		flight.priceCents !== null
+		flight.priceCents !== null && flight.priceCents > 0
 			? { cents: flight.priceCents, source: 'typed' }
 			: flight.pqp > 0
 				? { cents: flight.pqp * 100, source: 'estimate' }
@@ -65,11 +67,11 @@ afterAll(async () => {
 });
 
 describe('the migrations', () => {
-	it('record 10 as the newest schema version', async () => {
+	it('record 11 as the newest schema version', async () => {
 		const row = await db
 			.prepare('SELECT version FROM schema_version ORDER BY version DESC LIMIT 1')
 			.first<{ version: number }>();
-		expect(row?.version).toBe(10);
+		expect(row?.version).toBe(11);
 	});
 });
 
@@ -95,6 +97,16 @@ describe('createFlight and getFlight', () => {
 				priced({ id, airline: 'UA', currency: 'USD', ...input })
 			);
 		}
+	});
+
+	it('never writes the flown miles: a new flight has none, and an edit keeps those saved before (card #181)', async () => {
+		const id = await createFlight(db, { ...sample, flownMiles: 910 });
+		expect((await getFlight(db, id))?.flownMiles).toBeNull();
+		await db.prepare('UPDATE flights SET flown_miles = 4242 WHERE uuid = ?').bind(id).run();
+		expect(await updateFlight(db, id, { ...sample, flownMiles: 1 })).toBe('done');
+		expect((await getFlight(db, id))?.flownMiles).toBe(4242);
+		expect(await updateFlight(db, id, { ...sample, flownMiles: null })).toBe('done');
+		expect((await getFlight(db, id))?.flownMiles).toBe(4242);
 	});
 
 	it('stores a flownMiles left undefined as null', async () => {
@@ -180,7 +192,7 @@ describe('createFlight and getFlight', () => {
 			.bind(id)
 			.run();
 		const sneaky = { ...sample, currency: 'USD', airline: 'UA' } as unknown as FlightInput;
-		expect(await updateFlight(db, id, sneaky)).toBe(true);
+		expect(await updateFlight(db, id, sneaky)).toBe('done');
 		const row = await db
 			.prepare('SELECT operating_carrier, marketing_carrier, currency FROM flights WHERE uuid = ?')
 			.bind(id)
@@ -312,11 +324,11 @@ describe('an unknown cabin, fare class and price', () => {
 
 	it('is set by an update, and replaced by known values in the next one', async () => {
 		const id = await createFlight(db, sample);
-		expect(await updateFlight(db, id, unknown)).toBe(true);
+		expect(await updateFlight(db, id, unknown)).toBe('done');
 		expect(await getFlight(db, id)).toEqual(
 			priced({ id, airline: 'UA', currency: 'USD', ...unknown })
 		);
-		expect(await updateFlight(db, id, sample)).toBe(true);
+		expect(await updateFlight(db, id, sample)).toBe('done');
 		expect(await getFlight(db, id)).toEqual(
 			priced({ id, airline: 'UA', currency: 'USD', ...sample })
 		);
@@ -324,7 +336,7 @@ describe('an unknown cabin, fare class and price', () => {
 
 	it('deletes like any other flight', async () => {
 		const id = await createFlight(db, unknown);
-		expect(await deleteFlight(db, id)).toBe(true);
+		expect(await deleteFlight(db, id)).toBe('done');
 		expect(await getFlight(db, id)).toBeNull();
 	});
 });
@@ -350,7 +362,6 @@ describe('bound parameters', () => {
 		marker.destination,
 		marker.priceCents,
 		marker.pqp,
-		marker.flownMiles,
 		marker.flightNumber,
 		markerId
 	];
@@ -465,7 +476,7 @@ describe('listFlights', () => {
 });
 
 describe('updateFlight', () => {
-	it('replaces every field and returns true', async () => {
+	it('replaces every field and returns done', async () => {
 		const id = await createFlight(db, sample);
 		const changed: FlightInput = {
 			departureDate: '1901-03-04',
@@ -479,7 +490,7 @@ describe('updateFlight', () => {
 			pqf: false,
 			flownMiles: null
 		};
-		expect(await updateFlight(db, id, changed)).toBe(true);
+		expect(await updateFlight(db, id, changed)).toBe('done');
 		expect(await getFlight(db, id)).toEqual(
 			priced({ id, airline: 'UA', currency: 'USD', ...changed })
 		);
@@ -510,11 +521,13 @@ describe('updateFlight', () => {
 		expect((await getFlight(db, other))?.pqp).toBe(sample.pqp);
 	});
 
-	it('returns false for a missing id, and for the rowid of a saved flight', async () => {
-		expect(await updateFlight(db, '3f2b8c1e-9d4a-4e7b-8a6c-0b1d2e3f4a5b', sample)).toBe(false);
+	it('returns not-found for a missing id, and for the rowid of a saved flight', async () => {
+		expect(await updateFlight(db, '3f2b8c1e-9d4a-4e7b-8a6c-0b1d2e3f4a5b', sample)).toBe(
+			'not-found'
+		);
 		await createFlight(db, sample);
 		const row = await db.prepare('SELECT rowid FROM flights').first<{ rowid: number }>();
-		expect(await updateFlight(db, String(row?.rowid), { ...sample, pqp: 1 })).toBe(false);
+		expect(await updateFlight(db, String(row?.rowid), { ...sample, pqp: 1 })).toBe('not-found');
 	});
 
 	it('never changes the flight’s uuid', async () => {
@@ -535,19 +548,19 @@ describe('updateFlight', () => {
 });
 
 describe('deleteFlight', () => {
-	it('deletes the flight and returns true', async () => {
+	it('deletes the flight and returns done', async () => {
 		const id = await createFlight(db, sample);
 		const other = await createFlight(db, sample);
-		expect(await deleteFlight(db, id)).toBe(true);
+		expect(await deleteFlight(db, id)).toBe('done');
 		expect(await getFlight(db, id)).toBeNull();
 		expect(await getFlight(db, other)).not.toBeNull();
 	});
 
-	it('returns false for a missing id, and for one already deleted', async () => {
-		expect(await deleteFlight(db, '3f2b8c1e-9d4a-4e7b-8a6c-0b1d2e3f4a5b')).toBe(false);
+	it('returns not-found for a missing id, and for one already deleted', async () => {
+		expect(await deleteFlight(db, '3f2b8c1e-9d4a-4e7b-8a6c-0b1d2e3f4a5b')).toBe('not-found');
 		const id = await createFlight(db, sample);
 		await deleteFlight(db, id);
-		expect(await deleteFlight(db, id)).toBe(false);
+		expect(await deleteFlight(db, id)).toBe('not-found');
 	});
 });
 
@@ -1019,11 +1032,53 @@ describe('the price of each flight (card #178)', () => {
 		});
 	});
 
-	it("leaves the ticket and the price out of the API's JSON of a flight", async () => {
-		const { a } = await saveTicket();
+	it("gives the API's JSON of a flight on a ticket its share as its price, and no estimate", async () => {
+		const { a, alone } = await saveTicket();
 		const json = flightJson((await getFlight(db, a))!);
-		expect(Object.keys(json)).not.toContain('ticketId');
+		expect(json).toMatchObject({
+			priceCents: 10000,
+			currency: 'USD',
+			estimatedPriceCents: null,
+			ticketId: TICKET
+		});
 		expect(Object.keys(json)).not.toContain('price');
-		expect(json.priceCents).toBeNull();
+		expect(flightJson((await getFlight(db, alone))!)).toMatchObject({
+			priceCents: null,
+			estimatedPriceCents: 25000,
+			ticketId: null
+		});
+	});
+
+	it('refuses a price above zero for a flight on a ticket, and writes nothing (card #181)', async () => {
+		const { a } = await saveTicket();
+		expect(await updateFlight(db, a, { ...first, pqp: 7, priceCents: 1 })).toBe('on-ticket');
+		expect(await getFlight(db, a)).toMatchObject({ pqp: 100, priceCents: null });
+	});
+
+	it('takes an edit of a flight on a ticket with no price, or a price of zero, and keeps it null', async () => {
+		const { a } = await saveTicket();
+		expect(await updateFlight(db, a, { ...first, pqp: 400 })).toBe('done');
+		expect(await updateFlight(db, a, { ...first, pqp: 400, priceCents: 0 })).toBe('done');
+		expect(await getFlight(db, a)).toMatchObject({
+			pqp: 400,
+			priceCents: null,
+			price: { cents: 20000, source: 'ticket' }
+		});
+	});
+
+	it('refuses to delete a flight on a ticket, and deletes it once its ticket is gone', async () => {
+		const { a } = await saveTicket();
+		expect(await deleteFlight(db, a)).toBe('on-ticket');
+		expect(await getFlight(db, a)).not.toBeNull();
+		await db.prepare('DELETE FROM tickets WHERE uuid = ?').bind(TICKET).run();
+		// A ticket_id with no saved ticket counts as none.
+		expect(await deleteFlight(db, a)).toBe('done');
+	});
+
+	it('takes a price for a flight whose ticket_id names no saved ticket', async () => {
+		const id = await createFlight(db, { ...sample, priceCents: null });
+		await db.prepare('UPDATE flights SET ticket_id = ? WHERE uuid = ?').bind(TICKET, id).run();
+		expect(await updateFlight(db, id, { ...sample, priceCents: 4567 })).toBe('done');
+		expect((await getFlight(db, id))?.price).toEqual({ cents: 4567, source: 'typed' });
 	});
 });

@@ -23,8 +23,12 @@ const apiFlight = {
 	currency: 'USD',
 	pqp: 678,
 	pqf: true,
-	flownMiles: 910
+	flownMiles: 910,
+	estimatedPriceCents: null,
+	ticketId: null
 };
+
+const TICKET_ID = '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d';
 
 function json(body: unknown, status = 200): Response {
 	return new Response(JSON.stringify(body), {
@@ -82,6 +86,35 @@ describe('parseFlight', () => {
 			flownMiles: null
 		};
 		expect(parseFlight(unknown)).toEqual(unknown);
+	});
+
+	it('reads an estimate for a flight with no price, and a share for a flight on a ticket (card #181)', () => {
+		const estimated = { ...apiFlight, priceCents: null, estimatedPriceCents: 67800 };
+		expect(parseFlight(estimated)).toEqual(estimated);
+		const ticketed = { ...apiFlight, priceCents: 0, ticketId: TICKET_ID };
+		expect(parseFlight(ticketed)).toEqual(ticketed);
+		const noMiles = { ...apiFlight, flownMiles: 0 };
+		expect(parseFlight(noMiles)).toEqual(noMiles);
+	});
+
+	it.each<[string, Record<string, unknown>]>([
+		['a price and an estimate', { estimatedPriceCents: 100 }],
+		['an estimate of zero', { priceCents: null, estimatedPriceCents: 0 }],
+		['a negative estimate', { priceCents: null, estimatedPriceCents: -100 }],
+		['a fractional estimate', { priceCents: null, estimatedPriceCents: 1.5 }],
+		['an estimate as text', { priceCents: null, estimatedPriceCents: '100' }],
+		['a negative price', { priceCents: -1 }],
+		['a ticket and no share', { priceCents: null, ticketId: TICKET_ID }],
+		[
+			'a ticket and an estimate',
+			{ priceCents: null, estimatedPriceCents: 100, ticketId: TICKET_ID }
+		],
+		['a ticket id in upper case', { ticketId: TICKET_ID.toUpperCase() }],
+		['a ticket id that is not a UUID', { ticketId: 'ticket' }],
+		['a ticket id as a number', { ticketId: 5 }],
+		['negative flown miles', { flownMiles: -1 }]
+	])('refuses a flight with %s (card #181)', (_, change) => {
+		expect(() => parseFlight({ ...apiFlight, ...change })).toThrow(TypeError);
 	});
 
 	it.each(['economy', 'premium_economy', 'premium_plus', 'business', 'first'])(

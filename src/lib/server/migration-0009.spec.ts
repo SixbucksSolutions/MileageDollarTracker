@@ -471,10 +471,10 @@ describe("today's code, on rows saved before migration 0009", () => {
 			.run();
 		expect(await getFlight(db, FIRST)).toMatchObject({ cabin: 'premium_plus' });
 		const exported = await readExport(db, new Date(0));
-		expect(exported.schemaVersion).toBe(10);
+		expect(exported.schemaVersion).toBe(11);
 		expect(exported.flights.find((flight) => flight.id === FIRST)?.cabin).toBe('premium_plus');
 		const content = await readBackupContent(db);
-		expect(content.schemaVersion).toBe(10);
+		expect(content.schemaVersion).toBe(11);
 		const table = content.tables.find(({ name }) => name === 'flights');
 		const cabin = table!.columns.indexOf('cabin');
 		expect(table!.rows.map((row) => row[cabin])).toContain('premium_plus');

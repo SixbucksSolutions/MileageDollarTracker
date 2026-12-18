@@ -5,16 +5,20 @@
 // - The values are typed in JSON: a number is a JSON number, `priceCents` is a whole number of
 //   cents and `pqf` is a boolean. A value of the wrong type is refused with a message for its
 //   field, and nothing is converted: `"5"` is not 5, and `1` is not `true`.
-// - `cabin`, `fareClass`, `priceCents` and `flownMiles` are optional: a missing or `null` value is
-//   read as missing, which the rules accept and the server saves as null. Any other value MUST be
-//   of the field's type and pass its rule, so an empty string is refused, as it was before the
-//   fields were optional.
+// - `cabin`, `fareClass` and `priceCents` are optional: a missing or `null` value is read as
+//   missing, which the rules accept and the server saves as null. Any other value MUST be of the
+//   field's type and pass its rule, so an empty string is refused, as it was before the fields were
+//   optional.
 // - Every rule that decides whether a value is acceptable is in `flight-rules.ts`, which the form
 //   uses as well. This file reads JSON types and nothing else.
-// - `id`, `airline`, `currency` and `ticketId` are read-only. They MUST be ignored when a body carries
-//   them, whatever their value, because the server writes its own, or, for `ticketId`, because a
-//   flight's ticket is not set by a flight's body, which keeps the export's flights importable as
-//   they are (card #182). Any other key that is not an editable field MUST be refused.
+// - `id`, `airline`, `currency`, `flownMiles`, `estimatedPriceCents` and `ticketId` are read-only.
+//   They MUST be ignored when a body carries them, whatever their value, because the server writes or
+//   works out its own: flown miles from the airports, the estimate from the PQP, and the ticket from
+//   the tickets resource (card #181). So a flight that `GET` answers is a body that `POST` takes, and
+//   the export's flights go back in through the import. The result's `flownMiles` is always null,
+//   and the server never writes it. Any other key that is not an editable field MUST be refused.
+// - Whether a price MAY be given depends on the saved flight, which this file does not read: a flight
+//   on a ticket takes its price from the ticket, and the API refuses a price for one.
 // - This file MUST stay usable from both the client and the server, so it MUST NOT import anything
 //   from `src/lib/server/`.
 import { EDITABLE_FIELDS } from './flight-format.ts';
@@ -23,7 +27,14 @@ import { checkFlight, type FlightErrors, type FlightFields } from './flight-rule
 export { EDITABLE_FIELDS };
 
 /** The fields of a flight that the server writes, so a body's value for one is ignored. */
-export const READ_ONLY_FIELDS = ['id', 'airline', 'currency', 'ticketId'] as const;
+export const READ_ONLY_FIELDS = [
+	'id',
+	'airline',
+	'currency',
+	'flownMiles',
+	'estimatedPriceCents',
+	'ticketId'
+] as const;
 
 /** The most unknown keys one answer reports, so that a body of many cannot make a larger answer. */
 export const MAX_UNKNOWN_FIELDS = 20;
@@ -53,9 +64,9 @@ const readOnly: ReadonlySet<string> = new Set(READ_ONLY_FIELDS);
 
 /**
  * Validates a parsed JSON body as a flight's editable fields. A required field that is missing or
- * `null` is refused, an optional one (`cabin`, `fareClass`, `priceCents` and `flownMiles`) that is
- * missing or `null` becomes `null`, and a field of the wrong JSON type is refused. It returns every
- * refusal at once, one per field.
+ * `null` is refused, an optional one (`cabin`, `fareClass` and `priceCents`) that is missing or
+ * `null` becomes `null`, and a field of the wrong JSON type is refused. `flownMiles` is read-only and
+ * always `null`. It returns every refusal at once, one per field.
  */
 export function parseFlightJson(body: unknown): FlightJsonResult {
 	if (typeof body !== 'object' || body === null || Array.isArray(body)) {
@@ -120,7 +131,8 @@ export function parseFlightJson(body: unknown): FlightJsonResult {
 		priceCents: number('priceCents', true),
 		pqp: number('pqp'),
 		pqf: flag('pqf'),
-		flownMiles: number('flownMiles', true)
+		// Read-only: the server works flown miles out from the airports, so a body's are ignored.
+		flownMiles: null
 	});
 
 	// A field that could not be read was passed to `checkFlight` as empty or missing, so the message

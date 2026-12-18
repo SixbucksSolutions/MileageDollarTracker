@@ -2,6 +2,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { setWorkerEnv } from '#lib/server/test-support/platform.ts';
 import { flightPath, flightsPath } from '#lib/api.ts';
 import { createFlight, getFlight, listFlights, type FlightInput } from '#lib/server/flights.ts';
+import { DELETE_ON_TICKET, PRICE_ON_TICKET } from '#lib/server/flight-api.ts';
+import { createTicket, deleteTicket } from '#lib/server/tickets.ts';
 import {
 	apiEvent,
 	corsHeaders,
@@ -25,8 +27,13 @@ const sample: FlightInput = {
 	priceCents: 12345,
 	pqp: 678,
 	pqf: true,
-	flownMiles: 910
+	// The miles are never written from v1.07 (card #181), so the saved row has none.
+	flownMiles: null
 };
+
+/** The great-circle miles of each route below, which the API works out (card #181). */
+const ORD_DEN_MILES = 886;
+const SFO_IAH_MILES = 1632;
 
 /** `sample` as the server reads it back under `id`, on no ticket and with its typed price. */
 function savedSample(id: string) {
@@ -53,6 +60,19 @@ const replacement = {
 	pqf: false,
 	flownMiles: 2222
 };
+
+/** A body as a `GET` answers it: its fields, the server's own, and v1.07's fields with no ticket. */
+function answered(fields: Record<string, unknown>, id: string, flownMiles: number) {
+	return {
+		...fields,
+		id,
+		airline: 'UA',
+		currency: 'USD',
+		flownMiles,
+		estimatedPriceCents: null,
+		ticketId: null
+	};
+}
 
 const UNKNOWN_ID = '0aa0aa0a-0aa0-4aa0-8aa0-0aa0aa0aa0aa';
 
@@ -89,7 +109,7 @@ describe(`GET ${flightsPath()}/<id>`, () => {
 		expect(response.status).toBe(200);
 		expect(response.headers.get('content-type')).toBe('application/json');
 		expect(corsHeaders(response)).toEqual([]);
-		expect(await response.json()).toEqual({ ...sample, id, airline: 'UA', currency: 'USD' });
+		expect(await response.json()).toEqual(answered(sample, id, ORD_DEN_MILES));
 	});
 
 	it('answers 404 as problem JSON for an id no flight has', async () => {
@@ -115,10 +135,14 @@ describe(`PUT ${flightsPath()}/<id>`, () => {
 		const response = await call(PUT, id, { method: 'PUT', json: replacement });
 		expect(response.status).toBe(200);
 		expect(response.headers.get('content-type')).toBe('application/json');
-		const expected = { ...replacement, id, airline: 'UA', currency: 'USD' };
-		expect(await response.json()).toEqual(expected);
+		expect(await response.json()).toEqual(answered(replacement, id, SFO_IAH_MILES));
 		expect(await getFlight(db, id)).toEqual({
-			...expected,
+			...replacement,
+			id,
+			airline: 'UA',
+			currency: 'USD',
+			// The body's miles are ignored, and the column is never written.
+			flownMiles: null,
 			ticketId: null,
 			price: { cents: replacement.priceCents, source: 'typed' }
 		});
@@ -131,25 +155,24 @@ describe(`PUT ${flightsPath()}/<id>`, () => {
 		const response = await call(PUT, id, { method: 'PUT', json: plus });
 		expect(response.status).toBe(200);
 		expect(await response.json()).toMatchObject({ id, cabin: 'premium_plus' });
-		expect(await (await call(GET, id)).json()).toEqual({
-			...plus,
-			id,
-			airline: 'UA',
-			currency: 'USD'
-		});
+		expect(await (await call(GET, id)).json()).toEqual(answered(plus, id, SFO_IAH_MILES));
 		await call(PUT, id, { method: 'PUT', json: { ...plus, cabin: 'premium_economy' } });
 		expect((await getFlight(db, id))?.cabin).toBe('premium_economy');
 	});
 
-	it('turns a missing or null optional field into null', async () => {
+	it('ignores flown miles, an estimate and a ticket in the body, and keeps miles saved before (card #181)', async () => {
 		const id = await createFlight(db, sample);
-		const response = await call(PUT, id, { method: 'PUT', json: omit(replacement, 'flownMiles') });
-		expect(response.status).toBe(200);
-		expect((await getFlight(db, id))?.flownMiles).toBeNull();
-
-		await call(PUT, id, { method: 'PUT', json: replacement });
-		await call(PUT, id, { method: 'PUT', json: { ...replacement, flownMiles: null } });
-		expect((await getFlight(db, id))?.flownMiles).toBeNull();
+		await db.prepare('UPDATE flights SET flown_miles = 4242 WHERE uuid = ?').bind(id).run();
+		for (const json of [
+			omit(replacement, 'flownMiles'),
+			{ ...replacement, flownMiles: null },
+			{ ...replacement, flownMiles: '910', estimatedPriceCents: 'x', ticketId: UNKNOWN_ID }
+		]) {
+			const response = await call(PUT, id, { method: 'PUT', json });
+			expect(response.status).toBe(200);
+			expect(await response.json()).toEqual(answered(replacement, id, SFO_IAH_MILES));
+		}
+		expect(await getFlight(db, id)).toMatchObject({ flownMiles: 4242, ticketId: null });
 	});
 
 	it('turns a missing or null cabin, fareClass and priceCents into null', async () => {
@@ -196,7 +219,7 @@ describe(`PUT ${flightsPath()}/<id>`, () => {
 			json: { ...replacement, id: UNKNOWN_ID, airline: 'ZZ', currency: 'EUR' }
 		});
 		expect(response.status).toBe(200);
-		expect(await response.json()).toEqual({ ...replacement, id, airline: 'UA', currency: 'USD' });
+		expect(await response.json()).toEqual(answered(replacement, id, SFO_IAH_MILES));
 		expect(await getFlight(db, UNKNOWN_ID)).toBeNull();
 	});
 
@@ -217,7 +240,6 @@ describe(`PUT ${flightsPath()}/<id>`, () => {
 		['a string for pqf', { pqf: 'true' }, 'pqf'],
 		['null for a required field', { departureDate: null }, 'departureDate'],
 		['a number for text', { origin: 5 }, 'origin'],
-		['a string for flown miles', { flownMiles: '910' }, 'flownMiles'],
 		['an object for a number', { pqp: {} }, 'pqp']
 	])('answers 400 for %s, naming only that field', async (_, change, field) => {
 		const id = await createFlight(db, sample);
@@ -365,4 +387,77 @@ describe(`every other method on ${flightsPath()}/<id>`, () => {
 			expect(await listFlights(db)).toHaveLength(1);
 		}
 	);
+});
+
+describe(`a flight on a ticket, at ${flightsPath()}/<id> (card #181)`, () => {
+	/** Saves `sample` and a second flight on one fictional ticket of 300.01 dollars, and returns them. */
+	async function onTicket(): Promise<{ id: string; other: string; ticketId: string }> {
+		const id = await createFlight(db, { ...sample, pqp: 100 });
+		const other = await createFlight(db, {
+			...sample,
+			departureDate: '2199-12-01',
+			flightNumber: 4322,
+			pqp: 200
+		});
+		const made = await createTicket(db, { airfareCents: 30001, flightIds: [id, other].sort() });
+		if (made.kind !== 'created') throw new Error('The ticket was not made.');
+		return { id, other, ticketId: made.id };
+	}
+
+	it('answers its share as its price, its ticket, its miles and no estimate', async () => {
+		const { id, ticketId } = await onTicket();
+		expect(await (await call(GET, id)).json()).toEqual({
+			...answered({ ...sample, pqp: 100 }, id, ORD_DEN_MILES),
+			priceCents: 10000,
+			ticketId
+		});
+	});
+
+	it('refuses a PUT that gives it a price, keyed priceCents, and changes nothing', async () => {
+		const { id } = await onTicket();
+		const before = await getFlight(db, id);
+		for (const priceCents of [1, 10000, 200050]) {
+			const problem = await expectProblem(
+				await call(PUT, id, { method: 'PUT', json: { ...replacement, priceCents } }),
+				400
+			);
+			expect(problem.errors).toEqual({ priceCents: PRICE_ON_TICKET });
+		}
+		expect(await getFlight(db, id)).toEqual(before);
+	});
+
+	it('refuses a PUT of its own GET body, because that carries its share as a price', async () => {
+		const { id } = await onTicket();
+		const read = await (await call(GET, id)).json();
+		await expectProblem(await call(PUT, id, { method: 'PUT', json: read }), 400);
+	});
+
+	it('takes a PUT with no price, or a price of zero, keeps it on its ticket and re-splits it', async () => {
+		const { id, other, ticketId } = await onTicket();
+		for (const priceCents of [null, 0]) {
+			const response = await call(PUT, id, {
+				method: 'PUT',
+				json: { ...sample, priceCents, pqp: 400, flownMiles: undefined }
+			});
+			expect(response.status).toBe(200);
+			expect(await response.json()).toMatchObject({ priceCents: 20000, ticketId, pqp: 400 });
+		}
+		expect(await (await call(GET, other)).json()).toMatchObject({ priceCents: 10001, ticketId });
+		expect(await getFlight(db, id)).toMatchObject({ priceCents: null, ticketId });
+	});
+
+	it('refuses a DELETE with a 409 that says to take it off its ticket, and deletes nothing', async () => {
+		const { id, ticketId } = await onTicket();
+		const problem = await expectProblem(await call(DELETE, id, { method: 'DELETE' }), 409);
+		expect(problem.detail).toBe(DELETE_ON_TICKET);
+		expect(await getFlight(db, id)).not.toBeNull();
+		// Once its ticket is deleted, it has no price and is estimated, and it can be deleted.
+		expect(await deleteTicket(db, ticketId)).toBe(true);
+		expect(await (await call(GET, id)).json()).toMatchObject({
+			priceCents: null,
+			estimatedPriceCents: 10000,
+			ticketId: null
+		});
+		expect((await call(DELETE, id, { method: 'DELETE' })).status).toBe(204);
+	});
 });
