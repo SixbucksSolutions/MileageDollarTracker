@@ -4,7 +4,13 @@
 			"name": "v1.06",
 			"start": "2026-12-18T00:11:24Z",
 			"cap_hours": 8,
-			"tickets": []
+			"tickets": [171, 172, 173, 174]
+		},
+		{
+			"name": "v1.06-T01",
+			"start": "2026-12-18T00:19:30Z",
+			"cap_hours": 3,
+			"tickets": [171]
 		}
 	]
 }
