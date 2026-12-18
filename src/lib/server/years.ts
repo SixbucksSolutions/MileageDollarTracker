@@ -448,8 +448,8 @@ function paceJson(pace: YearPace) {
  *   priced, estimated }`: PQP per dollar in hundredths, rounded down, over the flights with a real
  *   price; dollars per mile in whole cents, rounded up, over those with a price and flown miles; whole
  *   PQP per flight, rounded down, over every flight; and the counts of every flight, those with a real
- *   price and those with an estimated one. Each figure is null where nothing is behind it. It is null
- *   only for a report that was not costed, which neither read gives. It gives no flight, airport or date.
+ *   price and those with an estimated one. Each figure is null where nothing is behind it. It gives no
+ *   flight, airport or date.
  */
 export function yearReportJson(report: YearReport) {
 	const { totals } = report;
@@ -476,6 +476,6 @@ export function yearReportJson(report: YearReport) {
 		tiers: report.tiers.map(tierJson),
 		flownTiers: report.flownTiers.map(tierJson),
 		pace: report.pace && paceJson(report.pace),
-		flightCosts: report.flightCosts && flightCostsJson(report.flightCosts)
+		flightCosts: flightCostsJson(report.flightCosts)
 	};
 }

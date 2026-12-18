@@ -61,7 +61,7 @@ describe('cabinHistoryTotals', () => {
 describe('costedReport', () => {
 	it('costs each cabin of the trips to book from the history’s totals, and nothing else of the pace', () => {
 		const flights = [costFlight(1000, 'first', 64_000), costFlight(3000, 'business', 'estimate')];
-		const sent = { ...booked, flightCosts: null };
+		const sent = booked;
 		const report = costedReport(sent, flights, history);
 		expect(report.flightCosts).toEqual(yearFlightCosts(flights));
 		for (const [index, tier] of (report.pace?.tiers ?? []).entries()) {
@@ -82,6 +82,33 @@ describe('costedReport', () => {
 		const report = costedReport(over, [costFlight(100, 'business', 52_000, 700)], history);
 		expect(report.pace).toBeNull();
 		expect(report.flightCosts?.cabins.map(({ cabin }) => cabin)).toEqual(['business']);
+	});
+
+	it('replaces the costs that yearReport gives, of the year’s flights with no price', () => {
+		const report = yearReport(
+			2099,
+			[
+				{ departureDate: '2098-12-20', pqp: 900, pqf: false },
+				{ departureDate: '2099-01-20', pqp: 2000, pqf: false },
+				{ departureDate: '2099-02-20', pqp: 1001, pqf: false }
+			],
+			[],
+			thresholds(2099),
+			'2099-03-03'
+		);
+		expect(report.flightCosts).toEqual({
+			all: {
+				pqpPerDollarHundredths: null,
+				centsPerMile: null,
+				pqpPerFlight: 1500,
+				flights: 2,
+				priced: 0,
+				estimated: 0
+			},
+			cabins: []
+		});
+		const flights = [costFlight(2000, 'first', 150_000), costFlight(1001, 'first', 'estimate')];
+		expect(costedReport(report, flights, history).flightCosts).toEqual(yearFlightCosts(flights));
 	});
 
 	it('throws when the flights given are not as many as the year’s', () => {

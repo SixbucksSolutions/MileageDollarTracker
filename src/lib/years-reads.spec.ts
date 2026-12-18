@@ -19,8 +19,7 @@ import {
 	noPqp,
 	over,
 	simulatedReports,
-	thresholds as thresholdsOf,
-	unpriced
+	thresholds as thresholdsOf
 } from './years-reads.fixtures.ts';
 
 // The server's JSON of a report, as the API sends it and the browser parses it.
@@ -86,7 +85,7 @@ describe('yearReportFromJson', () => {
 							}
 						];
 			if (rate >= 100) rows[0].pqpTenths = Math.ceil((tenths * 365) / 364) + 10;
-			const sent = costed(yearReport(2099, [], rows, thresholdsOf(2099), '2099-01-01'), []);
+			const sent = yearReport(2099, [], rows, thresholdsOf(2099), '2099-01-01');
 			expect(sent.pace?.tiers[1].projection?.rateHundredths).toBe(rate);
 
 			const json = yearReportJson(sent);
@@ -98,46 +97,38 @@ describe('yearReportFromJson', () => {
 	it('gives every number of months from 0.1 to 12.0 back as exact tenths', () => {
 		const seen = new Set<number>();
 		for (let day = 1; day < 365; day += 1) {
-			// The flight is of 2098, so 2099 has none to cost.
-			const sent = costed(
-				yearReport(
-					2099,
-					[{ departureDate: '2098-12-31', pqp: 3650, pqf: false }],
-					[
-						{
-							date: '2098-12-31',
-							description: 'Fictional activity',
-							pqpTenths: 36_500,
-							pqf: 0,
-							annualRecurring: false
-						}
-					],
-					thresholdsOf(2099),
-					dateOfDay(2099, day)
-				),
-				[]
-			);
-			expect(yearReportFromJson(wire(yearReportJson(sent))).pace).toEqual(sent.pace);
-			seen.add(sent.pace?.estimate.flights?.monthsTenths ?? 0);
-		}
-		const aheadFlights = [{ departureDate: '2100-12-31', pqp: 1, pqf: false }];
-		const ahead = costed(
-			yearReport(
-				2100,
-				aheadFlights,
+			const sent = yearReport(
+				2099,
+				[{ departureDate: '2098-12-31', pqp: 3650, pqf: false }],
 				[
 					{
-						date: '2099-05-01',
+						date: '2098-12-31',
 						description: 'Fictional activity',
-						pqpTenths: 3650,
+						pqpTenths: 36_500,
 						pqf: 0,
 						annualRecurring: false
 					}
 				],
-				thresholdsOf(2100),
-				'2099-06-01'
-			),
-			unpriced(aheadFlights)
+				thresholdsOf(2099),
+				dateOfDay(2099, day)
+			);
+			expect(yearReportFromJson(wire(yearReportJson(sent))).pace).toEqual(sent.pace);
+			seen.add(sent.pace?.estimate.flights?.monthsTenths ?? 0);
+		}
+		const ahead = yearReport(
+			2100,
+			[{ departureDate: '2100-12-31', pqp: 1, pqf: false }],
+			[
+				{
+					date: '2099-05-01',
+					description: 'Fictional activity',
+					pqpTenths: 3650,
+					pqf: 0,
+					annualRecurring: false
+				}
+			],
+			thresholdsOf(2100),
+			'2099-06-01'
 		);
 		expect(ahead.pace?.estimate.activity?.monthsTenths).toBe(120);
 		expect(yearReportFromJson(wire(yearReportJson(ahead))).pace).toEqual(ahead.pace);
@@ -266,10 +257,7 @@ describe('yearReportFromJson', () => {
 			pqp: 720,
 			pqf: true
 		}));
-		const both = costed(
-			yearReport(2099, flights, [], thresholdsOf(2099), '2099-03-03'),
-			unpriced(flights)
-		);
+		const both = yearReport(2099, flights, [], thresholdsOf(2099), '2099-03-03');
 		// 7,200 PQP is 150% of the combined path's 4,800, and 120% of the 6,000 alone.
 		expect(both.pace?.tiers[0]).toMatchObject({
 			state: 'met',
@@ -307,10 +295,7 @@ describe('yearReportFromJson', () => {
 
 		// With nothing to project, it is from what is flown or booked.
 		const last = [{ departureDate: '2100-12-31', pqp: 13_000, pqf: false }];
-		const reached = costed(
-			yearReport(2100, last, [], thresholdsOf(2100), '2100-06-15'),
-			unpriced(last)
-		);
+		const reached = yearReport(2100, last, [], thresholdsOf(2100), '2100-06-15');
 		expect(reached.pace?.tiers[1]).toMatchObject({
 			state: 'pqpReached',
 			marginPercent: 8,
@@ -390,13 +375,14 @@ describe('yearReportFromJson', () => {
 			pqf: 0,
 			annualRecurring
 		});
-		const report = (rows: ReturnType<typeof row>[], flown = false) => {
-			const flights = flown ? [{ departureDate: '2099-01-05', pqp: 0, pqf: true }] : [];
-			return costed(
-				yearReport(2099, flights, rows, zero.years[0], '2099-03-03'),
-				unpriced(flights)
+		const report = (rows: ReturnType<typeof row>[], flown = false) =>
+			yearReport(
+				2099,
+				flown ? [{ departureDate: '2099-01-05', pqp: 0, pqf: true }] : [],
+				rows,
+				zero.years[0],
+				'2099-03-03'
 			);
-		};
 		const below = row('2099-01-02', -10, true);
 		const reports = [
 			report([], true),
