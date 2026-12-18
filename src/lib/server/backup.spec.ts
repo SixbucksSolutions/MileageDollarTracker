@@ -98,7 +98,7 @@ describe('reading the database', () => {
 	it('reads every table the migrations make, with every column, and the schema version', async () => {
 		await addFictionalRows();
 		const content = await readBackupContent(db);
-		expect(content.schemaVersion).toBe(10);
+		expect(content.schemaVersion).toBe(11);
 		expect(content.tables.map((t) => t.name)).toEqual([
 			'flights',
 			'idempotency_keys',
@@ -193,7 +193,7 @@ describe('reading the database', () => {
 			]
 		]);
 		expect(table(content, 'schema_version').rows.map((row) => row[0])).toEqual([
-			1, 2, 3, 4, 5, 6, 7, 8, 9, 10
+			1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11
 		]);
 		const tickets = table(content, 'tickets');
 		expect(tickets.columns).toEqual(['uuid', 'airfare_cents', 'created_at', 'updated_at']);
@@ -275,8 +275,8 @@ describe('a backup run', () => {
 		expect(summary).toMatchObject({
 			key: 'backups/2099-01-01T09-17-00Z.json',
 			tables: 5,
-			rows: 6 + 10,
-			schemaVersion: 10,
+			rows: 6 + 11,
+			schemaVersion: 11,
 			deleted: 0
 		});
 
@@ -288,7 +288,7 @@ describe('a backup run', () => {
 		const file = await parseBackup(text);
 		expect(file.takenAt).toBe('2099-01-01T09:17:00Z');
 		expect(file.sha256).toBe(summary.sha256);
-		expect(object.customMetadata).toEqual({ contentSha256: file.sha256, schemaVersion: '10' });
+		expect(object.customMetadata).toEqual({ contentSha256: file.sha256, schemaVersion: '11' });
 		expect(file.content).toEqual(await readBackupContent(db));
 	});
 

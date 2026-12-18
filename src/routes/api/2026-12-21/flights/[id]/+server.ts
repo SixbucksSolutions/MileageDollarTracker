@@ -15,6 +15,11 @@
 //   fields), then the write (404 if the flight went away in between). The pages check the id
 //   first as well, so an unknown flight is 404 whatever the body holds, and a body is never read
 //   for a flight that is not there.
+// - A flight on a ticket takes its price from the ticket (card #181), so a `PUT` that gives it a
+//   price above zero MUST be refused with a 400 keyed `priceCents`, and saves nothing. The check is
+//   made by the write itself, so a ticket that takes the flight in between cannot be missed.
+// - A flight on a ticket MUST NOT be deleted until it is taken off its ticket, so a `DELETE` of one is
+//   a 409 that says so, and deletes nothing.
 import { env } from 'cloudflare:workers';
 import { parseFlightJson } from '#lib/flight-json.ts';
 import {
@@ -26,7 +31,7 @@ import {
 	readJson,
 	refuseNonJson
 } from '#lib/server/api-response.ts';
-import { flightJson } from '#lib/server/flight-api.ts';
+import { DELETE_ON_TICKET, PRICE_ON_TICKET, flightJson } from '#lib/server/flight-api.ts';
 import { parseFlightId } from '#lib/server/flight-id.ts';
 import { deleteFlight, getFlight, updateFlight } from '#lib/server/flights.ts';
 import type { RequestHandler } from './$types';
@@ -54,14 +59,22 @@ export const PUT: RequestHandler = api(async ({ params, request }) => {
 	const parsed = parseFlightJson(read.body);
 	if (!parsed.ok) return problem(400, parsed.detail, { errors: parsed.errors });
 
-	if (!(await updateFlight(env.DB, id, parsed.value))) return problem(404, NOT_FOUND);
+	const updated = await updateFlight(env.DB, id, parsed.value);
+	if (updated === 'not-found') return problem(404, NOT_FOUND);
+	if (updated === 'on-ticket') {
+		return problem(400, 'The flight has fields that are not valid.', {
+			errors: { priceCents: PRICE_ON_TICKET }
+		});
+	}
 	const flight = await getFlight(env.DB, id);
 	if (flight === null) return problem(404, NOT_FOUND);
 	return json(flightJson(flight));
 });
 
 export const DELETE: RequestHandler = api(async ({ params }) => {
-	if (!(await deleteFlight(env.DB, parseFlightId(params.id)))) return problem(404, NOT_FOUND);
+	const deleted = await deleteFlight(env.DB, parseFlightId(params.id));
+	if (deleted === 'not-found') return problem(404, NOT_FOUND);
+	if (deleted === 'on-ticket') return problem(409, DELETE_ON_TICKET);
 	return noContent();
 });
 

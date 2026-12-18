@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { parseFlightForm } from './flight-form.ts';
-import { JSON_MESSAGES, MAX_UNKNOWN_FIELDS, parseFlightJson } from './flight-json.ts';
+import {
+	EDITABLE_FIELDS,
+	JSON_MESSAGES,
+	MAX_UNKNOWN_FIELDS,
+	READ_ONLY_FIELDS,
+	parseFlightJson
+} from './flight-json.ts';
 import { MESSAGES, type FlightField } from './flight-rules.ts';
 import { omit } from './server/test-support/api-request.ts';
 
@@ -14,9 +20,11 @@ const validJson = {
 	fareClass: 'Q',
 	priceCents: 12345,
 	pqp: 678,
-	pqf: true,
-	flownMiles: 910
+	pqf: true
 };
+
+// What `parseFlightJson` returns for `validJson`: its fields, and no flown miles, which are read-only.
+const validValue = { ...validJson, flownMiles: null };
 
 // The same flight as the form sends it: text, dollars, and a checked box.
 const validForm: Record<string, string> = {
@@ -28,8 +36,7 @@ const validForm: Record<string, string> = {
 	fareClass: 'Q',
 	priceCents: '123.45',
 	pqp: '678',
-	pqf: 'on',
-	flownMiles: '910'
+	pqf: 'on'
 };
 
 function formOf(fields: Record<string, string>): FormData {
@@ -46,24 +53,42 @@ function errorsOf(body: unknown): Record<string, string> {
 
 describe('parseFlightJson', () => {
 	it('accepts a valid flight and returns its fields', () => {
-		expect(parseFlightJson(validJson)).toEqual({ ok: true, value: validJson });
+		expect(parseFlightJson(validJson)).toEqual({ ok: true, value: validValue });
 	});
 
-	it('turns a missing or null flownMiles into null', () => {
-		expect(parseFlightJson(omit(validJson, 'flownMiles'))).toEqual({
-			ok: true,
-			value: { ...validJson, flownMiles: null }
-		});
-		expect(parseFlightJson({ ...validJson, flownMiles: null })).toEqual({
-			ok: true,
-			value: { ...validJson, flownMiles: null }
-		});
+	it('ignores flownMiles, estimatedPriceCents and ticketId whatever they hold (card #181)', () => {
+		for (const readOnly of [
+			{
+				flownMiles: 910,
+				estimatedPriceCents: 67800,
+				ticketId: '00000000-0000-4000-8000-000000000000'
+			},
+			{ flownMiles: '910', estimatedPriceCents: 'x', ticketId: 5 },
+			{ flownMiles: -1.5, estimatedPriceCents: null, ticketId: null }
+		]) {
+			expect(parseFlightJson({ ...validJson, ...readOnly })).toEqual({
+				ok: true,
+				value: validValue
+			});
+		}
+	});
+
+	it('lists the read-only fields that a flight from GET carries beside the editable ones', () => {
+		expect([...READ_ONLY_FIELDS]).toEqual([
+			'id',
+			'airline',
+			'currency',
+			'flownMiles',
+			'estimatedPriceCents',
+			'ticketId'
+		]);
+		expect(EDITABLE_FIELDS).not.toContain('flownMiles');
 	});
 
 	it('turns a missing or null cabin, fareClass and priceCents into null', () => {
 		const unknown = { ...validJson, cabin: null, fareClass: null, priceCents: null };
 		for (const body of [unknown, omit(omit(omit(validJson, 'cabin'), 'fareClass'), 'priceCents')]) {
-			expect(parseFlightJson(body)).toEqual({ ok: true, value: unknown });
+			expect(parseFlightJson(body)).toEqual({ ok: true, value: { ...unknown, flownMiles: null } });
 		}
 	});
 
@@ -97,7 +122,7 @@ describe('parseFlightJson', () => {
 			departureDate: ' 2199-11-30 ',
 			cabin: ' premium_economy '
 		});
-		expect(result).toEqual({ ok: true, value: validJson });
+		expect(result).toEqual({ ok: true, value: validValue });
 	});
 
 	it('turns -0 into 0', () => {
@@ -118,7 +143,7 @@ describe('parseFlightJson', () => {
 			{ id: [], airline: true, currency: '', ticketId: 7 }
 		]) {
 			const result = parseFlightJson({ ...validJson, ...readOnly });
-			expect(result).toEqual({ ok: true, value: validJson });
+			expect(result).toEqual({ ok: true, value: validValue });
 		}
 	});
 
@@ -166,7 +191,6 @@ describe('parseFlightJson', () => {
 		['a string for a number', 'flightNumber', '4321', JSON_MESSAGES.notNumber],
 		['a string for the price', 'priceCents', '12345', JSON_MESSAGES.notNumber],
 		['a string for pqp', 'pqp', '1', JSON_MESSAGES.notNumber],
-		['a string for flown miles', 'flownMiles', '910', JSON_MESSAGES.notNumber],
 		['a number for pqf', 'pqf', 1, JSON_MESSAGES.notBoolean],
 		['a string for pqf', 'pqf', 'true', JSON_MESSAGES.notBoolean],
 		['an array for a number', 'pqp', [1], JSON_MESSAGES.notNumber],
@@ -178,9 +202,7 @@ describe('parseFlightJson', () => {
 	});
 
 	it.each(
-		Object.keys(validJson).filter(
-			(field) => !['cabin', 'fareClass', 'priceCents', 'flownMiles'].includes(field)
-		)
+		Object.keys(validJson).filter((field) => !['cabin', 'fareClass', 'priceCents'].includes(field))
 	)('refuses a missing %s', (field) => {
 		const body: Record<string, unknown> = { ...validJson };
 		delete body[field];
@@ -188,7 +210,7 @@ describe('parseFlightJson', () => {
 	});
 
 	it('refuses a float where an integer goes', () => {
-		for (const field of ['flightNumber', 'priceCents', 'pqp', 'flownMiles']) {
+		for (const field of ['flightNumber', 'priceCents', 'pqp']) {
 			expect(Object.keys(errorsOf({ ...validJson, [field]: 1.5 })), field).toEqual([field]);
 		}
 	});
@@ -268,12 +290,7 @@ const rows: Row[] = [
 	{ field: 'pqp', form: '9007199254740993', json: Number.MAX_SAFE_INTEGER + 2 },
 	{ field: 'pqp', form: '', json: null, sameMessage: false },
 	{ field: 'pqf', form: 'on', json: true },
-	{ field: 'pqf', form: null, json: false },
-	{ field: 'flownMiles', form: '', json: null },
-	{ field: 'flownMiles', form: '1', json: 1 },
-	{ field: 'flownMiles', form: '0', json: 0 },
-	{ field: 'flownMiles', form: '-1', json: -1 },
-	{ field: 'flownMiles', form: '9007199254740993', json: Number.MAX_SAFE_INTEGER + 2 }
+	{ field: 'pqf', form: null, json: false }
 ];
 
 describe('the form and the JSON API share their rules', () => {
@@ -300,6 +317,7 @@ describe('the form and the JSON API share their rules', () => {
 
 	it('covers every editable field', () => {
 		expect(new Set(rows.map((row) => row.field))).toEqual(new Set(Object.keys(validJson)));
+		expect(new Set<string>(EDITABLE_FIELDS)).toEqual(new Set(Object.keys(validJson)));
 	});
 
 	it('refuses the same route in both, and keeps the same message', () => {

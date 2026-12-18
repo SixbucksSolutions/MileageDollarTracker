@@ -18,7 +18,7 @@
 	import { invalidateAll } from '$app/navigation';
 	import DeleteFlightConfirm from '#lib/components/DeleteFlightConfirm.svelte';
 	import { createDeleteSubmitter, deleteFlight, handleDeleteClick } from '#lib/flight-client.ts';
-	import type { Flight } from '#lib/server/flights.ts';
+	import type { FlightSummary as Flight } from '#lib/flight-reads.ts';
 
 	// `open` sets the flight the dialog shows. `initial` is for a test that renders a dialog naming a
 	// given flight, and `open` overrides it. `ondeleted` is called after a delete has gone through and

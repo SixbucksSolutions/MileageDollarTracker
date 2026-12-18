@@ -5,7 +5,7 @@
 	import type { Snippet } from 'svelte';
 	import DeleteButton from '#lib/components/DeleteButton.svelte';
 	import { formatFlightNumber } from '#lib/flight-display.ts';
-	import type { Flight } from '#lib/server/flights.ts';
+	import type { FlightSummary as Flight } from '#lib/flight-reads.ts';
 
 	interface Props {
 		flight: Flight;

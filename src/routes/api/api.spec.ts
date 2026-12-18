@@ -15,6 +15,8 @@ import {
 	pqpActivityItemPath,
 	pqpActivityPath,
 	statusPath,
+	ticketPath,
+	ticketsPath,
 	yearPath,
 	yearsPath
 } from '#lib/api.ts';
@@ -40,6 +42,9 @@ describe('API_VERSION', () => {
 		expect(pqpActivityPath()).toBe(`/api/${API_VERSION}/pqp-activity`);
 		expect(pqpActivityItemPath('abc')).toBe(`/api/${API_VERSION}/pqp-activity/abc`);
 		expect(pqpActivityItemPath('a/b?c')).toBe(`/api/${API_VERSION}/pqp-activity/a%2Fb%3Fc`);
+		expect(ticketsPath()).toBe(`/api/${API_VERSION}/tickets`);
+		expect(ticketPath('abc')).toBe(`/api/${API_VERSION}/tickets/abc`);
+		expect(ticketPath('a/b?c')).toBe(`/api/${API_VERSION}/tickets/a%2Fb%3Fc`);
 		expect(yearsPath()).toBe(`/api/${API_VERSION}/years`);
 		expect(yearPath(2099)).toBe(`/api/${API_VERSION}/years/2099`);
 		expect(yearPath('a/b?c')).toBe(`/api/${API_VERSION}/years/a%2Fb%3Fc`);
@@ -79,6 +84,8 @@ describe('API_VERSION', () => {
 		expect(paths).toContain(`/src/routes/api/${API_VERSION}/flights/imports/+server.ts`);
 		expect(paths).toContain(`/src/routes/api/${API_VERSION}/pqp-activity/+server.ts`);
 		expect(paths).toContain(`/src/routes/api/${API_VERSION}/pqp-activity/[id]/+server.ts`);
+		expect(paths).toContain(`/src/routes/api/${API_VERSION}/tickets/+server.ts`);
+		expect(paths).toContain(`/src/routes/api/${API_VERSION}/tickets/[id]/+server.ts`);
 		expect(paths).toContain(`/src/routes/api/${API_VERSION}/years/+server.ts`);
 		expect(paths).toContain(`/src/routes/api/${API_VERSION}/years/[year]/+server.ts`);
 		expect(paths).toContain(`/src/routes${statusPath()}/+server.ts`);
@@ -95,7 +102,7 @@ describe('UNSERVED_VERSION_TYPE', () => {
 });
 
 describe('every endpoint under /api/', () => {
-	it('lists the export endpoints, the flight endpoints, the import, the PQP activity endpoints, the status read, the years endpoints and the catch-all, and nothing else', () => {
+	it('lists the export endpoints, the flight endpoints, the import, the PQP activity endpoints, the status read, the ticket endpoints, the years endpoints and the catch-all, and nothing else', () => {
 		expect(paths).toEqual([
 			`/src/routes/api/${API_VERSION}/export/+server.ts`,
 			`/src/routes/api/${API_VERSION}/export/flights.csv/+server.ts`,
@@ -106,6 +113,8 @@ describe('every endpoint under /api/', () => {
 			`/src/routes/api/${API_VERSION}/pqp-activity/+server.ts`,
 			`/src/routes/api/${API_VERSION}/pqp-activity/[id]/+server.ts`,
 			`/src/routes/api/${API_VERSION}/status/+server.ts`,
+			`/src/routes/api/${API_VERSION}/tickets/+server.ts`,
+			`/src/routes/api/${API_VERSION}/tickets/[id]/+server.ts`,
 			`/src/routes/api/${API_VERSION}/years/+server.ts`,
 			`/src/routes/api/${API_VERSION}/years/[year]/+server.ts`,
 			'/src/routes/api/[...rest]/+server.ts'

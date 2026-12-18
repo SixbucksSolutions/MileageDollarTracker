@@ -721,11 +721,19 @@ flights all have zero PQP is split evenly. The split is worked out on every read
 a PQP that the import corrects re-splits its ticket, and a flight on a ticket keeps a null `price_cents`.
 `flightPrices` in the same file gives each flight its price: its share of its ticket; else its typed
 price in US dollars, a price in another currency counting as none; else an estimate of its PQP in
-dollars, 100 cents a PQP, marked as one; or none at zero PQP. The server's reads of flights in
+dollars, 100 cents a PQP, marked as one; or none at zero PQP. A typed price of zero counts as no price,
+so it is estimated too (card #181). The server's reads of flights in
 `src/lib/server/flights.ts` and `src/lib/server/years.ts` give each flight that price, with every other
-flight of its ticket read alongside it, and neither the API's JSON nor a page shows it yet. The code of
-v1.06, which names the columns it reads and writes, keeps working against this schema and leaves a
-flight's `ticket_id` as it is.
+flight of its ticket read alongside it, and the API's JSON shows it, as the tickets resource below says.
+The code of v1.06, which names the columns it reads and writes, keeps working against this schema and
+leaves a flight's `ticket_id` as it is.
+
+Migration `0011`, at schema version 11 (card #181), rebuilds the `idempotency_keys` table so that its
+`resource` also accepts `tickets`, for the `Idempotency-Key` of a ticket's add. SQLite cannot change a
+CHECK in place, so the table is made again, as migration 0009 made `flights` again, with every other
+column, NOT NULL and CHECK as migration 0007 made them, and every key is copied with its values, so a
+retry of an add made before it is still answered from its key. The code deployed before it, which
+writes only `flights` and `pqp-activity`, keeps working against it.
 
 The PQP activity pages (card #54) list, add, edit and delete the rows of that table, for PQP that
 the activity file does not hold, or not yet, such as starter PQP (Terry, 2026-12-10). `/activity`
@@ -793,7 +801,9 @@ The JSON API of version `2026-12-21` serves the flights at `/api/2026-12-21/flig
 `POST`) and `/api/2026-12-21/flights/<id>` (`GET`, `PUT` and `DELETE`), a bulk import at
 `/api/2026-12-21/flights/imports` (`POST`) for flights and PQP activity together, PQP activity rows
 at `/api/2026-12-21/pqp-activity` (`GET` and `POST`) and `/api/2026-12-21/pqp-activity/<id>`
-(`GET`, `PUT` and `DELETE`), the years, the export and the status read below. Version `2026-12-11`
+(`GET`, `PUT` and `DELETE`), tickets at `/api/2026-12-21/tickets` (`GET` and `POST`) and
+`/api/2026-12-21/tickets/<id>` (`GET`, `PUT` and `DELETE`), the years, the export and the status read
+below. Version `2026-12-11`
 was set on 2026-12-10 for the PQP activity resources (card #52), and every flight resource kept the
 contract it had under `2026-12-10`. Version `2026-12-12` was set on 2026-12-11 for the export (card
 #77), and every other resource kept the contract it had under `2026-12-11`. Version `2026-12-14` was
@@ -862,18 +872,19 @@ export's service token is refused on it, because it is not one of `EXPORT_PATHS`
 The export (card #77) is three read-only files, each `GET` and `HEAD` only, so any other method is a
 405 with `Allow`. `GET /api/2026-12-21/export` is JSON,
 `{ "apiVersion", "schemaVersion", "exportedAt", "flights", "activity", "tickets" }`: `flights` is every
-flight in the order of `GET .../flights` and `activity` every row as `GET .../pqp-activity` gives it, in the
+flight as `GET .../flights` gives it and `activity` every row as `GET .../pqp-activity` gives it, in the
 same order, and `tickets` is every saved ticket, read with the schema version in one D1 batch, so that a
-write cannot land between them, and `exportedAt` is the time in UTC. Since card #182 each flight also has
-`ticketId`, the id of its ticket or null, as its last key, and its `flownMiles` is the distance worked out
-from its two airports, never the typed value that is stored, and null only when an airport has no
-coordinates. A ticket is `{ "id", "airfareCents" }`, oldest first: `airfareCents` is the airfare of the
+write cannot land between them, and `exportedAt` is the time in UTC. So each flight has the fields of
+card #181: its real price, its `estimatedPriceCents`, its `ticketId`, the id of its ticket or null, as
+its last key, and its `flownMiles`, the distance worked out from its two airports, never the typed
+value that is stored, and null only when an airport has no coordinates. A ticket is `{ "id", "airfareCents" }`, oldest first: `airfareCents` is the airfare of the
 whole ticket in US cents, and it is not split across the ticket's flights, because a flight's share is
 worked out on every read. A ticket with no flight is listed, and a `ticketId` that names no saved ticket is
 null, as it is on every read of a flight. No export resource was added, so Access's rule and the Worker's
 three export resources stay as they were; a reader that takes the JSON's keys by name keeps working, and
 a new key is only added. `flights` and `activity` are accepted as they are by the bulk
-import, which ignores their ids, airline, currency and `ticketId`, and a test checks that; the whole
+import, which ignores their ids, airline, currency, `flownMiles`, `estimatedPriceCents` and `ticketId`,
+and a test checks that; the whole
 file is not an import body, because the import refuses other top-level keys, and the import does not
 read `tickets`, so an import never puts a flight on a ticket. Three limits of the import stop
 some exports from going back in as they are. A flight saved before migration 0003 has no flight
@@ -885,8 +896,9 @@ export has to be split to go back in. `GET
 /api/2026-12-21/export/flights.csv` and `GET /api/2026-12-21/export/pqp-activity.csv` are
 `text/csv; charset=utf-8`: a header row of the JSON's field names, then one row per item in the
 JSON's order. The flights' file ends with two columns that the JSON's flight does not have as such,
-`ticket_id` and `ticket_airfare_cents` (card #182), after every column it had, so that a reader that
-takes columns by position, or by name, keeps working. `ticket_id` is the flight's `ticketId`, and
+`ticket_id` and `ticket_airfare_cents` (card #182), after every column it had and after
+`estimatedPriceCents` (card #181), so that a reader that takes columns by position, or by name, keeps
+working. `ticket_id` is the flight's `ticketId`, and
 `ticket_airfare_cents` is the airfare of the whole ticket, repeated on the row of each of its flights,
 so a sum of the column over a ticket's rows counts the airfare once for each flight; both are empty
 for a flight on no ticket. The rows have RFC 4180 quoting and CRLF line ends, a null as an empty field, booleans as `true`
@@ -946,14 +958,15 @@ a `GET` of the collection lists the newest activity date first, a `POST` answers
 these resources as for a flight's.
 
 An optional `Idempotency-Key` request header (card #103; Terry, 2026-12-13, question 3 on #83)
-makes `POST .../flights` and `POST .../pqp-activity` safe to retry, following the IETF draft
+makes `POST .../flights` and `POST .../pqp-activity` safe to retry, and `POST .../tickets` too from
+card #181, following the IETF draft
 `draft-ietf-httpapi-idempotency-key-header`. It is optional, so the API keeps its date, and a
 `POST` without it is answered as before. Its value MUST be a lower-case UUIDv4, either as the
 draft's Structured Field String, such as `Idempotency-Key: "00000000-0000-4000-8000-000000000000"`,
 or bare; any other value, an empty one included, is a 400 that names the header in its `detail`,
 checked after the media type and before the body. Every other route ignores the header. Migration
 `0007`, at schema version 7, adds the `idempotency_keys` table, for both adds: the key as its
-primary key, the resource (`flights` or `pqp-activity`), the id of the row the add saved, the
+primary key, the resource (`flights`, `pqp-activity` or, from migration `0011`, `tickets`), the id of the row the add saved, the
 SHA-256 of the body and `created_at`. The hash covers the body's fields after the API has read and
 checked them, as the row is saved, by name, in canonical JSON with sorted keys and no whitespace.
 So the order of the keys, the spacing, an ignored `id`, a lower-case airport code that is saved in
@@ -978,6 +991,53 @@ the import send none. The logic is in `src/lib/server/idempotency.ts` and
 `src/lib/idempotency-key.ts`, and `src/lib/server/idempotency.spec.ts` and
 `src/routes/api/2026-12-21/idempotency-key.spec.ts` test each case, the race and the 24 hours with a
 fixed clock.
+
+A ticket (card #181; Terry, 2026-12-18, Q1 to Q3 and Q6 on #86) is one base airfare with its flights
+linked to it, and its JSON is `{ "id", "airfareCents", "flights" }`: the airfare in whole US cents, and
+each flight as `{ "id", "shareCents" }`, its share of the airfare split by PQP as "Data per flight" says,
+in the order of the split, by date, then flight number, then id. The shares add up to the airfare. `GET
+.../tickets` lists every ticket, the most recently saved first, then, within a second, the higher rowid
+first, as the flights are listed. `POST .../tickets` takes `{ "airfareCents", "flightIds" }`, an
+airfare in whole cents above zero and a list of 1 to 100 flight ids with none twice, and answers 201 with
+a `Location` and the ticket; `PUT .../tickets/<id>` takes the same body and replaces the airfare and the
+flights; and `DELETE .../tickets/<id>` answers 204. A body's `id` and `flights` are ignored, and any other
+key is refused. The rules are those of `src/lib/ticket-json.ts`, and the writes are in
+`src/lib/server/tickets.ts`. Each flight of a ticket MUST exist and MUST be on no other ticket, and any
+flight MAY be picked, past or booked. A flight that is not saved or is on another ticket is a 409 that
+lists each one under `flightConflicts` as `{ "id", "reason" }`, `reason` being `not-found` or
+`on-another-ticket`, and saves nothing. The check runs inside the D1 batch that writes, so two tickets
+racing for one flight save one. A ticket MUST have at least one flight, so a `PUT` with an empty list is
+a 400 like any bad body; to take every flight off, the ticket is deleted. No other route can empty a
+ticket either, because a flight on a ticket cannot be deleted, and the API reads a ticket left with no
+flight, which only a restore part way through can leave, with an empty `flights`. Linking a flight to a
+ticket clears its typed price in the same batch. A flight taken off its ticket by a `PUT`, or left by a
+`DELETE` of its ticket, has no price, so it is estimated, and its `ticket_id` is cleared in the same
+batch as the write, because the column has no foreign key. A `POST` takes the optional
+`Idempotency-Key` described above, with the resource `tickets`; its hash covers `airfareCents` and the
+flight ids sorted and joined by commas, so the order of the ids does not make another body. An id that
+is not a lower-case UUIDv4 is a 404, and every other answer below holds for these resources as for a
+flight's.
+
+A flight's JSON has four fields from v1.07 (card #181), each read-only, so a body's value for one is
+ignored, whatever it is, as `currency` is, and a flight from `GET` is still a body that `POST` takes.
+`priceCents` is the flight's real price: its share of its ticket, or else its typed price above zero, or
+else null. A typed price of zero is null here, and a typed price in a currency other than US dollars,
+which only a row saved before the currency became a constant can have, is still shown in its
+`currency`. `currency` is `USD` for a share. `estimatedPriceCents` is the estimate, the flight's PQP in
+dollars, for a flight with no real price and PQP above zero, and otherwise null, so at most one of the
+two is a number. `ticketId` is the id of the saved ticket the flight is on, or null. `flownMiles` is the
+great-circle miles between the two airports, worked out by `src/lib/flown-miles.ts` for every flight in
+place of the miles typed before v1.07, or null when an airport has no coordinates. The server no longer
+writes the `flown_miles` column, so an edit keeps what was saved there before v1.07, and the form's miles
+are not sent. A flight on a ticket takes its price from the ticket, so a `PUT` that gives one a price
+above zero is a 400 keyed `priceCents` that saves nothing, and a `PUT` of a ticketed flight's own `GET`
+body, which carries its share, is refused for that reason; a `PUT` with no price, or a price of zero,
+is taken, and the flight keeps no typed price. A `POST` makes a flight on no ticket, so its price is
+always its own. A flight on a ticket cannot be deleted until it is taken off its ticket: a `DELETE` of
+one is a 409 that says so, and deletes nothing. The import never sets a price on a flight on a ticket,
+because its new flights are on no ticket and its updates change only the PQP and the PQF, and a PQP it
+corrects re-splits the ticket on the next read. The pages' reader, `src/lib/flight-reads.ts`, checks
+each of the four fields and their rules, and the export's flights are exactly as the API gives them.
 
 For the flights, `cabin`, `fareClass` and `priceCents` are optional: a missing or `null` one is saved and returned as `null`,
 and any other value is checked by the same rule as before. A `cabin` is a stored value, such as `premium_economy`, and a

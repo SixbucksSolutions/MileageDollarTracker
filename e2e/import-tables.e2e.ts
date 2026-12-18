@@ -78,7 +78,9 @@ function savedFlight(
 		currency: 'USD',
 		pqp,
 		pqf: false,
-		flownMiles: 1000
+		flownMiles: 1000,
+		estimatedPriceCents: null,
+		ticketId: null
 	};
 }
 

@@ -194,7 +194,8 @@ describe('an add with a new key', () => {
 	it('saves the row and the key, with the resource, the row id, the body hash and the time', async () => {
 		const added = await createFlightWithKey(db, flight, KEY, NOW);
 		if (added.kind !== 'created') throw new Error(`Expected created, got ${added.kind}.`);
-		expect(await getFlight(db, added.id)).toMatchObject(flight);
+		// The flown miles are never written (card #181).
+		expect(await getFlight(db, added.id)).toMatchObject({ ...flight, flownMiles: null });
 		expect(await keys()).toEqual([
 			{
 				idempotency_key: KEY,

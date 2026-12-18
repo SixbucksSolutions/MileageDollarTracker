@@ -5,8 +5,9 @@
 //
 // - Every write goes through the API, at the path `api.ts` builds from `API_VERSION`. This file
 //   MUST NOT spell out the date.
-// - `POST` and `PUT` MUST send `Content-Type: application/json`. The body holds the ten editable
-//   fields and nothing else, so the API never refuses it for its shape.
+// - `POST` and `PUT` MUST send `Content-Type: application/json`. The body holds the nine editable
+//   fields and nothing else, so the API never refuses it for its shape. Flown miles are not sent,
+//   because the API works them out from the airports (card #181).
 // - A function here takes the `fetch` to use and never throws: a network failure, an error
 //   answer and an answer the app does not understand are each a result with a message to show.
 //   The result MUST be shown, so that nothing fails silently.
@@ -73,8 +74,8 @@ export type WriteResult =
 	/** The write failed for a reason with no field to blame. */
 	| { status: 'failed'; message: string };
 
-/** The body of a `POST` or `PUT`: the ten editable fields, in the API's order. */
-export type FlightRequestBody = FlightFormValue;
+/** The body of a `POST` or `PUT`: the nine editable fields, in the API's order. */
+export type FlightRequestBody = Omit<FlightFormValue, 'flownMiles'>;
 
 /**
  * Builds the JSON body from a flight that has passed `parseFlightForm`. Each key is one of the
@@ -90,8 +91,7 @@ export function toRequestBody(value: FlightFormValue): FlightRequestBody {
 		fareClass: value.fareClass,
 		priceCents: value.priceCents,
 		pqp: value.pqp,
-		pqf: value.pqf,
-		flownMiles: value.flownMiles
+		pqf: value.pqf
 	};
 }
 

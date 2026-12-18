@@ -235,7 +235,7 @@ describe('a repeat: the same key, resource and body, with the row still saved', 
 	it('answers with the row as it is now, after an edit', async () => {
 		const first = await (await postFlight({ json: flightBody, key: KEY })).json<{ id: string }>();
 		const edited: FlightInput = { ...flightBody, cabin: 'first', pqp: 900 };
-		expect(await updateFlight(db, first.id, edited)).toBe(true);
+		expect(await updateFlight(db, first.id, edited)).toBe('done');
 		const again = await postFlight({ json: flightBody, key: KEY });
 		expect(again.status).toBe(201);
 		expect(await again.json()).toMatchObject({ id: first.id, cabin: 'first', pqp: 900 });
@@ -360,7 +360,7 @@ describe('the same key with a different body or resource', () => {
 describe('the same key, whose row has since been deleted', () => {
 	it('is a 409 problem for a flight, saying it was saved and later deleted, and saves nothing', async () => {
 		const { id } = await (await postFlight({ json: flightBody, key: KEY })).json<{ id: string }>();
-		expect(await deleteFlight(db, id)).toBe(true);
+		expect(await deleteFlight(db, id)).toBe('done');
 		const before = await snapshot();
 		const problem = await expectProblem(await postFlight({ json: flightBody, key: KEY }), 409);
 		expect(problem.detail).toMatch(/was saved, and the row it saved has since been deleted/);

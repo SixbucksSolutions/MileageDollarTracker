@@ -18,7 +18,10 @@
 //   estimate equal to its PQP in dollars, 100 cents a PQP, marked as an estimate (Terry, 2026-12-18).
 //   A real price always wins over an estimate. A typed price in a currency other than `CURRENCY`,
 //   which only a row saved before the currency became a constant can have, counts as no price. A
-//   flight with no price and zero PQP has no price and no estimate.
+//   typed price of zero MUST count as no price too, as it does in `flight-costs.ts`, so a flight with
+//   a typed zero and PQP above zero is estimated (architect, 2026-12-18, review of #178). A flight
+//   with no price and zero PQP has no price and no estimate. A share of zero, which a flight with zero
+//   PQP on a ticket gets, is its share and stays a real price.
 // - A flight's PQP is the whole PQP the flights table stores, so an estimate is exact in cents.
 // - The arithmetic is exact: a share is worked out in `BigInt`, so that no product of an airfare and
 //   a PQP is rounded as a float.
@@ -136,7 +139,7 @@ export function estimatedPrice(pqp: number): FlightPrice | null {
 
 /**
  * Each flight's price, keyed by its id, as this file's rules say: its share of its ticket, else its
- * typed price in US dollars, else an estimate from its PQP, else null.
+ * typed price in US dollars above zero, else an estimate from its PQP, else null.
  *
  * `flights` MUST hold every flight of each ticket that any of them is on, because a share is worked
  * out over all of a ticket's flights. A flight whose ticket gives two airfares is a caller's error,
@@ -170,7 +173,11 @@ export function flightPrices(flights: readonly PriceFlight[]): Map<string, Fligh
 		const share = shares.get(flight.id);
 		if (share !== undefined) {
 			prices.set(flight.id, { cents: share, source: 'ticket' });
-		} else if (flight.priceCents !== null && flight.currency === CURRENCY) {
+		} else if (
+			flight.priceCents !== null &&
+			flight.priceCents > 0 &&
+			flight.currency === CURRENCY
+		) {
 			prices.set(flight.id, { cents: flight.priceCents, source: 'typed' });
 		} else {
 			prices.set(flight.id, estimatedPrice(flight.pqp));

@@ -32,7 +32,7 @@
 //   `2026-12-20` kept the contract of every resource of `2026-12-19` unchanged, the order of each list
 //   included, as the README's Status section states, apart from the new fields of a year's pace.
 //   `2026-12-21` keeps the contract of every resource of `2026-12-20` unchanged, the order of each
-//   list included, with no new field yet.
+//   list included, apart from the tickets resource and the new fields of a flight (card #181).
 // - `2026-12-20` was set for the new fields of the pace (card #172), though the reader of a tab on
 //   `2026-12-19` ignores a field that it does not know, because the reader of `2026-12-20` requires
 //   them and checks them against the rest of the pace, as it does `toBook`.
@@ -94,6 +94,16 @@ export function pqpActivityPath(): string {
 /** The path of one PQP activity row: `GET` reads, `PUT` replaces, `DELETE` deletes. */
 export function pqpActivityItemPath(id: string): string {
 	return `${pqpActivityPath()}/${encodeURIComponent(id)}`;
+}
+
+/** The path of the ticket collection: `GET` lists, `POST` creates (card #181). */
+export function ticketsPath(): string {
+	return `${API_BASE}/tickets`;
+}
+
+/** The path of one ticket: `GET` reads, `PUT` replaces, `DELETE` deletes. */
+export function ticketPath(id: string): string {
+	return `${ticketsPath()}/${encodeURIComponent(id)}`;
 }
 
 /** The path of the years collection: `GET` lists every year's totals and standing. */

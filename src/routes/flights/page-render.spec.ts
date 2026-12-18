@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { render } from 'svelte/server';
 import Page from './+page.svelte';
-import type { Flight } from '#lib/server/flights.ts';
+import type { ReadFlight as Flight } from '#lib/flight-reads.ts';
 
 // Every value is fictional: made-up routes on dates far in the past or the future.
 const flight: Flight = {
@@ -19,8 +19,8 @@ const flight: Flight = {
 	pqp: 100,
 	pqf: false,
 	flownMiles: null,
-	ticketId: null,
-	price: null
+	estimatedPriceCents: null,
+	ticketId: null
 };
 
 function html(flights: Flight[]): string {

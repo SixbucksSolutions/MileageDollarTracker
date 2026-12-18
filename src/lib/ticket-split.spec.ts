@@ -239,13 +239,19 @@ describe('flightPrices', () => {
 		});
 	});
 
-	it('gives a flight on no ticket its typed price in US dollars, zero included', () => {
-		expect(
-			prices([priceFlight(A, { priceCents: 45678 }), priceFlight(B, { priceCents: 0, pqp: 0 })])
-		).toEqual({
-			[A]: { cents: 45678, source: 'typed' },
-			[B]: { cents: 0, source: 'typed' }
+	it('gives a flight on no ticket its typed price in US dollars', () => {
+		expect(prices([priceFlight(A, { priceCents: 45678 })])).toEqual({
+			[A]: { cents: 45678, source: 'typed' }
 		});
+	});
+
+	it('counts a typed price of zero as no price, so it is estimated, or has none at zero PQP', () => {
+		expect(
+			prices([
+				priceFlight(A, { priceCents: 0, pqp: 250 }),
+				priceFlight(B, { priceCents: 0, pqp: 0 })
+			])
+		).toEqual({ [A]: { cents: 25000, source: 'estimate' }, [B]: null });
 	});
 
 	it('counts a typed price in another currency as no price', () => {

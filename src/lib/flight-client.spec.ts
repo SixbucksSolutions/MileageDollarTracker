@@ -33,6 +33,10 @@ const value: FlightFormValue = {
 	flownMiles: 910
 };
 
+/** What the API is sent for `value`: every field but the flown miles, which it works out (card #181). */
+const { flownMiles: _miles, ...sentValue } = value;
+void _miles;
+
 /** The form's text for the flight above, as the browser's FormData holds it. */
 function formData(overrides: Record<string, string | null> = {}): FormData {
 	const fields: Record<string, string | null> = {
@@ -100,14 +104,17 @@ describe('toRequestBody', () => {
 	it('has exactly the API’s editable fields, in its order, and nothing else', () => {
 		const withExtras = { ...value, id: ID, airline: 'ZZ', currency: 'EUR' };
 		expect(Object.keys(toRequestBody(withExtras))).toEqual([...EDITABLE_FIELDS]);
-		expect(toRequestBody(withExtras)).toEqual(value);
+		expect(toRequestBody(withExtras)).toEqual(sentValue);
 	});
 
 	it('is accepted by the API’s own JSON parser, for a flight from the form', () => {
 		const parsed = parseFlightForm(formData());
 		if (!parsed.ok) throw new Error('The form was refused.');
 		const body: unknown = JSON.parse(JSON.stringify(toRequestBody(parsed.value)));
-		expect(parseFlightJson(body)).toEqual({ ok: true, value: parsed.value });
+		expect(parseFlightJson(body)).toEqual({
+			ok: true,
+			value: { ...parsed.value, flownMiles: null }
+		});
 	});
 
 	it.each([
@@ -121,14 +128,17 @@ describe('toRequestBody', () => {
 		const parsed = parseFlightForm(formData(overrides));
 		if (!parsed.ok) throw new Error('The form was refused.');
 		const body: unknown = JSON.parse(JSON.stringify(toRequestBody(parsed.value)));
-		expect(parseFlightJson(body)).toEqual({ ok: true, value: parsed.value });
+		expect(parseFlightJson(body)).toEqual({
+			ok: true,
+			value: { ...parsed.value, flownMiles: null }
+		});
 	});
 
-	it('sends the price as a whole number of cents and PQF as a boolean', () => {
+	it('sends the price as a whole number of cents, PQF as a boolean and no flown miles', () => {
 		const body: Record<string, unknown> = { ...toRequestBody(value) };
 		expect(body.priceCents).toBe(123450);
 		expect(body.pqf).toBe(true);
-		expect(toRequestBody({ ...value, flownMiles: null })).toHaveProperty('flownMiles', null);
+		expect(body).not.toHaveProperty('flownMiles');
 	});
 
 	it('sends an unknown cabin, fare class and price as null', () => {
@@ -154,7 +164,7 @@ describe('createFlight', () => {
 			accept: 'application/json'
 		});
 		expect(calls[0].init?.redirect).toBe('manual');
-		expect(JSON.parse(calls[0].init?.body as string)).toEqual(value);
+		expect(JSON.parse(calls[0].init?.body as string)).toEqual(sentValue);
 	});
 
 	it('is ok on 201', async () => {
@@ -300,7 +310,7 @@ describe('updateFlight', () => {
 			'content-type': 'application/json',
 			accept: 'application/json'
 		});
-		expect(JSON.parse(calls[0].init?.body as string)).toEqual(value);
+		expect(JSON.parse(calls[0].init?.body as string)).toEqual(sentValue);
 	});
 
 	it('encodes the id in the path', async () => {
@@ -535,7 +545,7 @@ describe('the flight form’s submitter', () => {
 		);
 		expect(await s.submit(formData())).toEqual({ status: 'done' });
 		expect(saved).toBe(1);
-		expect(JSON.parse(calls[0].init?.body as string)).toEqual(value);
+		expect(JSON.parse(calls[0].init?.body as string)).toEqual(sentValue);
 		expect(s.busy).toEqual([true, false]);
 	});
 

@@ -10,11 +10,14 @@ import {
 import {
 	createFlight,
 	deleteFlight,
+	getFlight,
 	listFlights,
 	updateFlight,
 	type FlightInput
 } from '#lib/server/flights.ts';
 import { flightJson } from '#lib/server/flight-api.ts';
+import { flownMilesOf } from '#lib/flown-miles.ts';
+import { createTicket } from '#lib/server/tickets.ts';
 import { JSON_MESSAGES } from '#lib/flight-json.ts';
 import { MESSAGES } from '#lib/flight-rules.ts';
 import { createPqpActivity, listPqpActivity } from '#lib/server/pqp-activity.ts';
@@ -61,7 +64,26 @@ const other = {
 	flownMiles: null
 };
 
-const asSaved = (body: object) => ({ ...body, airline: 'UA', currency: 'USD' });
+/**
+ * A flight of the body as the API answers it once saved, on no ticket: its miles worked out from its
+ * airports, a price of zero as no price, and an estimate for no price and PQP above zero (card #181).
+ */
+const asSaved = <
+	T extends { origin: string; destination: string; priceCents: number | null; pqp: number }
+>(
+	body: T
+) => {
+	const priceCents = body.priceCents !== null && body.priceCents > 0 ? body.priceCents : null;
+	return {
+		...body,
+		airline: 'UA',
+		currency: 'USD',
+		priceCents,
+		flownMiles: flownMilesOf(body),
+		estimatedPriceCents: priceCents === null && body.pqp > 0 ? body.pqp * 100 : null,
+		ticketId: null
+	};
+};
 
 const uuidV4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
@@ -171,7 +193,7 @@ describe(`POST ${importsPath()}`, () => {
 		];
 		const response = await post({ json: { flights } });
 		expect(response.status).toBe(201);
-		expect(await response.json()).toMatchObject({ flights });
+		expect(await response.json()).toMatchObject({ flights: flights.map(asSaved) });
 		const stored = await db
 			.prepare('SELECT cabin FROM flights ORDER BY departure_date')
 			.all<{ cabin: string }>();
@@ -197,7 +219,7 @@ describe(`POST ${importsPath()}`, () => {
 		];
 		const response = await post({ json: { flights } });
 		expect(response.status).toBe(201);
-		expect(await response.json()).toMatchObject({ flights });
+		expect(await response.json()).toMatchObject({ flights: flights.map(asSaved) });
 		const stored = await db
 			.prepare('SELECT cabin FROM flights ORDER BY departure_date')
 			.all<{ cabin: string }>();
@@ -1247,5 +1269,52 @@ describe(`corrections of saved flights through ${importsPath()} (card #66)`, () 
 		const problem = (await expectProblem(await post({ json }), 409)) as ImportProblem;
 		expect(problem.updateConflicts).toEqual([{ index: 0, id }]);
 		expect(await flightFields()).toEqual([{ ...asSaved(flight), pqp: 700, pqf: false }]);
+	});
+});
+
+describe(`flights on a ticket through ${importsPath()} (card #181)`, () => {
+	/** Saves `flight` and a later flight of 2 PQP on a fictional ticket of 680.00 dollars. */
+	async function onTicket(): Promise<{ id: string; later: string; ticketId: string }> {
+		const id = await createFlight(db, flight as FlightInput);
+		const later = await createFlight(db, {
+			...(flight as FlightInput),
+			departureDate: '2099-01-05',
+			flightNumber: 9990,
+			pqp: 2
+		});
+		const made = await createTicket(db, { airfareCents: 68000, flightIds: [id, later].sort() });
+		if (made.kind !== 'created') throw new Error('The ticket was not made.');
+		return { id, later, ticketId: made.id };
+	}
+
+	it('sets no price on a flight on a ticket when it corrects its PQP, and re-splits the ticket', async () => {
+		const { id, later, ticketId } = await onTicket();
+		expect(await getFlight(db, id)).toMatchObject({ price: { cents: 67800, source: 'ticket' } });
+		const response = await post({
+			json: {
+				flights: [],
+				updates: [{ id, pqp: 98, pqf: true, previousPqp: flight.pqp, previousPqf: flight.pqf }]
+			}
+		});
+		expect(response.status).toBe(201);
+		const body = await response.json<{ updates: SavedFlight[] }>();
+		expect(body.updates).toMatchObject([{ id, pqp: 98, priceCents: 66640, ticketId }]);
+		// The typed price stays null, and the next read splits the airfare by the corrected PQP.
+		expect(await getFlight(db, id)).toMatchObject({
+			priceCents: null,
+			price: { cents: 66640, source: 'ticket' }
+		});
+		expect(await getFlight(db, later)).toMatchObject({
+			priceCents: null,
+			price: { cents: 1360, source: 'ticket' }
+		});
+	});
+
+	it('saves a new flight of an import on no ticket, with its typed price', async () => {
+		await onTicket();
+		const response = await post({ json: { flights: [{ ...other, priceCents: 4321, pqp: 1 }] } });
+		expect(response.status).toBe(201);
+		const body = await response.json<{ flights: SavedFlight[] }>();
+		expect(body.flights).toMatchObject([{ priceCents: 4321, ticketId: null }]);
 	});
 });

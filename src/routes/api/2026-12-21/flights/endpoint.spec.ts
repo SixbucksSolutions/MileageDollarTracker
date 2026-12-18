@@ -28,6 +28,9 @@ const sample: FlightInput = {
 	flownMiles: 910
 };
 
+/** The great-circle miles from ORD to DEN, which the API works out from the airport table (card #181). */
+const ORD_DEN_MILES = 886;
+
 const uuidV4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 let testDb: TestDb | undefined;
@@ -117,7 +120,9 @@ describe(`GET ${flightsPath()}`, () => {
 				currency: 'USD',
 				pqp: 678,
 				pqf: true,
-				flownMiles: null
+				flownMiles: ORD_DEN_MILES,
+				estimatedPriceCents: null,
+				ticketId: null
 			}
 		]);
 		expect(Object.keys(flights[0] as object)).toEqual([
@@ -133,8 +138,38 @@ describe(`GET ${flightsPath()}`, () => {
 			'currency',
 			'pqp',
 			'pqf',
-			'flownMiles'
+			'flownMiles',
+			'estimatedPriceCents',
+			'ticketId'
 		]);
+	});
+
+	it('sends an estimate for a flight with no price, and none at zero PQP or with a price (card #181)', async () => {
+		const estimated = await createFlight(db, { ...sample, flightNumber: 1, priceCents: null });
+		const typedZero = await createFlight(db, { ...sample, flightNumber: 2, priceCents: 0 });
+		const nothing = await createFlight(db, {
+			...sample,
+			flightNumber: 3,
+			priceCents: null,
+			pqp: 0
+		});
+		const priced = await createFlight(db, { ...sample, flightNumber: 4 });
+		const byId = new Map(
+			(await (await get()).json<{ id: string }[]>()).map((flight) => [flight.id, flight])
+		);
+		expect(byId.get(estimated)).toMatchObject({ priceCents: null, estimatedPriceCents: 67800 });
+		// A typed price of zero counts as no price, so it is estimated as well.
+		expect(byId.get(typedZero)).toMatchObject({ priceCents: null, estimatedPriceCents: 67800 });
+		expect(byId.get(nothing)).toMatchObject({ priceCents: null, estimatedPriceCents: null });
+		expect(byId.get(priced)).toMatchObject({ priceCents: 12345, estimatedPriceCents: null });
+	});
+
+	it('gives a flight whose airport has no coordinates no flown miles, never zero', async () => {
+		const id = await createFlight(db, sample);
+		// A code that is not in the airport table can only be saved past the API, as before v0.03.
+		await db.prepare("UPDATE flights SET origin = 'ZZA' WHERE uuid = ?").bind(id).run();
+		const [flight] = await (await get()).json<{ flownMiles: unknown }[]>();
+		expect(flight.flownMiles).toBeNull();
 	});
 
 	it('sends no CORS header, and says no-store', async () => {
@@ -165,7 +200,15 @@ describe(`POST ${flightsPath()}`, () => {
 		const flight = await response.json<{ id: string }>();
 		expect(flight.id).toMatch(uuidV4);
 		expect(response.headers.get('location')).toBe(flightPath(flight.id));
-		expect(flight).toEqual({ ...body, id: flight.id, airline: 'UA', currency: 'USD' });
+		expect(flight).toEqual({
+			...body,
+			id: flight.id,
+			airline: 'UA',
+			currency: 'USD',
+			flownMiles: ORD_DEN_MILES,
+			estimatedPriceCents: null,
+			ticketId: null
+		});
 		expect(corsHeaders(response)).toEqual([]);
 	});
 
@@ -176,6 +219,8 @@ describe(`POST ${flightsPath()}`, () => {
 			id: created.id,
 			airline: 'UA',
 			currency: 'USD',
+			// The body's miles are ignored, and the column is never written.
+			flownMiles: null,
 			ticketId: null,
 			price: { cents: body.priceCents, source: 'typed' }
 		});
@@ -198,15 +243,26 @@ describe(`POST ${flightsPath()}`, () => {
 		expect(await listFlights(db)).toHaveLength(1);
 	});
 
-	it('stores a missing or null flownMiles as null', async () => {
-		const first = await (
-			await post({ json: omit(body, 'flownMiles') })
-		).json<{ flownMiles: unknown }>();
-		const second = await (
-			await post({ json: { ...body, flownMiles: null } })
-		).json<{ flownMiles: unknown }>();
-		expect(first.flownMiles).toBeNull();
-		expect(second.flownMiles).toBeNull();
+	it('ignores flown miles, an estimate and a ticket in the body, and answers its own (card #181)', async () => {
+		const ticketId = '00000000-0000-4000-8000-000000000000';
+		for (const json of [
+			omit(body, 'flownMiles'),
+			{ ...body, flownMiles: null },
+			{ ...body, flownMiles: '910', estimatedPriceCents: 5, ticketId },
+			{ ...body, priceCents: null, estimatedPriceCents: 1, ticketId: 'x' }
+		]) {
+			const response = await post({ json });
+			expect(response.status).toBe(201);
+			const flight = await response.json<{ flownMiles: unknown; ticketId: unknown }>();
+			expect(flight.flownMiles).toBe(ORD_DEN_MILES);
+			expect(flight.ticketId).toBeNull();
+		}
+		expect((await listFlights(db)).map((flight) => flight.flownMiles)).toEqual([
+			null,
+			null,
+			null,
+			null
+		]);
 	});
 
 	it('accepts a charset parameter and any case in the media type', async () => {
@@ -267,7 +323,10 @@ describe(`POST ${flightsPath()}`, () => {
 				...unknown,
 				id: flight.id,
 				airline: 'UA',
-				currency: 'USD'
+				currency: 'USD',
+				flownMiles: ORD_DEN_MILES,
+				estimatedPriceCents: 67800,
+				ticketId: null
 			});
 			expect(await getFlight(db, flight.id)).toMatchObject(unknown);
 		}
