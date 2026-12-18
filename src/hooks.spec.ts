@@ -37,8 +37,8 @@ describe('reroute in hooks.ts', () => {
 		'/yearsago?year=2027',
 		'/pace?year=2027',
 		'/flights?year=2027',
-		'/api/2026-12-20/years?year=2027',
-		'/api/2026-12-20/export?year=2027'
+		'/api/2026-12-21/years?year=2027',
+		'/api/2026-12-21/export?year=2027'
 	])('leaves %s alone', (address) => {
 		expect(rerouted(address)).toBeUndefined();
 	});
