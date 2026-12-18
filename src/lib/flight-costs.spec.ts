@@ -121,6 +121,8 @@ describe('flightAverages', () => {
 			estimated: 0,
 			pricedPqp: 200,
 			pricedCents: 10_000,
+			estimatedPqp: 0,
+			estimatedCents: 0,
 			pricedWithMiles: 1,
 			estimatedWithMiles: 0,
 			milesCents: 5000,
@@ -158,14 +160,20 @@ describe('cabinCosts', () => {
 		]);
 	});
 
-	it('leaves out a cabin with no flight that has a real price', () => {
+	it('leaves out a cabin with no flight that has a price, real or estimated', () => {
 		const rows = cabinCosts([
 			flight(100, 10_000, 1000, 'first'),
-			estimated(100, 1000, 'business'),
 			flight(100, null, 1000, 'premium_plus'),
 			flight(100, 0, 1000, 'premium_economy')
 		]);
 		expect(rows.map(({ cabin }) => cabin)).toEqual(['first']);
+	});
+
+	it('lists a cabin with only estimated prices, with no PQP per dollar', () => {
+		const rows = cabinCosts([estimated(100, 1000, 'business')]);
+		expect(rows.map(({ cabin }) => cabin)).toEqual(['business']);
+		expect(rows[0].averages.pqpPerDollar.value).toBeNull();
+		expect(rows[0].averages.dollarsPerMile.value).toBe(10);
 	});
 
 	it('averages only the cabin’s own flights, estimates included where they count', () => {
@@ -201,14 +209,16 @@ describe('tripsCost', () => {
 		expect(tripsCost(1, 1000, flightTotals([flight(2, 300)]))).toBe(1500);
 	});
 
-	it('leaves estimates out of the PQP per dollar it divides by', () => {
+	it('counts estimates in the PQP per dollar it divides by', () => {
+		// 2,000 PQP over $500 and an estimated $1,000; real prices alone would make it $500.
 		const totals = flightTotals([flight(1000, 50_000), estimated(1000)]);
-		expect(tripsCost(1, 1000, totals)).toBe(500);
+		expect(tripsCost(1, 1000, totals)).toBe(750);
+		expect(tripsCost(1, 1000, flightTotals([estimated(1000)]))).toBe(1000);
 	});
 
-	it('is null when no flight has a real price, or none has PQP', () => {
+	it('is null when no flight has a price, real or estimated, or none has PQP', () => {
 		expect(tripsCost(1, 1000, flightTotals([]))).toBeNull();
-		expect(tripsCost(1, 1000, flightTotals([estimated(1000), flight(500, null)]))).toBeNull();
+		expect(tripsCost(1, 1000, flightTotals([flight(500, null), flight(500, 0)]))).toBeNull();
 		expect(tripsCost(1, 1000, flightTotals([flight(0, 50_000)]))).toBeNull();
 	});
 

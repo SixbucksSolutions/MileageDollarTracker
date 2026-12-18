@@ -25,12 +25,15 @@
 //   on a cent or a hundredth is not moved by a floating-point error.
 // - There is one row per cabin Terry flies, Economy Plus, Premium Plus, First and Polaris, in the
 //   order of `TRIP_CABINS`, each named from `CABINS`. Economy MUST NOT be listed (Terry, 2026-12-17). A
-//   cabin with no flight that has a real price is left out, as is a flight with no cabin. A cabin with
-//   only estimated prices is left out too, because "priced" in Terry's "8 priced, 4 estimated" means a
-//   real price, and such a row would have no PQP per dollar and no cost to book.
+//   cabin is left out only when none of its flights has a price, real or estimated, and a flight with
+//   no cabin is never listed. A cabin whose flights have only estimated prices MUST be listed, with its
+//   PQP per dollar null, because most of the history carries estimates (architect, 2026-12-18, review
+//   of #179).
 // - The cost of a cabin's trips to book is the PQP of those trips, the number of trips times the
 //   typical PQP of each, over the cabin's PQP per dollar, rounded up to the next $10. It is null when
-//   the cabin has no flight with a real price, or when their PQP is zero. The cabin's PQP per dollar
+//   the cabin has no flight with a price, real or estimated, or when their PQP is zero. That PQP per
+//   dollar MUST count estimates, as dollars per mile does (Terry, 2026-12-18, Q6 on card #86), so it is
+//   the PQP over the dollars of the cabin's flights with a price, real or estimated. The cabin's PQP per dollar
 //   for it MUST come from all of Terry's history, as the typical PQP of a trip does, and not from one
 //   year, so a caller passes the totals of every flight of the cabin.
 // - PQP is in whole PQP, as the flights table stores it, and a price in whole cents.
@@ -87,6 +90,10 @@ export interface FlightTotals {
 	pricedPqp: number;
 	/** The cents of the flights with a real price above zero. */
 	pricedCents: number;
+	/** The PQP of the flights with an estimated price above zero. */
+	estimatedPqp: number;
+	/** The cents of the flights with an estimated price above zero. */
+	estimatedCents: number;
 	/** The flights with a real price above zero and flown miles. */
 	pricedWithMiles: number;
 	/** The flights with an estimated price above zero and flown miles. */
@@ -182,6 +189,8 @@ export function flightTotals(flights: readonly CostFlight[]): FlightTotals {
 		estimated: 0,
 		pricedPqp: 0,
 		pricedCents: 0,
+		estimatedPqp: 0,
+		estimatedCents: 0,
 		pricedWithMiles: 0,
 		estimatedWithMiles: 0,
 		milesCents: 0,
@@ -195,6 +204,8 @@ export function flightTotals(flights: readonly CostFlight[]): FlightTotals {
 		if (cents === null) continue;
 		if (flight.isEstimate) {
 			totals.estimated += 1;
+			totals.estimatedPqp += flight.pqp;
+			totals.estimatedCents += cents;
 		} else {
 			totals.priced += 1;
 			totals.pricedPqp += flight.pqp;
@@ -237,14 +248,14 @@ export function flightAverages(flights: readonly CostFlight[]): FlightAverages {
 }
 
 /**
- * One row for each cabin of `TRIP_CABINS` that has a flight with a real price, in that order, with the
+ * One row for each cabin of `TRIP_CABINS` that has a flight with a price, real or estimated, in that order, with the
  * averages of all of the cabin's flights. Economy and flights with no cabin are never listed. It
  * throws as `flightRatios` does.
  */
 export function cabinCosts(flights: readonly CostFlight[]): CabinCosts[] {
 	return TRIP_CABINS.flatMap((cabin) => {
 		const averages = flightAverages(flights.filter((flight) => flight.cabin === cabin));
-		if (averages.totals.priced === 0) return [];
+		if (averages.totals.priced + averages.totals.estimated === 0) return [];
 		const label = CABINS.find((c) => c.value === cabin)?.label ?? cabin;
 		return [{ cabin, label, averages }];
 	});
@@ -253,7 +264,7 @@ export function cabinCosts(flights: readonly CostFlight[]): CabinCosts[] {
 /**
  * The cost in whole dollars of `trips` trips of `typicalPqp` PQP each, over the PQP per dollar of the
  * flights that `totals` sums, rounded up to the next $10. `totals` MUST be those of all of the cabin's
- * flights in Terry's history, not of one year. It is null when they have no flight with a real price, or
+ * flights in Terry's history, not of one year. Estimates count. It is null when they have no flight with a price, or
  * none with PQP. It throws a `RangeError` when `trips` or `typicalPqp` is not a whole number above zero.
  */
 export function tripsCost(trips: number, typicalPqp: number, totals: FlightTotals): number | null {
@@ -267,10 +278,12 @@ export function tripsCost(trips: number, typicalPqp: number, totals: FlightTotal
 			);
 		}
 	}
-	if (totals.priced === 0 || totals.pricedPqp === 0) return null;
-	// Dollars = PQP to book / (priced PQP / (priced cents / 100)), so tens of dollars = PQP to book x
-	// priced cents / (priced PQP x 1000), rounded up.
-	const numerator = BigInt(trips) * BigInt(typicalPqp) * BigInt(totals.pricedCents);
-	const denominator = BigInt(totals.pricedPqp) * 1000n;
+	const pqp = totals.pricedPqp + totals.estimatedPqp;
+	const cents = totals.pricedCents + totals.estimatedCents;
+	if (totals.priced + totals.estimated === 0 || pqp === 0) return null;
+	// Dollars = PQP to book / (PQP / (cents / 100)), so tens of dollars = PQP to book x cents / (PQP x
+	// 1000), rounded up.
+	const numerator = BigInt(trips) * BigInt(typicalPqp) * BigInt(cents);
+	const denominator = BigInt(pqp) * 1000n;
 	return Number((numerator + denominator - 1n) / denominator) * 10;
 }
