@@ -21,8 +21,8 @@ RFC 2119 keywords; the capitals are load-bearing.
 - **No PR is open and no dev lead is running.**
 - **The lease stays up.** The keeper says that Terry told it to keep the lease, so the architect MUST NOT ask
   for its release without his word.
-- **The API date is `2026-12-19`** (card #168), set a day ahead of the calendar. The next free date is
-  `2026-12-20`, or the day's own date if that is later.
+- **The API date is `2026-12-20`** (card #172, which added the chance, the range and the what-ifs), and
+  `2026-12-19` is retired. The next free date is `2026-12-21`, or the day's own date if that is later.
 - **The database is at schema version 9** (`0009_premium_plus.sql`, card #168).
 - **The project runs on TypeScript 7.1** (card #169). Oxlint with `oxlint-tsgolint` runs the non-Svelte lint
   rules, and ESLint with `eslint-plugin-svelte` on Babel's parser runs the Svelte ones. #170, in Blocked under
