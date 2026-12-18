@@ -49,8 +49,8 @@ describe('API_VERSION', () => {
 		expect(statusPath()).toBe(`/api/${API_VERSION}/status`);
 	});
 
-	it('is 2026-12-19, the date the cabin premium_plus was added', () => {
-		expect(API_VERSION).toBe('2026-12-19');
+	it('is 2026-12-20, the date a year’s pace was given its chances, range and what-ifs', () => {
+		expect(API_VERSION).toBe('2026-12-20');
 	});
 
 	it('lists exactly the three export paths at the served version in EXPORT_PATHS', () => {
@@ -432,6 +432,53 @@ describe('the catch-all under /api/', () => {
 			'the status read under the retired version 2026-12-18',
 			'/api/2026-12-18/status',
 			'2026-12-18/status'
+		],
+		['the retired version 2026-12-19', '/api/2026-12-19/flights', '2026-12-19/flights'],
+		[
+			'a flight of the retired version 2026-12-19',
+			'/api/2026-12-19/flights/0aa0aa0a-0aa0-4aa0-8aa0-0aa0aa0aa0aa',
+			'2026-12-19/flights/0aa0aa0a-0aa0-4aa0-8aa0-0aa0aa0aa0aa'
+		],
+		[
+			'the retired version 2026-12-19’s import',
+			'/api/2026-12-19/flights/imports',
+			'2026-12-19/flights/imports'
+		],
+		[
+			'PQP activity under the retired version 2026-12-19',
+			'/api/2026-12-19/pqp-activity',
+			'2026-12-19/pqp-activity'
+		],
+		[
+			'a PQP activity row of the retired version 2026-12-19',
+			'/api/2026-12-19/pqp-activity/0aa0aa0a-0aa0-4aa0-8aa0-0aa0aa0aa0aa',
+			'2026-12-19/pqp-activity/0aa0aa0a-0aa0-4aa0-8aa0-0aa0aa0aa0aa'
+		],
+		['the years under the retired version 2026-12-19', '/api/2026-12-19/years', '2026-12-19/years'],
+		[
+			'a year under the retired version 2026-12-19',
+			'/api/2026-12-19/years/2099',
+			'2026-12-19/years/2099'
+		],
+		[
+			'the export under the retired version 2026-12-19',
+			'/api/2026-12-19/export',
+			'2026-12-19/export'
+		],
+		[
+			'the flights CSV under the retired version 2026-12-19',
+			'/api/2026-12-19/export/flights.csv',
+			'2026-12-19/export/flights.csv'
+		],
+		[
+			'the PQP activity CSV under the retired version 2026-12-19',
+			'/api/2026-12-19/export/pqp-activity.csv',
+			'2026-12-19/export/pqp-activity.csv'
+		],
+		[
+			'the status read under the retired version 2026-12-19',
+			'/api/2026-12-19/status',
+			'2026-12-19/status'
 		],
 		['a version in the future', '/api/2999-12-31/flights/x', '2999-12-31/flights/x']
 	])('answers %s with 404 as problem JSON for every method', async (_, path, rest) => {

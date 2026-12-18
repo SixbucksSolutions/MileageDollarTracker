@@ -8,11 +8,15 @@ import { yearReport, type YearReport } from './year-standing.ts';
 import {
 	allReports,
 	booked,
+	chances,
 	dated,
+	lastDay,
 	met,
+	metChances,
 	none,
 	noPqp,
 	over,
+	simulatedReports,
 	thresholds as thresholdsOf
 } from './years-reads.fixtures.ts';
 
@@ -560,6 +564,175 @@ describe('yearReportFromJson', () => {
 			const { trips, typicalPqp } = cabins[2];
 			expect(Math.ceil(31_780 / ((typicalPqp + 1) * 10))).toBe(trips);
 			refuses(booked, `${tier(0)}.cabins.2.typicalPqp`, [typicalPqp + 1], 'pace.tiers');
+		});
+	});
+
+	describe('the chances, the range and the what-ifs', () => {
+		/** The JSON of a simulated year's pace, to read figures from. */
+		const paceOf = (report: YearReport) => {
+			const { pace } = yearReportJson(report);
+			if (pace === null) throw new Error(`${report.year} has no pace.`);
+			return pace;
+		};
+
+		it('are read back as the server gives them, in every simulated year', () => {
+			for (const report of simulatedReports) {
+				expect(yearReportFromJson(wire(yearReportJson(report)))).toEqual(report);
+			}
+		});
+
+		// What the tests below rest on: what each simulated year gives.
+		it('have a simulated year with chances, one with a range alone and one with no chance', () => {
+			const chanceIn = (report: YearReport) =>
+				report.pace?.tiers.map(({ chancePercent }) => chancePercent);
+			const silver = chances.pace?.tiers[0].chancePercent ?? NaN;
+			expect(silver).toBeGreaterThan(0);
+			expect(silver).toBeLessThan(100);
+			expect(chanceIn(chances)?.[1]).toBe(0);
+			const range = paceOf(chances).range;
+			expect(range?.low).toBeLessThan(range?.high ?? NaN);
+			expect(paceOf(chances).whatIfs?.map(({ cabin }) => cabin)).toEqual([
+				'premium_economy',
+				'first',
+				'business'
+			]);
+			expect(paceOf(chances).whatIfs?.[2].tiers[0].chancePercent).toBeGreaterThan(silver);
+			// December 31 has nothing to project, so it has its range, the current total, alone.
+			expect(chanceIn(lastDay)).toEqual([null, null]);
+			expect(paceOf(lastDay)).toMatchObject({ range: { low: 1600, high: 1600 }, whatIfs: null });
+			// A tier met and one with its PQP reached have no chance, and so none in a what-if.
+			expect(chanceIn(metChances)).toEqual([null, null]);
+			expect(paceOf(metChances).whatIfs?.flatMap(({ tiers }) => tiers)).toEqual(
+				Array.from({ length: 8 }, (_, index) => ({
+					tier: index % 2 ? 'gold' : 'silver',
+					chancePercent: null
+				}))
+			);
+			// A year with no history, which the fixtures above are, has none of the three.
+			for (const report of allReports) {
+				const pace = report.pace && paceOf(report);
+				if (pace === null) continue;
+				expect(pace.tiers.map(({ chancePercent }) => chancePercent)).toEqual([null, null]);
+				expect([pace.range, pace.whatIfs]).toEqual([null, null]);
+			}
+		});
+
+		it('are refused with a range that is not two whole 100s of PQP, the low end first', () => {
+			const { low, high } = paceOf(chances).range ?? { low: NaN, high: NaN };
+			refuses(chances, 'pace.range', [undefined, 7, 'none', [], { low }]);
+			refuses(chances, 'pace.range.low', [...NOT_NUMBERS, null, low + 0.1, low + 50]);
+			refuses(chances, 'pace.range.high', [...NOT_NUMBERS, null, high - 0.1, high + 1]);
+			// The high end is refused where the low end is above it, whichever of the two is changed.
+			refuses(chances, 'pace.range.high', [low - 100]);
+			refuses(chances, 'pace.range.low', [high + 100], 'pace.range.high');
+			// A range MAY be read where its ends are the same and below zero.
+			for (const value of [low, -100]) {
+				const json = tampered(chances, 'pace.range', { low: value, high: value });
+				expect(yearReportFromJson(json).pace?.range).toEqual({
+					lowTenths: value * 10,
+					highTenths: value * 10
+				});
+			}
+		});
+
+		it('are refused with a chance that is not a whole percent from 0 to 100', () => {
+			for (const index of [0, 1]) {
+				const at = `pace.tiers.${index}.chancePercent`;
+				refuses(chances, at, [...NOT_NUMBERS, null, -1, 101, 50.5, '50']);
+				expect(yearReportFromJson(tampered(chances, at, 0)).pace?.tiers[index]).toMatchObject({
+					chancePercent: 0
+				});
+			}
+			// 100 is read too, with every what-if's chance at 100, which is no lower.
+			const json = tampered(chances, 'pace.tiers.0.chancePercent', 100) as {
+				pace: { whatIfs: { tiers: { chancePercent: number }[] }[] };
+			};
+			for (const whatIf of json.pace.whatIfs) whatIf.tiers[0].chancePercent = 100;
+			expect(yearReportFromJson(json).pace?.tiers[0].chancePercent).toBe(100);
+			// A tier's own chance above a what-if's is refused at the what-if.
+			refuses(chances, 'pace.tiers.0.chancePercent', [100], 'pace.whatIfs.0.tiers.0.chancePercent');
+		});
+
+		it('are refused with a chance for a tier met or with its PQP reached', () => {
+			refuses(metChances, 'pace.tiers.0.chancePercent', [0, 50, 100, undefined]);
+			refuses(metChances, 'pace.tiers.1.chancePercent', [0, 50, 100, undefined]);
+			refuses(metChances, 'pace.whatIfs.0.tiers.0.chancePercent', [0, 100, undefined]);
+		});
+
+		it('are refused with a chance or what-ifs in a year with nothing to project or no history', () => {
+			// December 31.
+			refuses(lastDay, 'pace.tiers.0.chancePercent', [0, 100]);
+			refuses(lastDay, 'pace.whatIfs', [[], paceOf(chances).whatIfs]);
+			// No history, which is no range.
+			refuses(booked, 'pace.tiers.0.chancePercent', [0, 31]);
+			refuses(booked, 'pace.whatIfs', [[]]);
+			refuses(chances, 'pace.range', [null], 'pace.tiers.0.chancePercent');
+			// A range with nothing to project is read, and does not give the year a chance.
+			const json = tampered(noPqp, 'pace.range', { low: 0, high: 0 });
+			expect(yearReportFromJson(json).pace).toMatchObject({
+				range: { lowTenths: 0, highTenths: 0 },
+				whatIfs: null
+			});
+		});
+
+		it('are refused with what-ifs that are not one per cabin of the trips, in order', () => {
+			const whatIfs = paceOf(chances).whatIfs ?? [];
+			const [premium, first, business] = whatIfs;
+			refuses(chances, 'pace.whatIfs', [undefined, null, 7, {}]);
+			refuses(chances, 'pace.whatIfs', [
+				[first, premium, business],
+				[premium, business, first],
+				[premium, premium, first, business]
+			]);
+			// The cabins MUST be those of the typical trips, which the tiers' lists show.
+			refuses(chances, 'pace.whatIfs', [[], [premium, first], [first, business]]);
+			refuses(chances, 'pace.whatIfs.0', [null, 7, []]);
+			refuses(chances, 'pace.whatIfs.0.cabin', [undefined, null, 'economy', 'Polaris', 2]);
+			refuses(chances, 'pace.whatIfs.1.cabin', ['premium_plus'], 'pace.whatIfs');
+		});
+
+		it('are refused with a what-if whose tiers are not the pace’s, with their chances', () => {
+			const [silver, gold] = paceOf(chances).whatIfs?.[0].tiers ?? [];
+			const at = 'pace.whatIfs.0.tiers';
+			refuses(chances, at, [
+				undefined,
+				null,
+				{},
+				[],
+				[silver],
+				[gold, silver],
+				[silver, gold, gold]
+			]);
+			refuses(chances, `${at}.0`, [null, 7, []]);
+			refuses(chances, `${at}.0.tier`, [undefined, null, 'gold', 'platinum']);
+			const own = chances.pace?.tiers[0].chancePercent ?? NaN;
+			refuses(chances, `${at}.0.chancePercent`, [...NOT_NUMBERS, null, own - 1, -1, 101, 60.5]);
+			refuses(chances, `${at}.1.chancePercent`, [null, -1, 101]);
+			// A what-if's chance MAY be the tier's own, or 100.
+			for (const value of [own, 100]) {
+				const json = tampered(chances, `${at}.0.chancePercent`, value);
+				expect(yearReportFromJson(json).pace?.whatIfs?.[0].tiers[0].chancePercent).toBe(value);
+			}
+		});
+
+		it('are ignored as any field it does not know is, as the reader of an older tab ignores them', () => {
+			// The reader of a tab on 2026-12-19 knows none of the three, and reads what it knows as this
+			// one does. Any field unknown to this reader, at any depth, is ignored the same way.
+			type Loose = Record<string, unknown>;
+			const json = wire(yearReportJson(chances)) as Loose & {
+				pace: Loose & {
+					range: Loose;
+					tiers: Loose[];
+					whatIfs: (Loose & { tiers: Loose[] })[];
+				};
+			};
+			json.unknown = 1;
+			json.pace.unknown = [];
+			json.pace.range.unknown = 'x';
+			json.pace.tiers[0].unknown = null;
+			json.pace.whatIfs[0].unknown = {};
+			json.pace.whatIfs[0].tiers[0].unknown = 2;
+			expect(yearReportFromJson(json)).toEqual(chances);
 		});
 	});
 

@@ -18,34 +18,41 @@
 //   Today MUST be read once for an answer, so that one that crosses midnight has one today.
 // - The pace's estimate is projected from the last 12 months, whatever year they fall in (card #152).
 //   So a read of one year MUST give `yearReport` those rows with every one of the year's own, booked
-//   flights included, because the estimate reads each of them (card #158), and take the 12 months'
-//   dates from `lastTwelveMonths` in `src/lib/estimate.ts`.
+//   flights included, because the estimate reads each of them (card #158). Every row of every year,
+//   which both reads give it below, holds them.
 // - What is still to book rests on the typical trips of `src/lib/trips.ts` (card #163), which need every
-//   flight of every year, with its origin, destination and cabin. So both reads MUST read every flight,
-//   and only the activity of a read of one year is that of its dates. `flightQuery` is the one query of
-//   the flights, so that the two cannot differ. It costs no more rows read than a query of some dates
-//   would, because the table has no index on the date and D1 counts every row that it scans: each read
-//   of a year counts every saved flight once, as the list does. An answer MUST work the typical trips
-//   out once, from all of its rows, and not once a year.
+//   flight of every year, with its origin, destination and cabin, and the simulation of
+//   `src/lib/simulate.ts` (card #172) draws from every flight and every activity row of every year. So
+//   both reads MUST read every flight and every activity row, with `flightQuery` and `activityQuery`,
+//   the one query of each, so that the two cannot differ. It costs no more rows read than a query of
+//   some dates would, because neither table has an index on the date and D1 counts every row that it
+//   scans. An answer MUST work the typical trips out once, from all of its rows, and not once a year.
+// - Each year with a pace is simulated with `simulatedReport`, from the same today, rows and typical
+//   trips in both reads, so that both give the same chances, range and what-ifs. The number of runs is
+//   `SIMULATION_RUNS`, which `src/lib/simulate.ts` says how it was chosen against the Worker's CPU
+//   time.
 // - Both reads MUST give the same report of a year, and each MUST read its rows in one batch.
-// - An activity row's description is read for the estimate alone, which tells Economy Plus rows by it
-//   (card #159), and a flight's origin, destination and cabin for the trips alone. `yearReportJson`
-//   MUST NOT give a description, an airport or a trip, and `toBook` MUST NOT give a date. The one date
+// - An activity row's description is read for the estimate and the simulation alone, which tell
+//   Economy Plus rows by it (card #159), and a flight's origin, destination and cabin for the trips
+//   alone. `yearReportJson` MUST NOT give a description, an airport or a trip, and `toBook`, the
+//   chances, the range and the what-ifs MUST NOT give a date. The one date
 //   of a row that the JSON gives is a met tier's `metDate` (card #141).
-// - `yearReportJson` is the API's JSON of a year, the contract of API version `2026-12-19`: a field
+// - `yearReportJson` is the API's JSON of a year, the contract of API version `2026-12-20`: a field
 //   MUST NOT be renamed, removed or given another type under the served date, and a rule of the pace
 //   that `src/lib/years-reads.ts` checks MUST NOT change under it either, as `src/lib/api.ts` says.
 //   Everything but `pace` is as `2026-12-11` set it, and `pace` took its shape with `2026-12-16`
 //   (card #152) and its margin of a `pqpReached` tier with `2026-12-17` (card #161). `toBook` was
 //   added under that date (card #163), because a tab that does not know the field ignores it, and is
 //   given for a tier on pace from `2026-12-18` (card #166). A cabin in it MAY be `premium_plus` from
-//   `2026-12-19` (card #168). PQP is a JSON number of PQP with at most one decimal place, converted
+//   `2026-12-19` (card #168). Each tier's `chancePercent`, and the pace's `range` and `whatIfs`, are
+//   given from `2026-12-20` (card #172). PQP is a JSON number of PQP with at most one decimal place, converted
 //   from the exact tenths by `pqpFromTenths`, as the PQP activity resource shows it, so that the API
 //   speaks of PQP one way throughout. A caller that adds PQP SHOULD add the
 //   tenths of `yearReport`, as the years page of card #57 does, and not these numbers.
-import { lastTwelveMonths, type EstimateLine } from '#lib/estimate.ts';
+import type { EstimateLine } from '#lib/estimate.ts';
 import type { Cabin } from '#lib/flight-format.ts';
 import { pqpFromTenths } from '#lib/pqp-activity-rules.ts';
+import { simulatedReport } from '#lib/simulate.ts';
 import { QUALIFICATION_YEARS, type QualificationYear } from '#lib/qualification-years.ts';
 import { typicalTrips, type TripFlight, type TypicalTrip } from '#lib/trips.ts';
 import {
@@ -60,7 +67,7 @@ import {
 	type TierStanding,
 	type YearReport
 } from '#lib/year-standing.ts';
-import type { PaceTier, YearPace } from '#lib/pace.ts';
+import type { PaceRange, PaceTier, PaceWhatIf, YearPace } from '#lib/pace.ts';
 
 /** Today's date in UTC, `YYYY-MM-DD`, from `now`, which is the clock unless a test gives one. */
 export function todayUtc(now: Date = new Date()): string {
@@ -117,21 +124,20 @@ function toActivity(row: ActivityRow): StandingActivity {
 }
 
 /**
- * Reads every flight, and the activity that `activity` selects, in one D1 batch, so that both see the
- * same database, and works out the typical trips of the flights as of `today`.
+ * Reads every flight and every activity row in one D1 batch, so that both see the same database, and
+ * works out the typical trips of the flights as of `today`.
  */
 async function readRows(
 	db: D1Database,
-	activity: D1PreparedStatement,
 	today: string
 ): Promise<{
-	flights: StandingFlight[];
+	flights: (StandingFlight & TripFlight)[];
 	activity: StandingActivity[];
 	typical: TypicalTrip[];
 }> {
 	const [flightRows, activityRows] = await db.batch<FlightRow | ActivityRow>([
 		db.prepare(flightQuery).bind(),
-		activity
+		db.prepare(activityQuery).bind()
 	]);
 	const flights = (flightRows.results as FlightRow[]).map(toFlight);
 	return {
@@ -150,8 +156,10 @@ export async function listYearReports(
 	options: YearsOptions = {}
 ): Promise<YearReport[]> {
 	const { today = todayUtc(), years = QUALIFICATION_YEARS } = options;
-	const rows = await readRows(db, db.prepare(activityQuery).bind(), today);
-	return yearReports(rows.flights, rows.activity, years, today, rows.typical).reverse();
+	const rows = await readRows(db, today);
+	return yearReports(rows.flights, rows.activity, years, today, rows.typical)
+		.map((report) => simulatedReport(report, rows, rows.typical))
+		.reverse();
 }
 
 /**
@@ -164,24 +172,12 @@ export async function getYearReport(
 	options: YearsOptions = {}
 ): Promise<YearReport | null> {
 	const { today = todayUtc(), years = QUALIFICATION_YEARS } = options;
-	// The dates are `YYYY-MM-DD`, so a year's rows are those from its first day to its last, both
-	// within the year. The bounds MUST stay within the year, because the next year's first day,
-	// `10000-01-01` after 9999, would sort before every date of 9999 as text.
-	const yyyy = String(year).padStart(4, '0');
-	const from = `${yyyy}-01-01`;
-	const to = `${yyyy}-12-31`;
-	const { after, through } = lastTwelveMonths(today);
-	const activity = db
-		.prepare(
-			`${activityQuery} WHERE (activity_date BETWEEN ? AND ?) OR (activity_date > ? AND activity_date <= ?)`
-		)
-		.bind(from, to, after, through);
-	const rows = await readRows(db, activity, today);
+	const rows = await readRows(db, today);
 	const entry = years.find((each) => each.activityYear === year) ?? null;
 	const report = yearReport(year, rows.flights, rows.activity, entry, today, rows.typical);
 	const { totals } = report;
 	const isEmpty = totals.flights.flights === 0 && totals.activity.rows === 0 && entry === null;
-	return isEmpty ? null : report;
+	return isEmpty ? null : simulatedReport(report, rows, rows.typical);
 }
 
 function pqpMarginJson(margin: PqpMargin) {
@@ -249,8 +245,17 @@ function paceTierJson(tier: PaceTier) {
 		toBook: toBook && {
 			pqp: pqpFromTenths(toBook.pqpTenths),
 			cabins: toBook.cabins.map(({ cabin, trips, typicalPqp }) => ({ cabin, trips, typicalPqp }))
-		}
+		},
+		chancePercent: tier.chancePercent
 	};
+}
+
+function rangeJson(range: PaceRange) {
+	return { low: pqpFromTenths(range.lowTenths), high: pqpFromTenths(range.highTenths) };
+}
+
+function whatIfJson({ cabin, tiers }: PaceWhatIf) {
+	return { cabin, tiers: tiers.map(({ tier, chancePercent }) => ({ tier, chancePercent })) };
 }
 
 function estimateLineJson(line: EstimateLine) {
@@ -266,7 +271,9 @@ function paceJson(pace: YearPace) {
 			activity: activity && estimateLineJson(activity),
 			yearEnd: pqpFromTenths(yearEndTenths)
 		},
-		tiers: pace.tiers.map(paceTierJson)
+		tiers: pace.tiers.map(paceTierJson),
+		range: pace.range && rangeJson(pace.range),
+		whatIfs: pace.whatIfs && pace.whatIfs.map(whatIfJson)
 	};
 }
 
@@ -286,13 +293,13 @@ function paceJson(pace: YearPace) {
  *   `{ tier, name, met, path, pqp, combined, unitedFlights }`, where each margin is
  *   `{ required, difference, met }` and `difference` is the total less the threshold.
  * - `pace` is the year's pace, as `src/lib/pace.ts` says, or null where that file says it is null:
- *   `{ estimate, tiers }`.
+ *   `{ estimate, tiers, range, whatIfs }`.
  * - `estimate` is `{ current, flights, activity, yearEnd }`: the year's PQP now, what is projected
  *   from flights and from activity, each `{ pqp, months }` or null when there is nothing to project,
  *   and the PQP at December 31, which is the sum of the rest. A line's `pqp` is whole, and its
  *   `months`, the months remaining, has at most one decimal place. Neither is ever 0.
  * - Each tier of the pace is
- *   `{ tier, name, state, metDate, marginPercent, projection, bar, toBook }`.
+ *   `{ tier, name, state, metDate, marginPercent, projection, bar, toBook, chancePercent }`.
  *   `state` is `met`, `pqpReached`, `noPqp` or `projected`. `metDate` is the date, `YYYY-MM-DD`, from
  *   which a met tier is met for good, and null for any other state. `projection` is null unless
  *   `state` is `projected`, when it is `{ rate, onPace }`. `rate` is the burndown rate, a JSON number
@@ -316,6 +323,18 @@ function paceJson(pace: YearPace) {
  *   and for `noPqp`, and it is null for any other tier, where that `pqp` would be zero or less, where
  *   `bar` is null and where there is no cabin to list. It is given for Gold even where a page calls Gold
  *   impossible.
+ * - `chancePercent`, `range` and `whatIfs` are the year's simulation, as `src/lib/simulate.ts` says
+ *   (card #172). `chancePercent` is the share of the runs whose PQP at December 31 reaches the tier's
+ *   PQP-only threshold, a whole number from 0 to 100 rounded down. It is null for a tier that is met or
+ *   has its PQP reached, for a threshold of zero, for a year that has nothing to project, which is one
+ *   whose `estimate` has neither `flights` nor `activity`, and for a year with no history to draw from.
+ * - `range` is `{ low, high }`, the 10th and the 90th percentiles of the runs' PQP at December 31, each
+ *   rounded down to a whole 100 PQP, or null for a year with no history to draw from.
+ * - `whatIfs` is a list of `{ cabin, tiers }`, one for each cabin of the typical trips, in the order of
+ *   `toBook`'s cabins, and `tiers` is `{ tier, chancePercent }` for each tier of the pace, in its order:
+ *   the chance with one more typical trip in that cabin, null where the tier's own `chancePercent` is.
+ *   It is null where every `chancePercent` is for want of something to project or of history, and an
+ *   empty list where no cabin has a past trip. None of the three gives a trip, an airport or a date.
  */
 export function yearReportJson(report: YearReport) {
 	const { totals } = report;

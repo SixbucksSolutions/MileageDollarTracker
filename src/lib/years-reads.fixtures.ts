@@ -4,9 +4,12 @@
 //
 // - Every flight, activity row and threshold is fictional, on a date far in the future. This file
 //   MUST NOT hold anything from Terry's own data, and a page MUST NOT import it: it is for specs only.
+import type { EstimateActivity } from './estimate.ts';
+import type { Cabin } from './flight-format.ts';
 import { validateQualificationYears } from './qualification-years.ts';
-import type { TypicalTrip } from './trips.ts';
-import { yearReport, type YearReport } from './year-standing.ts';
+import { simulatedReport } from './simulate.ts';
+import { typicalTrips, type TripFlight, type TypicalTrip } from './trips.ts';
+import { yearReport, type StandingFlight, type YearReport } from './year-standing.ts';
 
 function entry(activityYear: number, goldFlights = 4) {
 	return {
@@ -84,24 +87,28 @@ export const dated: YearReport = yearReport(
 	'2099-03-03'
 );
 
+/** The rows of `met` below. */
+const metFlights = [
+	flight('2100-01-05', 3000),
+	flight('2100-02-05', 3000),
+	flight('2100-03-05', 3000),
+	flight('2100-04-05', 3000)
+];
+const metActivity = [
+	{
+		date: '2100-05-01',
+		description: 'Fictional activity',
+		pqpTenths: 12345,
+		pqf: 0,
+		annualRecurring: false
+	}
+];
+
 /** 2100: Silver met, and the PQP for Gold but one flight short. */
 export const met: YearReport = yearReport(
 	2100,
-	[
-		flight('2100-01-05', 3000),
-		flight('2100-02-05', 3000),
-		flight('2100-03-05', 3000),
-		flight('2100-04-05', 3000)
-	],
-	[
-		{
-			date: '2100-05-01',
-			description: 'Fictional activity',
-			pqpTenths: 12345,
-			pqf: 0,
-			annualRecurring: false
-		}
-	],
+	metFlights,
+	metActivity,
 	thresholds(2100),
 	'2100-06-15',
 	typical
@@ -127,3 +134,83 @@ export const none: YearReport = yearReport(
 
 /** Every report above, earliest year first. */
 export const allReports: YearReport[] = [over, noPqp, booked, dated, met, none];
+
+/** A flight of a made-up trip from the made-up home `ZHM`, for the simulated years below. */
+const leg = (
+	departureDate: string,
+	origin: string,
+	destination: string,
+	pqp: number,
+	cabin: Cabin
+): StandingFlight & TripFlight => ({ departureDate, origin, destination, cabin, pqp, pqf: true });
+
+/** A trip from home and back four days later, its PQP split over the two flights. */
+const trip = (departureDate: string, pqp: number, cabin: Cabin) => {
+	const back = `${departureDate.slice(0, 8)}${String(Number(departureDate.slice(8)) + 4).padStart(2, '0')}`;
+	return [
+		leg(departureDate, 'ZHM', 'ZQA', pqp - Math.floor(pqp / 2), cabin),
+		leg(back, 'ZQA', 'ZHM', Math.floor(pqp / 2), cabin)
+	];
+};
+
+/** The rows of the simulated years below: a trip a month through 2097, and fewer in 2096. */
+const historyFlights = [
+	...[1, 4, 7, 10].flatMap((month) =>
+		trip(`2096-${String(month).padStart(2, '0')}-05`, 300, 'premium_economy')
+	),
+	...Array.from({ length: 12 }, (_, index) =>
+		trip(`2097-${String(index + 1).padStart(2, '0')}-05`, 700, index % 2 ? 'business' : 'first')
+	).flat(),
+	...trip('2098-01-10', 600, 'first'),
+	// Booked after March 3, 2098.
+	...trip('2098-08-14', 900, 'business')
+];
+const historyActivity: (EstimateActivity & { pqf: number })[] = [
+	{
+		date: '2097-06-01',
+		description: 'Fictional activity',
+		pqpTenths: 500,
+		pqf: 0,
+		annualRecurring: false
+	},
+	{
+		date: '2098-01-01',
+		description: 'Fictional activity',
+		pqpTenths: 1000,
+		pqf: 0,
+		annualRecurring: true
+	}
+];
+
+/** A year's report as the years API gives it, with its simulation (card #172). */
+function simulated(
+	year: number,
+	flights: (StandingFlight & TripFlight)[],
+	activity: (EstimateActivity & { pqf: number })[],
+	today: string,
+	trips: readonly TypicalTrip[] = typicalTrips(today, flights)
+): YearReport {
+	const report = yearReport(year, flights, activity, thresholds(year), today, trips);
+	return simulatedReport(report, { flights, activity }, trips);
+}
+
+/**
+ * 2098 on March 3, simulated from the trips of 2096 and 2097: both tiers projected, Silver with a chance
+ * between 0 and 100, a range wider than one figure, and a what-if for each cabin of the past trips.
+ */
+export const chances: YearReport = simulated(2098, historyFlights, historyActivity, '2098-03-03');
+
+/** 2098 on its December 31: a history and nothing to project, so a range and no chance or what-if. */
+export const lastDay: YearReport = simulated(2098, historyFlights, historyActivity, '2098-12-31');
+
+/** `met` above, simulated: one tier met and one with its PQP reached, so neither has a chance. */
+export const metChances: YearReport = simulated(
+	2100,
+	metFlights.map((each) => leg(each.departureDate, 'ZHM', 'ZQA', each.pqp, 'first')),
+	metActivity,
+	'2100-06-15',
+	typical
+);
+
+/** Every simulated report above. */
+export const simulatedReports: YearReport[] = [chances, lastDay, metChances];

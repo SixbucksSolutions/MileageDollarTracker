@@ -275,7 +275,8 @@ describe('yearPace: each tier', () => {
 				flownOrBookedPercent: 110,
 				projectedPercent: 132
 			},
-			toBook: null
+			toBook: null,
+			chancePercent: null
 		});
 		expect(gold).toEqual({
 			tier: 'gold',
@@ -292,7 +293,9 @@ describe('yearPace: each tier', () => {
 				projectedPercent: 66
 			},
 			// No trips are given here, so there is no cabin to list.
-			toBook: null
+			toBook: null,
+			// `yearPace` does not simulate.
+			chancePercent: null
 		});
 	});
 

@@ -7,7 +7,7 @@ import { createFlight, type FlightInput } from '#lib/server/flights.ts';
 import { startTestDb, type TestDb } from '#lib/server/test-support/miniflare-d1.ts';
 
 // The route modules are imported after the platform module, which puts the adapter's platform in place.
-const api = await import('../../api/2026-12-19/flights/[id]/+server.ts');
+const api = await import('../../api/2026-12-20/flights/[id]/+server.ts');
 const pageModule = await import('./+page.ts');
 const { load } = pageModule;
 
