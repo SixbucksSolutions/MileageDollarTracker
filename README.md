@@ -341,8 +341,8 @@ The years API (card #56) serves `GET /api/2026-12-21/years`, every activity year
 a PQP activity row or an entry in the thresholds file, newest first, and `GET
 /api/2026-12-21/years/<yyyy>` for one year, which gives a year exactly as the list does; both are read-only, so any other method is a 405 with
 `Allow`, and a year that is not four digits, or has none of the three, is a 404. A year is
-`{ "activityYear", "asOf", "thresholds", "totals", "tiers", "flownTiers", "pace" }`; `pace` is
-below. A booked flight is a
+`{ "activityYear", "asOf", "thresholds", "totals", "tiers", "flownTiers", "pace", "flightCosts" }`; `pace`
+and `flightCosts` are below. A booked flight is a
 saved flight whose departure date is after today, and a flight dated today is flown; today is the
 date in UTC on the Worker's clock, given as `asOf`, and an activity row is never booked, so one
 dated after today counts as it is. No time zone is configured, so on a US evening, when UTC's date
@@ -451,9 +451,14 @@ the pages show those hundredths only as the percentage in `FLY MORE`'s line.
 no threshold above zero. `projectedPercent` is the whole estimate's share, what is flown or booked
 included, and is null when both `flights` and `activity` are.
 `toBook` is null or `{ "pqp", "cabins" }`: a whole PQP, and a list of at least one
-`{ "cabin", "trips", "typicalPqp" }`, any one of which is enough, such as
-`{ "cabin": "first", "trips": 4, "typicalPqp": 710 }`. The cabins are `premium_economy`, `premium_plus`,
-`first` and `business`, in that order, without one that has no past trip. It names no airport and no date.
+`{ "cabin", "trips", "typicalPqp", "cost" }`, any one of which is enough, such as
+`{ "cabin": "first", "trips": 4, "typicalPqp": 710, "cost": 3550 }`. The cabins are `premium_economy`, `premium_plus`,
+`first` and `business`, in that order, without one that has no past trip. `cost` is what the trips cost in
+whole dollars (card #183): their PQP, `trips` times `typicalPqp`, over the PQP per dollar of every flight
+of every year in that cabin, flown and booked, estimates counted, rounded up to the next $10, from
+`tripsCost` in `src/lib/flight-costs.ts`. It is taken from all of the history, as the typical PQP is, and
+never from one year's flights, and it is null where the cabin has no flight with a price, real or
+estimated, or none with PQP. It names no airport and no date.
 `chancePercent`, `range` and `whatIfs` are the year's simulation (card #172), from `simulatedReport` in
 `src/lib/simulate.ts`, whose header holds every rule of the runs. `chancePercent` is the share of the runs
 whose PQP at December 31 reaches the tier's PQP-only threshold, the one its badge is measured over, a whole
@@ -482,6 +487,29 @@ with the year's totals and tiers, so that no page shows a badge, a line and a ba
 check a typical PQP, or that a null `toBook` of a tier with something to book is for want of a past trip,
 but it refuses a year whose tiers do not agree on the typical trips. The years page lists `toBook` under the bar
 of a `FLY MORE` or an `ON PACE` tier, as below.
+
+A year's `flightCosts` (card #183) is `{ "all", "cabins" }`, the flight ratios of the year's flights,
+from `costedReport` in `src/lib/year-costs.ts`, which takes every figure from `src/lib/flight-costs.ts`,
+on each flight's price and its flown miles from its airports. A year's flights are those that count
+toward it, flown and booked, as its PQP counts them, so `all` counts as many flights as `totals.flights`.
+`all` is a row of every flight of the year, and `cabins` one row for each cabin with a flight with a
+price, real or estimated, as `{ "cabin", ...row }`, in the order of `toBook`'s cabins, so economy is never
+one, and a flight with no cabin is in `all` alone. A row is
+`{ "pqpPerDollarHundredths", "centsPerMile", "pqpPerFlight", "flights", "priced", "estimated" }`, every
+value a whole number in the unit its name gives, for the page to format: PQP per dollar in hundredths,
+rounded down, such as `121` for 1.21, over the flights with a real price; dollars per mile in whole cents,
+rounded up, over the flights with a price, real or estimated, and flown miles; whole PQP per flight,
+rounded down, over every flight of the row, priced or not; and the counts of every flight, of those with
+a real price and of those with an estimate. A figure with nothing behind it is null, never zero: PQP per
+dollar with no real price, dollars per mile with no price or no miles, and PQP per flight with no
+flight. A year with no flight has a row of nulls and zeros and no cabin. A price of zero counts as no
+price. Neither field names a flight, an airport or a date, and both reads give the same figures, because
+each works the history's totals by cabin out once, from the flights it already reads.
+`src/lib/years-reads.ts` checks them with its own copy of the rules, as far as the JSON shows them: that
+`all` covers the year's flights at their PQP per flight, that each figure is null exactly where nothing
+is behind it, that the cabins are in order, each once with a price, and cover no more flights than `all`,
+and that each `cost` is null or a whole $10 above zero, and that the tiers that book trips in a cabin
+cost them at one price per trip. It refuses a year without `flightCosts`.
 
 The trips (card #162) are `typicalTrips` in `src/lib/trips.ts`, a pure function that takes today and
 every flight, flown and booked, and gives the typical PQP of a past trip in Economy Plus, Premium Plus,

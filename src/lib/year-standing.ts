@@ -40,11 +40,16 @@
 //   depend on today and on every flight, and not on the year, so `yearReport` and `yearReports` are
 //   given them, and a caller MUST work them out once for an answer, for the same today. A caller that
 //   gives none gets a pace whose tiers all have a null `toBook`, as with no past trip.
+// - A year's flight costs (card #183) need each flight's price, cabin and miles, which a standing
+//   flight does not carry, so `yearReport` gives the costs of the year's own flights with none of
+//   them: their counts and PQP per flight. The years API replaces them with `costedReport` in
+//   `year-costs.ts`.
 // - This file MUST stay usable from both the client and the server, so it MUST NOT import anything
 //   from `src/lib/server/`, nor `flight-rules.ts`, which would bring the airport table with it.
 import { yearPace, type DayStanding, type YearPace } from './pace.ts';
 import { TIERS, type QualificationYear, type TierId } from './qualification-years.ts';
 import type { TypicalTrip } from './trips.ts';
+import { yearFlightCosts, type YearFlightCosts } from './year-costs.ts';
 
 /** A saved flight, as far as a year's standing needs it. */
 export interface StandingFlight {
@@ -386,6 +391,13 @@ export interface YearReport {
 	 * for a year with no thresholds, a finished year, and a year not yet started with no flight in it.
 	 */
 	pace: YearPace | null;
+	/**
+	 * The ratios of the year's flights, all of them and each cabin's (card #183). A standing flight
+	 * carries no price, cabin or miles, so `yearReport` and `yearReports` give those of the year's
+	 * flights with none, and `costedReport` in `year-costs.ts` gives them with each flight's on the
+	 * server.
+	 */
+	flightCosts: YearFlightCosts;
 }
 
 /** True when a flight is booked: its departure date is after `today`. A flight dated today is flown. */
@@ -437,7 +449,7 @@ function reportOf(
 	const headline = yearStanding(year, flights, activity, entry);
 	const flownStanding = yearStanding(year, flown, activity, entry);
 
-	const report: Omit<YearReport, 'pace'> = {
+	const report: Omit<YearReport, 'pace' | 'flightCosts'> = {
 		year,
 		asOf: today,
 		thresholds: headline.thresholds,
@@ -457,7 +469,19 @@ function reportOf(
 		flownTiers: flownStanding.tiers
 	};
 	const days = entry === null ? [] : dayStandings(flights, activity, entry);
-	return { ...report, pace: yearPace(report, all, days, typical) };
+	return {
+		...report,
+		pace: yearPace(report, all, days, typical),
+		flightCosts: yearFlightCosts(
+			flights.map(({ pqp }) => ({
+				priceCents: null,
+				isEstimate: false,
+				pqp,
+				cabin: null,
+				flownMiles: null
+			}))
+		)
+	};
 }
 
 /**
