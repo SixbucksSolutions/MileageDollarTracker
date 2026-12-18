@@ -13,6 +13,7 @@ import {
 	type FlightInput,
 	type FlightUpdate
 } from './flights.ts';
+import { flightJson } from './flight-api.ts';
 import { startTestDb, type TestDb } from './test-support/miniflare-d1.ts';
 
 // Every value is fictional: made-up routes on dates far in the past or the future.
@@ -30,6 +31,20 @@ const sample: FlightInput = {
 	pqf: true,
 	flownMiles: 910
 };
+
+/**
+ * A flight as a read gives it when it is on no ticket: its typed price, else an estimate of its PQP in
+ * dollars, or no price at zero PQP.
+ */
+function priced<T extends { priceCents: number | null; pqp: number }>(flight: T) {
+	const price =
+		flight.priceCents !== null
+			? { cents: flight.priceCents, source: 'typed' }
+			: flight.pqp > 0
+				? { cents: flight.pqp * 100, source: 'estimate' }
+				: null;
+	return { ...flight, ticketId: null, price };
+}
 
 // The tests run against real D1, served by Miniflare's workerd, with the files in `migrations/`
 // applied. Each test starts from a database that was dropped and migrated again.
@@ -50,18 +65,20 @@ afterAll(async () => {
 });
 
 describe('the migrations', () => {
-	it('record 9 as the newest schema version', async () => {
+	it('record 10 as the newest schema version', async () => {
 		const row = await db
 			.prepare('SELECT version FROM schema_version ORDER BY version DESC LIMIT 1')
 			.first<{ version: number }>();
-		expect(row?.version).toBe(9);
+		expect(row?.version).toBe(10);
 	});
 });
 
 describe('createFlight and getFlight', () => {
 	it('round-trips every field', async () => {
 		const id = await createFlight(db, sample);
-		expect(await getFlight(db, id)).toEqual({ id, airline: 'UA', currency: 'USD', ...sample });
+		expect(await getFlight(db, id)).toEqual(
+			priced({ id, airline: 'UA', currency: 'USD', ...sample })
+		);
 	});
 
 	it('round-trips a false pqf, a null flownMiles and every cabin', async () => {
@@ -74,31 +91,37 @@ describe('createFlight and getFlight', () => {
 		] as const) {
 			const input = { ...sample, cabin, pqf: false, flownMiles: null };
 			const id = await createFlight(db, input);
-			expect(await getFlight(db, id)).toEqual({ id, airline: 'UA', currency: 'USD', ...input });
+			expect(await getFlight(db, id)).toEqual(
+				priced({ id, airline: 'UA', currency: 'USD', ...input })
+			);
 		}
 	});
 
 	it('stores a flownMiles left undefined as null', async () => {
 		const input = { ...sample, flownMiles: undefined } as unknown as FlightInput;
 		const id = await createFlight(db, input);
-		expect(await getFlight(db, id)).toEqual({
-			id,
-			airline: 'UA',
-			currency: 'USD',
-			...sample,
-			flownMiles: null
-		});
+		expect(await getFlight(db, id)).toEqual(
+			priced({
+				id,
+				airline: 'UA',
+				currency: 'USD',
+				...sample,
+				flownMiles: null
+			})
+		);
 	});
 
 	it('round-trips a null flightNumber, and stores one left undefined as null', async () => {
 		const nullId = await createFlight(db, { ...sample, flightNumber: null });
-		expect(await getFlight(db, nullId)).toEqual({
-			id: nullId,
-			airline: 'UA',
-			currency: 'USD',
-			...sample,
-			flightNumber: null
-		});
+		expect(await getFlight(db, nullId)).toEqual(
+			priced({
+				id: nullId,
+				airline: 'UA',
+				currency: 'USD',
+				...sample,
+				flightNumber: null
+			})
+		);
 		const input = { ...sample, flightNumber: undefined } as unknown as FlightInput;
 		const undefinedId = await createFlight(db, input);
 		expect((await getFlight(db, undefinedId))?.flightNumber).toBeNull();
@@ -244,7 +267,7 @@ describe('an unknown cabin, fare class and price', () => {
 			{ ...sample, priceCents: null }
 		]) {
 			const id = await createFlight(db, input);
-			const expected = { id, airline: 'UA', currency: 'USD', ...input };
+			const expected = priced({ id, airline: 'UA', currency: 'USD', ...input });
 			expect(await getFlight(db, id)).toEqual(expected);
 			expect((await listFlights(db)).find((flight) => flight.id === id)).toEqual(expected);
 		}
@@ -253,7 +276,9 @@ describe('an unknown cabin, fare class and price', () => {
 	it('round-trips with a null flight number and null flown miles as well', async () => {
 		const input = { ...unknown, flightNumber: null, flownMiles: null };
 		const id = await createFlight(db, input);
-		expect(await getFlight(db, id)).toEqual({ id, airline: 'UA', currency: 'USD', ...input });
+		expect(await getFlight(db, id)).toEqual(
+			priced({ id, airline: 'UA', currency: 'USD', ...input })
+		);
 	});
 
 	it('is stored as SQL NULL', async () => {
@@ -275,20 +300,26 @@ describe('an unknown cabin, fare class and price', () => {
 			priceCents: undefined
 		} as unknown as FlightInput;
 		const id = await createFlight(db, input);
-		expect(await getFlight(db, id)).toEqual({
-			id,
-			airline: 'UA',
-			currency: 'USD',
-			...unknown
-		});
+		expect(await getFlight(db, id)).toEqual(
+			priced({
+				id,
+				airline: 'UA',
+				currency: 'USD',
+				...unknown
+			})
+		);
 	});
 
 	it('is set by an update, and replaced by known values in the next one', async () => {
 		const id = await createFlight(db, sample);
 		expect(await updateFlight(db, id, unknown)).toBe(true);
-		expect(await getFlight(db, id)).toEqual({ id, airline: 'UA', currency: 'USD', ...unknown });
+		expect(await getFlight(db, id)).toEqual(
+			priced({ id, airline: 'UA', currency: 'USD', ...unknown })
+		);
 		expect(await updateFlight(db, id, sample)).toBe(true);
-		expect(await getFlight(db, id)).toEqual({ id, airline: 'UA', currency: 'USD', ...sample });
+		expect(await getFlight(db, id)).toEqual(
+			priced({ id, airline: 'UA', currency: 'USD', ...sample })
+		);
 	});
 
 	it('deletes like any other flight', async () => {
@@ -449,7 +480,9 @@ describe('updateFlight', () => {
 			flownMiles: null
 		};
 		expect(await updateFlight(db, id, changed)).toBe(true);
-		expect(await getFlight(db, id)).toEqual({ id, airline: 'UA', currency: 'USD', ...changed });
+		expect(await getFlight(db, id)).toEqual(
+			priced({ id, airline: 'UA', currency: 'USD', ...changed })
+		);
 	});
 
 	it('changes updated_at and leaves created_at alone', async () => {
@@ -495,7 +528,9 @@ describe('updateFlight', () => {
 	it('throws when the new values break a constraint, and keeps the old row', async () => {
 		const id = await createFlight(db, sample);
 		await expect(updateFlight(db, id, { ...sample, destination: sample.origin })).rejects.toThrow();
-		expect(await getFlight(db, id)).toEqual({ id, airline: 'UA', currency: 'USD', ...sample });
+		expect(await getFlight(db, id)).toEqual(
+			priced({ id, airline: 'UA', currency: 'USD', ...sample })
+		);
 	});
 });
 
@@ -731,7 +766,9 @@ describe('importFlights and findSavedDuplicates', () => {
 		expect(result.flights).toHaveLength(3);
 		result.flights.forEach((flight, i) => {
 			expect(flight.id).toMatch(uuidV4);
-			expect(flight).toEqual({ ...inputs[i], id: flight.id, airline: 'UA', currency: 'USD' });
+			expect(flight).toEqual(
+				priced({ ...inputs[i], id: flight.id, airline: 'UA', currency: 'USD' })
+			);
 		});
 		for (const flight of result.flights) expect(await getFlight(db, flight.id)).toEqual(flight);
 	});
@@ -816,14 +853,16 @@ describe('prepareFlightUpdates, findUpdateConflicts and readFlightsByIds (card #
 			)
 			.run();
 		await db.batch(prepareFlightUpdates(db, [correction(id, 700, false)]));
-		expect(await getFlight(db, id)).toEqual({
-			id,
-			airline: 'UA',
-			currency: 'USD',
-			...sample,
-			pqp: 700,
-			pqf: false
-		});
+		expect(await getFlight(db, id)).toEqual(
+			priced({
+				id,
+				airline: 'UA',
+				currency: 'USD',
+				...sample,
+				pqp: 700,
+				pqf: false
+			})
+		);
 		const rows = await db
 			.prepare('SELECT uuid, created_at, updated_at FROM flights')
 			.all<{ uuid: string; created_at: string; updated_at: string }>();
@@ -867,10 +906,124 @@ describe('prepareFlightUpdates, findUpdateConflicts and readFlightsByIds (card #
 		const updates = [correction(goneId, 1, true), correction(id, 2, false)];
 		expect(await findUpdateConflicts(db, updates)).toEqual([{ index: 0, id: goneId }]);
 		await expect(db.batch(prepareFlightUpdates(db, updates))).rejects.toThrow(/NOT NULL/);
-		expect(await listFlights(db)).toEqual([{ id, airline: 'UA', currency: 'USD', ...sample }]);
+		expect(await listFlights(db)).toEqual([
+			priced({ id, airline: 'UA', currency: 'USD', ...sample })
+		]);
 	});
 
 	it('throws when a flight to read is missing', async () => {
 		await expect(readFlightsByIds(db, [crypto.randomUUID()])).rejects.toThrow(/cannot be read/);
+	});
+});
+
+describe('the price of each flight (card #178)', () => {
+	// A fictional ticket of 300.01 US dollars, split over flights of 100 and 200 PQP.
+	const TICKET = 'aaaaaaaa-0000-4000-8000-00000000000a';
+	const first: FlightInput = {
+		...sample,
+		departureDate: '2199-05-01',
+		flightNumber: 11,
+		priceCents: null,
+		pqp: 100
+	};
+	const second: FlightInput = { ...first, departureDate: '2199-05-02', flightNumber: 12, pqp: 200 };
+
+	/** Saves `first` and `second` on a ticket, and a flight on none, and returns their ids. */
+	async function saveTicket(): Promise<{ a: string; b: string; alone: string }> {
+		const a = await createFlight(db, first);
+		const b = await createFlight(db, second);
+		const alone = await createFlight(db, { ...sample, priceCents: null, pqp: 250 });
+		await db.batch([
+			db.prepare('INSERT INTO tickets (uuid, airfare_cents) VALUES (?, ?)').bind(TICKET, 30001),
+			db.prepare('UPDATE flights SET ticket_id = ? WHERE uuid IN (?, ?)').bind(TICKET, a, b)
+		]);
+		return { a, b, alone };
+	}
+
+	it("lists each flight of a ticket with its share, which add up to the ticket's airfare", async () => {
+		const { a, b, alone } = await saveTicket();
+		const byId = new Map((await listFlights(db)).map((flight) => [flight.id, flight]));
+		expect(byId.get(a)).toMatchObject({
+			ticketId: TICKET,
+			priceCents: null,
+			price: { cents: 10000, source: 'ticket' }
+		});
+		expect(byId.get(b)).toMatchObject({
+			ticketId: TICKET,
+			priceCents: null,
+			price: { cents: 20001, source: 'ticket' }
+		});
+		expect(byId.get(alone)).toMatchObject({
+			ticketId: null,
+			price: { cents: 25000, source: 'estimate' }
+		});
+	});
+
+	it('reads one flight of a ticket with its share, from all of its flights', async () => {
+		const { a, b } = await saveTicket();
+		expect((await getFlight(db, a))?.price).toEqual({ cents: 10000, source: 'ticket' });
+		expect((await getFlight(db, b))?.price).toEqual({ cents: 20001, source: 'ticket' });
+		expect((await readFlightsByIds(db, [b])).map((flight) => flight.price)).toEqual([
+			{ cents: 20001, source: 'ticket' }
+		]);
+	});
+
+	it('re-splits the ticket when the import corrects a PQP', async () => {
+		const { a, b } = await saveTicket();
+		await db.batch(
+			prepareFlightUpdates(db, [
+				{ id: a, pqp: 400, pqf: true, previousPqp: 100, previousPqf: true }
+			])
+		);
+		const [corrected] = await readFlightsByIds(db, [a]);
+		expect(corrected.price).toEqual({ cents: 20000, source: 'ticket' });
+		expect((await getFlight(db, b))?.price).toEqual({ cents: 10001, source: 'ticket' });
+		// The share is worked out on the read, and nothing is stored.
+		const stored = await db
+			.prepare('SELECT price_cents FROM flights WHERE uuid IN (?, ?)')
+			.bind(a, b)
+			.all();
+		expect(stored.results).toEqual([{ price_cents: null }, { price_cents: null }]);
+	});
+
+	it('gives an imported flight its typed price, or an estimate from its PQP', async () => {
+		const result = await importFlights(db, [
+			{ ...sample, flightNumber: 1, priceCents: 4567 },
+			{ ...sample, flightNumber: 2, priceCents: null, pqp: 89 },
+			{ ...sample, flightNumber: 3, priceCents: null, pqp: 0 }
+		]);
+		if (!result.ok) throw new Error('The import was refused.');
+		expect(result.flights.map((flight) => flight.price)).toEqual([
+			{ cents: 4567, source: 'typed' },
+			{ cents: 8900, source: 'estimate' },
+			null
+		]);
+	});
+
+	it('counts a typed price in another currency as no price', async () => {
+		const id = await createFlight(db, { ...sample, priceCents: 4567, pqp: 12 });
+		await db.prepare("UPDATE flights SET currency = 'EUR' WHERE uuid = ?").bind(id).run();
+		expect(await getFlight(db, id)).toMatchObject({
+			priceCents: 4567,
+			currency: 'EUR',
+			price: { cents: 1200, source: 'estimate' }
+		});
+	});
+
+	it('reads a ticket_id whose ticket is not saved as no ticket', async () => {
+		const id = await createFlight(db, { ...sample, priceCents: 4567 });
+		await db.prepare('UPDATE flights SET ticket_id = ? WHERE uuid = ?').bind(TICKET, id).run();
+		expect(await getFlight(db, id)).toMatchObject({
+			ticketId: null,
+			price: { cents: 4567, source: 'typed' }
+		});
+	});
+
+	it("leaves the ticket and the price out of the API's JSON of a flight", async () => {
+		const { a } = await saveTicket();
+		const json = flightJson((await getFlight(db, a))!);
+		expect(Object.keys(json)).not.toContain('ticketId');
+		expect(Object.keys(json)).not.toContain('price');
+		expect(json.priceCents).toBeNull();
 	});
 });

@@ -1,15 +1,15 @@
 // Tests migration 0006, which adds the `pqp_activity` table, against real D1 and the real migration
 // file, applied to schema version 5. Every value is fictional.
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { createFlight, type FlightInput } from './flights.ts';
 import {
-	createFlight,
-	deleteFlight,
-	getFlight,
-	importFlights,
-	listFlights,
-	updateFlight,
-	type FlightInput
-} from './flights.ts';
+	v106Create,
+	v106Delete,
+	v106Get,
+	v106Import,
+	v106List,
+	v106Update
+} from './test-support/flights-v1-06.ts';
 import { startTestDb, type TestDb } from './test-support/miniflare-d1.ts';
 
 let testDb: TestDb | undefined;
@@ -86,21 +86,25 @@ describe('migration 0006, on schema version 5', () => {
 });
 
 describe('the flight code already deployed, run against schema version 6', () => {
-	// The deployed code is `flights.ts` as it stands: this migration does not change it, and it never
-	// reads the new table.
+	// The deployed code is the v1.06 code's statements, which this migration does not change and which
+	// never read the new table. Today's reads need the table of migration 0010.
 	beforeEach(async () => {
 		await testDb!.applyMigration(6);
 	});
 
 	it('adds, lists, reads, edits, imports and deletes flights', async () => {
-		const id = await createFlight(db, flight);
-		expect(await getFlight(db, id)).toMatchObject(flight);
-		expect(await updateFlight(db, id, { ...flight, pqp: 600 })).toBe(true);
-		const imported = await importFlights(db, [{ ...flight, departureDate: '2099-02-02' }]);
-		expect(imported.ok).toBe(true);
-		expect(await listFlights(db)).toHaveLength(2);
-		expect(await deleteFlight(db, id)).toBe(true);
-		expect(await listFlights(db)).toHaveLength(1);
+		const id = await v106Create(db, flight);
+		expect(await v106Get(db, id)).toMatchObject({
+			uuid: id,
+			departure_date: flight.departureDate,
+			pqp: flight.pqp
+		});
+		expect(await v106Update(db, id, { ...flight, pqp: 600 })).toBe(true);
+		const imported = await v106Import(db, [{ ...flight, departureDate: '2099-02-02' }]);
+		expect(imported).toHaveLength(1);
+		expect(await v106List(db)).toHaveLength(2);
+		expect(await v106Delete(db, id)).toBe(true);
+		expect(await v106List(db)).toHaveLength(1);
 	});
 });
 

@@ -5,7 +5,7 @@ import { typicalTrips } from '#lib/trips.ts';
 import { createFlight, type FlightInput } from './flights.ts';
 import { createPqpActivity, type PqpActivityInput } from './pqp-activity.ts';
 import { startTestDb, type TestDb } from './test-support/miniflare-d1.ts';
-import { getYearReport, listYearReports, todayUtc, yearReportJson } from './years.ts';
+import { getYearReport, listYearReports, readRows, todayUtc, yearReportJson } from './years.ts';
 
 // Every row and threshold here is fictional: real airport codes, which the flights table needs, on
 // dates far in the future, and made-up values.
@@ -763,5 +763,33 @@ describe('yearReportJson', () => {
 			flownTiers: [],
 			pace: null
 		});
+	});
+});
+
+describe('the price of each flight a report reads (card #178)', () => {
+	it('gives each flight its share of its ticket, its typed price or an estimate, from every flight', async () => {
+		const ticket = 'bbbbbbbb-0000-4000-8000-00000000000b';
+		const a = await createFlight(db, flight('2099-03-01', 300, true));
+		const b = await createFlight(db, { ...flight('2101-07-01', 100, true), flightNumber: 99 });
+		await createFlight(db, { ...flight('2099-04-01', 10, false), priceCents: 777 });
+		await createFlight(db, flight('2099-05-01', 0, false));
+		await db.batch([
+			db.prepare('INSERT INTO tickets (uuid, airfare_cents) VALUES (?, ?)').bind(ticket, 1001),
+			db.prepare('UPDATE flights SET ticket_id = ? WHERE uuid IN (?, ?)').bind(ticket, a, b)
+		]);
+		const { flights } = await readRows(db, TODAY);
+		expect(
+			[...flights]
+				.sort((x, y) => x.departureDate.localeCompare(y.departureDate))
+				.map((each) => [each.departureDate, each.price])
+		).toEqual([
+			['2099-03-01', { cents: 750, source: 'ticket' }],
+			['2099-04-01', { cents: 777, source: 'typed' }],
+			['2099-05-01', null],
+			['2101-07-01', { cents: 251, source: 'ticket' }]
+		]);
+		// A report's JSON gives no price.
+		const report = await getYearReport(db, 2099, { today: TODAY, years: YEARS });
+		expect(JSON.stringify(yearReportJson(report!))).not.toMatch(/price|ticket/i);
 	});
 });

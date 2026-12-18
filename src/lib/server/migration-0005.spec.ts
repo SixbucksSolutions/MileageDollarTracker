@@ -416,6 +416,8 @@ describe('the v0.02 code, run against the rebuilt table', () => {
 			.prepare(v002.insert)
 			.bind(NEW, ...v002Params('2201-05-06', 4242))
 			.run();
+		// Today's code needs the newest schema, so the later migrations come first.
+		await testDb!.applyMigrationsAfter(5);
 		expect(await getFlight(db, NEW)).toEqual({
 			id: NEW,
 			departureDate: '2201-05-06',
@@ -429,15 +431,19 @@ describe('the v0.02 code, run against the rebuilt table', () => {
 			currency: 'USD',
 			pqp: 321,
 			pqf: true,
-			flownMiles: 2100
+			flownMiles: 2100,
+			ticketId: null,
+			price: { cents: 54321, source: 'typed' }
 		});
 	});
 });
 
 describe('the new code, on flights saved before the migration', () => {
+	// Today's code needs the newest schema, so the migrations after this one are applied too.
 	beforeEach(async () => {
 		await insertVersion4Rows();
 		await testDb!.applyMigration(5);
+		await testDb!.applyMigrationsAfter(5);
 	});
 
 	it('lists every one of them, the one with no flight number included', async () => {
@@ -471,7 +477,9 @@ describe('the new code, on flights saved before the migration', () => {
 			id: ROW_B,
 			airline: 'UA',
 			currency: 'USD',
-			...input
+			...input,
+			ticketId: null,
+			price: null
 		});
 		expect(await deleteFlight(db, ROW_B)).toBe(true);
 		expect(await getFlight(db, ROW_B)).toBeNull();

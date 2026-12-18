@@ -34,9 +34,11 @@
 // - Both reads MUST give the same report of a year, and each MUST read its rows in one batch.
 // - An activity row's description is read for the estimate and the simulation alone, which tell
 //   Economy Plus rows by it (card #159), and a flight's origin, destination and cabin for the trips
-//   alone. `yearReportJson` MUST NOT give a description, an airport or a trip, and `toBook`, the
-//   chances, the range and the what-ifs MUST NOT give a date. The one date
-//   of a row that the JSON gives is a met tier's `metDate` (card #141).
+//   alone. Each flight also carries its price, from `flightPrices` in `src/lib/ticket-split.ts` over
+//   every flight, which every ticket's split needs (card #178), for the flight ratios of v1.07; no
+//   figure of a report reads it yet. `yearReportJson` MUST NOT give a description, an airport, a
+//   trip, a price or a ticket, and `toBook`, the chances, the range and the what-ifs MUST NOT give a
+//   date. The one date of a row that the JSON gives is a met tier's `metDate` (card #141).
 // - `yearReportJson` is the API's JSON of a year, the contract of API version `2026-12-21`: a field
 //   MUST NOT be renamed, removed or given another type under the served date, and a rule of the pace
 //   that `src/lib/years-reads.ts` checks MUST NOT change under it either, as `src/lib/api.ts` says.
@@ -49,11 +51,13 @@
 //   from the exact tenths by `pqpFromTenths`, as the PQP activity resource shows it, so that the API
 //   speaks of PQP one way throughout. A caller that adds PQP SHOULD add the
 //   tenths of `yearReport`, as the years page of card #57 does, and not these numbers.
+import { CURRENCY } from '#lib/deployment.ts';
 import type { EstimateLine } from '#lib/estimate.ts';
 import type { Cabin } from '#lib/flight-format.ts';
 import { pqpFromTenths } from '#lib/pqp-activity-rules.ts';
 import { simulatedReport } from '#lib/simulate.ts';
 import { QUALIFICATION_YEARS, type QualificationYear } from '#lib/qualification-years.ts';
+import { flightPrices, type FlightPrice } from '#lib/ticket-split.ts';
 import { typicalTrips, type TripFlight, type TypicalTrip } from '#lib/trips.ts';
 import {
 	yearReport,
@@ -83,12 +87,18 @@ export interface YearsOptions {
 }
 
 type FlightRow = {
+	uuid: string;
 	departure_date: string;
 	origin: string;
 	destination: string;
+	flight_number: number | null;
 	cabin: Cabin | null;
+	price_cents: number | null;
+	currency: string | null;
 	pqp: number;
 	pqf: number;
+	ticket_id: string | null;
+	ticket_airfare_cents: number | null;
 };
 type ActivityRow = {
 	activity_date: string;
@@ -98,7 +108,35 @@ type ActivityRow = {
 	annual_recurring: number;
 };
 
-const flightQuery = 'SELECT departure_date, origin, destination, cabin, pqp, pqf FROM flights';
+const flightQuery =
+	'SELECT uuid, departure_date, origin, destination, flight_number, cabin, price_cents, currency, ' +
+	'pqp, pqf, ticket_id, ' +
+	'(SELECT airfare_cents FROM tickets WHERE tickets.uuid = flights.ticket_id) AS ticket_airfare_cents ' +
+	'FROM flights';
+
+/** A flight as a year's report reads it: its standing, its trip, and its price. */
+export type YearFlight = StandingFlight &
+	TripFlight & {
+		/** Its price, as `flightPrices` works it out, or null when it has none. */
+		price: FlightPrice | null;
+	};
+
+/** Every flight of `rows`, each with its price. `rows` MUST be every flight of the table. */
+function toFlights(rows: readonly FlightRow[]): YearFlight[] {
+	const prices = flightPrices(
+		rows.map((row) => ({
+			id: row.uuid,
+			departureDate: row.departure_date,
+			flightNumber: row.flight_number,
+			pqp: row.pqp,
+			ticketId: row.ticket_id,
+			ticketAirfareCents: row.ticket_airfare_cents,
+			priceCents: row.price_cents,
+			currency: row.currency ?? CURRENCY
+		}))
+	);
+	return rows.map((row) => ({ ...toFlight(row), price: prices.get(row.uuid) ?? null }));
+}
 const activityQuery =
 	'SELECT activity_date, description, pqp_tenths, pqf, annual_recurring FROM pqp_activity';
 
@@ -124,14 +162,15 @@ function toActivity(row: ActivityRow): StandingActivity {
 }
 
 /**
- * Reads every flight and every activity row in one D1 batch, so that both see the same database, and
- * works out the typical trips of the flights as of `today`.
+ * Reads every flight, with its price, and every activity row in one D1 batch, so that both see the
+ * same database, and works out the typical trips of the flights as of `today`. Exported for the tests,
+ * and for the flight ratios of v1.07.
  */
-async function readRows(
+export async function readRows(
 	db: D1Database,
 	today: string
 ): Promise<{
-	flights: (StandingFlight & TripFlight)[];
+	flights: YearFlight[];
 	activity: StandingActivity[];
 	typical: TypicalTrip[];
 }> {
@@ -139,7 +178,7 @@ async function readRows(
 		db.prepare(flightQuery).bind(),
 		db.prepare(activityQuery).bind()
 	]);
-	const flights = (flightRows.results as FlightRow[]).map(toFlight);
+	const flights = toFlights(flightRows.results as FlightRow[]);
 	return {
 		flights,
 		activity: (activityRows.results as ActivityRow[]).map(toActivity),

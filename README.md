@@ -678,6 +678,27 @@ accepts `premium_plus`, for United's Premium Plus. Every other column, CHECK and
 flight list keeps its order. No saved flight changes its cabin. The code of v1.05, which names the
 columns it reads and writes and never writes `premium_plus`, keeps working against it.
 
+Migration `0010`, at schema version 10 (card #178), adds the `tickets` table and a nullable `ticket_id`
+on `flights`, in place, so every row keeps its values and its rowid and every flight saved before it is
+on no ticket. A ticket is one base airfare in whole US cents above zero, `airfare_cents`, with a UUIDv4
+id made as a flight's is and its `created_at` and `updated_at`; a flight sits on at most one ticket, and
+`ticket_id` has an index. `ticket_id` has no foreign key, because the restore of a backup writes the
+tables in the order of their names, flights before tickets, so the code that deletes a ticket MUST clear
+its flights' `ticket_id` in the same D1 batch, and a read treats a `ticket_id` with no saved ticket as no
+ticket. `splitAirfare` in `src/lib/ticket-split.ts` splits a ticket's airfare across its flights in
+proportion to their PQP, each share rounded down to the cent and the cents left over on the last flight
+by date, then by flight number, then by id, so that the parts add up to the airfare exactly; a flight
+with zero PQP gets nothing, so the leftover goes on the last flight that has PQP, and a ticket whose
+flights all have zero PQP is split evenly. The split is worked out on every read and is never stored, so
+a PQP that the import corrects re-splits its ticket, and a flight on a ticket keeps a null `price_cents`.
+`flightPrices` in the same file gives each flight its price: its share of its ticket; else its typed
+price in US dollars, a price in another currency counting as none; else an estimate of its PQP in
+dollars, 100 cents a PQP, marked as one; or none at zero PQP. The server's reads of flights in
+`src/lib/server/flights.ts` and `src/lib/server/years.ts` give each flight that price, with every other
+flight of its ticket read alongside it, and neither the API's JSON nor a page shows it yet. The code of
+v1.06, which names the columns it reads and writes, keeps working against this schema and leaves a
+flight's `ticket_id` as it is.
+
 The PQP activity pages (card #54) list, add, edit and delete the rows of that table, for PQP that
 the activity file does not hold, or not yet, such as starter PQP (Terry, 2026-12-10). `/activity`
 lists every row newest date first with its date, description, PQP, PQF and annual recurring mark,

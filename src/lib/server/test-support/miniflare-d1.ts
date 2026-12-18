@@ -23,6 +23,11 @@ export type TestDb = {
 	reset: (through?: number) => Promise<void>;
 	/** Applies the one migration file with that number, such as 4 for `0004_...sql`. */
 	applyMigration: (number: number) => Promise<void>;
+	/**
+	 * Applies every migration file numbered above `after`, in order, so that today's code, which
+	 * needs the newest schema, can run on rows saved at an older one.
+	 */
+	applyMigrationsAfter: (after: number) => Promise<void>;
 	/** Stops workerd. A test file MUST call it once, after its last test. */
 	dispose: () => Promise<void>;
 };
@@ -117,8 +122,19 @@ export async function startTestDb(): Promise<TestDb> {
 			if (found === undefined) throw new Error(`There is no migration numbered ${wanted}.`);
 			await applyFile(db, found.file);
 		};
+		const applyMigrationsAfter = async (after: number) => {
+			for (const { file, number } of migrationFiles()) {
+				if (number > after) await applyFile(db, file);
+			}
+		};
 		await reset();
-		return { db, reset, applyMigration, dispose: () => miniflare.dispose() };
+		return {
+			db,
+			reset,
+			applyMigration,
+			applyMigrationsAfter,
+			dispose: () => miniflare.dispose()
+		};
 	} catch (error) {
 		await miniflare.dispose();
 		throw error;

@@ -17,8 +17,15 @@
 // `AIRLINE`. The currency is still read, so that a price saved in another currency is shown with
 // its code, so the migration that drops `currency` MUST come after a deploy of code that no
 // longer reads it.
+//
+// A flight MAY be on a ticket (migration 0010, card #178): `ticket_id` names it, and the ticket's
+// airfare is split across its flights by `src/lib/ticket-split.ts`. Code here MUST NOT write
+// `ticket_id` or store a share, because the split is worked out on every read. Every read here MUST
+// give each flight its price from `flightPrices`, and so MUST read, with the flights it returns, every
+// other flight of their tickets, as `withTicketFlights` does, because a share depends on all of them.
 
 import { AIRLINE, CURRENCY } from '#lib/deployment.ts';
+import { flightPrices, type FlightPrice } from '#lib/ticket-split.ts';
 import { addWithKey, bodySha256, type KeyedAddResult } from './idempotency.ts';
 
 /** The cabins the `flights.cabin` column accepts. */
@@ -59,8 +66,20 @@ export type FlightInput = {
  * is always `AIRLINE`, and the currency as stored. A row saved before the currency became a
  * constant can hold a code other than `CURRENCY`, and a row whose currency is null reads as
  * `CURRENCY`.
+ *
+ * `priceCents` is the typed price as stored, which is null for a flight on a ticket. `ticketId` is the
+ * id of the ticket the flight is on, or null when it is on none, a `ticket_id` with no saved ticket
+ * included. `price` is the flight's price as `flightPrices` in `src/lib/ticket-split.ts` works it out:
+ * its share of its ticket, its typed price in `CURRENCY`, or an estimate from its PQP, or null when it
+ * has none of them. Neither `ticketId` nor `price` is in the API's JSON of a flight.
  */
-export type Flight = FlightInput & { id: string; airline: string; currency: string };
+export type Flight = FlightInput & {
+	id: string;
+	airline: string;
+	currency: string;
+	ticketId: string | null;
+	price: FlightPrice | null;
+};
 
 type FlightRow = {
 	uuid: string;
@@ -75,13 +94,46 @@ type FlightRow = {
 	pqp: number;
 	pqf: number;
 	flown_miles: number | null;
+	ticket_id: string | null;
+	/** The airfare of the flight's ticket, or null when it is on none or the ticket is not saved. */
+	ticket_airfare_cents: number | null;
 };
 
 const columns =
 	'uuid, departure_date, origin, destination, flight_number, cabin, fare_class, price_cents, ' +
-	'currency, pqp, pqf, flown_miles';
+	'currency, pqp, pqf, flown_miles, ticket_id, ' +
+	'(SELECT airfare_cents FROM tickets WHERE tickets.uuid = flights.ticket_id) AS ticket_airfare_cents';
 
-function toFlight(row: FlightRow): Flight {
+/**
+ * The WHERE of a read of the flights that `wanted` picks and of every other flight of their tickets,
+ * so that each of their shares can be worked out. `wanted` MUST name the table's columns unqualified
+ * and MUST NOT hold a value, only bound parameters.
+ */
+function withTicketFlights(wanted: string): string {
+	return `${wanted} OR ticket_id IN (SELECT ticket_id FROM flights WHERE ${wanted})`;
+}
+
+/**
+ * The flights of `rows`, in their order, each with its price. `rows` MUST hold every flight of each
+ * ticket that any of them is on.
+ */
+function toFlights(rows: readonly FlightRow[]): Flight[] {
+	const prices = flightPrices(
+		rows.map((row) => ({
+			id: row.uuid,
+			departureDate: row.departure_date,
+			flightNumber: row.flight_number,
+			pqp: row.pqp,
+			ticketId: row.ticket_id,
+			ticketAirfareCents: row.ticket_airfare_cents,
+			priceCents: row.price_cents,
+			currency: row.currency ?? CURRENCY
+		}))
+	);
+	return rows.map((row) => toFlight(row, prices.get(row.uuid) ?? null));
+}
+
+function toFlight(row: FlightRow, price: FlightPrice | null): Flight {
 	return {
 		id: row.uuid,
 		departureDate: row.departure_date,
@@ -95,7 +147,9 @@ function toFlight(row: FlightRow): Flight {
 		currency: row.currency ?? CURRENCY,
 		pqp: row.pqp,
 		pqf: row.pqf === 1,
-		flownMiles: row.flown_miles
+		flownMiles: row.flown_miles,
+		ticketId: row.ticket_airfare_cents === null ? null : row.ticket_id,
+		price
 	};
 }
 
@@ -170,7 +224,7 @@ export function prepareListFlights(db: D1Database): D1PreparedStatement {
 
 /** The flights of the result of {@link prepareListFlights}'s statement, in its order. */
 export function flightsOf(result: D1Result<unknown>): Flight[] {
-	return (result.results as FlightRow[]).map(toFlight);
+	return toFlights(result.results as FlightRow[]);
 }
 
 /**
@@ -179,11 +233,11 @@ export function flightsOf(result: D1Result<unknown>): Flight[] {
  * Returns null when no flight has that id, and throws when the database fails.
  */
 export async function getFlight(db: D1Database, id: string): Promise<Flight | null> {
-	const row = await db
-		.prepare(`SELECT ${columns} FROM flights WHERE uuid = ?`)
+	const { results } = await db
+		.prepare(`SELECT ${columns} FROM flights WHERE ${withTicketFlights('uuid = ?1')}`)
 		.bind(id)
-		.first<FlightRow>();
-	return row ? toFlight(row) : null;
+		.all<FlightRow>();
+	return toFlights(results).find((flight) => flight.id === id) ?? null;
 }
 
 /**
@@ -435,6 +489,9 @@ export function prepareFlightUpdates(
 	];
 }
 
+/** Picks the flights whose ids are in the JSON array bound as `?1`. */
+const byIds = 'uuid IN (SELECT value FROM json_each(?1))';
+
 /**
  * Reads the flights with the given ids, in the order of `ids`. Throws when one of them is missing,
  * which after an import that succeeded means the database failed or the flight was deleted since.
@@ -442,10 +499,10 @@ export function prepareFlightUpdates(
 export async function readFlightsByIds(db: D1Database, ids: readonly string[]): Promise<Flight[]> {
 	if (ids.length === 0) return [];
 	const { results } = await db
-		.prepare(`SELECT ${columns} FROM flights WHERE uuid IN (SELECT value FROM json_each(?1))`)
+		.prepare(`SELECT ${columns} FROM flights WHERE ${withTicketFlights(byIds)}`)
 		.bind(JSON.stringify(ids))
 		.all<FlightRow>();
-	const byId = new Map(results.map((row) => [row.uuid, toFlight(row)]));
+	const byId = new Map(toFlights(results).map((flight) => [flight.id, flight]));
 	return ids.map((id) => {
 		const flight = byId.get(id);
 		if (flight === undefined) throw new Error('A flight that was just corrected cannot be read.');
@@ -505,7 +562,7 @@ export async function importFlights(
 		)
 		.bind(rowsJson(inputs, ids));
 	const read = db
-		.prepare(`SELECT ${columns} FROM flights WHERE uuid IN (SELECT value FROM json_each(?1))`)
+		.prepare(`SELECT ${columns} FROM flights WHERE ${withTicketFlights(byIds)}`)
 		.bind(JSON.stringify(ids));
 
 	let rows: FlightRow[];
@@ -518,7 +575,7 @@ export async function importFlights(
 		throw error;
 	}
 
-	const byId = new Map(rows.map((row) => [row.uuid, toFlight(row)]));
+	const byId = new Map(toFlights(rows).map((flight) => [flight.id, flight]));
 	const flights = ids.map((id) => byId.get(id));
 	if (flights.some((flight) => flight === undefined)) {
 		throw new Error('A flight that was just imported cannot be read.');

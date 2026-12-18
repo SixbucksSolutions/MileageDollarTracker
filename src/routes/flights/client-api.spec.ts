@@ -106,7 +106,9 @@ describe('the pages’ client against the API', () => {
 				currency: 'USD',
 				pqp: 678,
 				pqf: true,
-				flownMiles: 910
+				flownMiles: 910,
+				ticketId: null,
+				price: { cents: 123450, source: 'typed' }
 			}
 		]);
 	});

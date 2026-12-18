@@ -269,7 +269,9 @@ describe('the lists’ numbers', () => {
 		currency: 'USD',
 		pqp: 100,
 		pqf: false,
-		flownMiles: 5000
+		flownMiles: 5000,
+		ticketId: null,
+		price: null
 	};
 	const activity: ActivityRow = {
 		id: '3f2b8c1e-9d4a-4e7b-8a6c-0b1d2e3f4a5b',

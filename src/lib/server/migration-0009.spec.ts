@@ -442,10 +442,12 @@ describe('the code already deployed, run against schema version 9', () => {
 	});
 });
 
-describe("today's code, on schema version 9", () => {
+describe("today's code, on rows saved before migration 0009", () => {
+	// Today's code needs the newest schema, so the migrations after this one are applied too.
 	beforeEach(async () => {
 		await insertVersion8Rows();
 		await testDb!.applyMigration(9);
+		await testDb!.applyMigrationsAfter(9);
 	});
 
 	it('reads the flights saved before the migration with their cabins', async () => {
@@ -462,17 +464,17 @@ describe("today's code, on schema version 9", () => {
 		});
 	});
 
-	it('reads a Premium Plus flight, and the export and the backup carry it at version 9', async () => {
+	it('reads a Premium Plus flight, and the export and the backup carry it', async () => {
 		await db
 			.prepare('UPDATE flights SET cabin = ? WHERE uuid = ?')
 			.bind('premium_plus', FIRST)
 			.run();
 		expect(await getFlight(db, FIRST)).toMatchObject({ cabin: 'premium_plus' });
 		const exported = await readExport(db, new Date(0));
-		expect(exported.schemaVersion).toBe(9);
+		expect(exported.schemaVersion).toBe(10);
 		expect(exported.flights.find((flight) => flight.id === FIRST)?.cabin).toBe('premium_plus');
 		const content = await readBackupContent(db);
-		expect(content.schemaVersion).toBe(9);
+		expect(content.schemaVersion).toBe(10);
 		const table = content.tables.find(({ name }) => name === 'flights');
 		const cabin = table!.columns.indexOf('cabin');
 		expect(table!.rows.map((row) => row[cabin])).toContain('premium_plus');

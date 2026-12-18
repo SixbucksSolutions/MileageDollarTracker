@@ -1,15 +1,15 @@
 // Tests migration 0007, which adds the `idempotency_keys` table, against real D1 and the real
 // migration file, applied to schema version 6. Every value is fictional.
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { createFlight, type FlightInput } from './flights.ts';
 import {
-	createFlight,
-	deleteFlight,
-	getFlight,
-	importFlights,
-	listFlights,
-	updateFlight,
-	type FlightInput
-} from './flights.ts';
+	v106Create,
+	v106Delete,
+	v106Get,
+	v106Import,
+	v106List,
+	v106Update
+} from './test-support/flights-v1-06.ts';
 import { startTestDb, type TestDb } from './test-support/miniflare-d1.ts';
 import {
 	V103_SQL,
@@ -111,21 +111,26 @@ describe('migration 0007, on schema version 6', () => {
 
 describe('the code already deployed, run against schema version 7', () => {
 	// The deployed code is the add without a key, which this migration does not change and which
-	// never reads the new table. The PQP activity's is the v1.03 code's statements, because today's
-	// code needs the column of migration 0008.
+	// never reads the new table. The flights' is the v1.06 code's statements, because today's reads
+	// need the table of migration 0010, and the PQP activity's is the v1.03 code's statements, because
+	// today's code needs the column of migration 0008.
 	beforeEach(async () => {
 		await testDb!.applyMigration(7);
 	});
 
 	it('adds, lists, reads, edits, imports and deletes flights, and saves no key', async () => {
-		const id = await createFlight(db, flight);
-		expect(await getFlight(db, id)).toMatchObject(flight);
-		expect(await updateFlight(db, id, { ...flight, pqp: 600 })).toBe(true);
-		const imported = await importFlights(db, [{ ...flight, departureDate: '2099-02-02' }]);
-		expect(imported.ok).toBe(true);
-		expect(await listFlights(db)).toHaveLength(2);
-		expect(await deleteFlight(db, id)).toBe(true);
-		expect(await listFlights(db)).toHaveLength(1);
+		const id = await v106Create(db, flight);
+		expect(await v106Get(db, id)).toMatchObject({
+			uuid: id,
+			departure_date: flight.departureDate,
+			pqp: flight.pqp
+		});
+		expect(await v106Update(db, id, { ...flight, pqp: 600 })).toBe(true);
+		const imported = await v106Import(db, [{ ...flight, departureDate: '2099-02-02' }]);
+		expect(imported).toHaveLength(1);
+		expect(await v106List(db)).toHaveLength(2);
+		expect(await v106Delete(db, id)).toBe(true);
+		expect(await v106List(db)).toHaveLength(1);
 		expect(await db.prepare('SELECT count(*) AS n FROM idempotency_keys').first('n')).toBe(0);
 	});
 

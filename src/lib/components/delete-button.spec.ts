@@ -19,7 +19,9 @@ const flight: Flight = {
 	currency: 'USD',
 	pqp: 100,
 	pqf: false,
-	flownMiles: null
+	flownMiles: null,
+	ticketId: null,
+	price: null
 };
 
 const css = readFileSync(new URL('./DeleteButton.svelte', import.meta.url), 'utf8').split(
