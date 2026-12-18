@@ -35,7 +35,9 @@
 //   - What is still to book for a tier is a list of the same form (Terry, 2026-12-17; cards #164 and
 //     #166): `Book 2,538 PQP more to reach Safe, any one of:`, or `to stay Safe` for a tier that is on
 //     pace, and under it a row for each cabin, `First: 4`, with the words `trips, typically 710 PQP
-//     each` after the count, or `trip, typically 710 PQP` after a count of one. With one cabin only,
+//     each` after the count, or `trip, typically 710 PQP` after a count of one. The typical PQP is the
+//     note's figure, so that it lines up down the list as the count does (Terry, 2026-12-18; card
+//     #176). With one cabin only,
 //     there is nothing to choose from, so the heading ends at `Safe:`. The cabins have the names that
 //     every page shows, `Economy Plus`, `Premium Plus`, `First` and `Polaris`, from `cabinLabel`. Every figure is the
 //     pace's `toBook`, and this file MUST NOT work one out. Which tiers show the list, and which of the
@@ -148,7 +150,25 @@ export interface NumberRow {
 	/** The number alone, which lines up at its right edge with the list's others, or a row's words. */
 	value: string;
 	/** What stands after the number, in a place of its own, or null for nothing. */
-	note: string | null;
+	note: string | FigureNote | null;
+}
+
+/**
+ * Words after a number with a figure in them, such as `trips, typically`, `710` and `PQP each`: the
+ * figure lines up at its right edge with the figures of the list's other rows, and the words before
+ * it start level (card #176).
+ */
+export interface FigureNote {
+	before: string;
+	figure: string;
+	after: string;
+}
+
+/** A row's note as it reads, its parts one word space apart, or null for none. */
+export function noteText(note: NumberRow['note']): string | null {
+	return note === null || typeof note === 'string'
+		? note
+		: `${note.before} ${note.figure} ${note.after}`;
 }
 
 /** Rows one under the other, under a heading such as `PQP`. */
@@ -352,14 +372,15 @@ export function toBookList({ verb, pqpTenths, cabins }: TierToBook): NumberList 
 	return {
 		heading: `Book ${formatPqp(pqpTenths)} PQP more to ${verb} Safe${choice}:`,
 		aligned: true,
-		rows: cabins.map(({ cabin, trips, typicalPqp }) => {
-			const typically = `typically ${formatCount(typicalPqp)} PQP`;
-			return {
-				label: cabinLabel(cabin),
-				value: formatCount(trips),
-				note: trips === 1 ? `trip, ${typically}` : `trips, ${typically} each`
-			};
-		})
+		rows: cabins.map(({ cabin, trips, typicalPqp }) => ({
+			label: cabinLabel(cabin),
+			value: formatCount(trips),
+			note: {
+				before: trips === 1 ? 'trip, typically' : 'trips, typically',
+				figure: formatCount(typicalPqp),
+				after: trips === 1 ? 'PQP' : 'PQP each'
+			}
+		}))
 	};
 }
 

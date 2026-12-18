@@ -219,7 +219,7 @@ function section(body: string, year: number): string {
 function lists(part: string): string[][] {
 	return [
 		...part.matchAll(
-			/<dt>([^<]*)<\/dt>\s*<dd>\s*<dl class="numbers(?: words| ruled)?">([\s\S]*?)<\/dl>/g
+			/<dt>([^<]*)<\/dt>\s*<dd>\s*<dl class="numbers(?: words| ruled| figures)?">([\s\S]*?)<\/dl>/g
 		)
 	].map((m) => [
 		m[1],

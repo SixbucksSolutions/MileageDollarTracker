@@ -420,7 +420,8 @@ describe('tabular figures (cards #122 and #146)', () => {
 		'routes/flights/import/+page.svelte': ['table.bad :is(th, td).num'],
 		// The numbers that line up in a list on /years: the PQP sum, and each tier's Needed and Earned
 		// (card #146). A list whose rows are words has the class words, and a count is in no such list.
-		'routes/years/[[year]]/+page.svelte': ['.numbers:not(.words) .number'],
+		// The typical PQP of each row of what is to book, its figure alone and not its words (card #176).
+		'routes/years/[[year]]/+page.svelte': ['.numbers:not(.words) .number', '.figured .figure'],
 		// A tier's chance beside its badge on /years, its figure alone and not its words (card #173).
 		'lib/components/TierStatus.svelte': ['.chance .figure']
 	};
