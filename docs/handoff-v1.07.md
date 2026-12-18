@@ -10,6 +10,7 @@ RFC 2119 keywords; the capitals are load-bearing.
 
 ## Where things stand
 
+- **Terry approved v1.07 on 2026-12-18** ("Approved and moved"), and moved #86 and #177 to #188 to Completed. The schema is at version 11 (`0011_ticket_idempotency_keys.sql`) and the API date is `2026-12-21`. #170, in Blocked, moved under v1.08 (#87). The rest of this section is as it stood when v1.07 started.
 - **v1.06 Confidence and what-ifs (#85) is approved.** Terry moved it and its 6 stories, #171 to #176, to
   Completed on 2026-12-18 ("approved and moved"). Everything is merged and deployed. Its dev lead is
   archived.
