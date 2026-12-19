@@ -415,6 +415,9 @@ test('the address keeps the year chosen on a reload', async ({ page }) => {
 test('the back button leaves the page, and a return to it keeps the year chosen', async ({
 	page
 }) => {
+	// The return from another page needs the Flights link, which the header shows only from 1024
+	// pixels (E1.08-T01-S01, card #189), so this test runs at a computer's width.
+	await page.setViewportSize({ width: 1280, height: 900 });
 	await open(page, '/pace');
 	await page.getByRole('link', { name: 'Years' }).click();
 	await expect(page).toHaveURL(/\/years\/\d{4}$/);
