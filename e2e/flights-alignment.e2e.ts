@@ -7,7 +7,8 @@
 //   the future, with prices of different lengths, one in another currency, one blank, and airport
 //   codes of Inter's widest and narrowest capitals. Nothing is saved.
 // - It runs under the phone guard's configuration, `playwright.config.ts`, against `npm run dev`, at
-//   402 by 874 pixels, and reads no secret. The table is wider than that and scrolls in its own box,
+//   1024 by 900 pixels, the narrowest width at which the page is drawn (card #190), and reads no
+//   secret. The table is wider than that and scrolls in its own box,
 //   which the test requires, so that every column is measured where it is drawn. One test opens the
 //   seeded list of `e2e/seed.sql` at 1280 pixels, where the table MUST fit its box.
 // - Each position is an inline span's, because WebKit snaps a range's rectangle inside a text node to
@@ -17,7 +18,7 @@
 //   cell whose left edge is the header's. `COLUMNS` names every header with its alignment, so that a
 //   column added later fails the test instead of passing unchecked.
 // - The columns of card #185, PQP per $, $ per mile and Ticket, and the New ticket button MUST be drawn
-//   from 1,024 pixels up and MUST NOT be drawn on a phone. At 1280 pixels, with them, the seeded
+//   from 1,024 pixels up. A phone is shown no list at all (card #190, `e2e/computer-pages.e2e.ts`). At 1280 pixels, with them, the seeded
 //   table MUST still fit its box with Actions visible (the tests of card #129 below), and at 1440 pixels
 //   so MUST a table with a ticket. The Ticket cell reads only the ticket's number of flights, and the
 //   Ticket column alone has a narrower padding (card #188), so that the seeded list, with a ticket in
@@ -45,6 +46,9 @@ const PLACED_PX = 0.5;
 const MIDDLE_PX = 1.5;
 
 test.describe.configure({ timeout: 3 * FIRST_VISIT_MS });
+
+// The list is for a computer, and shows a phone only a line that says so (card #190).
+test.use({ viewport: { width: 1024, height: 900 }, isMobile: false, hasTouch: false });
 
 /** One fictional flight as the API sends it. */
 function flight(
@@ -115,7 +119,7 @@ const COLUMNS: Record<string, 'center' | 'end' | 'start'> = {
 	Actions: 'start'
 };
 
-/** The headers that a computer's width adds (card #185), which a phone does not draw. */
+/** The headers that card #185 added, drawn from 1,024 pixels up. */
 const COMPUTER_ONLY = ['PQP per $', '$ per mile', 'Ticket'];
 
 /**
@@ -476,10 +480,7 @@ test('every column is aligned as its header says, found by header text', async (
 	expect(widths.table, 'the table does not scroll in its box').toBeGreaterThan(widths.box);
 
 	const columns = await measureColumns(page);
-	expectAligned(
-		columns,
-		Object.keys(COLUMNS).filter((name) => !COMPUTER_ONLY.includes(name))
-	);
+	expectAligned(columns, Object.keys(COLUMNS));
 	// PQP and Miles Flown have thousands commas.
 	const text = (name: string) => columns.find((c) => c.name === name)!.cells.map((c) => c.text);
 	expect(text('PQP')).toContain('1,234');
@@ -539,14 +540,6 @@ const COSTS = [
 	flight(12, '2199-03-02', 'ZZB', 'ZZA', 39782, 'USD', 402, 1445, { ticketId: TICKET_ID }),
 	flight(13, '2199-03-02', 'ZZA', 'ZZB', 88668, 'USD', 896, 2677, { ticketId: TICKET_ID })
 ];
-
-test('the ratio and ticket columns are not drawn on a phone', async ({ page }) => {
-	await open(page, false, COSTS);
-	for (const name of COMPUTER_ONLY) {
-		await expect(page.getByRole('columnheader', { name, exact: true })).toBeHidden();
-	}
-	await expect(page.getByRole('link', { name: 'New ticket' })).toBeHidden();
-});
 
 test('at 1280 pixels the ratio and ticket columns are drawn and aligned', async ({ page }) => {
 	await page.setViewportSize({ width: 1280, height: 900 });

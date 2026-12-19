@@ -13,6 +13,10 @@
 import { expect, test, type Page } from '@playwright/test';
 import { pqpActivityItemPath, pqpActivityPath } from '../src/lib/api.ts';
 
+// The pages are for a computer, and show a phone only a line that says so (card #190), so the tests
+// run at a computer's width.
+test.use({ viewport: { width: 1280, height: 900 }, isMobile: false, hasTouch: false });
+
 /** How long a page's first visit may take while `npm run dev` builds it, in milliseconds. */
 const FIRST_VISIT_MS = 60_000;
 
@@ -165,7 +169,7 @@ test('each checkbox’s press target is as tall as a text field, from the box to
 	page
 }) => {
 	await answer(page, false);
-	for (const width of [320, 402, 1280]) {
+	for (const width of [1024, 1280]) {
 		await page.setViewportSize({ width, height: 900 });
 		await page.goto('/activity/new');
 		await ready(page, 'Add PQP activity');

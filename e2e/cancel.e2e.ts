@@ -22,6 +22,10 @@ import { PQP_ACTIVITY_EDITABLE_FIELDS } from '../src/lib/pqp-activity-json.ts';
 import { flightPath, pqpActivityItemPath } from '../src/lib/api.ts';
 import { expect, test, type Page, type Request } from '@playwright/test';
 
+// The pages are for a computer, and show a phone only a line that says so (card #190), so the tests
+// run at a computer's width.
+test.use({ viewport: { width: 1280, height: 900 }, isMobile: false, hasTouch: false });
+
 const FLIGHT_ID = '00000000-0000-4000-8000-000000009990';
 const ACTIVITY_ID = '00000000-0000-4000-8000-000000009890';
 

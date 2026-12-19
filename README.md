@@ -1266,6 +1266,24 @@ that `overflow-x: clip` or an inner scroller hides, because only the page's own 
 the guard's test. The date makes the guard fail only when no year from today on has thresholds, which means
 `/pace` would show nothing, and its message names the activity year to add to
 `src/lib/qualification-years.json`. CI runs the guard before the build, and its `CI` check fails with it.
+
+**The computer pages** (v1.08, card #190). Only `/pace` and `/years` are for a phone (Terry,
+2026-12-18). Every page under `/flights`, `/activity`, `/tickets` and `/export`, the lists, the
+forms, the import and the export included, is for a computer, and a window narrower than 1024 CSS
+pixels, 64rem, the width at which `/years` shows its computer-only parts, shows only its heading,
+the line `This page is for a computer.` and a link `Go to Pace` to `/pace`, in v1.02's design, in
+place of its table or form. The rest of the page is `display: none`, so that it is not shown, not
+reached by the keyboard and not read by a screen reader. From 1024 pixels the page is as it was, with
+no line. The `+layout.svelte` of each of the four folders draws its pages inside
+`src/lib/components/ComputerPage.svelte`, so that a page added there later gets the same, and the
+page keeps its own `h1`, which is the one heading shown. A page whose load failed shows its error
+message in place of the line. `e2e/computer-pages.e2e.ts` opens every page of `PATHS` in
+`scripts/page-paths.js` except those two, in both schemes: at 402 pixels it requires the heading, the
+line and the link and nothing else, to the eye, the keyboard and the accessibility tree, a link to
+`/pace` and no sideways scroll, also with the text at 150% at 402 and at 125% at 320; at 1280 it
+requires the page and no line. `npm run contrast` judges the heading, the line and the link of each
+such page at 402 pixels, in both schemes, and fails when it did not judge one. A delete dialog opens
+only at a computer's width, because the button that opens it is not on a phone.
 `e2e/pace-rows.e2e.ts` runs with the phone guard under `npm run e2e`, in WebKit against `npm run dev`, and fails when the years on `/pace` come out of their rows at 1024 pixels and wider (card #124), each tier's badge and line included, with a year that has no line for a tier beside one that has (card #141).
 `e2e/pace-bar.e2e.ts` runs with them, on the pace bar, `src/lib/components/PaceBar.svelte` (v1.04), which
 `/years` draws, but it mounts the component itself, with fictional figures that a year need not have. At 320, 402 and 1280 pixels,

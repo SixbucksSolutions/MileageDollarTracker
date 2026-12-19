@@ -10,15 +10,14 @@
 // - An activity check MUST NOT read the seeded activity: `e2e/cancel.e2e.ts` writes over its long
 //   description and puts it back, and can do so in another worker at the same time (card #130).
 // - It runs under the phone guard's configuration, `playwright.config.ts`, against `npm run dev`, at
-//   402 by 874 pixels or at 1280 by 900, and reads no secret.
+//   1024 by 900 pixels, the narrowest width at which the lists are drawn (card #190), or at 1280 by
+//   900, and reads no secret.
 // - A column is found by its header's text, and its cells by where they are drawn: in each row, the
 //   cell whose left edge is the header's, or the year's cell that spans the row. `ACTIVITY_COLUMNS`
 //   names every header with its alignment, so that a column added later fails the test instead of
 //   passing unchecked. A column that the page does not draw at the window's width is not measured.
 // - The activity list's Annual column (card #153) MUST be drawn at 1,024 pixels and wider and MUST NOT
-//   be drawn below that, as at 874 pixels, a phone in landscape, and at 1,023. On a phone
-//   the list MUST scroll no further sideways than it does with the column's cells taken out of the
-//   page.
+//   be drawn below that, where the page itself is not drawn, which e2e/computer-pages.e2e.ts checks.
 // - What a cell draws is measured, never the cell's box: each visible text through a Range's
 //   rectangles, each icon through its svg, and each inline-block box the layout reserves, such as a
 //   price's mark boxes and a route's code boxes, through its own rectangle. A column's drawn extent
@@ -32,7 +31,7 @@
 // - In every row, the first Edit icon MUST start at the Actions header's text, the Edit and Delete
 //   targets MUST be 32px square and MUST NOT overlap, and they MUST stand apart by `--mdt-space-1`
 //   and one word space. Every target's focus ring, its box grown by its outline's width and offset,
-//   MUST sit inside the scrolling box's clip, at 402 pixels scrolled to the end and at 1280.
+//   MUST sit inside the scrolling box's clip, at 1024 pixels scrolled to the end and at 1280.
 // - A page's first visit can wait a minute for `npm run dev` to build its modules, as
 //   `e2e/phone.e2e.ts` and `e2e/flights-alignment.e2e.ts` allow.
 import { expect, test, type Page } from '@playwright/test';
@@ -56,6 +55,9 @@ const PLACED_PX = 0.5;
 const MIDDLE_PX = 1.5;
 
 test.describe.configure({ timeout: 3 * FIRST_VISIT_MS });
+
+// The lists are for a computer, and show a phone only a line that says so (card #190).
+test.use({ viewport: { width: 1024, height: 900 }, isMobile: false, hasTouch: false });
 
 /** One fictional PQP activity row as the API sends it. */
 function activity(
@@ -135,9 +137,6 @@ const ACTIVITY_COLUMNS: Record<string, 'center' | 'end' | 'start'> = {
 	Annual: 'center',
 	Actions: 'start'
 };
-
-/** The headers of the activity list that a phone does not draw. */
-const COMPUTER_ONLY = ['Annual'];
 
 /** The header of the column that takes the rest of each list's width. */
 const FILL = { '/activity': 'Description', '/flights': 'Actions' } as const;
@@ -661,46 +660,17 @@ test('every activity column is aligned as its header says, found by header text'
 	page
 }) => {
 	await open(page, '/activity');
-	// The table is wider than the phone's window and scrolls in its own box, and the page does not.
+	// The page does not scroll sideways at the narrowest window that draws it.
 	const size = await widths(page);
 	expect(size.page, 'The page scrolls sideways').toBeLessThanOrEqual(size.window);
-	expect(size.table, 'The table does not scroll in its box').toBeGreaterThan(size.box);
-	const phone = Object.keys(ACTIVITY_COLUMNS).filter((name) => !COMPUTER_ONLY.includes(name));
-	await expectActivityAligned(page, phone);
+	await expectActivityAligned(page, Object.keys(ACTIVITY_COLUMNS));
 	await page.setViewportSize({ width: 1280, height: 900 });
 	const columns = await expectActivityAligned(page, Object.keys(ACTIVITY_COLUMNS));
 	const annual = columns.find((c) => c.name === 'Annual')!.cells.map((c) => c.text);
 	expect(annual).toEqual(['Annual', 'No', 'No', 'Yes', 'No', 'No']);
 });
 
-test('the Annual column makes the list scroll no further on a phone, and fits at 1280 pixels', async ({
-	page
-}) => {
-	for (const long of [false, true]) {
-		const what = long ? 'The long list' : 'The list';
-		for (const [width, height] of [
-			[320, 568],
-			[402, 874]
-		]) {
-			await page.setViewportSize({ width, height });
-			await open(page, '/activity', { long });
-			const size = await widths(page);
-			// The cells are there, so that taking them out tests something.
-			const without = await page.evaluate(() => {
-				const header = [...document.querySelectorAll('thead th')].find(
-					(th) => th.textContent?.trim() === 'Annual'
-				)!;
-				const cells = document.querySelectorAll('tbody tr td:nth-last-child(2)');
-				for (const cell of [header, ...cells]) cell.remove();
-				return { removed: cells.length, table: document.querySelector('.scroller')!.scrollWidth };
-			});
-			expect(without.removed, `${what} has no Annual cells`).toBe(
-				(long ? LONG_ACTIVITY : ACTIVITY).length
-			);
-			expect(size.table, `${what} at ${width} pixels is wider for Annual`).toBe(without.table);
-			expect(size.page, `${what} at ${width} pixels scrolls the page`).toBeLessThanOrEqual(width);
-		}
-	}
+test('the Annual column fits at 1280 pixels', async ({ page }) => {
 	await page.setViewportSize({ width: 1280, height: 900 });
 	await open(page, '/activity');
 	await expect(page.getByRole('columnheader', { name: 'Annual' })).toBeVisible();
@@ -708,34 +678,31 @@ test('the Annual column makes the list scroll no further on a phone, and fits at
 	expect(size.table, 'The list scrolls in its box').toBeLessThanOrEqual(size.box);
 });
 
-test('the Annual column is drawn from 1024 pixels up, and not on a phone in landscape', async ({
-	page
-}) => {
+test('the Annual column is drawn from 1024 pixels up', async ({ page }) => {
 	await open(page, '/activity');
 	// The header and every cell are in the page at every width, so a count of 0 drawn is the rule's.
 	const cells = page.locator('.annual');
 	await expect(cells).toHaveCount(ACTIVITY.length + 1);
 	for (const [width, height, drawn] of [
-		[874, 402, 0],
-		[1023, 800, 0],
-		[1024, 800, ACTIVITY.length + 1]
+		[1024, 800, ACTIVITY.length + 1],
+		[1280, 800, ACTIVITY.length + 1]
 	]) {
 		await page.setViewportSize({ width, height });
 		await expect(cells.filter({ visible: true }), `At ${width} pixels`).toHaveCount(drawn);
 	}
 });
 
-test('the gaps between columns are equal on /activity and /flights, on a phone', async ({
+test('the gaps between columns are equal on /activity and /flights, at 1024 pixels', async ({
 	page
 }) => {
 	for (const path of ['/activity', '/flights'] as const) {
 		await open(page, path);
-		await expectEqualGaps(page, `${path} at 402 pixels`, FILL[path]);
-		await expectIconsUnderHeader(page, `${path} at 402 pixels`);
-		await expectIconSpacing(page, `${path} at 402 pixels`);
+		await expectEqualGaps(page, `${path} at 1024 pixels`, FILL[path]);
+		await expectIconsUnderHeader(page, `${path} at 1024 pixels`);
+		await expectIconSpacing(page, `${path} at 1024 pixels`);
 	}
 	await open(page, '/activity', { long: true });
-	await expectEqualGaps(page, '/activity with a long row at 402 pixels', FILL['/activity']);
+	await expectEqualGaps(page, '/activity with a long row at 1024 pixels', FILL['/activity']);
 });
 
 test('at 1280 pixels the gaps are equal, and the spare width goes to one column', async ({
@@ -815,7 +782,7 @@ test('every Edit and Delete focus ring sits inside the scrolling box, on both li
 }) => {
 	for (const path of ['/activity', '/flights'] as const) {
 		await open(page, path);
-		await expectRingsInside(page, `${path} at 402 pixels, scrolled to the end`, true);
+		await expectRingsInside(page, `${path} at 1024 pixels, scrolled to the end`, true);
 	}
 	await page.setViewportSize({ width: 1280, height: 900 });
 	for (const path of ['/activity', '/flights'] as const) {

@@ -22,6 +22,12 @@
 // desktop's width the check MUST have judged each text of that target's `computerTexts`, or it fails, so
 // that it cannot pass for want of seeing them.
 //
+// A page of `PATHS` other than `/pace` and `/years` is for a computer, and shows a phone only its heading,
+// `This page is for a computer.` and a link `Go to Pace` (card #190). At the phone's width the check MUST
+// have judged those three texts of each such page, in both schemes, which is each target's `phoneTexts`,
+// or it fails. A delete dialog is opened only at a computer's width, because the button that opens it is
+// not on a phone.
+//
 // What it measures, in `collectTexts` below:
 //
 // - Every visible text: each text node, each form control's value or placeholder, a file input's
@@ -1325,9 +1331,34 @@ export function toBookYear() {
 	return [yearReportJson({ ...costs, pace })];
 }
 
+/** The line that a page for a computer shows a phone, and the link under it (card #190). */
+export const COMPUTER_LINE = 'This page is for a computer.';
+export const COMPUTER_LINK = 'Go to Pace';
+
+/**
+ * Whether a page of `PATHS` is for a computer: every page but the two for a phone, which shows a
+ * phone only its heading, `COMPUTER_LINE` and `COMPUTER_LINK` (E1.08-T01-S02, card #190).
+ * @param {string} path
+ * @returns {boolean}
+ */
+export function isComputerPage(path) {
+	return path !== '/pace' && path !== '/years';
+}
+
+/**
+ * The texts that a page for a computer MUST show at a phone's width: its heading, the line and the
+ * link. The check judges each at AAA in both schemes, and fails when one was not judged.
+ * @param {string} path
+ * @returns {string[]}
+ */
+export function phoneTextsOf(path) {
+	return [HEADINGS[path], COMPUTER_LINE, COMPUTER_LINK];
+}
+
 /**
  * `years` gives an answer to serve in place of the years API's, `computerTexts` the texts that the
- * check MUST have judged at a computer's width, and `opener` the accessible name of the button that
+ * check MUST have judged at a computer's width, `phoneTexts` the texts that it MUST have judged at a
+ * phone's, and `opener` the accessible name of the button that
  * opens the dialog of an `openDialog` target, where it is not the first flight's Delete button.
  * @typedef {{
  *   path: string,
@@ -1337,7 +1368,8 @@ export function toBookYear() {
  *   openDialog?: boolean,
  *   opener?: string,
  *   years?: () => unknown,
- *   computerTexts?: readonly string[]
+ *   computerTexts?: readonly string[],
+ *   phoneTexts?: readonly string[]
  * }} Target
  */
 
@@ -1347,7 +1379,12 @@ export function toBookYear() {
  * @type {Target[]}
  */
 export const TARGETS = [
-	...PATHS.map((path) => ({ path, label: path, heading: HEADINGS[path] })),
+	...PATHS.map((path) => ({
+		path,
+		label: path,
+		heading: HEADINGS[path],
+		...(isComputerPage(path) ? { phoneTexts: phoneTextsOf(path) } : {})
+	})),
 	{
 		path: `/years/${TO_BOOK_YEAR}`,
 		label: '/years with trips to book',
@@ -1495,19 +1532,30 @@ export function judgeRun(target, { results, modal, headings }) {
 const COMPUTER_WIDTH = 1024;
 
 /**
- * The target's `computerTexts` that a run at a computer's width did not judge, as reasons why it did not
- * see all of the page: an empty list when it judged every one, and at a narrower width.
+ * The target's `computerTexts` that a run at a computer's width did not judge, and its `phoneTexts` that
+ * a run at a narrower width did not, as reasons why it did not see all of the page: an empty list when
+ * it judged every one.
  * @param {Target} target
  * @param {number} width
  * @param {Result[]} results
  * @returns {string[]}
  */
-export function unjudgedTexts({ computerTexts = [] }, width, results) {
-	if (width < COMPUTER_WIDTH) return [];
+export function unjudgedTexts({ computerTexts = [], phoneTexts = [] }, width, results) {
 	const judged = new Set(results.map(({ text }) => text.replace(/\s+/g, ' ').trim()));
-	return computerTexts
+	return (width < COMPUTER_WIDTH ? phoneTexts : computerTexts)
 		.filter((text) => !judged.has(text))
 		.map((text) => `it did not judge "${text}", which the page MUST show at this width`);
+}
+
+/**
+ * Whether the check opens a target at a width. A delete dialog is opened from a button that only a
+ * computer's width shows, because the page it belongs to is for a computer (card #190).
+ * @param {Target} target
+ * @param {number} width
+ * @returns {boolean}
+ */
+export function runsAt({ openDialog }, width) {
+	return !(openDialog && width < COMPUTER_WIDTH);
 }
 
 /**
@@ -1607,6 +1655,7 @@ async function main() {
 					}
 				}, scheme);
 				for (const target of TARGETS) {
+					if (!runsAt(target, width)) continue;
 					const where = `${target.label}, ${scheme}, ${width}px`;
 					let page;
 					try {
