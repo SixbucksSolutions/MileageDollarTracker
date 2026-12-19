@@ -12,8 +12,10 @@ RFC 2119 keywords; the capitals are load-bearing.
 
 - **v1.07 Flight costs (#86) is approved.** Terry moved it and its 12 stories, #177 to #188, to Completed on
   2026-12-18 ("Approved and moved"). Everything is merged and deployed.
-- **v1.07's dev lead, "MDT v1.07 dev lead (EC2)", is not archived.** The app refused three times, saying it
-  still had live work, though it was idle with its PR merged. Terry archives it from the sidebar.
+- **v1.07's dev lead, "MDT v1.07 dev lead (EC2)", is archived.** The app refused to archive it, saying it still
+  had live work, because its subagents' background tasks were still running long after their PRs were merged.
+  Terry stopped them on 2026-12-18 and it was archived. A dev lead SHOULD have no background task left when the
+  architect archives it; if the app refuses, its background tasks are the first thing to check.
 - **v1.08 Phone layout (#87) is in Backlog** and has no story card. Its stories MUST NOT be laid out until
   Terry says so (AGENTS.md, The board).
 - **`scripts/milestones.json` lists no milestone,** and the keeper stopped the swimcoach reporter. When v1.08's
