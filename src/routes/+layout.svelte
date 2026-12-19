@@ -236,6 +236,20 @@
 		font-weight: 700;
 	}
 
+	/*
+		A phone is a funnel to a computer (E1.08-T01-S01, Terry, 2026-12-18: "Phone is a funnel to PC"):
+		under 1024 pixels, 64rem, as on /years, the navigation links only Pace and Years, so that no link
+		on a phone leads to a computer page. `display: none` takes the others out of the page's look, its
+		focus order and what a screen reader is given. Every link that is not Pace or Years is hidden, so
+		a link added later stays off a phone until someone decides that it belongs there. From 64rem all
+		the links show.
+	*/
+	@media (width < 64rem) {
+		.site :global(nav a:not([href='/pace'], [href^='/years'])) {
+			display: none;
+		}
+	}
+
 	:global(main) {
 		max-width: 70rem;
 		padding: var(--mdt-space-5) 1.25rem;

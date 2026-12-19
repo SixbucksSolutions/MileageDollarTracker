@@ -635,7 +635,10 @@ table, so that it does not scroll sideways on a phone, and it does not load the 
 `src/lib/airport-table-loading.spec.ts` checks. The wording is in `src/lib/years-display.ts`.
 
 The pace page (card #67) is `/pace`, linked as Pace first in the main navigation, and the root
-address opens it with a 307 redirect. It shows each year's pace, from the year report's `pace`
+address opens it with a 307 redirect. Under 1024 pixels, a phone, the main navigation links only Pace
+and Years and hides Flights, Activity and Export from the eye, the keyboard and a screen reader, so
+that no link on a phone leads to a computer page (card #189; Terry, 2026-12-18: "Phone is a funnel to
+PC"); `e2e/phone-header.e2e.ts` checks it. It shows each year's pace, from the year report's `pace`
 described above, as it is and not worked out again, one section for each year that has one, the
 earliest year first, under its heading on a navy tab, such as `2028 Status (2027 Activity)`; with
 no year to pace it says so. Each section is its heading and two tiers, Silver and
