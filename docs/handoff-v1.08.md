@@ -106,6 +106,11 @@ navigation links the main ones.
   limit; the architect moved the In Progress cards to Needs Terry, he raised it, and the dev lead resumed each
   subagent from its worktree with nothing lost. A subagent that waits on the limit MAY show as running while
   its worktree does not change.
+- **The host's disk is 19 GB, and each subagent's worktree holds about 550 MB with its `node_modules`.** On
+  2026-12-18 it reached 99% and `npm ci` failed with ENOSPC during v1.08's T01. The architect removed the 12
+  worktrees of v1.06's and v1.07's subagents, each clean and its PR merged, with `git worktree remove`, which
+  freed about 6 GB. Once an epic is approved, the architect SHOULD remove its subagents' worktrees the same way,
+  after checking that each is clean and its PR merged. Growing the disk is agentspace's keeper's, through the keeper.
 - **The lanes mean who can move the work** (AGENTS.md, The board).
 - **A permission prompt in a session is answered by Terry in that session.** The architect MUST NOT pass his
   choice on as an approval.
