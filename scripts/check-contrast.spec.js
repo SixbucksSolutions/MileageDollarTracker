@@ -28,6 +28,7 @@ import {
 	judgePair,
 	measure,
 	parseColor,
+	runsAt,
 	shortText,
 	unjudgedTexts
 } from './check-contrast.js';
@@ -242,6 +243,54 @@ describe('the fictional year that shows what the seed cannot', () => {
 	it('asks nothing of a phone’s width, which hides them, or of any other page', () => {
 		expect(unjudgedTexts(target, 402, [])).toEqual([]);
 		expect(unjudgedTexts(TARGETS[0], 1280, [])).toEqual([]);
+	});
+});
+
+describe('the texts of a page for a computer, which a phone sees (card #190)', () => {
+	const computerPages = TARGETS.filter(
+		(t) => !t.errorPage && !t.openDialog && t.path !== '/pace' && !t.path.startsWith('/years')
+	);
+	/** @type {(text: string) => { text: string, ratio: number, need: number, fg: string, bg: string }} */
+	const judged = (text) => ({ text, ratio: 21, need: 7, fg: '#000000', bg: '#ffffff' });
+
+	it('are recorded for every page of PATHS but /pace and /years, and for no other page', () => {
+		const withTexts = TARGETS.filter((t) => t.phoneTexts !== undefined).map((t) => t.path);
+		expect(withTexts).toEqual(PATHS.filter((path) => path !== '/pace' && path !== '/years'));
+		expect(withTexts.length).toBeGreaterThanOrEqual(11);
+		expect(computerPages.length).toBe(withTexts.length);
+	});
+
+	it('are the page’s heading, the line and the link', () => {
+		const flights = TARGETS.find((t) => t.path === '/flights');
+		expect(flights?.phoneTexts).toEqual(['Flights', 'This page is for a computer.', 'Go to Pace']);
+	});
+
+	it('fail a phone’s run that judged none of them, and each one that it left out', () => {
+		for (const { phoneTexts, path } of computerPages) {
+			expect(phoneTexts, path).toBeDefined();
+			const all = (phoneTexts ?? []).map(judged);
+			expect(unjudgedTexts({ path, label: path, phoneTexts }, 402, all)).toEqual([]);
+			for (const missing of phoneTexts ?? []) {
+				const others = (phoneTexts ?? []).filter((text) => text !== missing).map(judged);
+				expect(unjudgedTexts({ path, label: path, phoneTexts }, 402, others)).toEqual([
+					`it did not judge "${missing}", which the page MUST show at this width`
+				]);
+			}
+		}
+	});
+
+	it('ask nothing of a computer’s width, which shows the page and not the line', () => {
+		expect(unjudgedTexts(computerPages[0], 1280, [])).toEqual([]);
+	});
+
+	it('open a delete dialog only at a computer’s width', () => {
+		const dialog = TARGETS.filter((t) => t.openDialog);
+		expect(dialog.length).toBeGreaterThanOrEqual(2);
+		for (const t of dialog) {
+			expect(runsAt(t, 402)).toBe(false);
+			expect(runsAt(t, 1280)).toBe(true);
+		}
+		expect(runsAt(computerPages[0], 402)).toBe(true);
 	});
 });
 

@@ -29,6 +29,10 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
 import { seededAddress } from '../scripts/page-paths.js';
 
+// The pages are for a computer, and show a phone only a line that says so (card #190), so the tests
+// run at a computer's width.
+test.use({ viewport: { width: 1280, height: 900 }, isMobile: false, hasTouch: false });
+
 /** How long a page's first visit may take while `npm run dev` builds it, in milliseconds. */
 const FIRST_VISIT_MS = 60_000;
 

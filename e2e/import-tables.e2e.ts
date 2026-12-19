@@ -9,7 +9,8 @@
 //   future. The import MUST NOT be saved: no test presses Save, and any request to the API but a read
 //   is refused and fails the test.
 // - It runs under the phone guard's configuration, `playwright.config.ts`, against `npm run dev`, at
-//   402 by 874 pixels and at 1280 by 900, and reads no secret.
+//   1024 by 900 pixels, the narrowest width at which the page is drawn (card #190), and at 1280 by
+//   900, and reads no secret.
 // - A table is found by its caption's id, and a column by its header's text. `TABLES` names every
 //   header of every table with its alignment, so that a table or a column added later fails the test
 //   instead of passing unchecked. No cell spans a row, so a cell is under the header at its place.
@@ -55,6 +56,9 @@ const SAME_PX = 0.05;
 const MINUS = '−';
 
 test.describe.configure({ timeout: 3 * FIRST_VISIT_MS });
+
+// The page is for a computer, and shows a phone only a line that says so (card #190).
+test.use({ viewport: { width: 1024, height: 900 }, isMobile: false, hasTouch: false });
 
 /** One fictional saved flight as the API sends it. */
 function savedFlight(
@@ -381,12 +385,10 @@ const wrappedCells = (tables: Table[]) =>
 		)
 	);
 
-/** The cells that wrap on the phone. */
+/** The cells that wrap at 1024 pixels. */
 const WRAPPED = [
-	'new-activity-caption, Read as: Partner flight of ZZ, not a flight operated by UA or United Express',
 	`duplicate-activity-caption, Description: ${WRAPS}`,
-	'duplicate-activity-caption, Read as: Partner flight of YY, not a flight operated by UA or United Express',
-	'bad-caption, Reason: PQP: Enter PQP as a whole number of zero or more, such as 1250.'
+	'duplicate-activity-caption, Read as: Partner flight of YY, not a flight operated by UA or United Express'
 ];
 
 const wrappedIn = (column: Column) => column.cells.some((cell) => cell.wrapped);
@@ -440,29 +442,25 @@ async function expectNoSidewaysScroll(page: Page, what: string): Promise<void> {
 	expect(width, `${what}: The page scrolls sideways`).toBeLessThanOrEqual(window);
 }
 
-test('every column of every preview table is aligned, with equal gaps, at 402 and 1280', async ({
+test('every column of every preview table is aligned, with equal gaps, at 1024 and 1280', async ({
 	page
 }) => {
 	await preview(page);
-	const phone = await measure(page);
-	expectAligned(phone, 'At 402 pixels');
-	expectEqualGaps(phone, 'At 402 pixels');
-	await expectNoSidewaysScroll(page, 'At 402 pixels');
+	const narrow = await measure(page);
+	expectAligned(narrow, 'At 1024 pixels');
+	expectEqualGaps(narrow, 'At 1024 pixels');
+	await expectNoSidewaysScroll(page, 'At 1024 pixels');
 	// Only a text wider than its line wraps, and in a table that scrolls the column is that line's
 	// width. The bad rows' table is as wide as the window, and its reasons have more.
-	expect(wrappedCells(phone)).toEqual(WRAPPED);
-	for (const column of phone
+	expect(wrappedCells(narrow)).toEqual(WRAPPED);
+	for (const column of narrow
 		.filter((t) => t.scroll > t.box)
 		.flatMap((t) => t.columns)
 		.filter(wrappedIn)) {
 		expect(
 			Math.abs(column.right - column.left - PROSE_PX),
-			`At 402 pixels: ${column.name} wraps at ${(column.right - column.left).toFixed(2)}px`
+			`At 1024 pixels: ${column.name} wraps at ${(column.right - column.left).toFixed(2)}px`
 		).toBeLessThanOrEqual(GAP_PX);
-	}
-	// Each table wider than the window scrolls in its own box.
-	for (const table of phone.filter((t) => t.id !== 'bad-caption')) {
-		expect(table.scroll, `${table.id} does not scroll in its box`).toBeGreaterThan(table.box);
 	}
 
 	await page.setViewportSize({ width: 1280, height: 900 });
@@ -486,7 +484,7 @@ test('a long description wraps in its own column, and the other gaps stay equal'
 		page,
 		`${FILE}"2199-01-15","Non-Air","${long}","0.0","1.0","0.0","0.0","0.0","0.0"\n`
 	);
-	for (const width of [402, 1280]) {
+	for (const width of [1024, 1280]) {
 		await page.setViewportSize({ width, height: 900 });
 		const tables = await measure(page);
 		expectAligned(tables, `With a long description at ${width} pixels`);

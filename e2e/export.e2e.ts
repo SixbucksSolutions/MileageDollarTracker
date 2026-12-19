@@ -22,13 +22,17 @@
 //   select MUST be disabled, so that the choice that downloads is the one shown at the click. A
 //   double click MUST start one download. After a download, the focus MUST be on the select, not
 //   lost to the page.
-// - The controls MUST each be at least 44 CSS pixels high, side by side on a wide window and the
-//   button under the select on the phone, and the page MUST NOT scroll sideways at 320, 402 or
-//   1280 pixels.
+// - The controls MUST each be at least 44 CSS pixels high, side by side, and the page MUST NOT scroll
+//   sideways at 1024 or 1280 pixels. A phone shows the page only a line that says it is for a computer
+//   (card #190), which e2e/computer-pages.e2e.ts checks.
 import { expect, test, type BrowserContext, type Download, type Page } from '@playwright/test';
 import { createServer, request as forward, type Server } from 'node:http';
 import { connect, type AddressInfo } from 'node:net';
 import { EXPORT_PATHS, statusPath } from '../src/lib/api.ts';
+
+// The pages are for a computer, and show a phone only a line that says so (card #190), so the tests
+// run at a computer's width.
+test.use({ viewport: { width: 1280, height: 900 }, isMobile: false, hasTouch: false });
 
 const FOOTER_LINE = /^Latest backup:/;
 
@@ -336,7 +340,7 @@ test('a double click starts one download', async ({ page }) => {
 	for (const download of downloads) await discard(download);
 });
 
-for (const width of [320, 402, 1280]) {
+for (const width of [1024, 1280]) {
 	test(`the controls are 44px high, laid out to fit, with no sideways scroll at ${width}px`, async ({
 		page
 	}) => {
@@ -347,14 +351,10 @@ for (const width of [320, 402, 1280]) {
 		expect(select?.height).toBeGreaterThanOrEqual(44);
 		expect(button?.height).toBeGreaterThanOrEqual(44);
 		if (select === null || button === null) throw new Error('A control has no box');
-		if (width >= 1280) {
-			// Side by side: the button to the right of the select, on the same line.
-			expect(button.x).toBeGreaterThanOrEqual(select.x + select.width);
-			expect(Math.abs(button.y + button.height - (select.y + select.height))).toBeLessThan(1);
-		} else {
-			// Stacked: the button under the select.
-			expect(button.y).toBeGreaterThanOrEqual(select.y + select.height);
-		}
+		// Side by side at every width that draws the page: the button to the right of the select, on the
+		// same line.
+		expect(button.x).toBeGreaterThanOrEqual(select.x + select.width);
+		expect(Math.abs(button.y + button.height - (select.y + select.height))).toBeLessThan(1);
 		const scroll = await page.evaluate(() => ({
 			scrollWidth: document.documentElement.scrollWidth,
 			clientWidth: document.documentElement.clientWidth
