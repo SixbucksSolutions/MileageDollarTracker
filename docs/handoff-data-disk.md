@@ -19,6 +19,13 @@ RFC 2119 keywords; the capitals are load-bearing.
 2. Check the board: v1.08's demo (#191) was waiting on Terry when the host last stopped.
 3. If the move did not finish, AGENTS.md still names the old folder: the keeper will say so.
 
+## Checked on 2026-12-27
+
+The move worked. The new architect session, in the new folder, found `git fsck --connectivity-only`
+clean, all 12 worktrees at their new paths with nothing uncommitted, no commit missing from GitHub, and
+the host with 16 GB of memory. This section was committed and pushed from the new folder. Building
+and running the tests there have not been tried yet.
+
 ## Origin
 
 The move was Terry's word ("Yes, tonight", 2026-12-27) and followed agentspace's decision D223 and
