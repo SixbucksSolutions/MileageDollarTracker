@@ -10,7 +10,7 @@ RFC 2119 keywords; the capitals are load-bearing.
 | Role | Where it runs | Model | Holds |
 |---|---|---|---|
 | Terry | Anywhere | | Every decision, approval and priority |
-| Architect, "MDT Architect (EC2)" | This project's linux/arm64 agentspace host, in `~/MileageDollarTracker` | Opus/high | Design, the board's cards, AGENTS.md, review of every change |
+| Architect, "MDT Architect (EC2)" | This project's linux/arm64 agentspace host, in `/data/mileagedollartracker-git-repo/MileageDollarTracker` | Opus/high | Design, the board's cards, AGENTS.md, review of every change |
 | Keeper, "MDT Agentspace keeper (laptop)" | Terry's laptop | Sonnet/medium | The host's lease, starting the architect and anything on the laptop |
 | Dev leads, such as "MDT v0.06 dev lead (EC2)" | Where the architect or keeper starts them | Opus/high | One epic at a time |
 
@@ -42,8 +42,12 @@ in its README. Agentspace's own AGENTS.md and handoffs are not rules for this pr
    connects:
 
    ```bat
-   agentspace lease create --project mileagedollartracker --resident --size m --wait
+   agentspace lease create --project mileagedollartracker --resident --size m --memory 16 --disk mileagedollartracker-git-repo:32 --wait
    ```
+
+   Every lease line MUST carry `--memory 16` and `--disk mileagedollartracker-git-repo:32` (agentspace
+   v1.16: a Linux size has half the memory without `--memory`, and the checkout lives on that disk,
+   moved there on 2026-12-27, [docs/handoff-data-disk.md](docs/handoff-data-disk.md)).
 
    The keeper SHOULD pass `--ttl` when Terry names an end time. The size MUST NOT be left at the
    resident default, `xs`, which is for a session that builds nothing.
@@ -51,7 +55,7 @@ in its README. Agentspace's own AGENTS.md and handoffs are not rules for this pr
 4. Start a new architect only if the old one does not come back or its context is spent. Use
    `start_session` with target `ssh`, the host being the Claude app's SSH connection for
    `agentspace-project.mileagedollartracker` (the name comes from `list_start_targets`), the folder
-   `/home/ubuntu/MileageDollarTracker`, fresh context, and a brief to read AGENTS.md and the latest
+   `/data/mileagedollartracker-git-repo/MileageDollarTracker`, fresh context, and a brief to read AGENTS.md and the latest
    `docs/handoff-*.md`.
 5. A session that a Sonnet/medium keeper starts inherits Sonnet/medium, so the keeper MUST raise a
    new architect or dev lead to Opus/high (`set_session_model`, `set_session_effort`) and MUST
