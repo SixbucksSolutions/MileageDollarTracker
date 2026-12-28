@@ -30,3 +30,9 @@ and running the tests there have not been tried yet.
 
 The move was Terry's word ("Yes, tonight", 2026-12-27) and followed agentspace's decision D223 and
 the steps agentspace's architect wrote for this project. The keeper managed it.
+
+## Moved to the replacement host (2026-12-27)
+
+The project runs on a new host with a smaller boot disk. The data disk came across by rsync and was
+compared by checksum. The build, check, lint, unit tests and WebKit e2e passed there, and this section
+was pushed from that host.
