@@ -7,9 +7,9 @@ RFC 2119 keywords; the capitals are load-bearing.
 - **The checkout is at `/data/mileagedollartracker-git-repo/MileageDollarTracker`**, on the lease's own
   disk, from the night of 2026-12-27. The old folder, `/home/ubuntu/MileageDollarTracker`, is set
   aside by `scripts/cutover-copy.py` and MUST NOT be worked in.
-- **Every lease line MUST carry `--memory 16` and `--disk mileagedollartracker-git-repo:32,iops=3000,mbps=125`**, on
+- **Every lease line MUST carry `--memory 16` and `--disk mileagedollartracker-git-repo:32`**, on
   agentspace v1.16 and later, as in
-  `agentspace lease create --project mileagedollartracker --resident --size m --memory 16 --disk mileagedollartracker-git-repo:32,iops=3000,mbps=125 --wait`.
+  `agentspace lease create --project mileagedollartracker --resident --size m --memory 16 --disk mileagedollartracker-git-repo:32 --wait`.
   A lease without them halves the host's memory.
 - **A session MUST be started in the new folder.** An old session's saved folder is the old path.
 
