@@ -42,7 +42,7 @@ in its README. Agentspace's own AGENTS.md and handoffs are not rules for this pr
    connects:
 
    ```bat
-   agentspace lease create --project mileagedollartracker --resident --size m --memory 16 --disk mileagedollartracker-git-repo:32 --wait
+   agentspace lease create --project mileagedollartracker --resident --platform linux/arm64 --size m --memory 16 --disk mileagedollartracker-git-repo:32 --wait
    ```
 
    Every lease line MUST carry `--memory 16` and `--disk mileagedollartracker-git-repo:32` (agentspace
