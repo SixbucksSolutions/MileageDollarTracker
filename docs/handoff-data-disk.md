@@ -9,7 +9,7 @@ RFC 2119 keywords; the capitals are load-bearing.
   aside by `scripts/cutover-copy.py` and MUST NOT be worked in.
 - **Every lease line MUST carry `--memory 16` and `--disk mileagedollartracker-git-repo:32`**, on
   agentspace v1.16 and later, as in
-  `agentspace lease create --project mileagedollartracker --resident --platform linux/arm64 --size m --memory 16 --disk mileagedollartracker-git-repo:32 --wait`.
+  `agentspace lease create --project mileagedollartracker --host architect --resident --platform linux/arm64 --size m --memory 16 --disk mileagedollartracker-git-repo:32 --wait`.
   A lease without them halves the host's memory.
 - **A session MUST be started in the new folder.** An old session's saved folder is the old path.
 
