@@ -34,6 +34,12 @@ connecting, also see
 [Use a lease from a project](https://github.com/SixbucksSolutions/agentspace/blob/main/README.md#use-a-lease-from-a-project)
 in its README. Agentspace's own AGENTS.md and handoffs are not rules for this project.
 
+**Before any session of this project requests, changes or releases a machine, or copies or deletes
+its data, it MUST run `agentspace guide` and read it whole** (agentspace v1.25, its contract). The
+guide is also
+[docs/using-agentspace.md](https://github.com/SixbucksSolutions/agentspace/blob/main/docs/using-agentspace.md).
+`agentspace project show` reports the project's disk terms, limits and usage.
+
 **The keeper begins a work session in this order:**
 
 1. Arm the board watcher (`C:\Projects\claude-localswim-watcher`, board `mileagedollartracker`) under
@@ -48,6 +54,11 @@ in its README. Agentspace's own AGENTS.md and handoffs are not rules for this pr
    Every lease line MUST carry `--memory 16` and `--disk mileagedollartracker-git-repo:32` (agentspace
    v1.16: a Linux size has half the memory without `--memory`, and the checkout lives on that disk,
    moved there on 2026-12-27, [docs/handoff-data-disk.md](docs/handoff-data-disk.md)).
+
+   `--host architect` names this project's one host, and a mistyped name buys a new, empty host, so
+   a session MUST NOT change it. On the laptop, stderr says "is new" or names the existing host first;
+   if it says "is new", the keeper SHOULD release that lease and ask Terry. Connect to
+   `mileagedollartracker-architect.mileagedollartracker.project.agentspace`.
 
    The keeper SHOULD pass `--ttl` when Terry names an end time. The size MUST NOT be left at the
    resident default, `xs`, which is for a session that builds nothing.
@@ -68,12 +79,23 @@ in its README. Agentspace's own AGENTS.md and handoffs are not rules for this pr
   SHOULD run under `agentspace-touch -- <command>` on the host.
 - **The keeper MUST renew a lease it still needs before it expires**, and SHOULD release it as soon as
   the work is done. The last release stops the host and ends its sessions, so work MUST be pushed
-  first. The host's disk keeps the checkout and the Claude and `gh` sign-ins.
+  first. The data disk keeps the checkout and the Claude and `gh` sign-ins only when the release names it
+  (next bullet).
 - **Every release MUST name the data disk**, `agentspace lease release <id> --retain-data-dir mileagedollartracker-git-repo`
   (agentspace v1.25). Once agentspace's disk terms are on for this project, a release deletes each data disk it
   does not name, and a lease that runs out deletes them all, the checkout included, with no way back. A lease
   MUST be renewed before its `expires_at` or released with the disk named, and work MUST be pushed first.
   `agentspace lease list` shows only live leases unless it is given `--all`.
+- **An hour without proof of life stops the host but keeps the disk until that lease's `expires_at`**
+  on the new terms. The keeper MAY release that lease with the disk named, or take another lease on
+  the same host to keep working. Overlapping leases on one host form a single hold, so the keeper
+  MUST release an idle earlier lease with the disk named too. A session MUST NOT count on the laptop's
+  sleep to delay a deletion. Waiting overnight for an answer does not stop the clock.
+- **A host's own sessions MAY run `agentspace` for this project** (agentspace v1.24, with no `--project`),
+  to add or grow data disks, resize, run a command on another host and release leases. Resizing or
+  releasing the host a session works on can end that session, so it MUST push first. A request past a
+  limit reports `over_limit` and goes to Terry. Boot disk growth, data disk removal and retirement
+  still go to the Inception keeper.
 - **No session of this project MAY run `agentspace-operator` or `aws`, sign in to AWS, or read or
   write agentspace's state files.** The keeper asks `Agentspace Inception keeper (laptop)` by
   cross-session message for anything below the lease: host status, a disk grow, a host that will not
