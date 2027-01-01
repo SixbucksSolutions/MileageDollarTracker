@@ -69,6 +69,11 @@ in its README. Agentspace's own AGENTS.md and handoffs are not rules for this pr
 - **The keeper MUST renew a lease it still needs before it expires**, and SHOULD release it as soon as
   the work is done. The last release stops the host and ends its sessions, so work MUST be pushed
   first. The host's disk keeps the checkout and the Claude and `gh` sign-ins.
+- **Every release MUST name the data disk**, `agentspace lease release <id> --retain-data-dir mileagedollartracker-git-repo`
+  (agentspace v1.25). Once agentspace's disk terms are on for this project, a release deletes each data disk it
+  does not name, and a lease that runs out deletes them all, the checkout included, with no way back. A lease
+  MUST be renewed before its `expires_at` or released with the disk named, and work MUST be pushed first.
+  `agentspace lease list` shows only live leases unless it is given `--all`.
 - **No session of this project MAY run `agentspace-operator` or `aws`, sign in to AWS, or read or
   write agentspace's state files.** The keeper asks `Agentspace Inception keeper (laptop)` by
   cross-session message for anything below the lease: host status, a disk grow, a host that will not
